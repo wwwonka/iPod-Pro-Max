@@ -383,9 +383,9 @@ import Symbols
         }
 
         let token = cascadeToken
-        let stepInterval: TimeInterval = 0.068
-        let waveFadeDuration: TimeInterval = 0.115
-        let slashDuration: TimeInterval = 0.165
+        let stepInterval: TimeInterval = 0.045
+        let waveFadeDuration: TimeInterval = 0.180
+        let slashDuration: TimeInterval = 0.100
         var delay: TimeInterval = 0
 
         func schedule(_ offset: TimeInterval, _ action: @escaping @MainActor () -> Void) {
@@ -413,7 +413,7 @@ import Symbols
                 delay += stepInterval
                 lv -= 1
             }
-            schedule(delay + 0.02) { [weak self] in
+            schedule(0.025) { [weak self] in
                 self?.animateStaticBodySlash(appearing: true, parts: parts, duration: slashDuration, token: token)
             }
         } else if oldLevel == 0 {
@@ -512,7 +512,7 @@ import Symbols
         anim.fromValue = currentAlpha
         anim.toValue = targetAlpha
         anim.duration = duration
-        anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        anim.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 0, 0.30, 1)
         view.layer?.add(anim, forKey: "waveFade")
     }
 

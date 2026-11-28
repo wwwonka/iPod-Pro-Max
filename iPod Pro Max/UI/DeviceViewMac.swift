@@ -4,6 +4,32 @@
     import SwiftCrossUI
     import iPodKit
 
+    /// Connects the SwiftCrossUI device page's own scroll view without replacing its content.
+    struct DeviceScrollReflectionAnchor: NSViewRepresentable {
+        func makeNSView(context: Context) -> Anchor { Anchor() }
+        func updateNSView(_ view: Anchor, context: Context) { view.connect() }
+
+        final class Anchor: NSView {
+            private weak var connectedScroll: NSScrollView?
+            func connect() {
+                guard let scroll = enclosingScrollView else { return }
+                if connectedScroll !== scroll {
+                    connectedScroll = scroll
+                    ContentReflectionView.register(scroll, includesToolbar: true)
+                }
+                ContentReflectionView.refreshToolbarMask()
+            }
+            override func viewDidMoveToWindow() {
+                super.viewDidMoveToWindow()
+                connect()
+            }
+            override func viewDidMoveToSuperview() {
+                super.viewDidMoveToSuperview()
+                DispatchQueue.main.async { [weak self] in self?.connect() }
+            }
+        }
+    }
+
     /// The device page is control-heavy.  Keeping it as a native AppKit hierarchy means a sidebar
     /// slide only resizes one scroll view; SwiftCrossUI no longer measures every checkbox, caption
     /// and group box on each divider frame.
@@ -475,9 +501,12 @@
     }
 
     /// Stable native storage drawing: resizing redraws one view instead of rebuilding a GeometryReader tree.
-    final class StorageBarView: NSView {
+    final class StorageBarView: NSView, ContentReflectionDrawable {
         private var total: Int64
         private var values: [Int64]
+        var contentReflectionRevision: Int {
+            var hash = Hasher(); hash.combine(total); hash.combine(values); return hash.finalize()
+        }
         private let colors: [NSColor] = [.systemBlue, .systemPurple, .systemOrange, .systemPink,
                                          .systemGreen, .systemGray]
 

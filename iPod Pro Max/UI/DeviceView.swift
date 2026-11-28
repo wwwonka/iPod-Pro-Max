@@ -84,13 +84,16 @@ struct DeviceView: View {
             }
             #if canImport(AppKitBackend)
             .padding(.horizontal, 24)
-            .padding(.top, Int(titleBarHeight) + 30)
+            .padding(.top, Int(MediaRailMetrics.deviceDividerTop))
             .padding(.bottom, 24)
             #else
             .padding(24)
             #endif
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
+            #if canImport(AppKitBackend)
+            .background(DeviceScrollReflectionAnchor())
+            #endif
         }
     }
 

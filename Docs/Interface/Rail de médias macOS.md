@@ -54,6 +54,8 @@ Les alphas viennent de mesures sur un `NSToolbarItem` natif en mode sombre ; le 
 
 ## Fenêtre, sidebar et recherche
 
+Depuis le polissage du 27 novembre 2026, `MediaRailMetrics.deviceDividerTop` est la référence commune au séparateur iPod/Musique du rail et à l’espacement supérieur de la page iPod : **98 pt** depuis le haut. Cela abaisse le contenu de la page de 24 pt et aligne approximativement le haut de son icône sur le séparateur. La toolbar et le rail conservent le même matériau de fenêtre ; seul le premier plan des vues qui défilent entre dans un reflet flouté distinct, avec une apparition progressive sur la page iPod. Détails et mesures : [[LCD du lecteur#Reflet du contenu et verre du cadre — 27 novembre 2026]].
+
 - **Page iPod sans sidebar** (pour l’instant) : la colonne se masque d’un coup, sans glissement, dans la même passe de mise à jour que le décalage du contenu (appel depuis la mise à jour de la sidebar), pour éviter tout « jump cut ». Le choix ouvert/fermé de l’utilisateur n’est pas modifié ; le bouton de bascule de la barre d’outils est masqué sur ces pages. Au lancement, le masquage attend que la colonne soit construite.
 - **Glissement de la sidebar** : ease-out à l’ouverture, ease-in à la fermeture (macOS, GTK et WinUI).
 - **Recherche** : en dessous de 900 pt de large, le champ cède la place à un bouton loupe ; un clic redéploie le champ avec le focus, et il se replie quand il perd le focus vide. Le masquage d’un élément de barre d’outils demande macOS 15 ; avant, le champ reste affiché. Le seuil de 900 pt est un choix, non validé à l’œil.

@@ -3,7 +3,7 @@ import AppKit
 
 @MainActor final class PlayerLCD: NSView {
     private let content = PlayerLCDContent()
-    private let lens = BackdropBlurView(frame: .zero, isLens: true)
+    private let lens = ContentReflectionView(frame: .zero, isLens: true)
     private let contrastVeil = CALayer()
     private let innerShade = CAGradientLayer()
     private let leftShade = CAGradientLayer()

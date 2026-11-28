@@ -35,7 +35,7 @@
             super.init(frame: .zero)
             clipsToBounds = false
             scroll.automaticallyAdjustsContentInsets = false
-            BackdropBlurView.register(scroll)
+            ContentReflectionView.register(scroll)
             addSubview(scroll)
         }
         required init?(coder: NSCoder) { fatalError() }
@@ -71,7 +71,7 @@
             }
             let frame = NSRect(x: 0, y: isFlipped ? -reach.extend : 0, width: bounds.width, height: bounds.height + reach.extend)
             if scroll.frame != frame { scroll.frame = frame }
-            defer { BackdropBlurView.refreshToolbarMask() }
+            defer { ContentReflectionView.refreshToolbarMask() }
             guard reach.inset != extra else { return }
             extra = reach.inset
             let wasAtTop = scroll.contentView.bounds.minY <= -scroll.contentInsets.top + 0.5

@@ -3,6 +3,8 @@
 
 État visuel au 22 novembre 2026 ; mécanismes de robustesse et mesures actualisés dans [[Corrections de revue du lecteur]]. Architecture et correspondance PLR1–19 : [[Lecteur et session média]]. Constats et limites de validation : [[Revue du lecteur novembre 2026]]. Les sections datées plus bas conservent les étapes et mesures historiques ; le tableau suivant décrit les dimensions actuelles.
 
+Le polissage du 27 novembre est détaillé dans [[#Reflet du contenu et verre du cadre — 27 novembre 2026]] : continuité rail/toolbar, masques, reflet iPod progressif, performances, Soundtracks et animation du volume. Ses réglages remplacent les valeurs historiques correspondantes.
+
 ## Disposition actuelle
 
 | Élément | Géométrie et interaction |
@@ -291,17 +293,112 @@ Le scénario clair et le build optimisé sont également validés ; les contrôl
 
 ## Polissage final du bandeau, recherche et haut-parleur — 25 novembre 2026
 
+Les durées du haut-parleur ci-dessous décrivent le réglage du 25 novembre. Elles sont remplacées par celles de la section du 27 novembre, plus bas.
+
 - **Haut-parleur et volume (`TransportSymbolMac.swift`, `ToolbarPlaybackButtonMac.swift`, `PlayerVolumeSliderMac.swift`)** : la trompette `speaker.fill` reste strictement immobile et centrée verticalement avec Play (`y = 16 pt` sur canevas `28 × 32 pt`, poids de rayon ×4 avec `rep.size = canvas`). Les ondes sont extraites en calques différentiels et animées en cascade (pas de `68 ms`, fondu de `115 ms` `.easeInEaseOut`). La barre oblique de sourdine se trace en `165 ms` `.easeOut` synchronisée avec un masque en demi-plan entre le corps plein et le corps coupé ; `applyTint` préserve l’état `slashShown` et les deux moitiés pendant le tracé. Le survol du haut-parleur utilise `glyphOnlyHover` et `customTrackingRect` (`x = 0..<17.5 pt`) pour ne pas s’illuminer au survol du curseur de volume et se réteindre en glissant hors zone. L’anneau de masque de `1 pt` coupe le canal vitré et le remplissage autour du bouton de volume et de la capsule de timeline.
 - **Champ de recherche et recherche rapide (`PlayerSearchFieldMac.swift`, `SearchFieldMac.swift`, `WindowChromeMac.swift`, `Library.swift`)** : champ `170 × 24 pt` aligné au Pixel près avec `PlayerSearchFieldCell` (loupe centrée, marge texte jusqu’à `×`, recadrage par clipping sans points de suspension au repos). `FocusRingPrimerView` amorce la surface de focus AppKit une fois à l’ouverture pour éviter l’absence d’animation au premier `⌘F`. Le passage en arrière-plan préserve le focus et la sélection pour un retour par la barre d’outils, le Dock ou `⌘Tab`, mais le réinitialise si l’utilisateur clique dans le contenu hors barre d’outils. `FastSearch` précalcule des clés UTF-8 repliées (`Task.detached(priority: .utility)` dans `SearchCache` pour ≥ 256 pistes) avec rétrécissement incrémental et un rebond clavier léger de `60 ms` pour maintenir la fluidité de frappe sur les grandes bibliothèques.
 - **Cohérence d’activation, plein écran et glisser-déplacer (`MacWindowLifecycle.swift`, `WindowChromeMac.swift`, `PlayerHeaderMac.swift`, `PlayerLCDContentMac.swift`, `PluginPlatformHelpers.swift`)** : `MacWindowLifecycle.visualActivationDidChange` unifie l’aspect inactif (rail, LCD, volume, recherche) lors des transitions Dock. `OpaqueExitBackdropView` élimine le flash de transparence à la sortie du plein écran. Les glisser-déplacer de fenêtre fonctionnent de manière fiable sur toute la barre (y compris boutons désactivés, pochette/titres LCD après seuil de `3 pt`, et `PackageDropOverlayView` placé sous `"playerHeader"` et transparent aux événements `leftMouseDragged`).
 - **Spectre (`PlayerLCDModel.swift`, `LCDPlaybackPlotMac.swift`)** : montée progressive échelonnée par bande au démarrage (`beginRise`) et retombée décalée sans traînée des crêtes à la pause (`SpectrumIdleBarsView` / `SpectrumLitBarsView`).
 
-## Cadre continu et reflet du LCD — 26 novembre 2026
+## Reflet du contenu et verre du cadre — 27 novembre 2026
 
-Le rail et la toolbar exposent le même verre de fenêtre. Le flou du contenu défilant est une surface unique en coordonnées de fenêtre, sous les commandes du header : son échantillonnage ne s'arrête plus au coin intérieur entre rail et toolbar. Un masque suit uniquement les listes qui remontent sous la barre, avec fondu inférieur de 12 et latéral de 24 points. Au repos, cette surface est masquée et ne retraite pas le fond iPod.
+### Intention visuelle et corrections retenues
 
-Le reflet conserve 15 % de saturation et contribue au maximum à 24 % : il accompagne le défilement sans remplacer le cadre par la surface sombre de la vue. Le contenu est entièrement flouté avant d'être atténué par une couche du même verre externe que le rail, à 76 %. Atténuer le flou lui-même laisserait transparaître les pochettes nettes derrière les commandes. Les couches de couleur propres au flou interne sont retirées. Les masques sont réutilisés ; leur mise à jour suit les notifications de défilement et la géométrie, sans minuterie.
+La référence visuelle demandée est Safari : le contenu défile sous un cadre de verre continu, puis se diffuse derrière lui. Le rail et la toolbar partagent le matériau de fenêtre ; en vue iPod, toute la fenêtre doit conserver cet aspect cohérent. Le LCD est une feuille de verre distincte, avec une légère rupture optique et un reflet encore plus discret pour garder les informations lisibles.
 
-Le LCD échantillonne le fond dans une couche distincte, plus diffuse et désaturée (8 %), agrandie de 1,025 horizontalement et 1,08 verticalement. Ce décalage optique suggère une réfraction ; ce n'est pas une simulation physique. Un voile adapté à l'apparence protège le contraste. Le contenu, ses pochettes et ses commandes restent nets et ne sont jamais déformés.
+Les premiers essais avec un backdrop global et un voile filtraient aussi les fonds des panneaux et retraitaient le matériau du bureau. Ils produisaient une jonction visible entre rail et toolbar, notamment en bas à gauche de celle-ci, et des artefacts de teinte. Ces traitements ont été retirés. Le matériau du cadre reste intact : seule une copie du **contenu de premier plan** entre dans le filtre. Le gris d’une liste, ses bandes alternées et le fond de la sidebar ne doivent pas remonter dans le reflet. Les pochettes réfléchies sont fortement désaturées pour éviter le bruit coloré dans les commandes.
 
-Validation : contrôles natifs en clair et sombre du flou, de la saturation, du retour au verre intact et de la réutilisation des masques ; suite native du lecteur réussie. Les captures natives vérifient le reflet sans détails nets et le fond identique entre rail, toolbar et vue iPod. Un microcontrôle de 1 000 mises à jour du masque, sur une fenêtre synthétique de 800 × 500 points avec une liste, mesure environ 0,003 ms par appel ; il ne mesure pas le coût GPU du flou ni une bibliothèque complète.
+### Composition et masques
+
+`ContentReflectionView` collecte les cellules de table existantes, les éléments visibles de collection, les contrôles et les dessins qui adoptent `ContentReflectionDrawable`. Elle les rend sur une bande transparente, sans capturer la fenêtre ni le bureau. Elle ne crée pas de lignes hors écran pour fabriquer le reflet.
+
+Le rendu suit deux chemins complémentaires :
+
+1. Un masque sur chaque scroll enregistré empêche ses vues originales, nettes, de se dessiner au-dessus du bord inférieur de la toolbar.
+2. Leurs pixels de premier plan sont composités séparément derrière les commandes, avec flou et désaturation. Le masque de ce reflet couvre toute la largeur, y compris sous les trois boutons système. Il est strictement limité aux **44 pt** de la toolbar : son fondu inférieur de **6 pt** reste entièrement à l’intérieur de la barre. Le flou ne déborde donc pas sur la vue de contenu.
+
+Le LCD réutilise les mêmes images transparentes, avec ses propres filtres. Son conteneur découpe le résultat ; ses labels, sa pochette et ses commandes restent nets au-dessus du reflet. Les vues de reflet sont transparentes aux interactions (`hitTest` renvoie `nil`).
+
+Le conteneur de lentille conserve son agrandissement existant de `1,025 × 1,08` et une marge de prélèvement de 4 pt horizontalement et 3 pt verticalement. Un voile de contraste noir à 16 % en mode sombre ou blanc à 32 % en mode clair, ainsi que les ombres et liserés internes, maintiennent la lisibilité du LCD. Ils sont distincts des transformations des calques de reflet ci-dessous.
+
+| Réglage | Toolbar | LCD |
+|---|---:|---:|
+| Rayon du flou gaussien | 18 | 24 |
+| Saturation | 0,08 | 0,025 |
+| Contraste | 0,90 | 0,85 |
+| Opacité maximale du reflet | 20 % | 10 % |
+| Échelle horizontale du calque | 1,006 | 1,006 |
+| Échelle verticale du calque | 1,02 | 1,04 |
+| Décalage vertical du calque | 0,5 pt | 1 pt |
+
+Le léger agrandissement et le décalage séparent visuellement les feuilles de verre, sans ajouter de passe de filtre ni déformer les textes du lecteur. Ce sont des transformations de calque, pas une simulation physique de réfraction. Les calques sont positionnés par leurs `bounds` et leur centre ; leur réaffecter un `frame` annulerait en partie l’effet de la transformation.
+
+### Défilement des listes et page iPod
+
+`UnderToolbarHost` prolonge les scrolls qui touchent la toolbar jusqu’au haut de la fenêtre, avec un inset de contenu de 44 pt pour préserver leur position au repos. Les listes situées plus bas, sous un en-tête, ne sont pas prolongées. Les changements de géométrie et la sortie du plein écran recalculent ce placement. Les conteneurs carrés intermédiaires peuvent laisser passer le débordement ; les coins arrondis et masques explicites sont conservés.
+
+La page iPod utilise réellement le `ScrollView` partagé de `DeviceView.swift`. Une `DeviceScrollReflectionAnchor` native retrouve son scroll et l’enregistre avec `includesToolbar: true`. Ce scroll couvre déjà la toolbar : aucun inset supplémentaire ni déplacement de sa position au repos n’est ajouté.
+
+- L’espacement supérieur de la page passe de 74 à **98 pt**. Il est calculé depuis `MediaRailMetrics.deviceDividerTop`, également utilisé pour placer le séparateur iPod/Musique du rail. Le haut de l’icône iPod s’aligne ainsi approximativement sur cette séparation.
+- Le reflet apparaît quand le haut du contenu de premier plan atteint la toolbar. Son opacité augmente sur **32 pt**, avec la courbe `t² × (3 − 2t)`, où `t` est la pénétration normalisée, bornée entre 0 et 1.
+- L’espace vide au-dessus du contenu ne produit aucun reflet. Le retour au repos efface les pixels réfléchis ; le masque continue d’exclure les originaux nets.
+- La barre de stockage native adopte `ContentReflectionDrawable`. Sa révision dépend de la capacité totale et de ses valeurs, pour invalider le cache quand son dessin change.
+
+### Coût du reflet et optimisation du scroll
+
+Le signalement de lenteur dans Recently Added a conduit à mesurer puis réduire le coût des captures. Les surfaces de reflet sont produites à **un pixel par point**, suffisant avant ce flou marqué, même sur écran Retina. Les bitmaps sont réutilisés ; une image immuable est transmise au compositeur pour ne pas modifier une frame encore consommée.
+
+Les notifications de défilement sont regroupées par tour de boucle événementielle, après la mise à jour des cellules AppKit. Seules les sources modifiées sont recapturées. Un cache à clés faibles conserve les pixels de chaque élément tant que sa signature visuelle ne change pas : géométrie interne, texte attribué, police, image, teinte, état des contrôles, apparence ou révision d’un dessin personnalisé. La position de l’élément dans le scroll ne suffit pas à invalider ses pixels ; elle sert à les recomposer à leur nouvelle place. Un changement d’apparence vide le cache.
+
+Aucun encodage d’image, accès disque, capture de fenêtre, timer ou polling au repos ne fait partie de ce chemin. Les opérations sont déclenchées par le scroll, la géométrie ou l’apparence.
+
+| Contrôle synthétique de capture/mise à jour | Médiane | Maximum |
+|---|---:|---:|
+| Avant cache et regroupement des notifications | 1,647 ms | 3,111 ms |
+| Après optimisation | 0,194 ms | 0,357 ms |
+
+Ce contrôle utilise une table de quatre colonnes, large de 500 pt, dans une bande de 108 pt. Le gain d’environ 8,5 fois concerne **ce composant** ; il ne mesure ni le coût GPU du flou ni le scroll complet d’une bibliothèque. Il ne constitue donc pas une mesure de fluidité globale de Recently Added.
+
+Mesure distincte des filtres plus diffus : 60 rendus Core Image après cinq échauffements, sur une bande de cellules réelles, donnent une médiane de **0,71 ms** pour la toolbar (p95 0,98 ms) et **0,75 ms** pour le LCD (p95 0,90 ms). Ce scénario rend vers une image CPU, contrairement au compositeur de l’app ; il sert à comparer les filtres, sans mesurer toute une frame d’affichage.
+
+### Soundtracks et animation du volume
+
+L’icône Soundtracks utilise désormais les deux tracés du SVG fourni par le propriétaire, conservé dans `iPod Pro Max/Resources/Symbols/soundtrack.svg`. Le dessin remplace la composition précédente ; il n’a plus de séparation centrale. Les tracés sont intégrés dans `SoundtrackSymbolMac.swift`, sans lecture du fichier au lancement. Voir [[Symboles personnalisés SVG]] pour le cadrage et le correctif de taille dans la sidebar.
+
+La première vérification comparait les canevas et limites des images Film/Soundtracks aux tailles 13 et 25 pt. Elle ne couvrait pas le redimensionnement automatique d’un SF Symbol natif dans une source list. Les captures du propriétaire ont révélé l’écart restant. Soundtracks reçoit maintenant explicitement **11, 13 ou 15 pt** selon le style effectif petit, moyen ou grand des lignes. Le contrôle a été repris dans une vraie `NSOutlineView` de style `.sourceList`, après coloration et mise en page : les limites visibles des deux icônes sont strictement égales pour les trois tailles, et non seulement avant affichage.
+
+| Animation du haut-parleur | Réglage précédent | Réglage retenu |
+|---|---:|---:|
+| Intervalle entre les ondes | 68 ms | 45 ms |
+| Durée du fondu d’une onde | 115 ms | 180 ms |
+| Durée du tracé de la barre mute | 165 ms | 100 ms |
+| Début du tracé au passage à mute | Après la cascade des ondes | Après 25 ms, pendant leur fondu |
+
+Le fondu des ondes utilise une courbe cubique `(0,22 ; 0 ; 0,30 ; 1)` pour une apparition plus douce. Le corps du haut-parleur garde son ancrage. Les travaux différés restent annulables ; une interruption mute/unmute converge vers le dernier état demandé. Réduire les animations conserve l’affichage direct de l’état final.
+
+### Repères dans les sources
+
+| Fichier dans `iPod Pro Max/UI/` | Responsabilité dans ce polissage |
+|---|---|
+| `ContentReflectionMac.swift` | Collecte du premier plan, cache, masques, filtres et progression iPod |
+| `WindowChromeMac.swift` | Hébergement du reflet du cadre ; retrait de l’ancien backdrop et du voile |
+| `UnderToolbarHostMac.swift` | Prolongement des listes sous la toolbar et maintien de leur position au repos |
+| `PlayerLCDMac.swift` | Feuille de reflet propre au LCD et découpe de son contenu |
+| `DeviceView.swift`, `DeviceViewMac.swift` | Espacement iPod, ancre du scroll et révision du dessin de stockage |
+| `MusicShell.swift` | Métrique commune du séparateur iPod/Musique |
+| `SoundtrackSymbolMac.swift`, `Symbols.swift` | Rendu des tracés SVG, cache d’images et résolution de `film.music` |
+| `SidebarMac.swift` | Taille effective de Soundtracks et préservation du rectangle d’alignement lors de la coloration |
+| `TransportSymbolMac.swift` | Chronologie et courbe des ondes, tracé mute et interruptions |
+
+### Vérifications effectuées et portée
+
+- Une table à fond opaque rouge puis bleu ne produit aucun pixel de fond dans le reflet. Changer seulement ce fond ne change pas l’image réfléchie ; les textes restent présents.
+- Des cellules réelles contrôlent l’exclusion du gris et des bandes alternées. Le rendu Core Image atteint la zone du bouton vert, sans trou sous les boutons système.
+- Le masque reste dans les 44 pt de toolbar. Le contrôle iPod vérifie une entrée sans saut, une opacité intermédiaire puis complète, la réflexion de l’icône et des labels, l’exclusion des originaux nets et l’effacement au retour au repos, sans modifier l’offset.
+- Le cache réagit aux changements de texte et de teinte sans conserver une image périmée.
+- Le contrôle des icônes compare les limites de pixels après rendu dans une source list native, pour les trois tailles de lignes.
+- Le contrôle du volume vérifie le démarrage rapide du trait, les fondus superposés et l’état final après interruptions mute/unmute. Le contrôle d’ancrage du haut-parleur passe également.
+- Les contrôles natifs de sidebar et de composition/redimensionnement du lecteur passent. Le survol du lecteur n’a pas été évalué dans ce scénario, sa fenêtre étant inactive.
+- Les builds debug et macOS universels optimisés (arm64 et x86_64) passent. L’app produite dans `Build/` a été relancée avec l’iPod simulé comme racine portable après les changements, puis après le correctif de taille de Soundtracks.
+
+Ces contrôles sont des scénarios natifs ciblés et des mesures synthétiques ; les scripts utilisés pendant la session étaient temporaires, pas une suite de régression ajoutée au dépôt. L’appréciation finale de la réfraction, du dosage des couleurs et de la fluidité sur la bibliothèque réelle reste une validation visuelle dans l’app. Le travail de cette session porte sur macOS uniquement ; aucun portage ni build Windows/Linux n’a été effectué.
