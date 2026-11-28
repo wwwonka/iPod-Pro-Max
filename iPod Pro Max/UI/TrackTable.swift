@@ -1,3 +1,4 @@
+import iPodKit
 import MediaKit
 import SwiftCrossUI
 import Foundation
@@ -219,7 +220,7 @@ extension Array {
             var subscriptionRevision = 0
             var onRetrySubscribedTrack: ((String, String) -> Void)?
             private var canReorderPlaylist: Bool {
-                currentPlaylistID != nil && sortColumn == nil && onReorderPlaylist != nil
+                currentPlaylistID != nil && !sort.isSorted && onReorderPlaylist != nil
             }
             func tableViewSelectionDidChange(_ notification: Notification) {
                 guard let table = notification.object as? NSTableView else { return }
@@ -291,7 +292,7 @@ extension Array {
                 }
                 guard changed else { return }
                 // Sorted on a column that just went away: back to the list's own order.
-                if let sortColumn, table.tableColumns.indices.contains(sortColumn), table.tableColumns[sortColumn].isHidden {
+                if let sortColumn = sort.column, table.tableColumns.indices.contains(sortColumn), table.tableColumns[sortColumn].isHidden {
                     resetSort(in: table)
                 }
                 table.enclosingScrollView?.tile()
@@ -316,27 +317,34 @@ extension Array {
             }
 
             func resetSort(in table: NSTableView) {
-                guard sortColumn != nil else { return }
-                sortColumn = nil
-                ascending = true
-                for column in table.tableColumns {
-                    guard let i = Int(column.identifier.rawValue), columns.indices.contains(i) else { continue }
-                    column.title = columns[i].title
-                }
+                guard sort.isSorted else { return }
+                sort.reset()
+                updateHeaderTitles(in: table)
                 applySort(in: table)
             }
-            private var sortColumn: Int?
-            private var ascending = true
+            /// Column, direction and header clicks: shared (`TrackListSort`, tested in iPodKit).
+            private var sort = TrackListSort()
+            private func updateHeaderTitles(in table: NSTableView) {
+                for column in table.tableColumns {
+                    guard let i = Int(column.identifier.rawValue), columns.indices.contains(i) else { continue }
+                    column.title = sort.title(columns[i].title, column: i)
+                }
+            }
+            private func selectedIDs(in table: NSTableView) -> Set<String> {
+                Set(table.selectedRowIndexes.compactMap { rows.indices.contains($0) ? rows[$0].id : nil })
+            }
+            private func select(_ selected: Set<String>, in table: NSTableView) {
+                table.selectRowIndexes(IndexSet(TrackListSort.reselect(selected, in: rows, id: \.id)), byExtendingSelection: false)
+            }
             private var sortRevision = 0
 
             /// - Parameter keepSelection: the same list with new rows (an import batch, a favorite saved,
             ///   a search): the selected songs stay selected. Another list starts with none.
             func setRows(_ rows: [TrackRow], in table: NSTableView, keepSelection: Bool = false) {
                 if sourceRows == rows { return }
-                let selected = keepSelection
-                    ? Set(table.selectedRowIndexes.compactMap { self.rows.indices.contains($0) ? self.rows[$0].id : nil }) : []
+                let selected = keepSelection ? selectedIDs(in: table) : []
                 sourceRows = rows
-                if sortColumn != nil {
+                if sort.isSorted {
                     if !keepSelection {
                         self.rows = []
                         table.reloadData()
@@ -347,8 +355,7 @@ extension Array {
                 }
                 self.rows = rows
                 table.reloadData()
-                if selected.isEmpty { table.deselectAll(nil) }
-                else { table.selectRowIndexes(IndexSet(rows.indices.filter { selected.contains(rows[$0].id) }), byExtendingSelection: false) }
+                if selected.isEmpty { table.deselectAll(nil) } else { select(selected, in: table) }
                 sortRevision += 1
             }
 
@@ -375,15 +382,8 @@ extension Array {
 
             func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
                 guard let index = Int(tableColumn.identifier.rawValue), columns.indices.contains(index) else { return }
-                if sortColumn == index {
-                    if ascending { ascending = false }
-                    else if currentPlaylistID != nil { resetSort(in: tableView); return }
-                    else { ascending = true }
-                } else { sortColumn = index; ascending = true }
-                for column in tableView.tableColumns {
-                    guard let i = Int(column.identifier.rawValue), columns.indices.contains(i) else { continue }
-                    column.title = columns[i].title + (i == index ? (ascending ? " ↑" : " ↓") : "")
-                }
+                sort.clickHeader(index, inPlaylist: currentPlaylistID != nil)
+                updateHeaderTitles(in: tableView)
                 applySort(in: tableView)
             }
 
@@ -391,34 +391,23 @@ extension Array {
                 sortRevision += 1
                 let revision = sortRevision
                 let source = sourceRows
-                guard let sortColumn else { rows = source; table.reloadData(); return }
+                guard let sortColumn = sort.column else { rows = source; table.reloadData(); return }
                 let key = columns[sortColumn].value
-                let kind = columns[sortColumn].id
-                let forward = ascending
+                let kind: TrackListSort.Kind = switch columns[sortColumn].id {
+                case "dateAdded": .date
+                case "time": .duration
+                default: .text
+                }
+                let sort = sort
                 Task { [weak self, weak table] in
                     let sorted = await Task.detached(priority: .userInitiated) {
-                        source.enumerated().sorted { a, b in
-                            let left = a.element[keyPath: key], right = b.element[keyPath: key]
-                            let order: ComparisonResult
-                            if kind == "dateAdded" {
-                                let l = a.element.dateAdded ?? .distantPast, r = b.element.dateAdded ?? .distantPast
-                                order = l == r ? .orderedSame : (l < r ? .orderedAscending : .orderedDescending)
-                            } else if kind == "time" {
-                                func seconds(_ value: String) -> Int {
-                                    value.split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) }
-                                }
-                                let l = seconds(left), r = seconds(right)
-                                order = l == r ? .orderedSame : (l < r ? .orderedAscending : .orderedDescending)
-                            } else { order = left.localizedStandardCompare(right) }
-                            if order == .orderedSame { return a.offset < b.offset }
-                            return forward ? order == .orderedAscending : order == .orderedDescending
-                        }.map(\.element)
+                        sort.sorted(source, kind: kind, text: { $0[keyPath: key] }, date: \.dateAdded)
                     }.value
                     guard let self, let table, self.sortRevision == revision else { return }
-                    let selected = Set(table.selectedRowIndexes.compactMap { self.rows.indices.contains($0) ? self.rows[$0].id : nil })
+                    let selected = self.selectedIDs(in: table)
                     self.rows = sorted
                     table.reloadData()
-                    table.selectRowIndexes(IndexSet(sorted.indices.filter { selected.contains(sorted[$0].id) }), byExtendingSelection: false)
+                    self.select(selected, in: table)
                 }
             }
             func setActive(_ active: Bool, in scroll: NSScrollView) {

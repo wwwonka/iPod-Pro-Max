@@ -220,7 +220,7 @@
         /// SwiftCrossUI lays out for a programmatic resize only in a short window that its delegate
         /// opens in `windowWillResize` (1.5 s), so a slow or late animation leaves the content laid out
         /// for the square. Asking the delegate for both calls makes it lay out for the final size.
-        private static func layoutForCurrentSize(_ window: NSWindow) {
+        static func layoutForCurrentSize(_ window: NSWindow) {
             guard let delegate = window.delegate else { return }
             _ = delegate.windowWillResize?(window, to: window.frame.size)
             delegate.windowDidResize?(Notification(name: NSWindow.didResizeNotification, object: window))

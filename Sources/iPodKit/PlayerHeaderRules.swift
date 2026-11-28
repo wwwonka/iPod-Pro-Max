@@ -60,6 +60,71 @@ public enum PlayerHeaderRules {
             expanded = false
             return true
         }
+
+        // MARK: Query text
+
+        /// The text last handed to the owning page, to tell its echo from a reset.
+        public private(set) var deliveredText: String?
+
+        /// A page publishes its query. Returns the text the field should now show, nil to leave the
+        /// field alone: while the user types, only a new owner or a page clearing its query wins.
+        public mutating func pageText(_ text: String, editing: Bool, ownerChanged: Bool) -> String? {
+            guard !editing || ownerChanged || (text != deliveredText && text.isEmpty) else { return nil }
+            deliveredText = text
+            return text
+        }
+        /// The field's text went to the page.
+        public mutating func delivered(_ text: String) { deliveredText = text }
+
+        /// Seconds to wait before filtering on typed text (keystrokes coalesce); nil: filter now
+        /// (cleared field, paste, menu or button).
+        public static func filterDelay(text: String, typed: Bool) -> Double? {
+            typed && !text.isEmpty ? 0.06 : nil
+        }
+
+        /// Return or Enter filters at once; another key's action (the field's own) only keeps the
+        /// caret in view while text remains.
+        public static func submits(returnKey: Bool, typed: Bool, text: String) -> Bool {
+            !typed || returnKey || text.isEmpty
+        }
+
+        // MARK: Window deactivation
+
+        /// A text selection, in UTF-16 units as the native fields count.
+        public struct Selection: Equatable, Sendable {
+            public var location: Int, length: Int
+            public init(location: Int, length: Int) { self.location = location; self.length = length }
+        }
+
+        /// The window lost focus while the field was being edited: keep the caret for its return.
+        public private(set) var isSuspended = false
+        private var savedSelection: Selection?
+
+        public enum Reactivation: Equatable, Sendable {
+            /// Nothing to restore (or the user clicked elsewhere in the window).
+            case none
+            /// Narrow window: bring the field back through the magnifier.
+            case expand
+            /// Focus the field, with this selection (clamped to the text) when one was saved.
+            case focus(Selection?)
+        }
+
+        public mutating func suspend(selection: Selection?) { isSuspended = true; savedSelection = selection }
+        /// The user moved on (clicked, typed Escape…): nothing comes back on reactivation.
+        public mutating func forgetSuspension() { isSuspended = false; savedSelection = nil }
+
+        /// The window became active again. `clickedOutsideHeader`: the click that activated it landed
+        /// in the content, which then keeps the focus.
+        public mutating func reactivate(clickedOutsideHeader: Bool, windowWidth: Double, textLength: Int) -> Reactivation {
+            guard isSuspended, owner != nil else { return .none }
+            let saved = savedSelection
+            forgetSuspension()
+            if clickedOutsideHeader { return .none }
+            if collapsed(windowWidth: windowWidth) { return .expand }
+            guard let saved else { return .focus(nil) }
+            let location = min(max(0, saved.location), textLength)
+            return .focus(Selection(location: location, length: min(max(0, saved.length), textLength - location)))
+        }
     }
 
     // MARK: Transport

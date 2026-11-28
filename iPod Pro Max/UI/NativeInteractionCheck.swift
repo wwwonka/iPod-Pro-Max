@@ -24,6 +24,18 @@ func checkNativeMusicInteractions() async {
     precondition(indexed.recentAlbums.first?.rows.count == 2)
     precondition(indexed.favoriteRows.map(\.title) == ["Old"], "Only favorite songs belong in Favorites")
     log("PASS: recently added albums follow the newest song in each album")
+    let empty = Library.portable(PortableLibraryCache(tracks: []), source: "test")
+    precondition(DetailPane(selection: .music, mode: .allSongs, library: empty, albums: []).cover?.title == "No Music Yet")
+    let songs = DetailPane(selection: .music, mode: .allSongs, library: indexed, albums: [])
+    precondition(songs.cover == nil && songs.tableActive && songs.rows?.count == 3, "Songs show in a live table")
+    let byArtist = DetailPane(selection: .music, mode: .byArtist, library: indexed, albums: [])
+    precondition(byArtist.rows == nil && !byArtist.tableActive && byArtist.cover?.title == "Select an Artist")
+    let favorites = DetailPane(selection: .favorites, mode: nil, library: indexed, albums: [])
+    precondition(favorites.rows?.map(\.title) == ["Old"] && favorites.cover == nil)
+    let subscribed = DetailPane(selection: .playlist("gone"), mode: nil, library: indexed, albums: [],
+                                isSubscribed: { _ in true }, subscriptionIsEmpty: { _ in true })
+    precondition(subscribed.cover?.title == "Empty Subscribed Playlist")
+    log("PASS: detail pane rows, live table and empty states per page")
     checkPlaybackController()
     await checkMacVolumeIcon()
     let rows = (0..<3).map {
@@ -387,7 +399,7 @@ private func checkSongListAppearance() {
     precondition(column("artist").isHidden && !column("title").isHidden && !column("dateAdded").isHidden && !column("album").isHidden)
     let menu = NSMenu()
     list.menuNeedsUpdate(menu)
-    precondition(menu.items.count == trackColumns.count)
+    precondition(menu.items.count == trackColumns.filter { $0.id != "status" }.count)
     let item = { (id: String) in menu.items.first { $0.representedObject as? String == id }! }
     precondition(item("artist").state == .off && item("album").state == .on)
     precondition(item("title").state == .on && !item("title").isEnabled && item("album").isEnabled)

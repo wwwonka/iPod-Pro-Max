@@ -80,3 +80,48 @@ import Testing
         #expect(!r17)
     }
 }
+
+@Suite struct PlayerHeaderSearchLifecycleTests {
+    typealias Search = PlayerHeaderRules.Search
+    final class Page {}
+
+    @Test func pageTextOnlyOverridesTypingOnOwnerChangeOrReset() {
+        var search = Search(); let page = Page()
+        search.claim(ObjectIdentifier(page))
+        #expect(search.pageText("abc", editing: false, ownerChanged: true) == "abc")
+        search.delivered("abcd")
+        #expect(search.pageText("abc", editing: true, ownerChanged: false) == nil, "A stale echo never rewrites what is typed")
+        #expect(search.pageText("", editing: true, ownerChanged: false) == "", "The page clearing its query wins")
+        #expect(search.pageText("x", editing: true, ownerChanged: true) == "x")
+    }
+
+    @Test func typingCoalescesAndReturnSubmits() {
+        #expect(Search.filterDelay(text: "a", typed: true) == 0.06)
+        #expect(Search.filterDelay(text: "", typed: true) == nil)
+        #expect(Search.filterDelay(text: "a", typed: false) == nil)
+        #expect(Search.submits(returnKey: true, typed: true, text: "a"))
+        #expect(!Search.submits(returnKey: false, typed: true, text: "a"))
+        #expect(Search.submits(returnKey: false, typed: false, text: "a"))
+    }
+
+    @Test func deactivationRestoresTheCaretClamped() {
+        var search = Search(); let page = Page()
+        search.claim(ObjectIdentifier(page))
+        search.suspend(selection: .init(location: 8, length: 4))
+        #expect(search.reactivate(clickedOutsideHeader: false, windowWidth: 2000, textLength: 10)
+            == .focus(.init(location: 8, length: 2)))
+        #expect(search.reactivate(clickedOutsideHeader: false, windowWidth: 2000, textLength: 10) == .none, "Restored once")
+    }
+
+    @Test func clickInContentOrNarrowWindowOnReactivation() {
+        var search = Search(); let page = Page()
+        search.claim(ObjectIdentifier(page))
+        search.suspend(selection: nil)
+        #expect(search.reactivate(clickedOutsideHeader: true, windowWidth: 2000, textLength: 0) == .none)
+        #expect(!search.isSuspended)
+        search.suspend(selection: nil)
+        #expect(search.reactivate(clickedOutsideHeader: false, windowWidth: 100, textLength: 0) == .expand)
+        search.suspend(selection: nil); search.forgetSuspension()
+        #expect(search.reactivate(clickedOutsideHeader: false, windowWidth: 2000, textLength: 0) == .none)
+    }
+}

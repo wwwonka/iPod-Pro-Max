@@ -59,6 +59,26 @@ import AppKit
     removal.removeTracks(ids: [rows[1].id])
     precondition(removal.track == nil && removal.queueRows.isEmpty && removalSession.publications.last?.status == .stopped)
     log("PASS: subscription deletion refreshes the player queue, advances removed current tracks and clears the media session at the end")
+    let queueSession = SimulatedMediaSession()
+    let queued = PlaybackController(engine: CheckAudioEngine(), session: queueSession)
+    let three = rows + [TrackRow(id: "c", title: "C", artist: "Artist", album: "Album", number: "3", year: "", duration: "1:00", path: "/missing-c")]
+    queued.start(three[0], in: three)
+    var published = queueSession.publications.count, revision = queued.queueRevision
+    func changed(_ what: String) {
+        precondition(queued.queueRevision > revision && queueSession.publications.count > published, "\(what) must refresh the queue and publish")
+        revision = queued.queueRevision; published = queueSession.publications.count
+    }
+    queued.moveInQueue("c", to: 0); changed("Move"); precondition(queued.queueRows.map(\.id) == ["a", "c", "b"])
+    queued.toggleShuffle(); changed("Shuffle"); precondition(queued.queueRows.first?.id == "a" && Set(queued.queueRows.map(\.id)) == ["a", "b", "c"], "Shuffle keeps the current track first")
+    queued.toggleShuffle(); changed("Unshuffle")
+    queued.clearUpcoming(); changed("Clear"); precondition(queued.queueRows.map(\.id) == ["a"])
+    queued.enqueue([three[1]], next: true); changed("Enqueue"); precondition(queued.queueRows.map(\.id) == ["a", "b"])
+    queued.removeTracks(ids: ["b"]); changed("Removal"); precondition(queued.track?.id == "a")
+    queued.next(automatic: true)
+    #if canImport(AppKitBackend)
+    precondition(queued.track == nil, "End of queue with repeat off closes the player")
+    #endif
+    log("PASS: every queue change refreshes the visible queue and the media session")
     #if canImport(AppKitBackend)
     ToolbarPlayerMac(controller: controller).checkInteractions()
     let largeQueue = (0..<5000).map { index in TrackRow(id: "queue-\(index)", title: "Track \(index)", artist: "Artist", album: "Album", number: "", year: "", duration: "3:00", path: "/missing-queue") }

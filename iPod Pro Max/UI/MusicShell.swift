@@ -45,6 +45,8 @@ enum MediaRailMetrics {
     static let floatingPanelOffset = 2.0
     /// Extra room under the iPod button for the separator line.
     static let separatorExtra = 12.0
+    /// Distance from the window's top to the divider below the connected iPod.
+    static let deviceDividerTop = titleBarHeight + topGap + button + (pitch - button + separatorExtra) / 2
 }
 
 /// A rail button that behaves like a Mac toolbar item: a short pause under the pointer, then a grey
@@ -168,15 +170,21 @@ final class RailButton: NSButton {
     /// The context menu covers the name: it fades out, as a Dock label does.
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
+        // A pending hover delay must never put the name over the menu.
+        hoverWork?.cancel()
+        contextMenuOpen = true
         labelSuppressed = true
         RailLabel.shared.fadeOut()
     }
     override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) {
         super.didCloseMenu(menu, with: event)
+        contextMenuOpen = false
         labelSuppressed = false
     }
+    /// The context menu is up: hover changes (the menu takes the pointer) don't reveal the name.
+    private var contextMenuOpen = false
     private func updateLabel() {
-        if hovering && hoverRested && !pressed && !labelSuppressed, let window, !label.isEmpty {
+        if hovering && hoverRested && !pressed && !labelSuppressed && !contextMenuOpen, let window, !label.isEmpty {
             RailLabel.shared.show(label, besideScreenRect: window.convertToScreen(convert(bounds, to: nil)))
         } else if !hovering {
             // The pointer left: a moment's grace, so the next button's name replaces it with no gap.
@@ -216,7 +224,7 @@ final class RailButton: NSButton {
 
     override func mouseEntered(with event: NSEvent) {
         // Like a toolbar's items: no hover, no name, while the window isn't the key one.
-        guard isEnabled, !appearing, window?.isKeyWindow == true else { return }
+        guard isEnabled, !appearing, !contextMenuOpen, window?.isKeyWindow == true else { return }
         hoverWork?.cancel()
         let labelAlreadyActive = !label.isEmpty && RailLabel.shared.isActive
         // Moving from one named button to the next: the name is already up, so no pause.
@@ -226,7 +234,7 @@ final class RailButton: NSButton {
             return
         }
         let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
+            guard let self, !self.contextMenuOpen else { return }
             self.hoverRested = true
             self.hovering = true
             self.onHoverRest?()
@@ -237,7 +245,7 @@ final class RailButton: NSButton {
 
     override func mouseExited(with event: NSEvent) {
         hoverWork?.cancel()
-        labelSuppressed = false
+        if !contextMenuOpen { labelSuppressed = false }
         activated = false
         hovering = false
         hoverRested = false
@@ -492,7 +500,8 @@ final class ExtraMenuRow: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+        // `.activeAlways`: the menu's panel never becomes key, so a key-window area never fired.
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                        owner: self, userInfo: nil))
     }
     override func mouseEntered(with event: NSEvent) { highlighted = true }
@@ -596,11 +605,22 @@ final class RailLabel {
         container.addSubview(glass)
         container.addSubview(border)
         panel.contentView = container
+        // Whatever opened it (a button, the rail, the window): while a menu is up the name never
+        // appears over it, even when a hover delay ends during the menu.
+        let center = NotificationCenter.default
+        center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.menuTracking = true; self?.hide() }
+        }
+        center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.menuTracking = false }
+        }
     }
+    private var menuTracking = false
 
     private let border = LabelBorderView()
 
     func show(_ string: String, besideScreenRect rect: NSRect) {
+        guard !menuTracking else { return }
         pendingHide?.cancel()
         // Cancels a fade under way (the animation's completion checks the token).
         fadeToken += 1
@@ -662,6 +682,7 @@ final class RailLabel {
 final class ExtrasPopover {
     private let panel: NSPanel
     private var monitors: [Any] = []
+    private var observers: [NSObjectProtocol] = []
     private var watcher: Timer?
     private var dismissing = false
     private var outsideSince: Date?
@@ -705,6 +726,12 @@ final class ExtrasPopover {
 
     func show() {
         panel.orderFrontRegardless()
+        // Switching app (⌘Tab, the app switcher, a click in the Dock) closes it at once: a menu
+        // never stays above the other apps.
+        let resign = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dismiss(fade: false) }
+        }
+        observers.append(resign)
         panel.invalidateShadow()
         // Clicks outside close it: ours are swallowed (they only close it), the other apps' just seen.
         if let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown], handler: { [weak self] event in
@@ -746,6 +773,8 @@ final class ExtrasPopover {
         dismissing = true
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
         watcher?.invalidate()
         onDismiss()
         guard fade else { panel.orderOut(nil); return }
@@ -1034,7 +1063,7 @@ final class MediaRailView: NSView {
         let aboveRail = bounds.height - titleBarHeight
         let deviceFrame = NSRect(x: x, y: top, width: M.button, height: M.button)
         let hiddenDeviceFrame = NSRect(x: x, y: aboveRail, width: M.button, height: M.button)
-        let separatorFrame = NSRect(x: x + 4, y: top - (M.pitch - M.button + M.separatorExtra) / 2,
+        let separatorFrame = NSRect(x: x + 4, y: bounds.height - M.deviceDividerTop,
                                     width: M.button - 8, height: 1)
         let lastMain = slotY(max(libraryCount - 1, 0)), firstExtra = slotY(libraryCount)
         let extrasFrame = NSRect(x: x + 4, y: (lastMain + firstExtra + M.button) / 2,
@@ -1126,7 +1155,7 @@ final class MediaRailView: NSView {
         buttons[0].isHidden = devices.isEmpty
         buttons[0].alphaValue = devices.isEmpty ? 0 : 1
         moreButton.frame = NSRect(x: x, y: slotY(buttons.count - 1), width: M.button, height: M.button)
-        separator.frame = NSRect(x: x + 4, y: top - (M.pitch - M.button + M.separatorExtra) / 2, width: M.button - 8, height: 1)
+        separator.frame = NSRect(x: x + 4, y: bounds.height - M.deviceDividerTop, width: M.button - 8, height: 1)
         separator.isHidden = devices.isEmpty
         separator.alphaValue = devices.isEmpty ? 0 : 1
         // Between the last main section and the first extra (or the "…" button).

@@ -58,48 +58,13 @@ public enum SidebarRules {
 
     // MARK: Dropping
 
-    /// Where the drag stands when the button is released.
-    public struct DragState: Equatable, Sendable {
-        public var cancelled = false
-        /// An iPod under the pointer (any playlist or folder can be sent).
-        public var deviceID: String?
-        /// A folder row under the pointer.
-        public var folderID: String?
-        /// An insertion point between a folder's children.
-        public var folderInsert: (folderID: String, index: Int)?
-        /// An insertion point among the top-level playlists, when leaving a folder.
-        public var topLevelIndex: Int?
-        /// Reordering within the group: from the original slot to the current one.
-        public var reorder: (from: Int, to: Int)?
-        public init() {}
-
-        public static func == (a: DragState, b: DragState) -> Bool {
-            a.cancelled == b.cancelled && a.deviceID == b.deviceID && a.folderID == b.folderID
-                && a.folderInsert?.folderID == b.folderInsert?.folderID && a.folderInsert?.index == b.folderInsert?.index
-                && a.topLevelIndex == b.topLevelIndex && a.reorder?.from == b.reorder?.from && a.reorder?.to == b.reorder?.to
-        }
-    }
-
+    /// What a released drag does (`SidebarDragSession.finish`).
     public enum Drop: Equatable, Sendable {
         case none
         case sendToDevice(playlistID: String, deviceID: String)
         /// `index` nil: at the end of the folder, keeping list order.
         case moveToFolder(playlistID: String, folderID: String?, index: Int?)
         case reorder(from: Int, to: Int)
-    }
-
-    /// What a released drag does. `playlistID` is the dragged playlist or folder, nil for other
-    /// rows; `movable` says the dragged row is a playlist that can change folder (not a folder).
-    public static func drop(_ state: DragState, playlistID: String?, movable: Bool) -> Drop {
-        guard !state.cancelled else { return .none }
-        if let playlistID, let device = state.deviceID { return .sendToDevice(playlistID: playlistID, deviceID: device) }
-        if movable, let playlistID {
-            if let folder = state.folderID { return .moveToFolder(playlistID: playlistID, folderID: folder, index: nil) }
-            if let insert = state.folderInsert { return .moveToFolder(playlistID: playlistID, folderID: insert.folderID, index: insert.index) }
-            if let index = state.topLevelIndex { return .moveToFolder(playlistID: playlistID, folderID: nil, index: index) }
-        }
-        if let reorder = state.reorder, reorder.from != reorder.to { return .reorder(from: reorder.from, to: reorder.to) }
-        return .none
     }
 
     // MARK: Row actions

@@ -127,22 +127,29 @@ extension AudioEngine {
         queueRows = queue.currentAndUpcoming.compactMap { rows[$0] }
         queueRevision += 1
     }
+    /// The one way to change the queue outside a track load: the visible rows and the media
+    /// session always follow, so no caller can forget either.
+    private func mutateQueue(_ change: (inout PlaybackQueue) -> Void) {
+        change(&queue); refreshQueue(); publishSession()
+    }
     func enqueue(_ incoming: [TrackRow], next: Bool = false, at insertion: Int? = nil) {
         let valid = incoming.filter { $0.path != nil }
         guard let first = valid.first else { return }
         if track == nil { if let start = host.startSelection { start(first, valid) } else { start(first, in: valid) }; return }
         host.didEnqueue(valid)
         for row in valid { rows[row.id] = row }
-        if let insertion { queue.insert(valid.map(\.id), at: insertion) }
-        else if next { queue.insert(valid.map(\.id), at: 0) }
-        else { queue.append(valid.map(\.id)) }
-        refreshQueue(); publishSession()
+        let ids = valid.map(\.id)
+        mutateQueue { queue in
+            if let insertion { queue.insert(ids, at: insertion) }
+            else if next { queue.insert(ids, at: 0) }
+            else { queue.append(ids) }
+        }
     }
     func jump(to id: String) { guard queue.jump(to: id), let row = rows[id] else { return }; load(row) }
-    func removeFromQueue(_ ids: Set<String>) { queue.remove(ids); refreshQueue(); publishSession() }
-    func moveInQueue(_ ids: [String], to index: Int) { queue.move(ids, to: index); refreshQueue(); publishSession() }
+    func removeFromQueue(_ ids: Set<String>) { mutateQueue { $0.remove(ids) } }
+    func moveInQueue(_ ids: [String], to index: Int) { mutateQueue { $0.move(ids, to: index) } }
     func moveInQueue(_ id: String, to index: Int) { moveInQueue([id], to: index) }
-    func clearUpcoming() { queue.clearUpcoming(); refreshQueue(); publishSession() }
+    func clearUpcoming() { mutateQueue { $0.clearUpcoming() } }
     func setRepeat(_ mode: PlaybackQueue.RepeatMode) { repeatMode = mode; queue.repeatMode = mode; publishSession() }
     func setRate(_ value: Double) {
         guard let track, PlaybackRules.canSetRate(value, spoken: track.playbackKind != .music) else { return }
@@ -258,7 +265,7 @@ extension AudioEngine {
         engineStorage?.setVolume(volume)
     }
     func toggleMute() { setVolume(volume > 0 ? 0 : unmutedVolume) }
-    func toggleShuffle() { shuffled.toggle(); queue.setShuffled(shuffled); refreshQueue(); publishSession() }
+    func toggleShuffle() { shuffled.toggle(); let on = shuffled; mutateQueue { $0.setShuffled(on) } }
     func cycleRepeat() {
         repeatMode = PlaybackQueue.RepeatMode(rawValue: (repeatMode.rawValue + 1) % 3)!
         queue.repeatMode = repeatMode; publishSession()
@@ -278,7 +285,7 @@ extension AudioEngine {
                 return
             }
         }
-        refreshQueue(); publishSession()
+        mutateQueue { _ in }
     }
     /// Also lets controlled checks wait for the current derived data without stopping playback.
     func waitForAnalysis() async { await analysis?.value }

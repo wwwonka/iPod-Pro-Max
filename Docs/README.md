@@ -67,3 +67,4 @@ Plan directeur pour faire d'iPod Pro Max une app qui **vit sur l'iPod**, se lanc
 - [[ADR-004 Caches sur l'hôte]]
 - [[ADR-005 FAT32 en mode portatif]]
 - [[ADR-006 Noyau portable sans dépendance Apple]]
+- [[ADR-008 Comptes, sections et plug-ins]]

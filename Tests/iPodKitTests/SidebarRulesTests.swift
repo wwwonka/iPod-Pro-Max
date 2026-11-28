@@ -37,29 +37,63 @@ import Testing
         #expect(SidebarRules.nearestSlot(midY: 0, heights: [], top: 0) == nil)
     }
 
-    @Test func dropPrecedence() {
-        var state = SidebarRules.DragState()
-        state.deviceID = "iPod"
-        state.folderID = "f"
-        #expect(SidebarRules.drop(state, playlistID: "p", movable: true) == .sendToDevice(playlistID: "p", deviceID: "iPod"))
-        // Folders can go to an iPod but not into another folder.
-        state.deviceID = nil
-        #expect(SidebarRules.drop(state, playlistID: "folder", movable: false) == .none)
-        #expect(SidebarRules.drop(state, playlistID: "p", movable: true) == .moveToFolder(playlistID: "p", folderID: "f", index: nil))
-        state.folderID = nil
-        state.folderInsert = ("f", 2)
-        #expect(SidebarRules.drop(state, playlistID: "p", movable: true) == .moveToFolder(playlistID: "p", folderID: "f", index: 2))
-        state.folderInsert = nil
-        state.topLevelIndex = 0
-        #expect(SidebarRules.drop(state, playlistID: "p", movable: true) == .moveToFolder(playlistID: "p", folderID: nil, index: 0))
-        state.topLevelIndex = nil
-        state.reorder = (1, 3)
-        #expect(SidebarRules.drop(state, playlistID: nil, movable: false) == .reorder(from: 1, to: 3))
-        state.reorder = (1, 1)
-        #expect(SidebarRules.drop(state, playlistID: nil, movable: false) == .none)
-        state.reorder = (1, 3)
-        state.cancelled = true
-        #expect(SidebarRules.drop(state, playlistID: "p", movable: true) == .none)
+    @Test func reorderPlaylistWithinGroup() {
+        var drag = SidebarDragSession(count: 4, start: 1, playlistID: "p", movable: true)
+        let r1 = drag.hover(.group(slot: 3)); #expect(r1)
+        #expect(drag.slots == [0, 2, 3, 1] && drag.current == 3)
+        let r2 = drag.hover(.group(slot: 3)); #expect(!r2, "Same slot: nothing to animate")
+        #expect(drag.finish() == .reorder(from: 1, to: 3))
+        var children = ["a", "p", "c", "d"]
+        SidebarDragSession.apply(drag.finish(), to: &children)
+        #expect(children == ["a", "c", "d", "p"])
+    }
+
+    @Test func releaseWithoutMovingDoesNothing() {
+        let drag = SidebarDragSession(count: 3, start: 1, playlistID: nil, movable: false)
+        #expect(drag.finish() == .none)
+    }
+
+    @Test func playlistNeverTakesAFolderSlot() {
+        var drag = SidebarDragSession(count: 3, start: 0, playlistID: "p", movable: true, folders: [2])
+        let r3 = drag.hover(.group(slot: 2)); #expect(!r3)
+        #expect(drag.finish() == .none)
+        // A plain row (not a playlist) may pass a folder.
+        var other = SidebarDragSession(count: 3, start: 0, playlistID: nil, movable: false, folders: [2])
+        let r4 = other.hover(.group(slot: 2)); #expect(r4)
+    }
+
+    @Test func leavingTheGroupRestoresItsOrder() {
+        var drag = SidebarDragSession(count: 3, start: 0, playlistID: "p", movable: true)
+        drag.hover(.group(slot: 2))
+        let r5 = drag.hover(.folder("f")); #expect(r5, "Order animates back")
+        #expect(drag.inOriginalOrder)
+        #expect(drag.finish() == .moveToFolder(playlistID: "p", folderID: "f", index: nil))
+        drag.hover(.folderGap(folderID: "f", index: 2))
+        #expect(drag.finish() == .moveToFolder(playlistID: "p", folderID: "f", index: 2))
+        drag.hover(.topLevelGap(0))
+        #expect(drag.finish() == .moveToFolder(playlistID: "p", folderID: nil, index: 0))
+        drag.hover(.device("iPod"))
+        #expect(drag.finish() == .sendToDevice(playlistID: "p", deviceID: "iPod"))
+    }
+
+    @Test func folderGoesToAnIPodButNotIntoAFolder() {
+        var drag = SidebarDragSession(count: 2, start: 0, playlistID: "folder", movable: false)
+        drag.hover(.folder("f"))
+        #expect(drag.target == .none && drag.finish() == .none)
+        drag.hover(.device("iPod"))
+        #expect(drag.finish() == .sendToDevice(playlistID: "folder", deviceID: "iPod"))
+    }
+
+    @Test func onlyPlaylistsGoToAnIPod() {
+        var drag = SidebarDragSession(count: 2, start: 0, playlistID: nil, movable: false)
+        drag.hover(.device("iPod"))
+        #expect(drag.target == .none && drag.finish() == .none)
+    }
+
+    @Test func escapeCancels() {
+        var drag = SidebarDragSession(count: 3, start: 0, playlistID: "p", movable: true)
+        drag.hover(.group(slot: 2))
+        #expect(drag.finish(cancelled: true) == .none)
     }
 
     @Test func playlistActions() {

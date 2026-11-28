@@ -253,9 +253,18 @@
         /// What already lies left of the main view, for the title's clearance.
         var currentSidebarWidth: Double { mediaRailWidth }
 
+        private var liveResizeObserver: NSObjectProtocol?
         func install(on window: NSWindow) {
             guard self.window !== window else { return }
             self.window = window
+            // Retained pages (the iPod page) keep their last layout during a live resize; once it ends,
+            // lay the content out for the final size, or the page stays at its old size, cropped.
+            liveResizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didEndLiveResizeNotification, object: window, queue: .main) { [weak window] _ in
+                MainActor.assumeIsolated {
+                    guard let window else { return }
+                    MacLaunchTransition.layoutForCurrentSize(window)
+                }
+            }
             if Self.launchPanelEnabled {
                 window.alphaValue = 0
                 // Ready before the window existed: reveal once its chrome and content are laid out.
@@ -739,15 +748,13 @@
         // MARK: Search
 
         private var playerHeader: PlayerHeaderMac?
-        private lazy var frameBackdrop = BackdropBlurView(frame: .zero)
-        private let frameVeil = WindowFrameVeil()
+        private lazy var frameBackdrop = ContentReflectionView(frame: .zero)
         private var headerContentObservation: NSKeyValueObservation?
         private let searchField = PlayerSearchField()
         private let searchButton = ToolbarPlaybackButton()
         /// Which page owns the search, and its narrow-window expansion (shared rules).
         private var search = PlayerHeaderRules.Search()
         private var onSearchChange: (String) -> Void = { _ in }
-        private var lastDeliveredSearchText: String?
         private var searchDismissObservers: [NSObjectProtocol] = []
         private var focusRingPrimeObserver: NSObjectProtocol?
         private var hasPrimedFocusRing = false
@@ -806,7 +813,7 @@
         }
 
         private func deliverSearchChange(_ value: String) {
-            lastDeliveredSearchText = value
+            search.delivered(value)
             onSearchChange(value)
         }
 
@@ -820,12 +827,9 @@
                 let field = searchField
                 let promptChanged = field.placeholderString != prompt
                 if promptChanged { field.setPrompt(prompt) }
-                if field.currentEditor() == nil {
-                    if field.stringValue != text { field.stringValue = text }
-                    lastDeliveredSearchText = text
-                } else if ownerChanged || (text != lastDeliveredSearchText && text.isEmpty) {
-                    if field.stringValue != text { field.stringValue = text }
-                    lastDeliveredSearchText = text
+                if let shown = search.pageText(text, editing: field.currentEditor() != nil, ownerChanged: ownerChanged),
+                   field.stringValue != shown {
+                    field.stringValue = shown
                 }
                 if ownerChanged || promptChanged || field.isHidden == hasSearchHiddenState {
                     updateSearchVisibility()
@@ -896,7 +900,7 @@
         }
         func controlTextDidEndEditing(_ notification: Notification) {
             searchField.setEditing(false)
-            guard !preserveSearchFocusAcrossDeactivation,
+            guard !search.isSuspended,
                   let field = notification.object as? NSSearchField, search.endEditing(text: field.stringValue) else { return }
             updateSearchVisibility(relayoutSynchronously: true)
         }
@@ -949,8 +953,6 @@
         }
 
         private var searchFilterWork: DispatchWorkItem?
-        private var preserveSearchFocusAcrossDeactivation = false
-        private var savedSearchSelection: NSRange?
         private var lastWindowActivationAt: TimeInterval = 0
         private var reactivatedSearchFromToolbarAt: TimeInterval = 0
 
@@ -958,22 +960,22 @@
             guard let field = notification.object as? NSSearchField else { return }
             searchFilterWork?.cancel()
             let value = field.stringValue
-            if !value.isEmpty && NSApp.currentEvent?.type == .keyDown {
+            if let delay = PlayerHeaderRules.Search.filterDelay(text: value, typed: NSApp.currentEvent?.type == .keyDown) {
                 let work = DispatchWorkItem { [weak self] in
                     self?.deliverSearchChange(value)
                 }
                 searchFilterWork = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: work)
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
             } else {
                 deliverSearchChange(value)
             }
         }
 
         @objc private func searchFieldAction(_ sender: Any?) {
-            if let event = NSApp.currentEvent,
-               event.type == .keyDown,
-               event.keyCode != 36, event.keyCode != 76,
-               !searchField.stringValue.isEmpty {
+            let event = NSApp.currentEvent
+            let typed = event?.type == .keyDown
+            if !PlayerHeaderRules.Search.submits(returnKey: typed && (event?.keyCode == 36 || event?.keyCode == 76),
+                                                 typed: typed, text: searchField.stringValue) {
                 searchField.revealCaret()
                 return
             }
@@ -994,55 +996,35 @@
             let editor = searchField.currentEditor() as? NSTextView
             let isFocused = searchField.editing || editor != nil || window?.firstResponder === searchField || (editor != nil && window?.firstResponder === editor)
             if isFocused {
-                preserveSearchFocusAcrossDeactivation = true
-                if let editor {
-                    savedSearchSelection = editor.selectedRange()
-                }
+                search.suspend(selection: editor.map { let r = $0.selectedRange(); return .init(location: r.location, length: r.length) })
                 endSearchEditing(flushDisplay: true, collapsingExpanded: false, preserveForReactivation: true)
             }
         }
 
         private func restoreSearchFocusOnActivationIfNeeded() {
             lastWindowActivationAt = ProcessInfo.processInfo.systemUptime
-            guard preserveSearchFocusAcrossDeactivation,
-                  let window,
-                  MacWindowLifecycle.shared.isWindowVisuallyActive(window),
-                  search.hasOwner else { return }
-
-            if let ev = NSApp.currentEvent,
-               ev.type == .leftMouseDown,
-               ev.window === window,
-               !isPointInToolbar(ev.locationInWindow) {
-                preserveSearchFocusAcrossDeactivation = false
-                savedSearchSelection = nil
-                return
-            }
-
-            preserveSearchFocusAcrossDeactivation = false
-            let range = savedSearchSelection
-            savedSearchSelection = nil
+            lastWindowActivationAt = ProcessInfo.processInfo.systemUptime
+            guard search.isSuspended, let window,
+                  MacWindowLifecycle.shared.isWindowVisuallyActive(window) else { return }
+            let event = NSApp.currentEvent
+            let clickedOutside = event.map { $0.type == .leftMouseDown && $0.window === window && !isPointInToolbar($0.locationInWindow) } ?? false
+            let reactivation = search.reactivate(clickedOutsideHeader: clickedOutside, windowWidth: window.frame.width,
+                                                 textLength: (searchField.stringValue as NSString).length)
+            guard reactivation != .none else { return }
             reactivatedSearchFromToolbarAt = ProcessInfo.processInfo.systemUptime
-
-            if searchCollapsed {
-                expandSearch(nil)
-                return
-            }
+            guard case .focus(let selection) = reactivation else { expandSearch(nil); return }
             searchField.prepareForReactivationFocus()
             window.makeFirstResponder(searchField)
-            if let range, let editor = searchField.currentEditor() as? NSTextView {
-                let len = (editor.string as NSString).length
-                let clampedLoc = min(max(0, range.location), len)
-                let clampedLen = min(max(0, range.length), len - clampedLoc)
-                editor.setSelectedRange(NSRange(location: clampedLoc, length: clampedLen))
+            if let selection, let editor = searchField.currentEditor() as? NSTextView {
+                let length = (editor.string as NSString).length
+                let location = min(selection.location, length)
+                editor.setSelectedRange(NSRange(location: location, length: min(selection.length, length - location)))
             }
             searchField.revealCaret()
         }
 
         private func endSearchEditing(flushDisplay: Bool, collapsingExpanded: Bool = true, preserveForReactivation: Bool = false) {
-            if !preserveForReactivation {
-                preserveSearchFocusAcrossDeactivation = false
-                savedSearchSelection = nil
-            }
+            if !preserveForReactivation { search.forgetSuspension() }
             let editor = searchField.currentEditor()
             let active = searchField.editing || editor != nil || window?.firstResponder === searchField || (editor != nil && window?.firstResponder === editor)
             guard active else { return }
@@ -1071,8 +1053,7 @@
                 return event
             }
             reactivatedSearchFromToolbarAt = 0
-            preserveSearchFocusAcrossDeactivation = false
-            savedSearchSelection = nil
+            search.forgetSuspension()
             let editor = searchField.currentEditor()
             let active = searchField.editing || editor != nil || window?.firstResponder === searchField || (editor != nil && window?.firstResponder === editor)
             guard active else { return event }
@@ -1190,12 +1171,7 @@
                 frameBackdrop.removeFromSuperview()
                 content.addSubview(frameBackdrop, positioned: .below, relativeTo: header)
             }
-            frameVeil.autoresizingMask = [.width, .height]
-            frameVeil.frame = content.bounds
-            if frameVeil.superview !== content {
-                frameVeil.removeFromSuperview()
-                content.addSubview(frameVeil, positioned: .above, relativeTo: frameBackdrop)
-            }
+
         }
 
         private func layoutPlayerHeader() {
@@ -2135,174 +2111,3 @@ private final class FocusRingPrimerView: NSView {
 }
 
 #endif
-
-
-/// A neutral within-window blur over the window's shared glass. AppKit owns the backdrop;
-/// its material's additional colour layers are suppressed so the toolbar keeps the rail's finish.
-@MainActor
-final class BackdropBlurView: NSVisualEffectView {
-    private static let sources = NSHashTable<NSScrollView>.weakObjects()
-    private static weak var toolbar: BackdropBlurView?
-    private let isLens: Bool
-    private let scrollMask = CALayer()
-    private let sourceMasks = NSMapTable<NSScrollView, CAGradientLayer>(keyOptions: .weakMemory, valueOptions: .strongMemory)
-    private var scrollObserver: NSObjectProtocol?
-
-    static func register(_ scroll: NSScrollView) {
-        sources.add(scroll)
-        scroll.contentView.postsBoundsChangedNotifications = true
-    }
-
-    static func refreshToolbarMask() { toolbar?.updateScrollMask() }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override convenience init(frame: NSRect) { self.init(frame: frame, isLens: false) }
-
-    init(frame: NSRect, isLens: Bool) {
-        self.isLens = isLens
-        super.init(frame: frame)
-        material = .underWindowBackground
-        blendingMode = .withinWindow
-        state = .active
-        if !isLens {
-            Self.toolbar = self
-            wantsLayer = true
-            layer?.mask = scrollMask
-            scrollObserver = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: nil, queue: .main) { [weak self] notification in
-                MainActor.assumeIsolated {
-                    guard let self, let clip = notification.object as? NSClipView,
-                          clip.window === self.window else { return }
-                    self.updateScrollMask()
-                }
-            }
-        }
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    deinit { if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) } }
-
-    override func updateLayer() {
-        super.updateLayer()
-        keepOnlyBlur()
-    }
-
-    override func layout() {
-        super.layout()
-        keepOnlyBlur()
-        if !isLens { updateScrollMask() }
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        // AppKit creates the material's layers when it first enters a window.
-        DispatchQueue.main.async { [weak self] in self?.keepOnlyBlur() }
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsLayout = true
-        DispatchQueue.main.async { [weak self] in self?.keepOnlyBlur() }
-    }
-
-    private func keepOnlyBlur() {
-        guard let layer else { return }
-        @MainActor func retainBackdrop(in layer: CALayer) -> Bool {
-            if let filters = layer.filters,
-               filters.contains(where: { (($0 as AnyObject).value(forKey: "name") as? String)?.hasPrefix("gaussianBlur") == true }) {
-                for filter in filters {
-                    let object = filter as AnyObject
-                    let name = object.value(forKey: "name") as? String ?? ""
-                    if name.hasPrefix("gaussianBlur") { object.setValue(isLens ? 34.0 : 30.0, forKey: "inputRadius") }
-                    if name.hasPrefix("colorSaturate") { object.setValue(isLens ? 0.08 : 0.15, forKey: "inputAmount") }
-                }
-                layer.filters = filters
-                return true
-            }
-            var hasBackdrop = false
-            for child in layer.sublayers ?? [] {
-                let keep = retainBackdrop(in: child)
-                child.isHidden = !keep
-                hasBackdrop = hasBackdrop || keep
-            }
-            return hasBackdrop
-        }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        _ = retainBackdrop(in: layer)
-        CATransaction.commit()
-    }
-
-    /// Only content crossing the toolbar contributes. At rest the rail and header expose
-    /// the exact same window glass, with no second filter pass or hard rectangular join.
-    private func updateScrollMask() {
-        guard !isLens, let window else { return }
-        let barBottom = bounds.maxY - CGFloat(titleBarHeight)
-        let fadeBottom = barBottom - 12
-        var regions: [CALayer] = []
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
-        for scroll in Self.sources.allObjects where scroll.window === window && !scroll.isHiddenOrHasHiddenAncestor {
-            guard scroll.contentInsets.top > 0, let document = scroll.documentView else { continue }
-            let documentTop = document.convert(document.bounds, to: self).maxY
-            let overlap = documentTop - barBottom
-            guard overlap > 0.5 else { continue }
-            let rect = scroll.convert(scroll.bounds, to: self)
-            guard rect.maxY >= barBottom else { continue }
-            let left = max(CGFloat(mediaRailWidth), rect.minX - 24)
-            let right = min(bounds.maxX, rect.maxX + 24)
-            guard right > left else { continue }
-            let region: CAGradientLayer
-            if let cached = sourceMasks.object(forKey: scroll) { region = cached }
-            else {
-                region = CAGradientLayer()
-                region.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
-                region.startPoint = CGPoint(x: 0, y: 0.5); region.endPoint = CGPoint(x: 1, y: 0.5)
-                let vertical = CAGradientLayer()
-                vertical.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
-                vertical.startPoint = CGPoint(x: 0.5, y: 0); vertical.endPoint = CGPoint(x: 0.5, y: 1)
-                region.mask = vertical
-                sourceMasks.setObject(region, forKey: scroll)
-            }
-            let frame = CGRect(x: left, y: fadeBottom, width: right - left, height: max(0, min(bounds.maxY, documentTop) - fadeBottom))
-            if region.frame != frame {
-                region.frame = frame
-                let feather = min(0.25, 24 / region.bounds.width)
-                region.locations = [0, NSNumber(value: Double(feather)), NSNumber(value: Double(1 - feather)), 1]
-                if let vertical = region.mask as? CAGradientLayer {
-                    vertical.frame = region.bounds
-                    vertical.locations = [0, NSNumber(value: Double(min(1, 12 / max(1, region.bounds.height)))), 1]
-                }
-            }
-            // Fully diffuse the source before the shared frame glass attenuates its reflection.
-            region.opacity = Float(min(1, overlap / 12))
-            regions.append(region)
-        }
-        scrollMask.frame = bounds
-        if scrollMask.sublayers?.elementsEqual(regions, by: { $0 === $1 }) != true { scrollMask.sublayers = regions }
-        if isHidden != regions.isEmpty { isHidden = regions.isEmpty }
-    }
-}
-
-/// The same external glass as the rail, over the diffused source. Opacity belongs here,
-/// after blurring, so lowering reflection strength never exposes sharp artwork below controls.
-@MainActor
-private final class WindowFrameVeil: NSVisualEffectView {
-    private let frameMask = CAShapeLayer()
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    init() {
-        super.init(frame: .zero)
-        material = .underWindowBackground
-        blendingMode = .behindWindow
-        state = .active
-        alphaValue = 0.76
-        wantsLayer = true
-        layer?.mask = frameMask
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    override func layout() {
-        super.layout()
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        frameMask.frame = bounds
-        frameMask.path = CGPath(rect: CGRect(x: 0, y: bounds.maxY - CGFloat(titleBarHeight), width: bounds.width, height: CGFloat(titleBarHeight)), transform: nil)
-        CATransaction.commit()
-    }
-}
