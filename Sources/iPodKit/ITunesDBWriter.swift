@@ -574,8 +574,10 @@ public struct ITunesDBWriter: Sendable {
             let disc: UInt32
             let trackNr: UInt32
             let letter: UInt16
+            /// The album's most common year (0 when none), so one mistagged track can't split it.
+            var year: UInt32 = 0
         }
-        let keys: [Key] = tracks.map { entry in
+        var keys: [Key] = tracks.map { entry in
             let t = entry.track
             let title = SortKey.collate(t.sortTitle ?? t.title)
             let album = SortKey.collate(t.sortAlbum ?? t.album)
@@ -593,6 +595,14 @@ public struct ITunesDBWriter: Sendable {
             return Key(index: entry.index, title: title, album: album, artist: artist, genre: genre, composer: composer,
                        disc: t.discNumber, trackNr: t.trackNumber, letter: SortKey.jumpLetter(primary))
         }
+        if sort == .artist {
+            var counts: [String: [UInt32: Int]] = [:]
+            for (k, entry) in zip(keys, tracks) where entry.track.year > 0 {
+                counts[k.artist + "\u{1}" + k.album, default: [:]][entry.track.year, default: 0] += 1
+            }
+            let years = counts.mapValues { byYear in byYear.max { $0.value == $1.value ? $0.key < $1.key : $0.value < $1.value }!.key }
+            for i in keys.indices { keys[i].year = years[keys[i].artist + "\u{1}" + keys[i].album] ?? 0 }
+        }
         let sorted = keys.sorted { a, b in
             func cmp(_ x: String, _ y: String) -> Int { x < y ? -1 : (x > y ? 1 : 0) }
             var r = 0
@@ -605,7 +615,11 @@ public struct ITunesDBWriter: Sendable {
                 if r == 0 { r = a.trackNr < b.trackNr ? -1 : (a.trackNr > b.trackNr ? 1 : 0) }
                 if r == 0 { r = cmp(a.title, b.title) }
             case .artist:
+                // Newest album first under each artist; albums without a year come last.
                 r = cmp(a.artist, b.artist)
+                if r == 0, a.year != b.year {
+                    if a.year == 0 { r = 1 } else if b.year == 0 { r = -1 } else { r = a.year > b.year ? -1 : 1 }
+                }
                 if r == 0 { r = cmp(a.album, b.album) }
                 if r == 0 { r = a.disc < b.disc ? -1 : (a.disc > b.disc ? 1 : 0) }
                 if r == 0 { r = a.trackNr < b.trackNr ? -1 : (a.trackNr > b.trackNr ? 1 : 0) }

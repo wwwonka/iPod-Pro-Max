@@ -66,6 +66,10 @@ public struct PlayerLCDPresentation: Equatable, Sendable {
     public var cancelEnabled: Bool
     public var cancelSymbol: String
     public var spinning: Bool
+    /// A running iPod sync shows only its title, its progress and one stop button beside the
+    /// title; the activity arrows, dots and corner button go away.
+    public var inlineCancelVisible: Bool
+    public static let inlineCancelSymbol = "xmark.circle.fill"
     /// One dot per pending activity, up to five.
     public var indicator: String
     // Mode.
@@ -86,14 +90,16 @@ public struct PlayerLCDPresentation: Equatable, Sendable {
         let showTitle = effective == .title
         let available = track != nil && input.error.isEmpty && activity == nil
         self.available = available
-        canChangeView = track != nil || activity != nil || input.activityCount > 0
+        let syncing = activity?.kind == .sync && activity?.state == .running
+        inlineCancelVisible = syncing && activity?.cancellable == true
+        canChangeView = !syncing && (track != nil || activity != nil || input.activityCount > 0)
         coverHidden = !available
         moreHidden = !available || !showTitle
         moreVisible = input.hovered && available && showTitle
         timeHidden = !available || effective == .spectrum || effective == .lyrics
 
-        activityControlsHidden = activity == nil && input.activityCount == 0
-        cancelHidden = activity == nil
+        activityControlsHidden = syncing || (activity == nil && input.activityCount == 0)
+        cancelHidden = syncing || activity == nil
         cancelEnabled = activity.map { $0.cancellable || $0.state != .running } ?? false
         cancelSymbol = activity?.state == .completed ? "checkmark" : "xmark"
         spinning = activity?.state == .running && activity?.fraction == nil

@@ -9,7 +9,7 @@ final class MusicTransfer {
     var beforeTransfer: (IPodDevice) async throws -> Void = { _ in }
     var acceptingDrops = true
     var onActivityChanged: (Set<String>) -> Void = { _ in }
-    var runningDeviceIDs: Set<String> { Set(tasks.keys) }
+    var runningDeviceIDs: Set<String> { Set(tasks.keys).union(editing) }
     var onStatus: (String) -> Void = { _ in }
     var onFinished: () -> Void = {}
     var onDeviceFinished: (IPodDevice) -> Void = { _ in }
@@ -20,6 +20,17 @@ final class MusicTransfer {
         ejecting.insert(device.id); return true
     }
     func endEject(_ device: IPodDevice) { ejecting.remove(device.id) }
+    /// A direct edit of the iPod (deleting songs from its Music tab) holds the device: no transfer
+    /// starts while it runs, and drops made meanwhile wait and start once it ends.
+    private var editing: Set<String> = []
+    func beginEdit(_ device: IPodDevice) -> Bool {
+        guard !isRunning(device), !ejecting.contains(device.id), !editing.contains(device.id) else { return false }
+        editing.insert(device.id); onActivityChanged(runningDeviceIDs); return true
+    }
+    func endEdit(_ device: IPodDevice) {
+        editing.remove(device.id); onActivityChanged(runningDeviceIDs)
+        if queues[device.id]?.isEmpty == false || podcastJobs[device.id] != nil || photoJobs[device.id] != nil { start(device) }
+    }
     private var queues: [String: [UUID: LibraryTrack]] = [:]
     private var loadedByDevice: [String: LoadedPortableLibrary] = [:]
     private var photoJobs: [String: (PhotoSelection, LoadedPortableLibrary)] = [:]
@@ -28,6 +39,13 @@ final class MusicTransfer {
     private var tasks: [String: Task<Void, Never>] = [:]
     private var engines: [String: Task<SyncResult, Error>] = [:]
     private var cancelled = Set<String>()
+    /// Per device, for the LCD count: songs copied by earlier runs of the current transfer, the
+    /// songs of the run in progress, and its latest progress.
+    private var copiedBefore: [String: Int] = [:]
+    private var runningBatch: [String: Set<UUID>] = [:]
+    private var lastProgress: [String: SyncProgress] = [:]
+    /// The engine run whose progress the LCD shows; hops from an earlier run are dropped.
+    private var progressRun: [String: UUID] = [:]
     func finishActiveTransfers() async {
         for task in Array(tasks.values) { await task.value }
     }
@@ -50,9 +68,11 @@ final class MusicTransfer {
         let books = Set(loaded.cache.tracks.filter { selected.contains($0.id) && $0.isAudiobook }.map { "\($0.album ?? "")\u{1}\($0.artist ?? "")" })
         for track in loaded.cache.tracks where track.kind != .video
             && (selected.contains(track.id) || (track.isAudiobook && books.contains("\(track.album ?? "")\u{1}\(track.artist ?? "")"))) {
+            guard runningBatch[device.id]?.contains(track.id) != true else { continue }
             queues[device.id, default: [:]][track.id] = track
         }
         start(device)
+        publishProgress(device) // A drop during a transfer grows the total at once.
     }
 
     /// Downloaded podcast episodes, chosen by each show's "keep the latest" rule, copied once.
@@ -86,15 +106,23 @@ final class MusicTransfer {
         start(device)
     }
 
+    private func publishProgress(_ device: IPodDevice) {
+        guard let p = lastProgress[device.id] else { return }
+        let text = TransferProgressText.detail(p, done: copiedBefore[device.id] ?? 0, queued: queues[device.id]?.count ?? 0)
+        onStatus(text)
+        PlayerActivityController.shared.progress("sync-" + device.id, detail: text, fraction: p.fraction)
+    }
+
     private func start(_ device: IPodDevice) {
-        guard tasks[device.id] == nil else { return }
+        guard tasks[device.id] == nil, !editing.contains(device.id) else { return }
+        copiedBefore[device.id] = 0; lastProgress[device.id] = nil; runningBatch[device.id] = nil
         cancelled.remove(device.id)
         let activityID = "sync-" + device.id
         PlayerActivityController.shared.begin(activityID, kind: .sync, title: "Synchronizing \(device.displayName)", cancel: { [weak self] in self?.cancel(device) })
         tasks[device.id] = Task {
             var changed = false
             var failures: [String] = []
-            defer { tasks[device.id] = nil; engines[device.id] = nil; queues[device.id] = nil; podcastJobs[device.id] = nil; photoJobs[device.id] = nil; onActivityChanged(runningDeviceIDs); if changed { onDeviceFinished(device) }; onFinished() }
+            defer { copiedBefore[device.id] = nil; runningBatch[device.id] = nil; lastProgress[device.id] = nil; tasks[device.id] = nil; engines[device.id] = nil; queues[device.id] = nil; podcastJobs[device.id] = nil; photoJobs[device.id] = nil; onActivityChanged(runningDeviceIDs); if changed { onDeviceFinished(device) }; onFinished() }
             while !Task.isCancelled {
                 var job = "Songs"
                 do {
@@ -102,11 +130,17 @@ final class MusicTransfer {
                         let loaded = loadedByDevice[device.id]
                         guard let loaded else { break }
                         let tracks = Array(pending.values).sorted { $0.id.uuidString < $1.id.uuidString }
+                        runningBatch[device.id] = Set(pending.keys)
+                        defer { runningBatch[device.id] = nil }
                         onStatus("Preparing \(tracks.count) songs…")
                         let grouping = DeviceDataFolder(mountPoint: device.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName)?.useAlbumArtistForGrouping ?? true
                         if let result = try await transfer(device, prepare: {
                             try await PortableMusicTransfer.prepare(tracks: tracks, device: device, store: loaded.store, albumArtistGrouping: grouping)
-                        }) { changed = changed || result.added > 0; failures.append(contentsOf: result.failed) }
+                        }) {
+                            changed = changed || result.added > 0; failures.append(contentsOf: result.failed)
+                            // What this run handled, so the next run keeps counting from there.
+                            copiedBefore[device.id, default: 0] += result.added + result.failed.count
+                        }
                     } else if let (shows, loaded) = podcastJobs.removeValue(forKey: device.id) {
                         job = "Podcasts"
                         onStatus("Preparing podcast episodes…")
@@ -152,12 +186,17 @@ final class MusicTransfer {
             return nil
         }
         let handler = onStatus
+        let run = UUID()
+        progressRun[device.id] = run
+        defer { progressRun[device.id] = nil; lastProgress[device.id] = nil }
         let gate = TransferProgressGate()
         let engine = SyncEngine(request: prepared.request) { progress in
             guard gate.shouldPublish() else { return }
-            Task { @MainActor in
-                handler("\(progress.phase): \(progress.detail)")
-                PlayerActivityController.shared.progress("sync-" + device.id, detail: "\(progress.phase): \(progress.detail)", fraction: progress.fraction)
+            Task { @MainActor [weak self] in
+                guard let self else { handler("\(progress.phase): \(progress.detail)"); return }
+                guard self.progressRun[device.id] == run else { return }
+                self.lastProgress[device.id] = progress
+                self.publishProgress(device)
             }
         }
         let task = Task.detached(priority: .userInitiated) { try await engine.run() }

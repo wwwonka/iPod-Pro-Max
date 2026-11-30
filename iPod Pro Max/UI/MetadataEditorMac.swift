@@ -98,8 +98,8 @@ private struct MetadataDraft {
         } else {
             t.stopTimeMs = nil
         }
-        let trimmedLyrics = t.lyrics?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        t.hasLyrics = (t.customLyrics == true && !trimmedLyrics.isEmpty)
+        // Typed lyrics decide; otherwise the file keeps the lyrics it has (or doesn't).
+        if t.customLyrics == true { t.hasLyrics = LyricsText.isReal(t.lyrics) }
         t.dateModified = Date()
         return t
     }
@@ -187,6 +187,7 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
     private let trackTotalField = NSTextField()
     private let discNumField = NSTextField()
     private let discTotalField = NSTextField()
+    private let sectionControl = NSSegmentedControl(labels: MusicSection.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil)
     private let compilationCheckbox = NSButton(checkboxWithTitle: "Album is a compilation of songs by various artists", target: nil, action: nil)
     private var starButtons: [NSButton] = []
     private let favoriteButton = NSButton()
@@ -618,6 +619,8 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         showComposerCheckbox.action = #selector(detailsCheckboxChanged)
         compilationCheckbox.target = self
         compilationCheckbox.action = #selector(detailsCheckboxChanged)
+        sectionControl.target = self
+        sectionControl.action = #selector(sectionChanged)
 
         stack.addArrangedSubview(formRow("song", field: songField))
         stack.addArrangedSubview(formRow("artist", field: artistField))
@@ -627,6 +630,7 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         stack.addArrangedSubview(formRow("", field: showComposerCheckbox))
         stack.addArrangedSubview(formRow("grouping", field: groupingField))
         stack.addArrangedSubview(formRow("genre", field: genreCombo))
+        stack.addArrangedSubview(formRow("section", field: sectionControl))
         stack.addArrangedSubview(formRow("year", field: yearField, width: 80))
 
         // Track number of total
@@ -1173,6 +1177,11 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         applyText(discNumField, tracks: tracks) { $0.discNumber > 0 ? "\($0.discNumber)" : "" }
         applyText(discTotalField, tracks: tracks) { $0.discCount > 0 ? "\($0.discCount)" : "" }
         applyCheckbox(compilationCheckbox, tracks: tracks) { $0.compilation }
+        if let common = sharedValue(tracks, { MusicSection.of(genre: $0.genre, compilation: $0.compilation) }) {
+            sectionControl.selectedSegment = MusicSection.allCases.firstIndex(of: common) ?? -1
+        } else {
+            sectionControl.selectedSegment = -1
+        }
         applyText(bpmField, tracks: tracks) { $0.bpm > 0 ? "\($0.bpm)" : "" }
         commentsTextView.string = sharedValue(tracks) { $0.comment ?? "" } ?? ""
 
@@ -1297,6 +1306,7 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         discNumField.stringValue = t.discNumber > 0 ? "\(t.discNumber)" : ""
         discTotalField.stringValue = t.discCount > 0 ? "\(t.discCount)" : ""
         compilationCheckbox.state = t.compilation ? .on : .off
+        refreshSectionControl()
         bpmField.stringValue = t.bpm > 0 ? "\(t.bpm)" : ""
         commentsTextView.string = t.comment ?? ""
         updateRatingAndFavorite()
@@ -1594,8 +1604,8 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
             case .sortComposer: t.sortComposer = source.sortComposer
             }
         }
-        let trimmedLyrics = t.lyrics?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        t.hasLyrics = (t.customLyrics == true && !trimmedLyrics.isEmpty)
+        // Typed lyrics decide; otherwise the file keeps the lyrics it has (or doesn't).
+        if t.customLyrics == true { t.hasLyrics = LyricsText.isReal(t.lyrics) }
         t.dateModified = Date()
         return t
     }
@@ -1775,6 +1785,39 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         syncFieldToDraft(sender)
     }
 
+    /// Files the song in Soundtrack or Classical by rewriting its genre and compilation flag;
+    /// once saved, the library re-shelves the album and the next sync moves it on the iPod.
+    @objc private func sectionChanged() {
+        let index = sectionControl.selectedSegment
+        guard MusicSection.allCases.indices.contains(index), let track = draft?.track else { return }
+        let section = MusicSection.allCases[index]
+        let genreMixed = genreCombo.placeholderString == "Mixed" && genreCombo.stringValue.isEmpty
+        let compilationMixed = compilationCheckbox.state == .mixed
+        // "None" over mixed values has nothing safe to clear: it must not wipe every song's genre.
+        if section == .none && (genreMixed || compilationMixed) { refreshSectionControl(); return }
+        let tags = section.apply(genre: track.genre, compilation: track.compilation)
+        // Only what the section actually changes is written.
+        if genreMixed || tags.genre != track.genre {
+            draft?.track.genre = tags.genre
+            genreCombo.stringValue = tags.genre ?? ""
+            genreCombo.placeholderString = nil
+            dirtyFields.insert(.genre)
+        }
+        if compilationMixed || tags.compilation != track.compilation {
+            draft?.track.compilation = tags.compilation
+            compilationCheckbox.allowsMixedState = false
+            compilationCheckbox.state = tags.compilation ? .on : .off
+            dirtyFields.insert(.compilation)
+        }
+    }
+
+    /// Shows the section the edited genre and compilation flag currently put the song in.
+    private func refreshSectionControl() {
+        guard let track = draft?.track, compilationCheckbox.state != .mixed else { sectionControl.selectedSegment = -1; return }
+        let section = MusicSection.of(genre: track.genre, compilation: track.compilation)
+        sectionControl.selectedSegment = MusicSection.allCases.firstIndex(of: section) ?? -1
+    }
+
     @objc private func detailsCheckboxChanged() {
         if showComposerCheckbox.state != .mixed {
             draft?.track.showComposerInAllViews = showComposerCheckbox.state == .on
@@ -1783,6 +1826,7 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         if compilationCheckbox.state != .mixed {
             draft?.track.compilation = compilationCheckbox.state == .on
             dirtyFields.insert(.compilation)
+            refreshSectionControl()
         }
     }
 
@@ -1895,6 +1939,7 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         case genreCombo:
             d.track.genre = genreCombo.stringValue.isEmpty ? nil : genreCombo.stringValue
             dirtyFields.insert(.genre)
+            refreshSectionControl()
         case yearField:
             d.track.year = Int(yearField.stringValue) ?? 0
             dirtyFields.insert(.year)

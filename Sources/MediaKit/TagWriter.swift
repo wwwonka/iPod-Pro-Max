@@ -94,7 +94,9 @@ public enum TagWriter {
             args += ["-f", ext == "m4b" ? "ipod" : "mp4"]
         }
 
-        for (key, value) in metadataPairs(for: track, fileExtension: ext, isrc: isrc) {
+        // Read from the file itself: the library's hasLyrics may be stale, and real lyrics must survive.
+        let fileHasLyrics = (try? PortableTagReader.read(url))?.hasLyrics ?? true
+        for (key, value) in metadataPairs(for: track, fileExtension: ext, isrc: isrc, fileHasLyrics: fileHasLyrics) {
             if stripExistingNonTechnical && value.isEmpty { continue }
             args += ["-metadata", "\(key)=\(value)"]
         }
@@ -142,7 +144,7 @@ public enum TagWriter {
 
     private static func writeID3v2MP3(url: URL, track: LibraryTrack, customArtworkData: Data?, isrc: String?) throws {
         let originalData = try Data(contentsOf: url)
-        let (audioOffset, existingAPICs, replayGainFrames) = parseExistingID3v2Header(in: originalData)
+        let (audioOffset, existingAPICs, replayGainFrames, existingLyrics) = parseExistingID3v2Header(in: originalData)
         let audioBody = originalData.subdata(in: audioOffset..<originalData.count)
 
         var frames = Data()
@@ -185,12 +187,18 @@ public enum TagWriter {
             frames.append(makeID3v24Frame(id: "COMM", payload: payload))
         }
 
-        if track.customLyrics == true, let lyrics = track.lyrics, !lyrics.isEmpty {
-            var payload = Data([0x03])
-            payload.append(Data("eng".utf8))
-            payload.append(0x00) // empty descriptor
-            payload.append(Data(lyrics.utf8))
-            frames.append(makeID3v24Frame(id: "USLT", payload: payload))
+        // Lyrics typed in the editor replace the file's; otherwise the file's real lyrics stay.
+        // An empty lyrics frame is never written.
+        if track.customLyrics == true {
+            if let lyrics = track.lyrics, LyricsText.isReal(lyrics) {
+                var payload = Data([0x03])
+                payload.append(Data("eng".utf8))
+                payload.append(0x00) // empty descriptor
+                payload.append(Data(lyrics.utf8))
+                frames.append(makeID3v24Frame(id: "USLT", payload: payload))
+            }
+        } else {
+            for payload in existingLyrics { frames.append(makeID3v24Frame(id: "USLT", payload: payload)) }
         }
 
         if let artworkData = customArtworkData, !artworkData.isEmpty {
@@ -222,9 +230,9 @@ public enum TagWriter {
         try replaceFile(at: url, with: tempOutput)
     }
 
-    private static func parseExistingID3v2Header(in data: Data) -> (audioOffset: Int, apicPayloads: [Data], replayGain: [(id: String, payload: Data)]) {
+    private static func parseExistingID3v2Header(in data: Data) -> (audioOffset: Int, apicPayloads: [Data], replayGain: [(id: String, payload: Data)], lyrics: [Data]) {
         guard data.count >= 10, data[0] == 0x49, data[1] == 0x44, data[2] == 0x33 else {
-            return (0, [], [])
+            return (0, [], [], [])
         }
         let majorVersion = data[3]
         let flags = data[5]
@@ -234,6 +242,7 @@ public enum TagWriter {
 
         var apics: [Data] = []
         var replayGain: [(id: String, payload: Data)] = []
+        var lyrics: [Data] = []
         var cursor = 10
         // Skip extended header if present (bit 6)
         if (flags & 0x40) != 0, cursor + 4 <= totalEnd {
@@ -251,6 +260,10 @@ public enum TagWriter {
             let payload = data.subdata(in: bodyStart..<bodyEnd)
             if frameID == "APIC" {
                 apics.append(payload)
+            } else if frameID == "USLT", payload.count > 4 {
+                let bytes = [UInt8](payload)
+                let (_, textStart) = TagText.terminatorEnd(bytes, from: 4, encoding: bytes[0])
+                if LyricsText.isReal(TagText.decode(bytes[min(textStart, bytes.count)...], encoding: bytes[0])) { lyrics.append(payload) }
             } else if frameID == "RVA2" {
                 replayGain.append((id: "RVA2", payload: payload))
             } else if frameID == "TXXX" {
@@ -261,7 +274,7 @@ public enum TagWriter {
             }
             cursor = bodyEnd
         }
-        return (totalEnd, apics, replayGain)
+        return (totalEnd, apics, replayGain, lyrics)
     }
 
     private static func makeID3v24Frame(id: String, payload: Data) -> Data {
@@ -319,7 +332,8 @@ public enum TagWriter {
         #endif
     }
 
-    static func metadataPairs(for track: LibraryTrack, fileExtension ext: String, isrc: String? = nil) -> [(String, String)] {
+    /// `fileHasLyrics`: whether the file being rewritten holds real lyrics (read from the file).
+    static func metadataPairs(for track: LibraryTrack, fileExtension ext: String, isrc: String? = nil, fileHasLyrics: Bool = true) -> [(String, String)] {
         var pairs: [(String, String)] = [
             ("title", track.title),
             ("artist", track.artist ?? ""),
@@ -341,9 +355,13 @@ public enum TagWriter {
         let bpmValue = track.bpm > 0 ? "\(track.bpm)" : ""
         pairs.append((ext == "mp3" ? "TBPM" : "bpm", bpmValue))
 
+        // An empty value removes the tag: typed lyrics replace the file's, and a file without real
+        // lyrics loses any blank lyrics tag it carries.
         if track.customLyrics == true {
-            let lyrics = track.lyrics ?? ""
+            let lyrics = LyricsText.isReal(track.lyrics) ? track.lyrics! : ""
             pairs.append((ext == "mp3" ? "lyrics-eng" : "lyrics", lyrics))
+        } else if !fileHasLyrics {
+            pairs.append((ext == "mp3" ? "lyrics-eng" : "lyrics", ""))
         }
 
         if let sortTitle = track.sortTitle { pairs.append(("title-sort", sortTitle)) }

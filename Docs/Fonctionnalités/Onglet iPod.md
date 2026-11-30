@@ -19,3 +19,8 @@ Comme dans iTunes : sous l'iPod dans la sidebar, on voit **tout ce qui est réel
 - Les modifications sont groupées : plusieurs modifications rapides donnent une seule réécriture du DB.
 
 Livré en phase 2, **dans l'app SwiftUI actuelle**, avant toute la partie multiplateforme. Voir [[Phases]].
+
+## État au 29 novembre 2026
+- La page iPod a des onglets **Summary | Music**. Music liste toutes les chansons de l'iPod (sans podcasts, vidéos ni livres audio) dans la `TrackTable` native.
+- **Supprimer** : sélection, puis touche Supprimer ou menu « Delete from iPod », après confirmation. `DeviceTrackRemoval` (iPodKit) efface les fichiers, retire les pistes de l'iTunesDB et de ses playlists, et réécrit la base. Il retire aussi les mêmes positions du fichier *Play Counts* (ses entrées suivent l'ordre de la base) et du `manifest.json`. La base est écrite en premier : si l'écriture échoue, l'iPod reste tel quel. La suppression « tient » l'iPod dans `MusicTransfer` (`beginEdit`/`endEdit`) : aucun transfert ne démarre pendant ce temps, et les chansons glissées entre-temps partent ensuite. Progression et résultat s'affichent sur l'écran du lecteur.
+- Pas encore : édition des tags, pastille de provenance, copie vers la bibliothèque, autres onglets. Confirmation pas encore faite sous Windows et Linux (rien n'y est supprimé).

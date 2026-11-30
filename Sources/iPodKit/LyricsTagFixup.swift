@@ -16,7 +16,58 @@
 
 import Foundation
 
+/// What counts as lyrics. A lyrics tag that is empty or only blanks makes the iPod announce
+/// lyrics it can't show ("Lyrics not available"), so such a tag is never written or kept.
+public enum LyricsText {
+    public static func isReal(_ text: String?) -> Bool {
+        guard let text else { return false }
+        return !text.replacingOccurrences(of: "\0", with: "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
 public enum LyricsTagFixup: Sendable {
+    /// A USLT payload (encoding, language, descriptor, text) with nothing but blanks after its
+    /// language code: zero bytes, spaces, line breaks and UTF-16 byte-order marks.
+    static func isBlankLyricsFrame(_ payload: Data) -> Bool {
+        payload.dropFirst(4).allSatisfy { [0x00, 0x09, 0x0A, 0x0D, 0x20, 0xFE, 0xFF].contains($0) }
+    }
+
+    /// For an MP3 carrying blank USLT frames, writes a copy at `destination` without them, every
+    /// other frame (real lyrics included) kept byte for byte. Only the tag is read unless a copy is
+    /// needed. Returns nil when there is nothing to remove.
+    public static func withoutLyrics(for url: URL, destination: URL) throws -> URL? {
+        guard url.pathExtension.lowercased() == "mp3", let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let head = try? handle.read(upToCount: 10), head.count == 10,
+              head[0] == 0x49, head[1] == 0x44, head[2] == 0x33, head[3] == 3 || head[3] == 4,
+              head[5] & 0xD0 == 0 else { return nil } // no unsynchronization, extended header or footer
+        let major = head[3]
+        let tagSize = synchsafeInt(head, 6)
+        guard let tag = try? handle.read(upToCount: tagSize), tag.count == tagSize else { return nil }
+        var kept = Data(), found = false, offset = 0
+        while offset + 10 <= tag.count {
+            let start = tag.startIndex + offset
+            guard tag[start] != 0 else { break } // padding
+            let size = major == 4 ? synchsafeInt(tag, start + 4)
+                : (Int(tag[start + 4]) << 24 | Int(tag[start + 5]) << 16 | Int(tag[start + 6]) << 8 | Int(tag[start + 7]))
+            guard size >= 0, offset + 10 + size <= tag.count else { return nil }
+            let id = String(decoding: tag[start..<start + 4], as: UTF8.self)
+            if id == "USLT" && isBlankLyricsFrame(tag[start + 10..<start + 10 + size]) { found = true }
+            else { kept.append(tag[start..<start + 10 + size]) }
+            offset += 10 + size
+        }
+        guard found else { return nil }
+        var header = Data(head.prefix(6))
+        header.append(contentsOf: synchsafeBytes(kept.count))
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: destination.path, contents: header + kept)
+        let out = try FileHandle(forWritingTo: destination)
+        defer { try? out.close() }
+        try out.seekToEnd()
+        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty { try out.write(contentsOf: chunk) }
+        return destination
+    }
+
     /// Returns the ID3v2 major version (3, 4, …) from the file's header, or nil if it has no ID3v2 tag.
     public static func id3Version(of url: URL) -> Int? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }

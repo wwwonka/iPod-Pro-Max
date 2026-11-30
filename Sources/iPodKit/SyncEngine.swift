@@ -25,11 +25,19 @@ public struct SyncProgress: Sendable {
     public var detail: String = ""
     /// 0…1, or nil when indeterminate
     public var fraction: Double?
+    /// While copying: the item's 1-based position in this run, the run's item count and its name,
+    /// so a caller can count items queued after the run started into the total.
+    public var item: Int?
+    public var itemCount: Int?
+    public var itemName: String?
 
-    public init(phase: String, detail: String = "", fraction: Double? = nil) {
+    public init(phase: String, detail: String = "", fraction: Double? = nil, item: Int? = nil, itemCount: Int? = nil, itemName: String? = nil) {
         self.phase = phase
         self.detail = detail
         self.fraction = fraction
+        self.item = item
+        self.itemCount = itemCount
+        self.itemName = itemName
     }
 }
 
@@ -268,21 +276,27 @@ public final class SyncEngine: @unchecked Sendable {
         for (i, add) in adds.enumerated() {
             try checkCancelled()
             let name = add.libraryTrack?.title ?? add.episode?.ep.title ?? add.source.lastPathComponent
-            report("Copying", "\(i + 1) of \(adds.count): \(name)", fraction: bytesNeeded > 0 ? Double(copied) / Double(bytesNeeded) : nil)
+            progress(SyncProgress(phase: "Copying", detail: "\(i + 1) of \(adds.count): \(name)", fraction: bytesNeeded > 0 ? Double(copied) / Double(bytesNeeded) : nil,
+                                  item: i + 1, itemCount: adds.count, itemName: name))
             do {
                 var source = add.source
                 var ext = source.pathExtension.lowercased()
+                /// A copy made only for this transfer, deleted once it is on the iPod.
+                var temporarySource: URL?
+                defer { if let temporarySource { try? fm.removeItem(at: temporarySource) } }
                 if let t = add.libraryTrack, t.isVideo {
                     let base = bytesNeeded > 0 ? Double(copied) / Double(bytesNeeded) : 0
                     let share = bytesNeeded > 0 ? Double(add.estimatedSize) / Double(bytesNeeded) : 0
                     let label = "\(i + 1) of \(adds.count): \(name)"
                     let handler = progress
                     source = try await request.media.cachedIPodVideo(for: t, cacheDir: request.transcodeDir) { f in
-                        handler(SyncProgress(phase: "Converting video", detail: "\(label) — \(Int(f * 100))%", fraction: base + share * f))
+                        handler(SyncProgress(phase: "Converting video", detail: "\(label) — \(Int(f * 100))%", fraction: base + share * f,
+                                             item: i + 1, itemCount: adds.count, itemName: name))
                     }
                     ext = "m4v"
                 } else if let t = add.libraryTrack, t.needsTranscode {
-                    report("Converting", "\(i + 1) of \(adds.count): \(name)", fraction: bytesNeeded > 0 ? Double(copied) / Double(bytesNeeded) : nil)
+                    progress(SyncProgress(phase: "Converting", detail: "\(i + 1) of \(adds.count): \(name)", fraction: bytesNeeded > 0 ? Double(copied) / Double(bytesNeeded) : nil,
+                                          item: i + 1, itemCount: adds.count, itemName: name))
                     source = try await request.media.cachedAAC(for: t, cacheDir: request.transcodeDir)
                     ext = "m4a"
                 } else if let t = add.libraryTrack, t.hasLyrics, ext == "mp3" {
@@ -293,6 +307,12 @@ public final class SyncEngine: @unchecked Sendable {
                         note("Rewrote ID3 tag to v2.3 so lyrics show: \(name)")
                     }
                     record.lyricsFixedDates[t.id] = t.dateModified ?? Date()
+                } else if let t = add.libraryTrack, !t.hasLyrics, ext == "mp3" {
+                    // An empty lyrics frame makes the iPod show "Lyrics not available": copy without it.
+                    let dest = fm.temporaryDirectory.appendingPathComponent("ippm-lyrics-\(UUID().uuidString).mp3")
+                    if let cleaned = try LyricsTagFixup.withoutLyrics(for: source, destination: dest) {
+                        source = cleaned; temporarySource = cleaned
+                    }
                 }
                 try checkCancelled()
                 let (ipodPath, destURL) = try allocateDestination(device: device, folderCount: folderCount, ext: ext)
@@ -334,24 +354,24 @@ public final class SyncEngine: @unchecked Sendable {
         for i in db.tracks.indices {
             let dbid = db.tracks[i].dbid
             if let tid = trackIDByDBID[dbid], let lt = libraryByID[tid] {
-                let albumArtist = Self.resolvedAlbumArtist(for: lt, groupByAlbumArtist: request.options.useAlbumArtistForGrouping)
+                let fields = DeviceTrackFields.make(for: lt, groupByAlbumArtist: request.options.useAlbumArtistForGrouping)
                 if lt.rating > 0 { db.tracks[i].rating = UInt8(lt.rating * 20) }
                 db.tracks[i].title = lt.title
-                db.tracks[i].artist = albumArtist ?? lt.artist
-                db.tracks[i].album = lt.album
-                db.tracks[i].albumArtist = albumArtist
-                db.tracks[i].genre = lt.genre
-                db.tracks[i].composer = lt.composer
+                db.tracks[i].artist = fields.artist
+                db.tracks[i].album = fields.album
+                db.tracks[i].albumArtist = fields.albumArtist
+                db.tracks[i].genre = fields.genre
+                db.tracks[i].composer = fields.composer
                 db.tracks[i].year = UInt32(max(lt.year, 0))
                 db.tracks[i].trackNumber = UInt32(max(lt.trackNumber, 0))
                 db.tracks[i].trackCount = UInt32(max(lt.trackCount, 0))
                 db.tracks[i].discNumber = UInt32(max(lt.discNumber, 0))
                 db.tracks[i].discCount = UInt32(max(lt.discCount, 0))
-                db.tracks[i].compilation = lt.compilation ? 1 : 0
+                db.tracks[i].compilation = fields.compilation ? 1 : 0
                 db.tracks[i].lyricsFlag = lt.hasLyrics ? 1 : 0
-                db.tracks[i].sortArtist = SortKey.articleAware(db.tracks[i].artist).flatMap { $0 == db.tracks[i].artist ? nil : $0 }
-                db.tracks[i].sortAlbumArtist = SortKey.articleAware(albumArtist).flatMap { $0 == albumArtist ? nil : $0 }
-                db.tracks[i].sortAlbum = chronoSortAlbum(for: lt, albumArtist: albumArtist)
+                db.tracks[i].sortArtist = fields.sortArtist
+                db.tracks[i].sortAlbumArtist = fields.sortAlbumArtist
+                db.tracks[i].sortAlbum = nil
             } else if let eid = episodeIDByDBID[dbid], let (show, ep) = episodeByID[eid] {
                 db.tracks[i].title = ep.title
                 db.tracks[i].album = show.title
@@ -394,6 +414,10 @@ public final class SyncEngine: @unchecked Sendable {
         // 11. Write the database.
         report("Finishing", "Writing the iPod database…")
         try checkCancelledForWrite()
+        // Albums used to sort by a "7998 Album" key; the Artists index now orders by year itself.
+        for i in db.tracks.indices where DeviceTrackFields.isLegacyChronoSortAlbum(db.tracks[i].sortAlbum, album: db.tracks[i].album) {
+            db.tracks[i].sortAlbum = nil
+        }
         let writer = ITunesDBWriter(database: db, checksum: device.checksumType, firewireID: device.firewireIDBytes)
         let output = try writer.write()
         try fm.createDirectory(at: device.iTunesDir, withIntermediateDirectories: true)
@@ -549,43 +573,6 @@ public final class SyncEngine: @unchecked Sendable {
 
     // MARK: - Track construction
 
-    /// Prefers the tagged album artist for grouping (when `groupByAlbumArtist` is on); falls back to
-    /// "Various Artists" for a tagged compilation with no album artist, otherwise nil (per-track
-    /// artist is used as-is). Off, this is a no-op so the on-device Artist always matches the file tag.
-    private static func resolvedAlbumArtist(for t: LibraryTrack, groupByAlbumArtist: Bool) -> String? {
-        guard groupByAlbumArtist else { return nil }
-        if let aa = t.albumArtist, !aa.isEmpty { return aa }
-        if t.compilation, let a = t.artist, !a.isEmpty { return "Various Artists" }
-        return nil
-    }
-
-    private static func albumKey(album: String, artist: String?) -> String { "\(album)\u{1}\(artist ?? "")" }
-
-    /// The "most common tagged year" per album, keyed the same way the device groups that album, so
-    /// every track of an album gets the same year even if one file is mistagged.
-    private static func canonicalAlbumYears(for tracks: [LibraryTrack], groupByAlbumArtist: Bool) -> [String: Int] {
-        var counts: [String: [Int: Int]] = [:]
-        for t in tracks where t.year > 0 {
-            guard let album = t.album, !album.isEmpty else { continue }
-            let key = albumKey(album: album, artist: resolvedAlbumArtist(for: t, groupByAlbumArtist: groupByAlbumArtist) ?? t.artist)
-            counts[key, default: [:]][t.year, default: 0] += 1
-        }
-        return counts.compactMapValues { byYear in byYear.max(by: { $0.value < $1.value })?.key }
-    }
-
-    /// Sort key only — never shown on screen. The album's title stays "Amnesiac"; its Sort Album
-    /// becomes "7998 Amnesiac" (9999 minus the year), so the device's own plain alphabetical sort —
-    /// ascending, since it has no concept of "newest first" — reads newest-to-oldest instead.
-    private func chronoSortAlbum(for t: LibraryTrack, albumArtist: String?) -> String? {
-        guard let album = t.album, !album.isEmpty else { return nil }
-        let year = albumYears[Self.albumKey(album: album, artist: albumArtist ?? t.artist)] ?? (t.year > 0 ? t.year : nil)
-        guard let year else { return nil }
-        return String(format: "%04d ", max(0, 9999 - year)) + album
-    }
-
-    /// Computed once per sync from every track being synced.
-    private lazy var albumYears: [String: Int] = Self.canonicalAlbumYears(for: request.tracks, groupByAlbumArtist: request.options.useAlbumArtistForGrouping)
-
     private func makeTrack(from t: LibraryTrack, ipodPath: String, fileSize: UInt32, extOnDevice: String) -> IPodTrack {
         var track = IPodTrack(dbid: IPodTrack.randomDBID())
         if t.isVideo { return makeVideoTrack(from: t, ipodPath: ipodPath, fileSize: fileSize) }
@@ -594,12 +581,12 @@ public final class SyncEngine: @unchecked Sendable {
         // Various-artist albums (features, compilations) otherwise fragment into one Artists-list
         // entry per track and repeat the album once per artist in Cover Flow: group by album artist
         // instead of the per-track artist whenever one is tagged — unless the user turned that off.
-        let resolvedAlbumArtist = Self.resolvedAlbumArtist(for: t, groupByAlbumArtist: request.options.useAlbumArtistForGrouping)
-        track.artist = resolvedAlbumArtist ?? t.artist
-        track.album = t.album
-        track.albumArtist = resolvedAlbumArtist
-        track.genre = t.genre
-        track.composer = t.composer
+        let fields = DeviceTrackFields.make(for: t, groupByAlbumArtist: request.options.useAlbumArtistForGrouping)
+        track.artist = fields.artist
+        track.album = fields.album
+        track.albumArtist = fields.albumArtist
+        track.genre = fields.genre
+        track.composer = fields.composer
         track.comment = t.comment
         track.grouping = t.grouping
         track.ipodPath = ipodPath
@@ -609,7 +596,7 @@ public final class SyncEngine: @unchecked Sendable {
         track.type2 = info.type2
         track.unk144 = info.unk144
         track.unk126 = info.unk126
-        track.compilation = t.compilation ? 1 : 0
+        track.compilation = fields.compilation ? 1 : 0
         track.rating = UInt8(min(max(t.rating, 0), 5) * 20)
         track.timeModified = t.dateModified ?? Date()
         track.timeAdded = Date()
@@ -630,9 +617,9 @@ public final class SyncEngine: @unchecked Sendable {
         track.markUnplayed = 0x01
         track.hasArtwork = 0x02
         track.lyricsFlag = t.hasLyrics ? 1 : 0
-        track.sortArtist = SortKey.articleAware(track.artist).flatMap { $0 == track.artist ? nil : $0 }
-        track.sortAlbumArtist = SortKey.articleAware(track.albumArtist).flatMap { $0 == track.albumArtist ? nil : $0 }
-        track.sortAlbum = chronoSortAlbum(for: t, albumArtist: resolvedAlbumArtist)
+        track.sortArtist = fields.sortArtist
+        track.sortAlbumArtist = fields.sortAlbumArtist
+        track.sortAlbum = nil
         if t.isAudiobook {
             track.mediaType = IPodMediaType.audiobook
             track.rememberPlaybackPosition = 1
@@ -940,5 +927,16 @@ public enum IPodImporter: Sendable {
         let bad = CharacterSet(charactersIn: "/:\\?*\"<>|")
         let cleaned = s.components(separatedBy: bad).joined(separator: "-").trimmingCharacters(in: .whitespacesAndNewlines)
         return cleaned.isEmpty ? "Untitled" : String(cleaned.prefix(120))
+    }
+}
+
+/// The LCD line of a running transfer. Items dropped while it runs count into the total at once,
+/// so the person sees their new songs were taken into the synchronization.
+public enum TransferProgressText {
+    /// `done`: items copied by earlier runs of this transfer; `queued`: items waiting for the next run.
+    public static func detail(_ p: SyncProgress, done: Int, queued: Int) -> String {
+        guard let item = p.item, let count = p.itemCount else { return p.detail.isEmpty ? p.phase : "\(p.phase): \(p.detail)" }
+        let line = "\(p.phase) \(done + item) of \(done + count + queued)"
+        return p.itemName.map { "\(line): \($0)" } ?? line
     }
 }

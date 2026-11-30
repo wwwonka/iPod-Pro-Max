@@ -27,7 +27,7 @@ import Testing
     }
 
     @Test func activityCoversTrack() {
-        var activity = PlayerActivity(id: "a", kind: .sync, title: "Syncing", detail: "12 of 40")
+        var activity = PlayerActivity(id: "a", kind: .importing, title: "Syncing", detail: "12 of 40")
         let running = input { $0.activity = activity; $0.activityCount = 2 }
         #expect(!running.available && running.coverHidden && running.titleText == "Syncing")
         #expect(running.spinning && running.indicator == "••" && !running.cancelHidden && running.cancelSymbol == "xmark")
@@ -35,6 +35,16 @@ import Testing
         let done = input { $0.activity = activity; $0.activityCount = 1 }
         #expect(!done.spinning && done.cancelSymbol == "checkmark" && done.cancelEnabled)
         #expect(input { $0.activityCount = 9 }.indicator == "•••••")
+    }
+
+    @Test func runningSyncShowsOnlyItsStopButton() {
+        var sync = PlayerActivity(id: "s", kind: .sync, title: "Synchronizing iPod", detail: "Copying 3 of 12", cancellable: true)
+        let running = input { $0.activity = sync; $0.activityCount = 2 }
+        #expect(running.inlineCancelVisible && running.activityControlsHidden && running.cancelHidden && !running.canChangeView)
+        #expect(running.titleText == "Synchronizing iPod" && running.subtitleText == "Copying 3 of 12")
+        sync.state = .completed
+        let done = input { $0.activity = sync; $0.activityCount = 1 }
+        #expect(!done.inlineCancelVisible && !done.cancelHidden)
     }
 
     @Test func errorAndIdle() {

@@ -19,6 +19,8 @@ import MediaKit
     private let backActivity = ToolbarPlaybackButton()
     private let nextActivity = ToolbarPlaybackButton()
     private let cancel = ToolbarPlaybackButton()
+    /// Beside the title of a running sync: stops it at once, without asking.
+    private let stopSync = ToolbarPlaybackButton()
     private let indicator = PassiveLCDLabel(labelWithString: "")
     private let plot = LCDPlaybackPlot()
     var isSpectrumAnimating: Bool { plot.isSpectrumAnimating }
@@ -48,11 +50,13 @@ import MediaKit
             (more, "ellipsis", "Track actions", #selector(showTrackMenu)),
             (backActivity, "chevron.left", "Previous activity or playback", #selector(previousActivity)),
             (nextActivity, "chevron.right", "Next activity or playback", #selector(followingActivity)),
-            (cancel, "xmark", "Cancel or dismiss activity", #selector(cancelActivity))] {
+            (cancel, "xmark", "Cancel or dismiss activity", #selector(cancelActivity)),
+            (stopSync, PlayerLCDPresentation.inlineCancelSymbol, "Stop synchronizing", #selector(stopSynchronizing))] {
             button.setSymbol(symbol, size: 10); button.isBordered = false
             button.target = self; button.action = action; button.toolTip = label; button.setAccessibilityLabel(label)
         }
         more.usesAccentTint = true
+        stopSync.wantsLayer = true; stopSync.alphaValue = 0; stopSync.isHidden = true
         for (button, symbol, label, selector) in [(previousMode, "chevron.up", "Previous LCD view", #selector(previousLCDMode)), (nextMode, "chevron.down", "Next LCD view", #selector(nextLCDMode))] {
             button.setSymbol(symbol, size: 8); button.isBordered = false; button.target = self; button.action = selector
             button.toolTip = label; button.setAccessibilityLabel(label)
@@ -78,7 +82,7 @@ import MediaKit
         hoverTime.layer?.masksToBounds = true; hoverTime.isHidden = true
         spinner.style = .spinning; spinner.controlSize = .mini; spinner.isDisplayedWhenStopped = false
         for view in [title, subtitle, plot, elapsed, remaining] { view.wantsLayer = true }
-        for view in [title, subtitle, elapsed, remaining, mode, reveal, cover, plot, more, backActivity, nextActivity, cancel, indicator, spinner, hoverTime, progressOverlay] { addSubview(view) }
+        for view in [title, subtitle, elapsed, remaining, mode, reveal, cover, plot, more, backActivity, nextActivity, cancel, stopSync, indicator, spinner, hoverTime, progressOverlay] { addSubview(view) }
         addSubview(plot, positioned: .below, relativeTo: title)
         for view in [previousMode, nextMode] { addSubview(view) }
         addSubview(progressOverlay, positioned: .above, relativeTo: nil)
@@ -195,6 +199,10 @@ import MediaKit
         setSpinning(shown.spinning)
         for view in [backActivity, nextActivity, cancel, indicator] { view.isHidden = shown.activityControlsHidden }
         cancel.isHidden = shown.cancelHidden
+        // Fades in with the sync and out when it ends, like the LCD's other controls.
+        if shown.inlineCancelVisible { stopSync.isHidden = false; stopSync.isEnabled = true }
+        else { stopSync.isEnabled = false }
+        fade(stopSync, to: shown.inlineCancelVisible ? 1 : 0, animated: true)
         indicator.stringValue = shown.indicator
         if activity != nil { hoverTime.isHidden = true }
         title.setText(shown.titleText); subtitle.stringValue = shown.subtitleText
@@ -283,7 +291,9 @@ import MediaKit
         let left = artEdge + 6, right: CGFloat = 19
         let availableWidth = max(0, width - left - right)
         let titleWidth = min(max(0, availableWidth - 40), title.naturalWidth)
-        let start = left + (availableWidth - titleWidth) / 2
+        // The stop button sits right of the title: center the pair, not the title alone.
+        let stopWidth: CGFloat = stopSync.isEnabled ? 17 : 0
+        let start = left + (availableWidth - titleWidth - stopWidth) / 2
         title.frame = NSRect(x: start, y: height - 19, width: titleWidth, height: 15)
         // Long secondary metadata shares the lower row with the clocks: keep
         // its scrolling viewport between them so glyphs can never overlap.
@@ -295,6 +305,7 @@ import MediaKit
         remaining.frame = NSRect(x: width - right - 54, y: 3, width: 54, height: 14)
         reveal.frame = .zero
         more.frame = NSRect(x: title.frame.maxX + 2, y: height - 20, width: 18, height: 16)
+        stopSync.frame = NSRect(x: title.frame.maxX + 3, y: height - 19, width: 14, height: 14)
         backActivity.frame = NSRect(x: width - 70, y: 20, width: 16, height: 16)
         nextActivity.frame = NSRect(x: width - 52, y: 20, width: 16, height: 16)
         cancel.frame = NSRect(x: width - 52, y: 3, width: 16, height: 16)
@@ -445,6 +456,10 @@ import MediaKit
     @objc private func revealTrack() { if let id = playback.track?.id, display.canReveal(id) { display.onReveal?(id) } }
     @objc private func previousActivity() { activities.cycle(-1) }
     @objc private func followingActivity() { activities.cycle(1) }
+    @objc private func stopSynchronizing() {
+        guard let activity = activities.list.selected, activity.kind == .sync, activity.state == .running else { return }
+        activities.cancel(activity.id)
+    }
     @objc private func cancelActivity() {
         guard let activity = activities.list.selected else { return }
         if activity.state != .running { activities.dismiss(activity.id); return }

@@ -16,6 +16,16 @@ struct DeviceView: View {
     var isBusy: Bool = false
     var onEject: () -> Void
     var onRename: (String) -> Void = { _ in }
+    /// The iPod's contents changed outside a sync (songs deleted from the Music tab).
+    var onContentsChanged: () -> Void = {}
+
+    /// The page's tabs, as in iTunes: Summary, then one per kind of content on the iPod.
+    enum Tab: String, CaseIterable { case summary = "Summary", music = "Music" }
+    @State var tab: Tab = .summary
+    /// The iPod's songs, read when the Music tab opens; nil until then.
+    @State var songs: [TrackRow]?
+    @State var songsKey = ""
+    @State var isDeleting = false
 
     /// One publication when changing devices: no cascade of per-option view updates.
     struct PageState {
@@ -50,9 +60,10 @@ struct DeviceView: View {
     @State var page: PageState
     typealias DeviceContents = DeviceContentsSummary
 
-    init(device: IPodDevice, library: Library, revision: Int = 0, isBusy: Bool = false, onEject: @escaping () -> Void, onRename: @escaping (String) -> Void = { _ in }) {
+    init(device: IPodDevice, library: Library, revision: Int = 0, isBusy: Bool = false, onEject: @escaping () -> Void, onRename: @escaping (String) -> Void = { _ in }, onContentsChanged: @escaping () -> Void = {}) {
         self.device = device; self.library = library; self.revision = revision
         self.onEject = onEject; self.onRename = onRename; self.isBusy = isBusy
+        self.onContentsChanged = onContentsChanged
         _page = State(wrappedValue: PageState(device: device, snapshot: DevicePageCache.shared.cached(for: device)))
     }
 
@@ -63,9 +74,59 @@ struct DeviceView: View {
     }
 
     var body: some View {
-        devicePage
-            .task(id: device.id + "-\(revision)") { await loadContents() }
+        VStack(spacing: 0) {
+            tabBar
+            switch tab {
+            case .summary: devicePage
+            case .music: musicTab
+            }
+        }
+        .task(id: device.id + "-\(revision)") { await loadContents() }
+        .task(id: device.id + "-\(revision)-\(tab.rawValue)") { if tab == .music { await loadSongs() } }
     }
+
+    private var tabBar: some View {
+        HStack(spacing: 4) {
+            Spacer()
+            ForEach(Tab.allCases, id: \.self) { item in
+                Button(item.rawValue) { tab = item }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 13, weight: tab == item ? .bold : .regular))
+                    .foregroundColor(tab == item ? MacColor.accent : MacColor.secondaryText)
+                    .padding(.horizontal, 10)
+            }
+            Spacer()
+        }
+        #if canImport(AppKitBackend)
+        .padding(.top, Int(MediaRailMetrics.deviceDividerTop))
+        #endif
+        .padding(.vertical, 6)
+    }
+
+    /// Every song on the iPod in one list. Delete (or the row menu) removes the selection
+    /// from the iPod at once, after a confirmation.
+    @ViewBuilder
+    private var musicTab: some View {
+        if let songs {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("\(songs.count) song\(songs.count == 1 ? "" : "s") on this iPod")
+                    .font(.system(size: 11))
+                    .foregroundColor(MacColor.secondaryText)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 6)
+                TrackTable(rows: songs, isActive: tab == .music,
+                           currentPlaylistID: isBusy || isDeleting ? nil : Self.musicListID,
+                           onRemoveFromPlaylist: { ids, _ in deleteSongs(ids) },
+                           viewKey: songsKey, sortScope: songsKey,
+                           removeTitle: "Delete from iPod")
+            }
+        } else {
+            VStack { Spacer(); Text("Reading the iPod…").foregroundColor(MacColor.secondaryText); Spacer() }
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private static let musicListID = "ipod-music"
 
     @ViewBuilder
     private var devicePage: some View {
@@ -84,7 +145,7 @@ struct DeviceView: View {
             }
             #if canImport(AppKitBackend)
             .padding(.horizontal, 24)
-            .padding(.top, Int(MediaRailMetrics.deviceDividerTop))
+            .padding(.top, 8)
             .padding(.bottom, 24)
             #else
             .padding(24)
@@ -375,6 +436,47 @@ struct DeviceView: View {
 
     // MARK: Actions
 
+    private func loadSongs() async {
+        let dev = device
+        let rows = await Task.detached(priority: .userInitiated) { () -> [TrackRow]? in
+            guard let db = try? dev.readDatabase() else { return nil }
+            return DeviceTrackRemoval.musicTracks(in: db).map { t in
+                TrackRow(id: String(t.dbid), title: t.title ?? "", artist: t.artist ?? "", album: t.album ?? "",
+                         number: t.trackNumber > 0 ? "\(t.trackNumber)" : "", year: t.year > 0 ? "\(t.year)" : "",
+                         duration: formatDuration(Int(t.durationMs)), path: t.fileURL(mountPoint: dev.mountPoint)?.path,
+                         dateAdded: t.timeAdded)
+            }
+        }.value
+        guard !Task.isCancelled, device == dev else { return }
+        songs = rows ?? []
+        songsKey = dev.id + "-\(revision)"
+    }
+
+    private func deleteSongs(_ ids: [String]) {
+        let dbids = Set(ids.compactMap(UInt64.init))
+        guard !dbids.isEmpty, !isBusy, !isDeleting, confirmDeleteFromIPod(count: dbids.count) else { return }
+        let dev = device
+        // Checked again after the alert: holds the iPod so no transfer writes it meanwhile.
+        guard MusicTransfer.shared.beginEdit(dev) else {
+            PlayerActivityController.shared.notice("The iPod is busy. Try again when the transfer ends.")
+            return
+        }
+        isDeleting = true
+        let activityID = "ipod-delete-" + dev.id
+        PlayerActivityController.shared.begin(activityID, kind: .sync, title: "Deleting from \(dev.displayName)")
+        Task {
+            let failure = await Task.detached(priority: .userInitiated) { () -> String? in
+                do { try DeviceTrackRemoval.remove(dbids: dbids, from: dev); return nil }
+                catch { return error.localizedDescription }
+            }.value
+            isDeleting = false
+            MusicTransfer.shared.endEdit(dev)
+            PlayerActivityController.shared.finish(activityID, error: failure.map { "Couldn't delete from the iPod: \($0)" })
+            if failure == nil { songs = songs?.filter { !dbids.contains(UInt64($0.id) ?? 0) } }
+            onContentsChanged()
+        }
+    }
+
     private func loadContents() async {
         if page.device != device {
             page = PageState(device: device, snapshot: DevicePageCache.shared.cached(for: device))
@@ -587,5 +689,20 @@ func showInFileManager(_ url: URL) {
             process.arguments = [url.path]
         #endif
         try? process.run()
+    #endif
+}
+
+/// Asks before songs are deleted from the iPod; they can't be brought back from there.
+@MainActor
+private func confirmDeleteFromIPod(count: Int) -> Bool {
+    #if canImport(AppKit)
+    let alert = NSAlert()
+    alert.messageText = count == 1 ? "Delete this song from the iPod?" : "Delete \(count) songs from the iPod?"
+    alert.informativeText = "They are removed from the iPod only. Your library and its files are not touched."
+    alert.addButton(withTitle: "Delete")
+    alert.addButton(withTitle: "Cancel")
+    return alert.runModal() == .alertFirstButtonReturn
+    #else
+    return false // Windows and Linux: confirmation not built yet, so nothing is deleted.
     #endif
 }

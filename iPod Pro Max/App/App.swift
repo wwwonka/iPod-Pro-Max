@@ -1370,6 +1370,9 @@ struct ContentView: View {
                                 onEject: { eject(.device(device.id)) }, onRename: { name in
                                     ConnectedDeviceTitles.names[device.id] = name
                                     contentRevision += 1
+                                }, onContentsChanged: {
+                                    DevicePageCache.shared.invalidate(device)
+                                    contentRevision += 1
                                 })
                                 #if canImport(AppKitBackend)
                                 .background(DevicePageBackground())

@@ -139,7 +139,7 @@ enum SidebarItem: Hashable {
         case .recentMusic: "clock"
         case .artists: "microphone.dynamic.on.stand"
         case .albums: "square.stack"
-        case .soundtracks: "film.music"
+        case .soundtracks: "film"
         case .classical: "music.quarternote.3"
         case .favorites: "star"
         case .podcasts: "podcasts"

@@ -111,6 +111,8 @@ extension Array {
         var subscriptionStates: [String: SubscribedTrackState] = [:]
         var subscriptionRevision: Int = 0
         var onRetrySubscribedTrack: ((String, String) -> Void)? = nil
+        /// The row menu's removal command (the iPod's Music tab deletes rather than removes).
+        var removeTitle = "Remove from Playlist"
 
         func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -176,6 +178,7 @@ extension Array {
             coordinator.subscriptionStates = subscriptionStates
             coordinator.subscriptionRevision = subscriptionRevision
             coordinator.onRetrySubscribedTrack = onRetrySubscribedTrack
+            coordinator.removeTitle = removeTitle
             coordinator.setActive(isActive, in: scroll)
             if isActive { NativePlaybackReveal.active = coordinator }
             guard let table = scroll.documentView as? NSTableView else { return }
@@ -219,6 +222,7 @@ extension Array {
             var subscriptionStates: [String: SubscribedTrackState] = [:]
             var subscriptionRevision = 0
             var onRetrySubscribedTrack: ((String, String) -> Void)?
+            var removeTitle = "Remove from Playlist"
             private var canReorderPlaylist: Bool {
                 currentPlaylistID != nil && !sort.isSorted && onReorderPlaylist != nil
             }
@@ -532,7 +536,7 @@ extension Array {
                 menu.addItem(copy)
                 if coordinator.currentPlaylistID != nil {
                     menu.addItem(.separator())
-                    let remove = NSMenuItem(title: "Remove from Playlist", action: #selector(removeFromPlaylist), keyEquivalent: "")
+                    let remove = NSMenuItem(title: coordinator.removeTitle, action: #selector(removeFromPlaylist), keyEquivalent: "")
                     remove.target = self
                     menu.addItem(remove)
                 }
@@ -567,7 +571,7 @@ extension Array {
                 menu.addItem(parent)
             }
             if coordinator.currentPlaylistID != nil {
-                let remove = NSMenuItem(title: "Remove from Playlist", action: #selector(removeFromPlaylist), keyEquivalent: "")
+                let remove = NSMenuItem(title: coordinator.removeTitle, action: #selector(removeFromPlaylist), keyEquivalent: "")
                 remove.target = self
                 menu.addItem(remove)
             }
@@ -973,6 +977,7 @@ extension Array {
         var subscriptionStates: [String: SubscribedTrackState] = [:]
         var subscriptionRevision: Int = 0
         var onRetrySubscribedTrack: ((String, String) -> Void)? = nil
+        var removeTitle = "Remove from Playlist"
 
         func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -1355,6 +1360,7 @@ extension Array {
         var subscriptionStates: [String: SubscribedTrackState] = [:]
         var subscriptionRevision: Int = 0
         var onRetrySubscribedTrack: ((String, String) -> Void)? = nil
+        var removeTitle = "Remove from Playlist"
 
         func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -1611,6 +1617,7 @@ extension Array {
         var subscriptionStates: [String: SubscribedTrackState] = [:]
         var subscriptionRevision: Int = 0
         var onRetrySubscribedTrack: ((String, String) -> Void)? = nil
+        var removeTitle = "Remove from Playlist"
 
         var body: some View {
             Table(rows ?? []) {

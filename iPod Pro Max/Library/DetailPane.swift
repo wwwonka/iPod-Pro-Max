@@ -141,7 +141,7 @@ import Foundation
             return EmptyState(icon: "square.stack", title: "No Albums Yet",
                               message: "Music you add to your library will appear here.")
         case .soundtracks where albums.isEmpty:
-            return EmptyState(icon: "film.music", title: "No Soundtracks",
+            return EmptyState(icon: "film", title: "No Soundtracks",
                               message: "Albums whose genre is Soundtrack appear here.")
         case .classical where albums.isEmpty:
             return EmptyState(icon: "music.quarternote.3", title: "No Classical Music",
