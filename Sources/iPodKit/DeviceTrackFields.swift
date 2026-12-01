@@ -32,11 +32,11 @@ public struct DeviceTrackFields: Equatable, Sendable {
         return !(trimmed(t.composer) ?? "").isEmpty
     }
 
-    public static func make(for t: LibraryTrack, groupByAlbumArtist: Bool) -> DeviceTrackFields {
-        if isClassical(t), let composer = trimmed(t.composer) {
+    public static func make(for t: LibraryTrack, groupByAlbumArtist: Bool, rules: DeviceTagRules = .repriseOS) -> DeviceTrackFields {
+        if rules.classicalComposerAsArtist, isClassical(t), let composer = trimmed(t.composer) {
             let performer = trimmed(t.albumArtist) ?? trimmed(t.artist)
             var album = t.album
-            if let performer, performer != composer {
+            if rules.classicalPerformerInAlbum, let performer, performer != composer {
                 album = (album?.isEmpty == false) ? "\(album!) — \(performer)" : performer
             }
             return DeviceTrackFields(artist: composer, album: album, albumArtist: composer,
@@ -44,7 +44,7 @@ public struct DeviceTrackFields: Equatable, Sendable {
         }
         let albumArtist = resolvedAlbumArtist(for: t, groupByAlbumArtist: groupByAlbumArtist)
         return DeviceTrackFields(artist: albumArtist ?? t.artist, album: t.album, albumArtist: albumArtist,
-                                 genre: t.genre, composer: t.composer, compilation: t.compilation)
+                                 genre: t.genre, composer: t.composer, compilation: t.compilation && rules.compilationsInSoundtracks)
     }
 
     /// True for the "7998 Album" sort keys earlier versions wrote (9999 minus the year, a space,

@@ -117,6 +117,8 @@ public final class SyncEngine: @unchecked Sendable {
     public typealias ProgressHandler = @Sendable (SyncProgress) -> Void
 
     private let request: SyncRequest
+    /// Naming and ordering rules saved on this iPod (RepriseOS when none).
+    private let rules: DeviceTagRules
     private let progress: ProgressHandler
     private var log: [String] = []
     private let musicFolderRoundRobin = RoundRobin()
@@ -124,6 +126,7 @@ public final class SyncEngine: @unchecked Sendable {
     public init(request: SyncRequest, progress: @escaping ProgressHandler) {
         self.request = request
         self.progress = progress
+        rules = DeviceTagRules.stored(atMountPoint: request.device.mountPoint)
     }
 
     private func report(_ phase: String, _ detail: String = "", fraction: Double? = nil) {
@@ -354,7 +357,7 @@ public final class SyncEngine: @unchecked Sendable {
         for i in db.tracks.indices {
             let dbid = db.tracks[i].dbid
             if let tid = trackIDByDBID[dbid], let lt = libraryByID[tid] {
-                let fields = DeviceTrackFields.make(for: lt, groupByAlbumArtist: request.options.useAlbumArtistForGrouping)
+                let fields = DeviceTrackFields.make(for: lt, groupByAlbumArtist: request.options.useAlbumArtistForGrouping, rules: rules)
                 if lt.rating > 0 { db.tracks[i].rating = UInt8(lt.rating * 20) }
                 db.tracks[i].title = lt.title
                 db.tracks[i].artist = fields.artist
@@ -418,7 +421,7 @@ public final class SyncEngine: @unchecked Sendable {
         for i in db.tracks.indices where DeviceTrackFields.isLegacyChronoSortAlbum(db.tracks[i].sortAlbum, album: db.tracks[i].album) {
             db.tracks[i].sortAlbum = nil
         }
-        let writer = ITunesDBWriter(database: db, checksum: device.checksumType, firewireID: device.firewireIDBytes)
+        let writer = ITunesDBWriter(database: db, checksum: device.checksumType, firewireID: device.firewireIDBytes, artistAlbumsByYear: rules.artistAlbumsByYear)
         let output = try writer.write()
         try fm.createDirectory(at: device.iTunesDir, withIntermediateDirectories: true)
         if request.options.additiveOnly, fm.fileExists(atPath: device.iTunesDBURL.path) {
@@ -581,7 +584,7 @@ public final class SyncEngine: @unchecked Sendable {
         // Various-artist albums (features, compilations) otherwise fragment into one Artists-list
         // entry per track and repeat the album once per artist in Cover Flow: group by album artist
         // instead of the per-track artist whenever one is tagged — unless the user turned that off.
-        let fields = DeviceTrackFields.make(for: t, groupByAlbumArtist: request.options.useAlbumArtistForGrouping)
+        let fields = DeviceTrackFields.make(for: t, groupByAlbumArtist: request.options.useAlbumArtistForGrouping, rules: rules)
         track.artist = fields.artist
         track.album = fields.album
         track.albumArtist = fields.albumArtist

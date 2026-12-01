@@ -60,7 +60,8 @@
                                    let options = DeviceOptions(syncAllMusic: updated.musicChoice != .selectedPlaylists,
                                        selectedPlaylistIDs: updated.selectedPlaylists.sorted(), syncPodcasts: updated.syncPodcasts,
                                        syncVideos: updated.syncVideos, syncAudiobooks: updated.syncAudiobooks, syncPhotos: updated.syncPhotos,
-                                       removeUnknownTracks: updated.removeUnknownTracks, useAlbumArtistForGrouping: updated.albumArtistGrouping)
+                                       removeUnknownTracks: updated.removeUnknownTracks, useAlbumArtistForGrouping: updated.albumArtistGrouping,
+                                       tagRules: updated.tagRules)
                                    if updated.device == device, let saved = updated.savedOptions, saved != options {
                                        DevicePageCache.shared.stage(options, for: device)
                                        updated.savedOptions = options
@@ -96,7 +97,7 @@
                              "\(page.isRenaming)", page.newName, page.renamed ?? "", page.musicChoice?.rawValue ?? ""]
                 parts.append(page.selectedPlaylists.sorted().joined(separator: ","))
                 parts += ["\(page.syncPodcasts)", "\(page.syncVideos)", "\(page.syncAudiobooks)", "\(page.syncPhotos)",
-                          "\(page.removeUnknownTracks)", "\(page.albumArtistGrouping)", "\(isBusy)"]
+                          "\(page.removeUnknownTracks)", "\(page.albumArtistGrouping)", "\(page.tagRules)", "\(isBusy)"]
                 return parts.joined(separator: "|")
             }
         }
@@ -199,7 +200,34 @@
                      secondary("When on, songs added by another Mac are removed during a full sync.", size: 10), separator(),
                      check("Use Album Artist for Grouping", on: page.albumArtistGrouping, action: #selector(toggleOption(_:)), object: "albumArtistGrouping"),
                      secondary("Your library files are not modified.", size: 10)]
-            return group(title: "Sync Options", views: rows)
+            return vertical([group(title: "Sync Options", views: rows), firmwareOptions(page: page)], spacing: 18)
+        }
+
+        /// The firmware preset and the naming rules it fills in; the rules themselves live in iPodKit.
+        private func firmwareOptions(page: DeviceView.PageState) -> NSView {
+            let rules = page.tagRules
+            let firmware = NSPopUpButton()
+            firmware.addItems(withTitles: DeviceTagRules.Firmware.allCases.map(\.title))
+            firmware.selectItem(withTitle: rules.firmware.title)
+            firmware.target = self; firmware.action = #selector(firmwareChanged(_:))
+            var rows: [NSView] = [row("Firmware:", firmware)]
+            rows += DeviceTagRules.Option.allCases.map { option in
+                check(option.title, on: rules[keyPath: option.keyPath], action: #selector(tagRuleChanged(_:)), object: option.rawValue,
+                      enabled: option.isEnabled(in: rules))
+            }
+            let caption = secondary(DeviceTagRules.firmwareCaption, size: 10)
+            caption.lineBreakMode = .byWordWrapping; caption.maximumNumberOfLines = 0; caption.preferredMaxLayoutWidth = 660
+            rows.append(caption)
+            return group(title: "iPod Firmware", views: rows)
+        }
+
+        @objc private func firmwareChanged(_ sender: NSPopUpButton) {
+            guard let f = DeviceTagRules.Firmware.allCases.first(where: { $0.title == sender.titleOfSelectedItem }) else { return }
+            mutate { if $0.tagRules.firmware != f { $0.tagRules = .preset(f) } }
+        }
+        @objc private func tagRuleChanged(_ sender: NSButton) {
+            guard let option = DeviceTagRules.Option(rawValue: sender.identifier?.rawValue ?? "") else { return }
+            mutate { $0.tagRules[keyPath: option.keyPath] = sender.state == .on }
         }
 
         private func actions(device: IPodDevice, busy: Bool, onEject: @escaping () -> Void) -> NSView {

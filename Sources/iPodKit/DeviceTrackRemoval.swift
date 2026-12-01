@@ -30,7 +30,8 @@ public enum DeviceTrackRemoval {
         // The database goes first: if writing it fails, the iPod is left exactly as it was.
         db.tracks.removeAll { dbids.contains($0.dbid) }
         for i in db.playlists.indices { db.playlists[i].memberDBIDs.removeAll { dbids.contains($0) } }
-        let output = try ITunesDBWriter(database: db, checksum: device.checksumType, firewireID: device.firewireIDBytes).write()
+        let output = try ITunesDBWriter(database: db, checksum: device.checksumType, firewireID: device.firewireIDBytes,
+                                   artistAlbumsByYear: DeviceTagRules.stored(atMountPoint: device.mountPoint).artistAlbumsByYear).write()
         try FileOps.writeReplacing(output.data, to: device.iTunesDBURL)
         for stale in ["iTunesDB.ext", "iTunesCDB"] {
             let u = device.iTunesDir.appendingPathComponent(stale)

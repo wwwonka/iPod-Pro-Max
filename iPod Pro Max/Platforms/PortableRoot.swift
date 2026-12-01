@@ -60,4 +60,6 @@ struct DeviceOptions: Codable, Equatable, Sendable {
     var syncPhotos = true
     var removeUnknownTracks = false
     var useAlbumArtistForGrouping = true
+    /// Naming and ordering rules for this iPod's firmware; nil reads as RepriseOS.
+    var tagRules: DeviceTagRules?
 }

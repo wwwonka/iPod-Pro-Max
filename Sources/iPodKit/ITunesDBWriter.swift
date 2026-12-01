@@ -23,6 +23,8 @@ public struct ITunesDBWriter: Sendable {
     public var firewireID: [UInt8]?
     /// Whether the device wants the "compressed database" flag (iPhone / nano 5G). Always false for our targets.
     public var supportsCompressedDB = false
+    /// Artists index (0x05): each artist's albums newest first; off, alphabetical like Albums.
+    public var artistAlbumsByYear = true
 
     private static let firstTrackID: UInt32 = 52
 
@@ -489,7 +491,7 @@ public struct ITunesDBWriter: Sendable {
                 return (idx, db.tracks[Int(idx)])
             }
             for sort in LibraryIndexSort.allCases {
-                Self.writeLibraryIndexMHODs(&w, sort: sort, tracks: tracks)
+                Self.writeLibraryIndexMHODs(&w, sort: sort, tracks: tracks, albumsByYear: artistAlbumsByYear)
             }
         }
 
@@ -563,7 +565,7 @@ public struct ITunesDBWriter: Sendable {
         case composer = 0x12
     }
 
-    private static func writeLibraryIndexMHODs(_ w: inout ByteWriter, sort: LibraryIndexSort, tracks: [(index: UInt32, track: IPodTrack)]) {
+    private static func writeLibraryIndexMHODs(_ w: inout ByteWriter, sort: LibraryIndexSort, tracks: [(index: UInt32, track: IPodTrack)], albumsByYear: Bool = true) {
         struct Key {
             let index: UInt32
             let title: String
@@ -595,7 +597,7 @@ public struct ITunesDBWriter: Sendable {
             return Key(index: entry.index, title: title, album: album, artist: artist, genre: genre, composer: composer,
                        disc: t.discNumber, trackNr: t.trackNumber, letter: SortKey.jumpLetter(primary))
         }
-        if sort == .artist {
+        if sort == .artist, albumsByYear {
             var counts: [String: [UInt32: Int]] = [:]
             for (k, entry) in zip(keys, tracks) where entry.track.year > 0 {
                 counts[k.artist + "\u{1}" + k.album, default: [:]][entry.track.year, default: 0] += 1
@@ -758,7 +760,8 @@ public struct ITunesDBWriter: Sendable {
         w.fixTotalLength(headerStart: mhsd)
     }
 
-    public init(database: ITunesDatabase, checksum: IPodChecksumType = .none, firewireID: [UInt8]? = nil) {
+    public init(database: ITunesDatabase, checksum: IPodChecksumType = .none, firewireID: [UInt8]? = nil, artistAlbumsByYear: Bool = true) {
+        self.artistAlbumsByYear = artistAlbumsByYear
         self.database = database
         self.checksum = checksum
         self.firewireID = firewireID

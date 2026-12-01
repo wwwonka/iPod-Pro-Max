@@ -45,3 +45,19 @@ Un texte vide ou fait seulement de blancs n'est pas des paroles (`LyricsText.isR
 
 ## Pendant un transfert
 L'écran du lecteur montre seulement « Synchronizing iPod », la progression et un bouton `xmark.circle.fill` qui arrête sans confirmation (rien n'est écrit dans la base, les fichiers du lot sont effacés). Le total « n of x » compte les chansons glissées pendant le transfert (`TransferProgressText`).
+
+## Options par iPod
+
+Les règles ci-dessus sont réglables pour chaque iPod, dans la page de l'iPod, section **iPod Firmware**. Elles sont enregistrées sur l'iPod, dans `device.json` sous la clé `tagRules` (`DeviceTagRules` dans iPodKit) :
+
+| Option | RepriseOS | Apple |
+|---|---|---|
+| Classical : le compositeur devient l'artiste | oui | non |
+| Classical : l'interprète est ajouté au titre de l'album | oui | non |
+| Compilations dans Soundtracks (le drapeau compilation est écrit) | oui | oui |
+| Artists : albums par année, du plus récent au plus ancien | oui | non (ordre alphabétique) |
+
+- Choisir un firmware remet toutes les options à leur valeur par défaut pour ce firmware.
+- Un iPod sans réglage enregistré est traité comme RepriseOS, ce qui était le comportement avant cette option.
+- Les changements s'appliquent à la sync suivante ; les fichiers de la bibliothèque ne sont jamais modifiés.
+- Quelques comportements ne sont pas réglables, parce que ce sont des corrections : pas de tag de paroles vide, effacement des anciennes clés de tri « 7998 Album », tags calculés depuis la bibliothèque.

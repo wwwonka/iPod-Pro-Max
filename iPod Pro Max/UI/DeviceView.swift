@@ -43,6 +43,7 @@ struct DeviceView: View {
         var syncPhotos = true
         var removeUnknownTracks = false
         var albumArtistGrouping = true
+        var tagRules = DeviceTagRules.repriseOS
 
         init(device: IPodDevice, snapshot: DevicePageCache.Snapshot?) {
             self.device = device
@@ -55,6 +56,7 @@ struct DeviceView: View {
             syncAudiobooks = o.syncAudiobooks; syncPhotos = o.syncPhotos
             removeUnknownTracks = o.removeUnknownTracks
             albumArtistGrouping = o.useAlbumArtistForGrouping
+            tagRules = o.tagRules ?? .repriseOS
         }
     }
     @State var page: PageState
@@ -163,7 +165,7 @@ struct DeviceView: View {
         DeviceOptions(syncAllMusic: page.musicChoice != .selectedPlaylists, selectedPlaylistIDs: page.selectedPlaylists.sorted(),
                       syncPodcasts: page.syncPodcasts, syncVideos: page.syncVideos, syncAudiobooks: page.syncAudiobooks,
                       syncPhotos: page.syncPhotos, removeUnknownTracks: page.removeUnknownTracks,
-                      useAlbumArtistForGrouping: page.albumArtistGrouping)
+                      useAlbumArtistForGrouping: page.albumArtistGrouping, tagRules: page.tagRules)
     }
 
     /// The connection-owned cache saves a burst once, even if this page disappears meanwhile.
@@ -416,6 +418,18 @@ struct DeviceView: View {
                 Divider()
                 CheckboxRow(title: "Use Album Artist for Grouping", isOn: preference(\.albumArtistGrouping))
                 Caption("Replaces the Artist tag with Album Artist on this iPod so albums stay grouped in the Artists view. Your library files are not modified.")
+                Divider()
+                Picker(of: DeviceTagRules.Firmware.allCases.map(\.title), selection: Binding(
+                    get: { page.tagRules.firmware.title },
+                    set: { title in
+                        guard let f = DeviceTagRules.Firmware.allCases.first(where: { $0.title == title }), f != page.tagRules.firmware else { return }
+                        page.tagRules = .preset(f); saveOptions()
+                    }))
+                ForEach(DeviceTagRules.Option.allCases, id: \.rawValue) { option in
+                    CheckboxRow(title: option.title, isOn: preference((\PageState.tagRules).appending(path: option.keyPath)))
+                        .disabled(!option.isEnabled(in: page.tagRules))
+                }
+                Caption(DeviceTagRules.firmwareCaption)
             }
         }
     }
@@ -497,7 +511,8 @@ struct DeviceView: View {
                 do {
                     var db = try dev.readDatabase()
                     db.name = name
-                    let out = try ITunesDBWriter(database: db, checksum: dev.checksumType, firewireID: dev.firewireIDBytes).write()
+                    let out = try ITunesDBWriter(database: db, checksum: dev.checksumType, firewireID: dev.firewireIDBytes,
+                                                   artistAlbumsByYear: DeviceTagRules.stored(atMountPoint: dev.mountPoint).artistAlbumsByYear).write()
                     try FileOps.writeReplacing(out.data, to: dev.iTunesDBURL)
                     return true
                 } catch { return false }
