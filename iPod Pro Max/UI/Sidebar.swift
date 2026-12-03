@@ -31,8 +31,8 @@ enum SidebarItem: Hashable {
         default: nil
         }
     }
-    /// Pages drawn as an album cover grid.
-    var isAlbumGrid: Bool { self == .albums || albumShelf != nil }
+    /// Pages drawn as an album cover grid (Soundtracks and Classical are Browse views).
+    var isAlbumGrid: Bool { self == .albums }
 
     var persistentName: String? {
         switch self {

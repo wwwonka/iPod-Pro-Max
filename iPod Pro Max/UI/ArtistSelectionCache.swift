@@ -14,14 +14,19 @@ final class ArtistSelectionCache: SwiftCrossUI.ObservableObject {
     private var result: Group?
 
     func group(_ library: Library, selected: Set<String>) -> Group? {
-        if self.selected == selected, rows.sameStorage(as: library.allRows), artists.sameStorage(as: library.artists) { return result }
-        let names = library.artists.filter { selected.contains($0.id) }
-        let changedAlbums = self.selected != selected || !rows.sameStorage(as: library.allRows)
+        group(library, index: library.artistBrowse, selected: selected)
+    }
+
+    /// The Browse view's selection: one group, or several merged under "N Artists".
+    func group(_ library: Library, index: BrowseIndex, selected: Set<String>) -> Group? {
+        if self.selected == selected, rows.sameStorage(as: library.allRows), artists.sameStorage(as: index.groups) { return result }
+        let names = index.groups.filter { selected.contains($0.id) }
+        let changedAlbums = self.selected != selected || !rows.sameStorage(as: library.allRows) || !artists.sameStorage(as: index.groups)
         self.selected = selected
         rows = library.allRows
-        artists = library.artists
+        artists = index.groups
         guard !names.isEmpty else { result = nil; return nil }
-        let albums = changedAlbums || result == nil ? names.flatMap { library.albumsByArtist[$0.id] ?? [] } : result!.albums
+        let albums = changedAlbums || result == nil ? names.flatMap { index.albumsByGroup[$0.id] ?? [] } : result!.albums
         let artist = names.count == 1 ? names[0] : NamedGroup(id: "\(names.count) Artists", count: names.reduce(0) { $0 + $1.count }, albumCount: albums.count)
         result = Group(artist: artist, albums: albums, photoArtist: names.count == 1 ? names[0].id : nil)
         return result

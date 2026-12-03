@@ -565,13 +565,13 @@ struct ContentView: View {
 
     private func recordPlaybackSource(_ rows: [TrackRow]) {
         #if canImport(AppKitBackend)
-        let origin = selection, originMode = mode, album = selectedAlbumID, artists = selectedArtists, show = selectedShowID
+        let origin = selection, originMode = mode, album = selectedAlbumID, artists = selectedArtists, shelves = browseSelections, show = selectedShowID
         PlayerDisplayController.shared.registerSource(rows.map(\.id)) { id in
             guard PlayerDisplayController.shared.canReveal(id) else { return }
-            selection = origin; mode = originMode; selectedAlbumID = album; selectedArtists = artists
+            selection = origin; mode = originMode; selectedAlbumID = album; selectedArtists = artists; browseSelections = shelves
             if origin == .podcasts || origin == .recentPodcasts { selectedShowID = show; addingPodcast = false }
             search = ""; selectedSongIDs = [id]
-            NativePlaybackReveal.request(id, kind: origin.isAlbumGrid ? .album : origin == .music && originMode == .byArtist ? .artist : .table)
+            NativePlaybackReveal.request(id, kind: origin.isAlbumGrid ? .album : (origin == .music && originMode == .byArtist) || origin.albumShelf != nil ? .artist : .table)
         }
         #endif
     }
@@ -617,6 +617,7 @@ struct ContentView: View {
             artist.photo = ArtistPhotoController.shared.url(for: artist.id) ?? artist.cover
             return artist
         }
+        current.shelfBrowse = current.shelfBrowse.mapValues { $0.withPhotos { ArtistPhotoController.shared.url(for: $0.id) ?? $0.cover } }
         library = current
     }
 
@@ -743,6 +744,8 @@ struct ContentView: View {
     @State var mode: MusicMode? = .allSongs
     @State var search = ""
     @State var selectedArtists: Set<String> = []
+    /// The selected group of each other Browse view (Soundtracks, Classical), by page name.
+    @State var browseSelections: [String: Set<String>] = [:]
     @State var artistSelection = ArtistSelectionCache()
 
     #if canImport(AppKitBackend)
@@ -1021,6 +1024,13 @@ struct ContentView: View {
         if let store = portableLibrary?.store {
             PortablePreferences.shared.stageHiddenSidebarEntries(hidden, store: store)
         }
+    }
+
+    /// The Browse view's selection on this page: the artists, or this shelf's own.
+    private var browseSelection: Binding<Set<String>> {
+        if selection.albumShelf == nil { return $selectedArtists }
+        let key = selection.persistentName ?? ""
+        return Binding(get: { browseSelections[key] ?? [] }, set: { browseSelections[key] = $0 })
     }
 
     /// The edge of a list column: on the Mac a 1 pt black line that resizes the column when dragged.
@@ -1313,8 +1323,8 @@ struct ContentView: View {
                 PanelAnchor().frame(width: 0, height: 0)
                 #endif
                 HStack(spacing: 0) {
-                    if selection == .music && mode == .byArtist && !library.artists.isEmpty {
-                        ArtistList(artists: library.artists, tracksByArtist: library.rowsByArtist, selection: $selectedArtists)
+                    if let browse = library.browse(for: selection, mode: mode), !browse.groups.isEmpty {
+                        ArtistList(artists: browse.groups, tracksByArtist: browse.rowsByGroup, selection: browseSelection)
                             .frame(width: Int(artistListWidth))
                         columnEdge(width: artistListWidth) { artistListWidth = $0 }
                     }
@@ -1399,8 +1409,8 @@ struct ContentView: View {
                                 #endif
                             }
                         }
-                        if selection == .music && mode == .byArtist,
-                           let group = artistSelection.group(library, selected: selectedArtists) {
+                        if let browse = library.browse(for: selection, mode: mode),
+                           let group = artistSelection.group(library, index: browse, selected: browseSelection.wrappedValue) {
                             ArtistDetail(artist: group.artist, albums: group.albums, artworkFolder: library.artworkFolder,
                                 devices: ipods.map(\.id), isBusy: { busyDevices.contains($0) },
                                 onSend: { ids, device in _ = MusicTransfer.shared.onDrop(ids, device) },
@@ -1547,7 +1557,7 @@ struct ContentView: View {
             subtitle = ""
         }
         return DetailHeader(title: title, subtitle: subtitle) {
-            if selection == .music || selection == .recentMusic || selection.isAlbumGrid || selection == .favorites {
+            if selection == .music || selection == .recentMusic || selection.isAlbumGrid || selection.albumShelf != nil || selection == .favorites {
                 ToolbarButton(icon: "plus") { Task { await configureMusic() } }
                 ToolbarButton(icon: "arrow.clockwise") { Task { await loadPortable(refresh: true) } }
                 if selection.isAlbumGrid && selectedAlbumID != nil {
@@ -1582,7 +1592,7 @@ struct ContentView: View {
                    podcastRows: { podcastRows.rows(for: currentShow, revision: PodcastController.shared.contentRevision) },
                    recentPodcastRows: { podcastRows.recentRows(shows: PodcastController.shared.shows, revision: PodcastController.shared.contentRevision) },
                    audiobookRows: audiobookRows, scanning: scanning,
-                   artistSelected: artistSelection.group(library, selected: selectedArtists) != nil,
+                   artistSelected: library.browse(for: selection, mode: mode).flatMap { artistSelection.group(library, index: $0, selected: browseSelection.wrappedValue) } != nil,
                    favoriteIcon: ListAppearance.shared.favoriteIcon.rawValue,
                    subscribedRows: { SubscriptionController.shared.rows(for: $0, library: library) },
                    isSubscribed: { SubscriptionController.shared.subscription(forPlaylistID: $0) != nil },

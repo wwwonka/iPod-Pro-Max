@@ -31,7 +31,7 @@ import Foundation
         case .podcasts, .recentPodcasts: return !addingPodcast && !noPodcasts
         case .audiobooks: return !audiobookRows.isEmpty
         case .recentMusic: return !library.recentRows.isEmpty
-        case .albums, .soundtracks, .classical: return selectedAlbumID != nil
+        case .albums: return selectedAlbumID != nil
         case .playlist: return true
         case .videos, .movies, .tvShows, .webVideos, .musicVideos, .videoPlaylist: return true
         default: return false
@@ -51,7 +51,9 @@ import Foundation
         case .recentMusic:
             // Newest first, as indexed; the table keeps that order until a header is clicked.
             return library.recentRows
-        case .albums, .soundtracks, .classical:
+        case .soundtracks, .classical:
+            return nil
+        case .albums:
             return selectedAlbumID.flatMap { id in albums.first { $0.id == id } }.map { $0.rows }
         case .playlist(let id):
             if let playlist = library.playlists.first(where: { $0.id == id }) {
@@ -102,7 +104,12 @@ import Foundation
         case .music where library.allRows.isEmpty:
             return EmptyState(icon: "music.note", title: "No Music Yet",
                               message: "Add MP3, AAC, Apple Lossless, WAV or AIFF files, or import your Music app library. FLAC and other formats are converted to AAC when syncing.")
-        case .music where mode == .byArtist && !artistSelected:
+        case .soundtracks where library.shelfAlbums[.soundtracks, default: []].isEmpty,
+             .classical where library.shelfAlbums[.classical, default: []].isEmpty:
+            return EmptyState(icon: selection.icon, title: "No \(selection.title) Yet",
+                              message: "Albums whose genre is \(selection == .soundtracks ? "Soundtrack or Score" : "Classical, Opera or Baroque") appear here.")
+        case .music where mode == .byArtist && !artistSelected,
+             .soundtracks where !artistSelected, .classical where !artistSelected:
             return EmptyState(icon: "music.mic", title: "Select an Artist",
                               message: "Pick an artist in the list to see their songs.")
         case .podcasts where noPodcasts && !addingPodcast,

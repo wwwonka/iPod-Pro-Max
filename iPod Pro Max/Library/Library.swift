@@ -84,6 +84,40 @@ struct NamedGroup: Identifiable {
     var photo: URL?
 }
 
+/// The Browse view's data: a list of groups (artists, composers…) and, for each, its albums.
+/// Built once while indexing; Artists, Soundtracks and Classical all draw it the same way.
+struct BrowseIndex {
+    var groups: [NamedGroup] = []
+    var albumsByGroup: [String: [AlbumInfo]] = [:]
+    var rowsByGroup: [String: [TrackRow]] = [:]
+
+    init(groups: [NamedGroup], albumsByGroup: [String: [AlbumInfo]], rowsByGroup: [String: [TrackRow]]) {
+        self.groups = groups
+        self.albumsByGroup = albumsByGroup
+        self.rowsByGroup = rowsByGroup
+    }
+
+    /// Groups `albums` by album artist, keeping the library's artist entries (covers, photos).
+    init(albums: [AlbumInfo], artists: [NamedGroup]) {
+        albumsByGroup = Dictionary(grouping: albums, by: \.artist)
+        rowsByGroup = albumsByGroup.mapValues { $0.flatMap(\.rows) }
+        let known = Dictionary(artists.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        groups = albumsByGroup.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { name in
+            var group = known[name] ?? NamedGroup(id: name, count: 0)
+            group.count = rowsByGroup[name]?.count ?? 0
+            group.albumCount = albumsByGroup[name]?.count ?? 0
+            return group
+        }
+    }
+
+    /// Same groups with fresh artist photos.
+    func withPhotos(_ photo: (NamedGroup) -> URL?) -> BrowseIndex {
+        var copy = self
+        copy.groups = groups.map { var g = $0; g.photo = photo(g); return g }
+        return copy
+    }
+}
+
 /// One album of an artist, with its songs in disc and track order.
 /// Album shelves shown under Albums in the sidebar, picked from the album's genre tag.
 enum AlbumShelf: CaseIterable {
@@ -190,7 +224,19 @@ struct Library {
     var albums: [AlbumInfo] = []
     /// Albums per shelf (Soundtracks, Classical), worked out once while indexing.
     var shelfAlbums: [AlbumShelf: [AlbumInfo]] = [:]
+    /// The Browse view of each shelf: its artists (composers) and their albums on that shelf.
+    var shelfBrowse: [AlbumShelf: BrowseIndex] = [:]
     var recentAlbums: [AlbumInfo] = []
+
+    /// The Artists page as a Browse view.
+    var artistBrowse: BrowseIndex { BrowseIndex(groups: artists, albumsByGroup: albumsByArtist, rowsByGroup: rowsByArtist) }
+
+    /// The Browse view a page shows, or nil when the page isn't one.
+    func browse(for selection: SidebarItem, mode: MusicMode?) -> BrowseIndex? {
+        if selection == .music && mode == .byArtist { return artistBrowse }
+        if let shelf = selection.albumShelf { return shelfBrowse[shelf] ?? BrowseIndex(groups: [], albumsByGroup: [:], rowsByGroup: [:]) }
+        return nil
+    }
 
     static func portable(_ cache: PortableLibraryCache, source: String, artworkFolder: URL? = nil) -> Library {
         let tracks = cache.tracks.filter { $0.kind == nil || $0.kind == .song }.map {
@@ -403,6 +449,7 @@ struct Library {
             }
         }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         library.shelfAlbums = Dictionary(grouping: library.albums.filter { AlbumShelf.of(genre: $0.genre) != nil }) { AlbumShelf.of(genre: $0.genre)! }
+        library.shelfBrowse = library.shelfAlbums.mapValues { BrowseIndex(albums: $0, artists: library.artists) }
         // Compute recency once during indexing, never while the view renders.
         var datedAlbums: [(index: Int, album: AlbumInfo, latest: Date)] = library.albums.enumerated().map { index, album in
             (index, album, album.rows.compactMap(\.dateAdded).max() ?? Date.distantPast)
