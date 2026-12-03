@@ -482,6 +482,30 @@ private final class AlbumCollectionView: NSCollectionView {
         return v
     }()
     override var acceptsFirstResponder: Bool { true }
+    /// Track Info edits every song of the selected albums.
+    func selectedSongs() -> [TrackRow] {
+        guard let coordinator else { return [] }
+        return TrackInfoSelection.songs(coordinator.albums.filter { coordinator.selectedIDs.contains($0.id) }.map(\.rows))
+    }
+    override func becomeFirstResponder() -> Bool {
+        TrackInfoCommand.register { [weak self] in self?.selectedSongs() ?? [] }
+        return super.becomeFirstResponder()
+    }
+    override func keyDown(with event: NSEvent) {
+        if TrackInfoCommand.handle(event, selectedSongs) { return }
+        super.keyDown(with: event)
+    }
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let coordinator else { return nil }
+        let point = convert(event.locationInWindow, from: nil)
+        if let path = indexPathForItem(at: point), let id = coordinator.albumID(at: path), !coordinator.selectedIDs.contains(id) {
+            coordinator.setSelectedIDs([id], in: self)
+        }
+        guard let item = TrackInfoCommand.menuItem(for: selectedSongs()) else { return nil }
+        let menu = NSMenu()
+        menu.addItem(item)
+        return menu
+    }
     override func selectAll(_ sender: Any?) {
         coordinator?.selectAll(in: self)
     }

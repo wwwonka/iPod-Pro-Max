@@ -48,6 +48,17 @@
         private var panelFadeEnd: TimeInterval = 0
         private var iconFadeEnd: TimeInterval?
 
+        /// True from `prepare` until the window has grown to its frame.
+        var isRunning: Bool { finalFrame != nil }
+
+        /// The frame to grow to, when it arrives before the growth starts (this computer's saved frame).
+        /// False once the window is already growing or grown: the caller then sets it itself.
+        func replaceFinalFrame(_ frame: NSRect) -> Bool {
+            guard finalFrame != nil, squareFrame != nil else { return false }
+            finalFrame = frame
+            return true
+        }
+
         private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
         /// Right after the window is created, before its first display: shrinks it to the square,

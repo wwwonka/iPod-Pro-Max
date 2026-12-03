@@ -579,7 +579,7 @@ extension Array {
             reveal.target = self
             menu.addItem(reveal)
             if selectedRowIndexes.count >= 1 {
-                let title = selectedRowIndexes.count > 1 ? "Track Info (\(selectedRowIndexes.count) Tracks)" : "Track Info"
+                let title = TrackInfoSelection.title(count: selectedRowIndexes.count)
                 let info = NSMenuItem(title: title, action: #selector(showTrackInfo), keyEquivalent: "")
                 info.target = self
                 menu.addItem(info)

@@ -83,7 +83,25 @@ struct ArtistTrackList: NSViewRepresentable {
             for (title, action) in [("Play Next", #selector(nextInQueue)), ("Add to Queue", #selector(appendQueue))] {
                 let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item)
             }
+            if let info = TrackInfoCommand.menuItem(for: selectedSongs()) {
+                menu.addItem(.separator())
+                menu.addItem(info)
+            }
             return menu
+        }
+        func selectedSongs() -> [TrackRow] {
+            guard let c = artistCoordinator else { return [] }
+            return TrackInfoSelection.songs([selectedRowIndexes.compactMap { index -> TrackRow? in
+                guard c.entries.indices.contains(index), case .song(let song) = c.entries[index] else { return nil }; return song
+            }])
+        }
+        override func becomeFirstResponder() -> Bool {
+            TrackInfoCommand.register { [weak self] in self?.selectedSongs() ?? [] }
+            return super.becomeFirstResponder()
+        }
+        override func keyDown(with event: NSEvent) {
+            if TrackInfoCommand.handle(event, selectedSongs) { return }
+            super.keyDown(with: event)
         }
         @objc private func nextInQueue() { enqueue(next: true) }
         @objc private func appendQueue() { enqueue(next: false) }

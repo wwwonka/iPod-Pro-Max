@@ -1479,6 +1479,28 @@
             return chrome
         }
 
+        /// The window's frame to keep for this computer; nil in full screen or before it is shown.
+        func windowFrameToSave() -> [Double]? {
+            guard let window, window.isVisible, !window.styleMask.contains(.fullScreen), !MacLaunchTransition.shared.isRunning else { return nil }
+            let f = window.frame
+            return [f.minX, f.minY, f.width, f.height].map { (Double($0) * 2).rounded() / 2 }
+        }
+
+        /// Puts the window where it was on this computer, if that is still on a screen.
+        func restoreWindowFrame(_ values: [Double]) {
+            guard values.count == 4, let window else { return }
+            var frame = NSRect(x: values[0], y: values[1], width: values[2], height: values[3])
+            guard frame.width >= 200, frame.height >= 200,
+                  let screen = NSScreen.screens.first(where: { $0.visibleFrame.intersects(frame) }) else { return }
+            let visible = screen.visibleFrame
+            frame.size.width = min(frame.width, visible.width)
+            frame.size.height = min(frame.height, visible.height)
+            frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
+            frame.origin.y = min(max(frame.minY, visible.minY), visible.maxY - frame.height)
+            if MacLaunchTransition.shared.replaceFinalFrame(frame) { return }
+            window.setFrame(frame, display: true)
+        }
+
         /// Reconciles late-arriving preferences with any action the user already made.
         @discardableResult
         func restoreSidebar(open: Bool, width: Double?, onChange: @escaping (Double) -> Void) -> Bool {

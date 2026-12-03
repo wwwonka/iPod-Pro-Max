@@ -23,6 +23,8 @@ public struct KnownHost: Codable, Equatable, Sendable {
     public var unpackedPlugins: [String]?
     public var downloadFolder: String?
     public var autoAddedDownloadFolders: [String]?
+    /// The main window's frame on this computer (x, y, width, height in screen points): screens differ per host.
+    public var windowFrame: [Double]?
     public init(
         id: String,
         name: String,
@@ -41,7 +43,7 @@ public struct KnownHost: Codable, Equatable, Sendable {
         self.autoAddedDownloadFolders = autoAddedDownloadFolders
     }
     private enum CodingKeys: String, CodingKey {
-        case id, name, sources, pluginFolders, unpackedPlugins, downloadFolder, autoAddedDownloadFolders
+        case id, name, sources, pluginFolders, unpackedPlugins, downloadFolder, autoAddedDownloadFolders, windowFrame
     }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -52,6 +54,7 @@ public struct KnownHost: Codable, Equatable, Sendable {
         unpackedPlugins = try values.decodeIfPresent([String].self, forKey: .unpackedPlugins)
         downloadFolder = try values.decodeIfPresent(String.self, forKey: .downloadFolder)
         autoAddedDownloadFolders = try values.decodeIfPresent([String].self, forKey: .autoAddedDownloadFolders)
+        windowFrame = try values.decodeIfPresent([Double].self, forKey: .windowFrame)
     }
 }
 
@@ -258,13 +261,15 @@ public struct PortableSettings: Codable, Sendable {
     public var sidebarOrder: [String: [String]] = [:]
     /// Library entries the user hid with Edit Sidebar (`SidebarEntries`); nil keeps the defaults.
     public var hiddenSidebarEntries: [String]?
+    /// Width of each list column beside the content (a Browse view's groups, podcast shows), by page.
+    public var listWidths: [String: Double] = [:]
     /// Plug-in quality policy (`Settings → Plug-ins → Downloads`).
     public var preferredFormats: [String]?
     public var minimumBitrateKbps: Int?
     public var acceptYouTubeFallback: Bool?
     public init() {}
     private enum CodingKeys: String, CodingKey {
-        case version, syncArtwork, musicViewMode, sidebarWidth, lastTab, sectionTabs, sidebarOpen, gridArtworkSizes, favoriteIcon, hiddenTrackColumns, sidebarOrder, hiddenSidebarEntries
+        case version, syncArtwork, musicViewMode, sidebarWidth, lastTab, sectionTabs, sidebarOpen, gridArtworkSizes, favoriteIcon, hiddenTrackColumns, sidebarOrder, hiddenSidebarEntries, listWidths
         case temporaryCacheLimitMB, clearSpectrumOnExit, clearWaveformsOnExit, playerLCDMode, playerShowsRemaining
         case preferredFormats, minimumBitrateKbps, acceptYouTubeFallback
     }
@@ -293,6 +298,7 @@ public struct PortableSettings: Codable, Sendable {
         hiddenTrackColumns = try values.decodeIfPresent([String].self, forKey: .hiddenTrackColumns)
         sidebarOrder = try values.decodeIfPresent([String: [String]].self, forKey: .sidebarOrder) ?? [:]
         hiddenSidebarEntries = try values.decodeIfPresent([String].self, forKey: .hiddenSidebarEntries)
+        listWidths = try values.decodeIfPresent([String: Double].self, forKey: .listWidths) ?? [:]
         preferredFormats = try values.decodeIfPresent([String].self, forKey: .preferredFormats)
         minimumBitrateKbps = try values.decodeIfPresent(Int.self, forKey: .minimumBitrateKbps)
         acceptYouTubeFallback = try values.decodeIfPresent(Bool.self, forKey: .acceptYouTubeFallback)
@@ -311,6 +317,21 @@ public struct PortableLibraryStore: Sendable {
     public init(root: URL, hostID: String) {
         data = DeviceDataFolder(mountPoint: root); self.hostID = hostID
     }
+    /// This computer's saved window frame, if any.
+    public func windowFrame() -> [Double]? {
+        data.read(KnownHosts.self, from: "known_hosts.json")?.hosts.first { $0.id == hostID }?.windowFrame
+    }
+
+    /// Saves this computer's window frame; nothing is written when it hasn't changed.
+    public func saveWindowFrame(_ frame: [Double]) throws {
+        guard frame.count == 4, var registry = try data.readChecked(KnownHosts.self, from: "known_hosts.json"), registry.version == 1,
+              let index = registry.hosts.firstIndex(where: { $0.id == hostID }),
+              registry.hosts[index].windowFrame != frame else { return }
+        try data.requireAvailableStorage()
+        registry.hosts[index].windowFrame = frame
+        try data.write(registry, to: "known_hosts.json")
+    }
+
     public func register(name: String, musicFolder: URL? = nil, audiobooksFolder: URL? = nil) throws -> KnownHost {
         try data.requireAvailableStorage()
         var registry = try data.readChecked(KnownHosts.self, from: "known_hosts.json") ?? KnownHosts()

@@ -61,8 +61,8 @@ struct ContentView: View {
     @State var gridArtworkSizes: [String: Double] = [:]
     @State var sidebarPoints = Int(sidebarWidth)
     /// Widths of the list columns beside the content (artists, podcast shows), resized by their edge.
-    @State var artistListWidth = 250.0
-    @State var showListWidth = 260.0
+    /// Width of each list column beside the content, by page (`listWidthKey`), kept in settings.json.
+    @State var listWidths: [String: Double] = [:]
     @State var sectionTabs: [String: String] = [:]
     @State var sidebarOrder: [String: [String]] = [:]
     /// Library entries hidden with Edit Sidebar; nil keeps the defaults (`SidebarEntries`).
@@ -596,6 +596,11 @@ struct ContentView: View {
 
     private func flushPreferences() async throws {
         try await session.flush()
+        #if canImport(AppKitBackend)
+        if settingsLoaded, let store = portableLibrary?.store, let frame = MacChrome.shared.windowFrameToSave() {
+            try await Task.detached(priority: .utility) { try store.saveWindowFrame(frame) }.value
+        }
+        #endif
         if settingsLoaded, let store = portableLibrary?.store, let mode {
             PortablePreferences.shared.stageMusicMode(mode.rawValue, store: store)
             if let tab = navigationSelection.wrappedValue.persistentName, let section = navigationSelection.wrappedValue.media?.persistentName {
@@ -1026,6 +1031,14 @@ struct ContentView: View {
         }
     }
 
+    /// The page whose list width applies: Artists, or the shelf's own.
+    private var listWidthKey: String { selection.albumShelf == nil ? "artists" : selection.persistentName ?? "artists" }
+    private func listWidth(_ page: String, default value: Double) -> Double { listWidths[page] ?? value }
+    private func setListWidth(_ width: Double, page: String) {
+        listWidths[page] = width
+        if let store = portableLibrary?.store { PortablePreferences.shared.stageListWidth(width, page: page, store: store) }
+    }
+
     /// The Browse view's selection on this page: the artists, or this shelf's own.
     private var browseSelection: Binding<Set<String>> {
         if selection.albumShelf == nil { return $selectedArtists }
@@ -1197,6 +1210,7 @@ struct ContentView: View {
                 sectionTabs = settings?.sectionTabs ?? [:]
                 sidebarOrder = settings?.sidebarOrder ?? [:]
                 hiddenSidebarEntries = settings?.hiddenSidebarEntries
+                listWidths = settings?.listWidths ?? [:]
                 if let name = selection.persistentName, let other = SidebarEntries.replacement(for: name, hidden: hiddenSidebarEntries), let item = SidebarItem(persistentName: other) { selection = item }
                 if let name = settings?.lastTab, let item = SidebarItem(persistentName: name), let key = item.media?.persistentName, sectionTabs[key] == nil {
                     sectionTabs[key] = name
@@ -1221,6 +1235,8 @@ struct ContentView: View {
                 let open = settings?.sidebarOpen ?? true
                 sidebarOpen = open
                 #if canImport(AppKitBackend)
+                let savedFrame = await Task.detached(priority: .utility) { store.windowFrame() }.value
+                if let savedFrame { MacChrome.shared.restoreWindowFrame(savedFrame) }
                 let actualOpen = MacChrome.shared.restoreSidebar(open: open, width: width) { width in
                     PortablePreferences.shared.stageSidebarWidth(width, store: store)
                 }
@@ -1325,13 +1341,13 @@ struct ContentView: View {
                 HStack(spacing: 0) {
                     if let browse = library.browse(for: selection, mode: mode), !browse.groups.isEmpty {
                         ArtistList(artists: browse.groups, tracksByArtist: browse.rowsByGroup, selection: browseSelection)
-                            .frame(width: Int(artistListWidth))
-                        columnEdge(width: artistListWidth) { artistListWidth = $0 }
+                            .frame(width: Int(listWidth(listWidthKey, default: 250)))
+                        columnEdge(width: listWidth(listWidthKey, default: 250)) { setListWidth($0, page: listWidthKey) }
                     }
                     if selection == .podcasts && !PodcastController.shared.shows.isEmpty {
                         PodcastShowList(revision: podcastRevision, selectedID: Binding(get: { currentShow?.id }, set: { selectedShowID = $0 }))
-                            .frame(width: Int(showListWidth))
-                        columnEdge(width: showListWidth) { showListWidth = $0 }
+                            .frame(width: Int(listWidth("podcasts", default: 260)))
+                        columnEdge(width: listWidth("podcasts", default: 260)) { setListWidth($0, page: "podcasts") }
                     }
                     VStack(spacing: 0) {
                     if selection.isAlbumGrid, let id = selectedAlbumID,

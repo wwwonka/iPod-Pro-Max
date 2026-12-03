@@ -20,7 +20,8 @@ import SwiftCrossUI
         func makeCoordinator() -> Coordinator { Coordinator() }
 
         func makeNSView(context: Context) -> UnderToolbarHost {
-            let table = NSTableView()
+            let table = GroupTable()
+            table.coordinator = context.coordinator
             if #available(macOS 11, *) { table.style = .plain }
             table.headerView = nil
             table.rowHeight = 46
@@ -60,6 +61,32 @@ import SwiftCrossUI
 
         func sizeThatFits(_ proposal: ProposedViewSize, nsView: UnderToolbarHost, context: Context) -> ViewSize {
             ViewSize(proposal.width ?? 250, proposal.height ?? 400)
+        }
+
+        /// The group list: Track Info edits every song of the selected groups.
+        final class GroupTable: NSTableView {
+            weak var coordinator: Coordinator?
+            func selectedSongs() -> [TrackRow] {
+                guard let c = coordinator else { return [] }
+                return TrackInfoSelection.songs(selectedRowIndexes.compactMap { c.artists.indices.contains($0) ? c.tracksByArtist[c.artists[$0].id] : nil })
+            }
+            override func becomeFirstResponder() -> Bool {
+                TrackInfoCommand.register { [weak self] in self?.selectedSongs() ?? [] }
+                return super.becomeFirstResponder()
+            }
+            override func keyDown(with event: NSEvent) {
+                if TrackInfoCommand.handle(event, selectedSongs) { return }
+                super.keyDown(with: event)
+            }
+            override func menu(for event: NSEvent) -> NSMenu? {
+                let row = self.row(at: convert(event.locationInWindow, from: nil))
+                guard row >= 0 else { return nil }
+                if !selectedRowIndexes.contains(row) { selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
+                guard let item = TrackInfoCommand.menuItem(for: selectedSongs()) else { return nil }
+                let menu = NSMenu()
+                menu.addItem(item)
+                return menu
+            }
         }
 
         final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
