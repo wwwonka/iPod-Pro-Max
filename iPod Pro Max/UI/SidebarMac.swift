@@ -19,12 +19,15 @@
         @Binding var selection: SidebarItem
         @Binding var busyDevices: Set<String>
         var sidebarOrder: [String: [String]] = [:]
+        var hiddenSidebarEntries: [String]? = nil
         var editingPlaylistID: String? = nil
         var subscriptionRevision: Int = 0
         var onEject: (SidebarItem) -> Void = { _ in }
         /// The "+" at the main section's header: adds to that library (a folder, a podcast…).
         var onAdd: (SidebarItem) -> Void = { _ in }
         var onReorder: (String, [SidebarItem]) -> Void = { _, _ in }
+        /// Edit Sidebar: shows or hides a Library entry by its persistent name.
+        var onToggleEntry: (String) -> Void = { _ in }
         var onAddMusicFolder: () -> Void = {}
         var onCreatePlaylist: (Bool) -> Void = { _ in }
         var onNewSubscription: () -> Void = {}
@@ -101,6 +104,8 @@
             coordinator.onEject = onEject
             coordinator.onAdd = onAdd
             coordinator.onReorder = onReorder
+            coordinator.onToggleEntry = onToggleEntry
+            coordinator.hiddenEntries = hiddenSidebarEntries
             coordinator.onAddMusicFolder = onAddMusicFolder
             coordinator.onCreatePlaylist = onCreatePlaylist
             coordinator.onNewSubscription = onNewSubscription
@@ -124,13 +129,13 @@
                 return $0.id + $0.name + ($0.isFolder ? "F" : "P") + ($0.parentID ?? "") + ($0.subscriptionID ?? "") + (isSubSync ? "S" : "") + (hasErr ? "E" : "")
             }
             let orderKey: [String] = sidebarOrder.keys.sorted().flatMap { ["#", $0] + (sidebarOrder[$0] ?? []) }
-            let key: [String] = deviceKey + ["|"] + playlistKey + ["|", coordinator.media.title] + orderKey
+            let key: [String] = deviceKey + ["|"] + playlistKey + ["|", coordinator.media.title] + orderKey + ["|"] + (hiddenSidebarEntries ?? ["default"])
             if key != coordinator.key && !coordinator.isReordering {
                 coordinator.key = key
                 if coordinator.skipNextReload {
                     coordinator.skipNextReload = false
                 } else {
-                    coordinator.sections = Self.sections(devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: coordinator.media, sidebarOrder: sidebarOrder)
+                    coordinator.sections = Self.sections(devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: coordinator.media, sidebarOrder: sidebarOrder, hiddenEntries: hiddenSidebarEntries)
                     outline.reloadData()
                     outline.expandItem(nil, expandChildren: true)
                 }
@@ -173,9 +178,9 @@
                 errorTooltip: row.errorTooltip
             )
         }
-        private static func sections(devices: [String], playlists: [Playlist], videoPlaylists: [Playlist], media: SidebarItem, sidebarOrder: [String: [String]]) -> [Node] {
+        private static func sections(devices: [String], playlists: [Playlist], videoPlaylists: [Playlist], media: SidebarItem, sidebarOrder: [String: [String]], hiddenEntries: [String]?) -> [Node] {
             // The iPods live at the rail's bottom, not in this list.
-            let nodes = sidebarSections(devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: media, sidebarOrder: sidebarOrder).filter { $0.title != "iPods" }.map { section in
+            let nodes = sidebarSections(devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: media, sidebarOrder: sidebarOrder, hiddenEntries: hiddenEntries).filter { $0.title != "iPods" }.map { section in
                 Node(title: section.title, children: section.rows.map(makeNode))
             }
             nodes.first?.isMain = true
@@ -716,6 +721,8 @@
             var onEject: (SidebarItem) -> Void = { _ in }
             var onAdd: (SidebarItem) -> Void = { _ in }
             var onReorder: (String, [SidebarItem]) -> Void = { _, _ in }
+            var onToggleEntry: (String) -> Void = { _ in }
+            var hiddenEntries: [String]?
             var onAddMusicFolder: () -> Void = {}
             var onCreatePlaylist: (Bool) -> Void = { _ in }
             var onNewSubscription: () -> Void = {}
@@ -1223,9 +1230,9 @@
         override func menu(for event: NSEvent) -> NSMenu? {
             let point = convert(event.locationInWindow, from: nil)
             let clickedRow = row(at: point)
-            guard clickedRow >= 0,
-                  let node = item(atRow: clickedRow) as? Sidebar.Node,
-                  case .playlist(let id) = node.item else {
+            guard clickedRow >= 0, let node = item(atRow: clickedRow) as? Sidebar.Node else { return super.menu(for: event) }
+            if let menu = editSidebarMenu(for: node) { return menu }
+            guard case .playlist(let id) = node.item else {
                 return super.menu(for: event)
             }
             contextTargetID = id
@@ -1248,6 +1255,36 @@
                 menu.addItem(menuItem)
             }
             return menu
+        }
+
+        /// Edit Sidebar, on the Music header or one of its Library rows: a check per entry.
+        private func editSidebarMenu(for node: Sidebar.Node) -> NSMenu? {
+            guard let coordinator, coordinator.media == .music else { return nil }
+            let isLibraryRow = node.item?.persistentName.map(SidebarEntries.music.contains) ?? false
+            let isMusicHeader = node.item == nil && node.title == "Music"
+            guard isLibraryRow || isMusicHeader else { return nil }
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            let header = NSMenuItem(title: "Show in Sidebar", action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            menu.addItem(header)
+            let visibleCount = SidebarEntries.visible(hidden: coordinator.hiddenEntries).count
+            for name in SidebarEntries.music {
+                guard let item = SidebarItem(persistentName: name) else { continue }
+                let shown = SidebarEntries.isVisible(name, hidden: coordinator.hiddenEntries)
+                let entry = NSMenuItem(title: item.title, action: #selector(contextToggleEntry(_:)), keyEquivalent: "")
+                entry.target = self
+                entry.representedObject = name
+                entry.state = shown ? .on : .off
+                entry.isEnabled = !(shown && visibleCount == 1)
+                menu.addItem(entry)
+            }
+            return menu
+        }
+
+        @objc private func contextToggleEntry(_ sender: NSMenuItem) {
+            guard let name = sender.representedObject as? String else { return }
+            coordinator?.onToggleEntry(name)
         }
 
         @objc private func contextRenamePlaylist() {

@@ -1,5 +1,6 @@
 import Foundation
 import MediaKit
+import iPodKit
 import SwiftCrossUI
 
 /// Same items as the SwiftUI app's `SidebarItem`.
@@ -105,7 +106,7 @@ enum SidebarItem: Hashable {
     @MainActor var title: String {
         switch self {
         case .device(let id): ConnectedDeviceTitles.names[id] ?? "iPod"
-        case .music: "All Songs"
+        case .music: "Songs"
         case .recentMusic: "Recently Added"
         case .artists: "Artists"
         case .albums: "Albums"
@@ -210,7 +211,7 @@ func orderedSidebarRows(_ rows: [SidebarSection.Row], order: [String]?) -> [Side
 
 /// The sidebar's sections, the same on every platform.
 @MainActor
-func sidebarSections(devices: [String], playlists: [Playlist], videoPlaylists: [Playlist] = [], media: SidebarItem = .music, sidebarOrder: [String: [String]] = [:]) -> [SidebarSection] {
+func sidebarSections(devices: [String], playlists: [Playlist], videoPlaylists: [Playlist] = [], media: SidebarItem = .music, sidebarOrder: [String: [String]] = [:], hiddenEntries: [String]? = nil) -> [SidebarSection] {
     if media == .podcasts {
         let rows = [SidebarItem.recentPodcasts, .podcasts].map {
             SidebarSection.Row(title: $0 == .podcasts ? "All Podcasts" : $0.title, icon: $0.icon, item: $0)
@@ -232,7 +233,7 @@ func sidebarSections(devices: [String], playlists: [Playlist], videoPlaylists: [
     if media != .music {
         return [SidebarSection(title: media.title, rows: [.init(title: "All \(media.title)", icon: media.icon, item: media)])]
     }
-    let musicRows = [SidebarItem.recentMusic, .artists, .albums, .soundtracks, .classical, .favorites, .music].map {
+    let musicRows = SidebarEntries.visible(hidden: hiddenEntries).compactMap(SidebarItem.init(persistentName:)).map {
         // The rail shows Apple Music's own icon for Music; the list names the section's songs.
         let favoriteSymbol = ListAppearance.shared.favoriteIcon == .heart ? "heart" : "star"
         let icon = $0 == .music ? "music.note" : ($0 == .favorites ? favoriteSymbol : $0.icon)

@@ -65,6 +65,8 @@ struct ContentView: View {
     @State var showListWidth = 260.0
     @State var sectionTabs: [String: String] = [:]
     @State var sidebarOrder: [String: [String]] = [:]
+    /// Library entries hidden with Edit Sidebar; nil keeps the defaults (`SidebarEntries`).
+    @State var hiddenSidebarEntries: [String]? = nil
     @State var editingPlaylistID: String? = nil
     @State private var appearanceRevision = 0
     @State private var pluginSheetRevision = 0
@@ -1008,6 +1010,19 @@ struct ContentView: View {
         }
     }
 
+    /// Edit Sidebar: shows or hides one Library entry, leaving its page if it was open.
+    private func toggleSidebarEntry(_ name: String) {
+        let hidden = SidebarEntries.toggling(name, hidden: hiddenSidebarEntries)
+        hiddenSidebarEntries = hidden
+        if let current = selection.persistentName, let other = SidebarEntries.replacement(for: current, hidden: hidden),
+           let item = SidebarItem(persistentName: other) {
+            selection = item
+        }
+        if let store = portableLibrary?.store {
+            PortablePreferences.shared.stageHiddenSidebarEntries(hidden, store: store)
+        }
+    }
+
     /// The edge of a list column: on the Mac a 1 pt black line that resizes the column when dragged.
     @ViewBuilder
     private func columnEdge(width: Double, onResize: @escaping (Double) -> Void) -> some View {
@@ -1171,6 +1186,8 @@ struct ContentView: View {
                 mode = MusicMode(rawValue: settings?.musicViewMode ?? "") ?? .allSongs
                 sectionTabs = settings?.sectionTabs ?? [:]
                 sidebarOrder = settings?.sidebarOrder ?? [:]
+                hiddenSidebarEntries = settings?.hiddenSidebarEntries
+                if let name = selection.persistentName, let other = SidebarEntries.replacement(for: name, hidden: hiddenSidebarEntries), let item = SidebarItem(persistentName: other) { selection = item }
                 if let name = settings?.lastTab, let item = SidebarItem(persistentName: name), let key = item.media?.persistentName, sectionTabs[key] == nil {
                     sectionTabs[key] = name
                     PortablePreferences.shared.stageSectionTab(name, section: key, store: loaded.store)
@@ -1220,7 +1237,7 @@ struct ContentView: View {
     private var sidebarColumn: some View {
         VStack(spacing: 0) {
             #if canImport(AppKitBackend)
-            Sidebar(devices: $devices, library: Binding(get: { session.library }, set: { session.library = $0 }), selection: navigationSelection, busyDevices: $busyDevices, sidebarOrder: sidebarOrder, editingPlaylistID: editingPlaylistID, subscriptionRevision: subscriptionRevision, onEject: eject,
+            Sidebar(devices: $devices, library: Binding(get: { session.library }, set: { session.library = $0 }), selection: navigationSelection, busyDevices: $busyDevices, sidebarOrder: sidebarOrder, hiddenSidebarEntries: hiddenSidebarEntries, editingPlaylistID: editingPlaylistID, subscriptionRevision: subscriptionRevision, onEject: eject,
                 onAdd: { media in
                     switch media {
                     case .music: Task { await configureMusic() }
@@ -1234,6 +1251,7 @@ struct ContentView: View {
                 onReorder: { section, items in
                     reorderSidebarSection(section, items: items)
                 },
+                onToggleEntry: { toggleSidebarEntry($0) },
                 onAddMusicFolder: { AppCommands.addMusicFolder?() },
                 onCreatePlaylist: { isFolder in createNewPlaylist(isFolder: isFolder) },
                 onNewSubscription: { AppCommands.newSubscription?() },

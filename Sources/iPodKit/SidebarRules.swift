@@ -94,3 +94,40 @@ public enum SidebarRules {
         return actions
     }
 }
+
+/// The Music section's Library entries and which of them the user shows, as in Apple Music's
+/// "Edit Sidebar". Names are `SidebarItem.persistentName`; the same on every platform.
+public enum SidebarEntries {
+    /// Every Library entry, in its default order.
+    public static let music = ["recentMusic", "artists", "albums", "music", "favorites", "soundtracks", "classical"]
+    /// Entries a new library keeps hidden until the user turns them on.
+    public static let hiddenByDefault: [String] = ["soundtracks", "classical"]
+
+    /// The entries the user sees, in default order; `hidden` nil means the defaults.
+    public static func visible(_ all: [String] = music, hidden: [String]?) -> [String] {
+        let hidden = Set(hidden ?? hiddenByDefault)
+        return all.filter { !hidden.contains($0) }
+    }
+
+    public static func isVisible(_ name: String, hidden: [String]?) -> Bool {
+        !(hidden ?? hiddenByDefault).contains(name)
+    }
+
+    /// Shows or hides one entry; the last visible entry cannot be hidden. Returns the new hidden list.
+    public static func toggling(_ name: String, in all: [String] = music, hidden: [String]?) -> [String] {
+        var set = Set(hidden ?? hiddenByDefault)
+        if set.contains(name) {
+            set.remove(name)
+        } else if visible(all, hidden: hidden).count > 1 {
+            set.insert(name)
+        }
+        return all.filter(set.contains)
+    }
+
+    /// The entry to show instead of `current` once it is hidden; nil when `current` stays visible.
+    public static func replacement(for current: String, in all: [String] = music, hidden: [String]?) -> String? {
+        guard all.contains(current), !isVisible(current, hidden: hidden) else { return nil }
+        let shown = visible(all, hidden: hidden)
+        return shown.contains("albums") ? "albums" : shown.first
+    }
+}

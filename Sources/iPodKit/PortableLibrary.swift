@@ -256,13 +256,15 @@ public struct PortableSettings: Codable, Sendable {
     public var hiddenTrackColumns: [String]?
     /// Custom row order per sidebar section title, keyed by `SidebarItem.persistentName`.
     public var sidebarOrder: [String: [String]] = [:]
+    /// Library entries the user hid with Edit Sidebar (`SidebarEntries`); nil keeps the defaults.
+    public var hiddenSidebarEntries: [String]?
     /// Plug-in quality policy (`Settings → Plug-ins → Downloads`).
     public var preferredFormats: [String]?
     public var minimumBitrateKbps: Int?
     public var acceptYouTubeFallback: Bool?
     public init() {}
     private enum CodingKeys: String, CodingKey {
-        case version, syncArtwork, musicViewMode, sidebarWidth, lastTab, sectionTabs, sidebarOpen, gridArtworkSizes, favoriteIcon, hiddenTrackColumns, sidebarOrder
+        case version, syncArtwork, musicViewMode, sidebarWidth, lastTab, sectionTabs, sidebarOpen, gridArtworkSizes, favoriteIcon, hiddenTrackColumns, sidebarOrder, hiddenSidebarEntries
         case temporaryCacheLimitMB, clearSpectrumOnExit, clearWaveformsOnExit, playerLCDMode, playerShowsRemaining
         case preferredFormats, minimumBitrateKbps, acceptYouTubeFallback
     }
@@ -290,6 +292,7 @@ public struct PortableSettings: Codable, Sendable {
         favoriteIcon = try values.decodeIfPresent(String.self, forKey: .favoriteIcon) ?? "heart"
         hiddenTrackColumns = try values.decodeIfPresent([String].self, forKey: .hiddenTrackColumns)
         sidebarOrder = try values.decodeIfPresent([String: [String]].self, forKey: .sidebarOrder) ?? [:]
+        hiddenSidebarEntries = try values.decodeIfPresent([String].self, forKey: .hiddenSidebarEntries)
         preferredFormats = try values.decodeIfPresent([String].self, forKey: .preferredFormats)
         minimumBitrateKbps = try values.decodeIfPresent(Int.self, forKey: .minimumBitrateKbps)
         acceptYouTubeFallback = try values.decodeIfPresent(Bool.self, forKey: .acceptYouTubeFallback)
