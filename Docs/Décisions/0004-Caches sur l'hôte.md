@@ -1,6 +1,6 @@
-# ADR-004 Caches sur l'hôte
+# 0004-Caches sur l'hôte
 
-> Remplacée le 2026-10-31 par [[ADR-006 Application entièrement portable]] : bibliothèque et caches sur l'iPod, aucune donnée persistante créée sur l'hôte.
+> Remplacée le 2026-10-31 par [[0007-Application entièrement portable]] : bibliothèque et caches sur l'iPod, aucune donnée persistante créée sur l'hôte.
 
 - **Statut** : acceptée, le 2026-10-22
 - **Contexte** : `Transcodes` (14 Go), `PhotoCache` (115 Mo) et les épisodes de podcast (5,3 Go) sont aujourd'hui dans `Application Support`. Ce sont des fichiers reconstructibles, et l'iPod contient déjà le résultat final de chaque transcodage.

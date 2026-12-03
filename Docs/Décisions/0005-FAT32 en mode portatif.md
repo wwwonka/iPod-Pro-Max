@@ -1,4 +1,4 @@
-# ADR-005 FAT32 en mode portatif
+# 0005-FAT32 en mode portatif
 
 - **Statut** : acceptée, le 2026-10-22
 - **Contexte** : un iPod formaté Mac (HFS+) n'est pas lisible par Windows, ni proprement en écriture par Linux. Seul un iPod formaté Windows (FAT32) se monte partout.

@@ -1,6 +1,6 @@
 # YouTube Music et import de comptes musicaux
 
-Décisions associées : [[Plug-ins]], [[feature-playlist-subscriptions]], [[feature-plugin-spotify]], [[ADR-007 Plug-ins hors processus]].
+Décisions associées : [[Plug-ins]], [[feature-playlist-subscriptions]], [[feature-plugin-spotify]], [[0008-Plug-ins hors processus]].
 
 Ce document décrit l'architecture du plug-in **YouTube Music** (`youtube-music`), l'import direct des playlists depuis un compte connecté (`PlaylistBrowsable`), l'identification exacte des versions vidéo sur YouTube Music, ainsi que les mécanismes de robustesse réseau et de persistance de session pour **Spotify** et **YouTube Music**.
 

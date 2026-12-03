@@ -33,7 +33,7 @@ API commune (`Sources/DeviceKit/DeviceKit.swift`) : `DeviceScanner.scan()` et `d
 | USB → volume | IORegistry (code existant) | `/sys/dev/block/<maj:min>` puis remontée jusqu'à `idVendor` / `idProduct` / `serial` | disque (`IOCTL_STORAGE_GET_DEVICE_NUMBER`) puis parents Plug and Play jusqu'à `USB\VID_…&PID_…\<série>` |
 | Éjection | `DADiskUnmount` (disque entier) puis `DADiskEject` | `udisksctl unmount` puis `power-off` ; sinon `umount` + `eject` | `CM_Request_Device_EjectW` sur le disque, puis son parent |
 
-Sous Windows, les appels cfgmgr32 sont dans la cible C `CWinDevices` (voir [[ADR-006 Noyau portable sans dépendance Apple]]).
+Sous Windows, les appels cfgmgr32 sont dans la cible C `CWinDevices` (voir [[0006-Noyau portable sans dépendance Apple]]).
 
 Le **FireWire GUID** est maintenant repris du numéro de série USB quand SysInfo n'en donne pas et que la série fait 16 chiffres hexadécimaux (`USBDeviceIdentity.firewireGUIDFromSerial`).
 

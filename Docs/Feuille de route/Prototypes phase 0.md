@@ -7,7 +7,7 @@ Une semaine pour lever les trois inconnues avant de s'engager. P1 est devenu l�
 - On le lance sur AppKit (Mac), GTK Linux (VM) et GTK Windows (VM), avec un premier jet de `MacTheme.css`.
 - **On mesure** : défilement fluide sur 5 000 lignes, temps d'ouverture, mémoire.
 - **On vérifie** : la difficulté réelle d'ajouter la multisélection et le glisser-déposer à `Table` (voir [[Manques SwiftCrossUI]]).
-- **Critère d'arrêt** : si le défilement de 5 000 lignes n'est pas fluide sous GTK, ou si le thème ne peut pas approcher le look Mac, on rouvre [[ADR-002 SwiftCrossUI comme code d'interface unique]].
+- **Critère d'arrêt** : si le défilement de 5 000 lignes n'est pas fluide sous GTK, ou si le thème ne peut pas approcher le look Mac, on rouvre [[0002-SwiftCrossUI comme code d'interface unique]].
 
 ## P2 : Windows portable
 - Un « hello world » SwiftCrossUI/GTK compilé sur Windows, avec runtime Swift et DLL GTK à côté, copié sur une clé **FAT32**.
@@ -51,6 +51,6 @@ Mesures sur 5 000 pistes, builds Release, VM Parallels (Fedora 44 : 2 vCPU, Wind
 ### Ce qui reste pour clore P1
 - Windows : Mica, colonnes du tableau (une ligne de texte par piste pour l'instant).
 - Multisélection, tri et glisser-déposer : pas encore essayés.
-- Décider de [[ADR-003 GTK et thème Mac sur Windows et Linux]], que le prototype contredit.
+- Décider de [[0003-GTK et thème Mac sur Windows et Linux]], que le prototype contredit.
 
 Le suivi tâche par tâche est dans le [GitHub Project](https://github.com/users/wwwonka/projects/5). Retour à [[Phases]].

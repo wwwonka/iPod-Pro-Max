@@ -1,6 +1,6 @@
 # Sur l'hôte
 
-Décision actuelle : [[ADR-006 Application entièrement portable]].
+Décision actuelle : [[0007-Application entièrement portable]].
 
 L'hôte conserve uniquement ses fichiers média originaux. L'application lit son identité système et les dossiers configurés dans `known_hosts.json` sur l'iPod; elle ne crée ni `host.json`, ni bibliothèque, ni cache local.
 

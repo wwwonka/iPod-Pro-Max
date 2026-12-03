@@ -12,17 +12,17 @@ Comment on est arrivé au plan actuel, et pourquoi certaines options ont été �
 ## 2. La critique, et ce que chaque point est devenu
 | Point soulevé | Devenu |
 |---|---|
-| Modèle de données ambigu : l'iPod est-il la bibliothèque, ou son miroir ? | Bibliothèque sur l'hôte, voir [[ADR-001 Bibliothèque sur l'hôte, données de l'iPod sur l'iPod]] |
+| Modèle de données ambigu : l'iPod est-il la bibliothèque, ou son miroir ? | Bibliothèque sur l'hôte, voir [[0001-Bibliothèque sur l'hôte, données de l'iPod sur l'iPod]] |
 | Un iPod partagé entre ordis : la sync de B efface ou duplique la musique de A | [[Manifeste et propriété des pistes]], [[Empreinte audio]] |
 | On ne peut pas éjecter l'iPod pendant que l'app y tourne | Lanceur « shadow copy » sur les 3 OS, voir [[Lancement portatif par OS]] |
 | « Copiée soi-même = pas de quarantaine » est faux : les fichiers `._` sur FAT32, la translocation | [[Lancement portatif par OS]] |
-| WinUI exige le Windows App Runtime sur l'hôte | GTK sur Windows, voir [[ADR-003 GTK et thème Mac sur Windows et Linux]] |
+| WinUI exige le Windows App Runtime sur l'hôte | GTK sur Windows, voir [[0003-GTK et thème Mac sur Windows et Linux]] |
 | Un binaire Linux entièrement statique ne peut pas charger GTK ; `showexec` sur vfat | stdlib statique + GTK dynamique ; `lancer.sh`, voir [[Lancement portatif par OS]] |
 | ffprobe par fichier ruinerait l'import en 8,7 s | Chemins rapides Apple conservés sur Mac ; lecteur de tags en Swift pur ailleurs, voir [[MediaKit]] |
 | Les pochettes : le décodage est oublié, pas seulement l'encodage | [[MediaKit]] |
 | Dépendances Apple oubliées (`os`, AppKit, CryptoKit dans d'autres fichiers…) | [[Modules]] |
 | FireWire GUID hors Mac, chemin critique pour hash58 | [[DeviceKit]] |
-| La conversion HFS+ → FAT32 est en fait une restauration | [[ADR-005 FAT32 en mode portatif]] |
+| La conversion HFS+ → FAT32 est en fait une restauration | [[0005-FAT32 en mode portatif]] |
 | FAT32 : 4 Go, pas de journal | [[Sur l'iPod]], [[Risques]] |
 | yt-dlp qui vieillit, licence ffmpeg | [[CI et packaging]] |
 | L'interface arrive trop tard alors que c'est le plus gros risque | [[Prototypes phase 0]] |
@@ -33,7 +33,7 @@ Comment on est arrivé au plan actuel, et pourquoi certaines options ont été �
 3. La documentation va dans le repo (`Docs/`), sous forme de vault Obsidian.
 4. Demande d'exemples d'apps SwiftCrossUI. Constat : `MusicPlayerExample` est la seule vitrine ; `Table` n'a ni sélection ni tri, et il n'y a pas de glisser-déposer (voir [[Manques SwiftCrossUI]]).
 5. « swift-winrt et adwaita-swift seraient mieux ? » *Version intermédiaire : un toolkit natif par OS.*
-6. Finalement : **« la bibliothèque est liée à l'hôte »** (confirmé) et **« un feel surtout Mac sur toutes les plateformes, et que le code sache se compiler pour les autres plateformes »**. Version finale : SwiftCrossUI comme code unique, AppKit sur Mac, GTK4 avec [[Thème GTK Mac]] ailleurs (voir [[ADR-002 SwiftCrossUI comme code d'interface unique]]).
+6. Finalement : **« la bibliothèque est liée à l'hôte »** (confirmé) et **« un feel surtout Mac sur toutes les plateformes, et que le code sache se compiler pour les autres plateformes »**. Version finale : SwiftCrossUI comme code unique, AppKit sur Mac, GTK4 avec [[Thème GTK Mac]] ailleurs (voir [[0002-SwiftCrossUI comme code d'interface unique]]).
 
 ## 4. Pendant le prototype P1 (2026-10-23 → 25)
 1. Le prototype passe dans `main`, sous `iPod Pro Max/`.
@@ -46,7 +46,7 @@ Comment on est arrivé au plan actuel, et pourquoi certaines options ont été �
 
 ## 5. Le noyau portable (2026-10-29 → 30)
 1. Demande : rendre iPodKit, DeviceKit et MediaKit compatibles avec les 3 plateformes, pour un CLI qui marche partout, à intégrer ensuite au prototype SwiftCrossUI.
-2. Réalisé dans un package Swift à la racine, sans dépendance Apple dans iPodKit ; détails et écarts avec le plan dans [[ADR-006 Noyau portable sans dépendance Apple]] et [[Package Swift]].
+2. Réalisé dans un package Swift à la racine, sans dépendance Apple dans iPodKit ; détails et écarts avec le plan dans [[0006-Noyau portable sans dépendance Apple]] et [[Package Swift]].
 3. Vérification demandée avant la documentation : « assure-toi que ça fonctionne avec Windows ». Fait : tests de référence identiques et sync du CLI sous Windows 11 ARM.
 
 ## 5 bis. Retouches de l'interface verre (2026-11-07)

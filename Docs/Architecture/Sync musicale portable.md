@@ -1,6 +1,6 @@
 # Sync musicale portable
 
-Décision : [[ADR-006 Application entièrement portable]].
+Décision : [[0007-Application entièrement portable]].
 
 ## Parcours
 

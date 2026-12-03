@@ -1,6 +1,6 @@
 # Règles partagées de l'interface
 
-Depuis le 2026-11-27, les décisions de l'interface ne sont plus prises dans les fichiers `*Mac.swift`. Elles sont dans du code partagé, sans framework d'interface, et testées. Chaque backend (AppKit aujourd'hui, GTK et WinUI au portage) traduit seulement ses événements en entrées et dessine le résultat. Le portage n'aura donc pas à réécrire ces règles trois fois (voir [[Modules]], [[ADR-006 Noyau portable sans dépendance Apple]]).
+Depuis le 2026-11-27, les décisions de l'interface ne sont plus prises dans les fichiers `*Mac.swift`. Elles sont dans du code partagé, sans framework d'interface, et testées. Chaque backend (AppKit aujourd'hui, GTK et WinUI au portage) traduit seulement ses événements en entrées et dessine le résultat. Le portage n'aura donc pas à réécrire ces règles trois fois (voir [[Modules]], [[0006-Noyau portable sans dépendance Apple]]).
 
 | Module | Fichier | Ce qu'il décide | Côté Mac | Tests |
 |---|---|---|---|---|

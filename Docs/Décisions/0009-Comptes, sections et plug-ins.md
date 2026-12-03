@@ -1,7 +1,7 @@
-# ADR-008 — Comptes, sections et plug-ins
+# 0009-Comptes, sections et plug-ins
 
 - Statut : acceptée par le propriétaire, 2026-11-28.
-- Prolonge [[ADR-007 Plug-ins hors processus]] ; détails des plug-ins : [[feature-plugins]].
+- Prolonge [[0008-Plug-ins hors processus]] ; détails des plug-ins : [[feature-plugins]].
 
 ## Contexte
 
@@ -38,10 +38,10 @@ Règles :
 
 ## Plug-ins de la communauté
 
-- **Installer** : glisser un `.ippmplugin` sur Settings, ou « Add Plug-in… » dans Accounts. Il est copié dans `Plug-ins/` sur l'iPod (ADR-006).
+- **Installer** : glisser un `.ippmplugin` sur Settings, ou « Add Plug-in… » dans Accounts. Il est copié dans `Plug-ins/` sur l'iPod (décision 0007).
 - **Consentement** au premier lancement : auteur, signé ou non, sections ajoutées, domaines, compte.
 - Ensuite, il s'intègre comme un plug-in intégré (badge « Community », « Remove » dans le menu de son compte).
-- **Développer** : n'importe quel langage (contrat d'ADR-007), un exécutable par OS dans `bin/`, un modèle `Plug-ins/Template`, une commande de test du CLI qui valide le manifeste et rejoue des appels.
+- **Développer** : n'importe quel langage (contrat d'décision 0008), un exécutable par OS dans `bin/`, un modèle `Plug-ins/Template`, une commande de test du CLI qui valide le manifeste et rejoue des appels.
 - **Robustesse** : un processus par plug-in ; un plug-in qui échoue souvent est mis en pause, avec la cause sur le LCD du lecteur. Signature et catalogue pourront venir plus tard sans changer le format.
 
 ## Conséquences

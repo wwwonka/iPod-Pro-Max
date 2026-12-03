@@ -1,4 +1,4 @@
-# ADR-003 GTK et thème Mac sur Windows et Linux
+# 0003-GTK et thème Mac sur Windows et Linux
 
 - **Statut** : acceptée le 2026-10-22, **à revoir** depuis le prototype P1 (2026-10-25)
 - **Contexte** : SwiftCrossUI propose WinUI ou GTK4 sur Windows. WinUI donne un look Windows et exige le Windows App Runtime sur la machine, ce qui est incompatible avec une app portable sur un PC quelconque.

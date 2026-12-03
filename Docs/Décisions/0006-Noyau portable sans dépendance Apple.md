@@ -1,4 +1,4 @@
-# ADR-006 Noyau portable sans dépendance Apple
+# 0006-Noyau portable sans dépendance Apple
 
 - **Statut** : acceptée, le 2026-10-30
 - **Contexte** : iPodKit, MediaKit et DeviceKit (voir [[Modules]]) devaient compiler sur macOS, Linux et Windows, produire les mêmes bases de données partout, et garder sur Mac les chemins rapides d'AVFoundation et d'ImageIO. Le plan prévoyait swift-crypto, deux cibles MediaKitApple et MediaKitPortable, et des API système par OS. La mise en œuvre a précisé ou changé plusieurs points.
@@ -11,7 +11,7 @@
   6. **Sous Windows, le code Plug and Play est écrit en C** (cible `CWinDevices`). Le module WinSDK de Swift n'inclut pas cfgmgr32, et importer `cfgmgr32.h` comme second module Clang entre en conflit avec WinSDK (`devpropdef.h`). L'en-tête C n'expose que des types simples.
   7. **Événements sans polling partout** : DiskArbitration (Mac), `poll()` sur `/proc/self/mountinfo` (Linux), `CM_Register_Notification` (Windows, sans fenêtre cachée).
   8. **Tri des index de la base sans locale**, pour que la même bibliothèque donne la même base sur tous les ordis.
-  9. **Le registre de sync du CLI est sur l'iPod** (`iPod Pro Max/Data/cli-sync.json`), conformément à [[ADR-001 Bibliothèque sur l'hôte, données de l'iPod sur l'iPod]]. Dates encodées exactement : une date ISO 8601 perd les fractions de seconde et faisait recopier les pistes à paroles à chaque sync.
+  9. **Le registre de sync du CLI est sur l'iPod** (`iPod Pro Max/Data/cli-sync.json`), conformément à [[0001-Bibliothèque sur l'hôte, données de l'iPod sur l'iPod]]. Dates encodées exactement : une date ISO 8601 perd les fractions de seconde et faisait recopier les pistes à paroles à chaque sync.
 - **Conséquences** :
   - les tests de référence passent à l'identique sur les 3 OS ;
   - les pochettes écrites par l'app Mac changent très légèrement (autre filtre de mise à l'échelle) ; dimensions et marges sont les mêmes ;

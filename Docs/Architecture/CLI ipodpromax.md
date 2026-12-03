@@ -27,7 +27,7 @@ ipodpromax init-sim <dossier> [--model <numéro>] [--name <nom>]
 4. **Lance `SyncEngine`**, comme l'app : ajout de ce qui manque, retrait de ce qui a quitté le dossier, conversion de ce que l'iPod ne lit pas (FLAC, OGG… → AAC ; vidéo → H.264 Baseline), réécriture ID3 v2.3 pour les paroles, pochettes, livres audio, signature hash58 si le modèle l'exige.
 5. Les pistes présentes sur l'iPod mais **pas venues de ce dossier sont gardées**, sauf avec `--remove-unknown`.
 
-Les caches (pochettes, conversions) vont dans le dossier de cache de l'OS : `~/Library/Caches/iPodProMax/cli`, `~/.cache/iPodProMax/cli`, `%LOCALAPPDATA%\iPodProMax\cli` (voir [[ADR-004 Caches sur l'hôte]]).
+Les caches (pochettes, conversions) vont dans le dossier de cache de l'OS : `~/Library/Caches/iPodProMax/cli`, `~/.cache/iPodProMax/cli`, `%LOCALAPPDATA%\iPodProMax\cli` (voir [[0004-Caches sur l'hôte]]).
 
 Pas de podcasts ni de photos dans le CLI : ils viennent de la bibliothèque et de Photos de l'app.
 

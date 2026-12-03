@@ -61,10 +61,13 @@ Plan directeur pour faire d'iPod Pro Max une app qui **vit sur l'iPod**, se lanc
 - [[ffmpeg embarqué]] : notre ffmpeg minimal (5 à 12 Mo), livré avec l'app, jamais à installer
 
 ## Décisions
-- [[ADR-001 Bibliothèque sur l'hôte, données de l'iPod sur l'iPod]]
-- [[ADR-002 SwiftCrossUI comme code d'interface unique]]
-- [[ADR-003 GTK et thème Mac sur Windows et Linux]]
-- [[ADR-004 Caches sur l'hôte]]
-- [[ADR-005 FAT32 en mode portatif]]
-- [[ADR-006 Noyau portable sans dépendance Apple]]
-- [[ADR-008 Comptes, sections et plug-ins]]
+- [[0001-Bibliothèque sur l'hôte, données de l'iPod sur l'iPod]]
+- [[0002-SwiftCrossUI comme code d'interface unique]]
+- [[0003-GTK et thème Mac sur Windows et Linux]]
+- [[0004-Caches sur l'hôte]]
+- [[0005-FAT32 en mode portatif]]
+- [[0006-Noyau portable sans dépendance Apple]]
+- [[0007-Application entièrement portable]]
+- [[0008-Plug-ins hors processus]]
+- [[0009-Comptes, sections et plug-ins]]
+- [[0010-Sync selection stockée sur chaque iPod]]

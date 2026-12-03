@@ -9,7 +9,7 @@ Valider les trois inconnues qui peuvent tuer le projet. Détail : [[Prototypes p
 - Vue Musique en SwiftCrossUI avec le [[Thème GTK Mac]], sur AppKit, GTK Linux et GTK Windows
 - `.exe` + DLL GTK lancé depuis une clé FAT32 sur un Windows vierge
 - App Mac téléchargée, copiée sur l'iPod, lancée sur un autre Mac
-- **Sortie** : décision « on continue » ou « on ajuste » [[ADR-002 SwiftCrossUI comme code d'interface unique]].
+- **Sortie** : décision « on continue » ou « on ajuste » [[0002-SwiftCrossUI comme code d'interface unique]].
 
 ## Phase 1 : iPodKit (2 sem.)
 - Créer `Package.swift` et la cible iPodKit (voir [[Modules]])

@@ -230,7 +230,7 @@ Garder la playlist locale fidèle à la playlist en ligne : nouveaux morceaux, m
 
 ### Règles d'interaction
 
-- **Stockage** : `Persistent Data/subscriptions.json`, sur l'iPod (ADR-006). Une entrée par abonnement :
+- **Stockage** : `Persistent Data/subscriptions.json`, sur l'iPod (décision 0007). Une entrée par abonnement :
   - `id`, `source`, `sourceID`, `url`, `title` ;
   - `playlistID` (la `LibraryPlaylist`), `revision` (la dernière vue), `lastSync` ;
   - `tracks` : liste ordonnée de `{sourceID, ref: TrackRef, state, trackKey?, lastTry?, failure?}`.
@@ -387,7 +387,7 @@ Ranger les morceaux téléchargés à un endroit prévisible, avec des tags prop
 - **Réglage** : `"Download folder"` (`folder`) dans la carte `"Downloads"`, propre à chaque hôte (`known_hosts.json`), avec `"Choose…"` et `"Reset"`.
 - **Source Musique automatique** : à la première écriture, le dossier de téléchargement est ajouté aux dossiers Musique de l'hôte dans `known_hosts.json`. Il apparaît dans Préférences → General comme les autres. Si l'utilisateur l'en retire, il n'est pas rajouté tant que le dossier de téléchargement ne change pas. À confirmer.
 - **Repli** : si le dossier est introuvable ou en lecture seule, on écrit sur l'iPod, dans `iPod Pro Max/Downloads/`. Ce dossier est une source de bibliothèque visible sur tous les hôtes. Un message s'affiche une fois par session : `"Couldn't write to <dossier>. Songs are saved on the iPod instead."`
-- Ce sont des médias que l'utilisateur a demandés : ils ne contredisent pas ADR-006, qui interdit les fichiers *de l'application* sur l'hôte.
+- Ce sont des médias que l'utilisateur a demandés : ils ne contredisent pas décision 0007, qui interdit les fichiers *de l'application* sur l'hôte.
 - **Nom de fichier** : `<Artiste de l'album>/<Album>/<NN> <Titre>.<ext>` (avec `<D>-<NN>` s'il y a plusieurs disques). Les caractères interdits sur FAT32, NTFS et ext4 (`\ / : * ? " < > |`) sont remplacés par `_` ; chaque segment est limité à 120 caractères. Si le nom existe déjà avec un autre contenu, on ajoute ` (2)`.
 - **Fichiers partiels** : le téléchargement est écrit dans `paths.temp`, sous `<nom>.part`. Le fichier n'est déplacé dans le dossier de destination qu'après vérification : décodable par MediaKit, et durée réelle à ±3 s de la référence (±5 s pour yt-dlp). Au lancement de l'app, les `.part` orphelins sont supprimés.
 - **Tags** (via `TagWriter` de MediaKit) : ils viennent **du `TrackRef`, qui fait foi**, et non du fichier téléchargé.

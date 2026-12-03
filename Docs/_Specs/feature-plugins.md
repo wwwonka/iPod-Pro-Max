@@ -1,6 +1,6 @@
 # Plug-ins : architecture, contrat et paquets
 
-Source : échanges avec Julien du 15 novembre 2026. Décision : [[ADR-007 Plug-ins hors processus]].
+Source : échanges avec Julien du 15 novembre 2026. Décision : [[0008-Plug-ins hors processus]].
 Specs liées : [[feature-playlist-subscriptions]], [[feature-plugin-spotify]], [[feature-plugin-soulseek]], [[feature-plugin-ytdlp]].
 
 ## Cadre
@@ -170,7 +170,7 @@ Faire tourner chaque plug-in externe dans son propre processus. Un plug-in qui p
 
 ### Objectifs
 
-Trouver les plug-ins installés, choisir le bon exécutable pour l'OS et l'architecture, et ranger leur code et leurs données sur l'iPod, pour qu'ils suivent l'app d'un ordinateur à l'autre (ADR-006).
+Trouver les plug-ins installés, choisir le bon exécutable pour l'OS et l'architecture, et ranger leur code et leurs données sur l'iPod, pour qu'ils suivent l'app d'un ordinateur à l'autre (décision 0007).
 
 ### Sous-tâches
 

@@ -1,6 +1,6 @@
 # Sur l'iPod
 
-Ce qui concerne **l'iPod lui-même** voyage avec lui. Décision : [[ADR-001 Bibliothèque sur l'hôte, données de l'iPod sur l'iPod]].
+Ce qui concerne **l'iPod lui-même** voyage avec lui. Décision : [[0001-Bibliothèque sur l'hôte, données de l'iPod sur l'iPod]].
 
 `Build/` reproduit exactement cette disposition (voir plus bas) : le build ne touche jamais un vrai iPod.
 
@@ -45,7 +45,7 @@ L'app lancée depuis `Build/` (par le lanceur ou directement) y voit un iPod sim
 
 ## Contenu de `Persistent Data/`
 
-Voir [[ADR-006 Application entièrement portable]]. Tout le stockage de l'application voyage sur l'iPod. `known_hosts.json` conserve les dossiers par catégorie (musique, audiolivres, vidéos, photos); seule la musique est raccordée dans cette livraison. Le bouton + configure son dossier et la flèche circulaire relance le scan. Les pistes inaccessibles disparaissent, leurs chemins sources restent connus.
+Voir [[0007-Application entièrement portable]]. Tout le stockage de l'application voyage sur l'iPod. `known_hosts.json` conserve les dossiers par catégorie (musique, audiolivres, vidéos, photos); seule la musique est raccordée dans cette livraison. Le bouton + configure son dossier et la flèche circulaire relance le scan. Les pistes inaccessibles disparaissent, leurs chemins sources restent connus.
 
 Les favoris sont propres à la bibliothèque de chaque hôte. `library.json` conserve, en plus des pistes accessibles, une référence minimale (identifiant et chemin) pour chaque favori : une source temporairement indisponible reste invisible et ne peut pas être synchronisée, puis retrouve ses favoris à son retour. Retirer explicitement un dossier efface les références favorites qui lui appartiennent. Les anciens caches sont enrichis à leur prochaine lecture ; si le cache et sa sauvegarde sont illisibles, le chargement échoue sans les remplacer.
 

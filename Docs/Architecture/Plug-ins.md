@@ -1,6 +1,6 @@
 # Plug-ins : architecture et guide pour les agents
 
-Décision : [[ADR-007 Plug-ins hors processus]]. Contrat de référence : [[feature-plugins]].
+Décision : [[0008-Plug-ins hors processus]]. Contrat de référence : [[feature-plugins]].
 
 Chaque service externe (Spotify, Soulseek, yt-dlp, YouTube Music, Deezer…) est un exécutable séparé qui dialogue avec l'application en **JSON-RPC 2.0** (un message JSON UTF-8 par ligne) sur `stdin`/`stdout`. L'application n'embarque aucune logique propre à un service : le cœur (`PluginKit` et les moteurs applicatifs) ne connaît que des **rôles** indépendants.
 

@@ -1,7 +1,7 @@
-# ADR-006 — Application entièrement portable
+# 0007-Application entièrement portable
 
 - Statut : acceptée, 2026-10-31, décision du propriétaire.
-- Remplace ADR-001 et ADR-004 pour l'emplacement des bibliothèques et caches.
+- Remplace décision 0001 et décision 0004 pour l'emplacement des bibliothèques et caches.
 
 L'application ne crée aucun fichier persistant sur l'ordinateur. Elle lit les médias originaux sur l'hôte; ses index, pochettes, conversions, réglages et registres résident sur l'iPod. Le lanceur exécute directement l'application sur l'iPod.
 

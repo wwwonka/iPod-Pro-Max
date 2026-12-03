@@ -2,7 +2,7 @@
 
 ## Exécution depuis l'iPod
 
-Depuis [[ADR-006 Application entièrement portable]], le lanceur exécute directement l'application depuis l'iPod, sans copie persistante sur l'ordinateur. `Distribution/Launcher/LAUNCHER.bat` reste un script polyglotte sh/cmd, distribué uniquement sous le nom `LAUNCHER.bat` sur les trois plateformes.
+Depuis [[0007-Application entièrement portable]], le lanceur exécute directement l'application depuis l'iPod, sans copie persistante sur l'ordinateur. `Distribution/Launcher/LAUNCHER.bat` reste un script polyglotte sh/cmd, distribué uniquement sous le nom `LAUNCHER.bat` sur les trois plateformes.
 
 Le lanceur transmet `IPPM_PORTABLE_ROOT` (et `--portable-root` pour les interfaces POSIX). L'application charge les préférences communes, l'hôte connu et son cache depuis `iPod Pro Max/Persistent Data/`. L'option `cli` lance directement l'outil correspondant à l'OS.
 
@@ -20,4 +20,4 @@ Binaire avec runtime Swift statique, glibc et GTK4 dynamiques. Le montage doit a
 
 ## FAT32
 
-Le mode portatif multiplateforme repose sur un iPod FAT32. Voir [[ADR-005 FAT32 en mode portatif]]. Les fichiers temporaires de sauvegarde et de conversion de l'application sont placés sur l'iPod; la bibliothèque musicale originale reste sur l'hôte.
+Le mode portatif multiplateforme repose sur un iPod FAT32. Voir [[0005-FAT32 en mode portatif]]. Les fichiers temporaires de sauvegarde et de conversion de l'application sont placés sur l'iPod; la bibliothèque musicale originale reste sur l'hôte.

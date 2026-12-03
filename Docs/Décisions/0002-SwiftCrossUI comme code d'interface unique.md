@@ -1,4 +1,4 @@
-# ADR-002 SwiftCrossUI comme code d'interface unique
+# 0002-SwiftCrossUI comme code d'interface unique
 
 - **Statut** : acceptée, à confirmer par le prototype P1 ([[Prototypes phase 0]])
 - **Contexte** : on veut une seule base de code qui se compile pour macOS, Windows et Linux, en restant en Swift, avec un look Mac partout.

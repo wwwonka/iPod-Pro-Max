@@ -5,6 +5,7 @@
 - **Multiplateforme.** macOS, Windows et Linux depuis **une seule base de code Swift**. Voir [[Compilation multiplateforme]].
 - **Belle, look Mac partout.** Native sur Mac, et « Mac-like » sur Windows et Linux grâce au [[Thème GTK Mac]].
 - **Aussi réactive qu'aujourd'hui.** Aucune lecture sur le disque de l'iPod dans le chemin critique de l'interface. Voir [[Sur l'hôte]].
+- **L'app de sync ultime, à installer sur son iPod.** iTunes amené à la modernité et solide pour l'avenir. La section Musique reste familière et fonctionnelle comme Musique d'Apple, sans s'interdire de s'en écarter quand c'est nécessaire, et ajoute du polish et du plaisir : chaque changement de vue est animé, les éléments se placent en douceur, les actions surgissent au survol.
 - **Comme iTunes, en mieux.** L'[[Onglet iPod]] montre et modifie ce qui est réellement sur l'appareil.
 
 ## Ce que l'app est aujourd'hui
@@ -22,5 +23,5 @@
 
 ## Non-objectifs
 - Les iPod nano 5G et plus, shuffle et touch (hash72/hashAB) : hors périmètre, comme aujourd'hui.
-- Une interface identique au pixel près au Mac sur Windows et Linux : on vise « Mac-like », voir [[ADR-003 GTK et thème Mac sur Windows et Linux]].
+- Une interface identique au pixel près au Mac sur Windows et Linux : on vise « Mac-like », voir [[0003-GTK et thème Mac sur Windows et Linux]].
 - L'import depuis Musique ou Photos d'Apple ailleurs que sur Mac : ces frameworks n'existent pas sur les autres OS.

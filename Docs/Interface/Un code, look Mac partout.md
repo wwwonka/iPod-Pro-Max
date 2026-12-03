@@ -1,6 +1,6 @@
 # Un code, look Mac partout
 
-Décisions : [[ADR-002 SwiftCrossUI comme code d'interface unique]] et [[ADR-003 GTK et thème Mac sur Windows et Linux]].
+Décisions : [[0002-SwiftCrossUI comme code d'interface unique]] et [[0003-GTK et thème Mac sur Windows et Linux]].
 
 ## Le principe
 On écrit les vues **une seule fois** avec [SwiftCrossUI](https://github.com/moreSwift/swift-cross-ui). Son API est quasi identique à SwiftUI : `View`, `@State`, `@Observable`, `NavigationSplitView`, `List`, `Table`, `Menu`, sheets. Le backend change selon l'OS :

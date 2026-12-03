@@ -26,7 +26,7 @@ L'encodage RGB565, UYVY et I420 des pochettes et photos se fait en Swift pur dan
 ffmpeg et yt-dlp sont embarqués par OS dans `Tools/` sur l'iPod (voir [[Sur l'iPod]]). Ils remplacent la recherche actuelle dans `/opt/homebrew/bin`. yt-dlp se met à jour lui-même (`-U`) quand l'ordi a du réseau. Voir [[Risques]].
 
 ## Mise en œuvre (2026-10-30)
-Une seule cible `MediaKit` ; les fichiers AVFoundation sont sous `#if canImport(AVFoundation)` (voir [[ADR-006 Noyau portable sans dépendance Apple]]).
+Une seule cible `MediaKit` ; les fichiers AVFoundation sont sous `#if canImport(AVFoundation)` (voir [[0006-Noyau portable sans dépendance Apple]]).
 
 | Rôle | Mac | Linux, Windows |
 |---|---|---|

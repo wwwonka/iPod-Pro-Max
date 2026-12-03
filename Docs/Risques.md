@@ -9,7 +9,7 @@
 | **FireWire GUID introuvable** hors Mac, donc pas de hash58 | Haute pour les Classic | Numéro de série USB par OS ; repli SCSI INQUIRY. Voir [[DeviceKit]]. |
 | **Corruption** si l'iPod est débranché pendant une écriture (FAT32 sans journal) | Moyenne | Fichier temporaire, `fsync`, renommage, `.bak`. Voir [[Sur l'iPod]]. |
 | **Limite de 4 Go par fichier** en FAT32 | Faible | Avertir pour les vidéos et livres audio fusionnés plus gros ; découper un livre audio en parties. |
-| **Disque dur de l'iPod lent** et en veille | Faible | Rien de l'interface ne lit l'iPod ; écritures groupées. Voir [[ADR-001 Bibliothèque sur l'hôte, données de l'iPod sur l'iPod]]. |
+| **Disque dur de l'iPod lent** et en veille | Faible | Rien de l'interface ne lit l'iPod ; écritures groupées. Voir [[0001-Bibliothèque sur l'hôte, données de l'iPod sur l'iPod]]. |
 | **yt-dlp qui vieillit** sur l'iPod ; YouTube qui exige un runtime JS | Moyenne | `-U` automatique ; suivre les exigences de yt-dlp. Voir [[CI et packaging]]. |
 | **Licence ffmpeg** (GPL avec x264) | Moyenne | Build LGPL ou conformité GPL. Voir [[CI et packaging]]. |
 | **Tests matériels** sans PC Windows ni Linux physiques | Moyenne | VM avec passage USB ; un vieux PC de test pour la phase 4. |

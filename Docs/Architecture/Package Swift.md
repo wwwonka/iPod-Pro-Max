@@ -119,4 +119,4 @@ C'est une étape de transition : à terme, l'app multiplateforme (SwiftCrossUI) 
 - Test avec un vrai iPod sous Linux et Windows : numéro de série USB, éjection, événements de montage (seule la partie sans matériel a pu être testée dans les VM).
 - CI GitHub Actions sur les 3 OS (voir [[CI et packaging]]).
 
-Voir aussi [[ADR-006 Noyau portable sans dépendance Apple]].
+Voir aussi [[0006-Noyau portable sans dépendance Apple]].
