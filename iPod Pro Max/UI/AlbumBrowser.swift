@@ -4,6 +4,7 @@ import SwiftCrossUI
 #if canImport(AppKitBackend)
 import AppKit
 import AppKitBackend
+import iPodKit
 import CoreImage
 
 struct AlbumBrowser: NSViewRepresentable {
@@ -20,7 +21,12 @@ struct AlbumBrowser: NSViewRepresentable {
     /// When set, items don't expand: a click selects and a double-click calls this (games).
     var onOpen: ((String) -> Void)? = nil
     func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeNSView(context: Context) -> UnderToolbarHost { UnderToolbarHost(Self.makeScroll(coordinator: context.coordinator)) }
+    func makeNSView(context: Context) -> UnderToolbarHost {
+        let host = UnderToolbarHost(Self.makeScroll(coordinator: context.coordinator))
+        context.coordinator.host = host
+        host.onPlaceOverlay = { overlay, inset in (overlay as? AlbumPageView)?.topInset = inset }
+        return host
+    }
     static func makeScroll(coordinator: Coordinator) -> NSScrollView {
         let collection = AlbumCollectionView()
         collection.coordinator = coordinator
@@ -57,7 +63,7 @@ struct AlbumBrowser: NSViewRepresentable {
         let sameAlbums = c.source.sameStorage(as: albums)
         c.source = albums; c.query = query; c.folder = artworkFolder
         if !c.zoomActive { c.artworkSize = artworkSize }
-        if changed { c.albums = c.filterAlbums(albums, query: query, sameSource: sameAlbums) }
+        if changed { c.albums = c.filterAlbums(albums, query: query, sameSource: sameAlbums); c.refreshPage() }
         c.reflow(collection, reload: changed)
     }
     final class Coordinator: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout, NSDraggingSource {
@@ -119,6 +125,12 @@ struct AlbumBrowser: NSViewRepresentable {
         // Only the currently displayed covers are pinned through a collection reload.
         private var visibleArtwork: [URL: NSImage] = [:]
         weak var collectionView: NSCollectionView?
+        weak var host: UnderToolbarHost?
+        /// The open Album page, over the grid.
+        private(set) var page: AlbumPageView?
+        private var transitioning = false
+        /// The tile whose album is "in hand" on the page: its place in the grid stays empty.
+        private weak var hiddenTile: AlbumTile?
         var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
         var artworkSize = 172.0
         private(set) var selectedID: String?
@@ -215,6 +227,7 @@ struct AlbumBrowser: NSViewRepresentable {
                 }
             }
             let isSelected = selectedIDs.contains(album.id) || album.id == selectedID
+            tile.ringAllowed = showsSelectionRing
             tile.show(
                 album,
                 folder: folder,
@@ -232,36 +245,84 @@ struct AlbumBrowser: NSViewRepresentable {
         }
         @MainActor func revealPlaybackTrack(_ id: String, in collection: NSCollectionView) {
             guard let index = albums.firstIndex(where: { $0.rows.contains(where: { $0.id == id }) }) else { return }
-            if selectedID != albums[index].id {
-                selectedID = albums[index].id; selectedIndex = index; selectedIDs = [albums[index].id]
-                reflow(collection, reload: true)
-            }
-            collection.layoutSubtreeIfNeeded()
-            if let detail = collection.supplementaryView(forElementKind: NSCollectionView.elementKindSectionFooter, at: IndexPath(item: 0, section: 0)) as? AlbumExpansion,
-               detail.revealPlaybackTrack(id) { NativePlaybackReveal.completeAlbum() }
+            if page?.album?.id != albums[index].id { openPage(index, in: collection, animated: false) }
+            if page?.revealTrack(id) == true { NativePlaybackReveal.completeAlbum() }
         }
-        func activate(_ path: IndexPath, in collectionView: NSCollectionView) {
+        /// A click on a cover opens its Album page.
+        @MainActor func activate(_ path: IndexPath, in collectionView: NSCollectionView) {
             let index = path.item + (path.section == 0 ? 0 : split)
             guard albums.indices.contains(index) else { return }
-            let id = albums[index].id
-            let closing = (selectedID == id)
-            if closing {
-                selectedID = nil; selectedIndex = nil; selectedIDs = [id]
-            } else {
-                selectedID = id; selectedIndex = index; selectedIDs = [id]
-            }
+            selectedIDs = [albums[index].id]
             collectionView.deselectAll(nil)
-            reflow(collectionView, reload: true)
-            guard !closing, let scroll = collectionView.enclosingScrollView else { return }
-            collectionView.layoutSubtreeIfNeeded()
-            let targetPath = IndexPath(item: index, section: 0)
-            guard let attrs = collectionView.layoutAttributesForItem(at: targetPath) else { return }
-            let maxY = max(0, collectionView.bounds.height - scroll.contentView.bounds.height)
-            let targetY = max(0, min(maxY, attrs.frame.minY - 16))
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.25
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                scroll.contentView.animator().setBoundsOrigin(NSPoint(x: scroll.contentView.bounds.origin.x, y: targetY))
+            updateVisibleSelection(in: collectionView)
+            openPage(index, in: collectionView, animated: true)
+        }
+
+        /// The tile's cover for album `index`, in the host's coordinates; nil when it isn't on screen.
+        @MainActor private func tileCover(_ index: Int, in collection: NSCollectionView) -> (tile: AlbumTile, rect: NSRect)? {
+            guard let host, let tile = collection.item(at: IndexPath(item: index, section: 0)) as? AlbumTile else { return nil }
+            let rect = tile.coverRect(in: host)
+            let visible = collection.enclosingScrollView.map { $0.convert($0.contentView.frame, to: host) } ?? host.bounds
+            return visible.intersects(rect) ? (tile, rect) : nil
+        }
+
+        @MainActor func openPage(_ index: Int, in collection: NSCollectionView, animated: Bool) {
+            guard let host, !transitioning, albums.indices.contains(index), let scroll = collection.enclosingScrollView else { return }
+            page?.removeFromSuperview()
+            let album = albums[index]
+            let source = tileCover(index, in: collection)
+            let image = source?.tile.displayedArtwork?.1
+            let page = AlbumPageView(frame: scroll.frame)
+            page.topInset = scroll.contentInsets.top
+            page.show(album, image: image, folder: folder, onPlay: onPlay)
+            page.onBack = { [weak self, weak collection] in
+                guard let self, let collection else { return }
+                self.closePage(in: collection)
+            }
+            host.addSubview(page)
+            host.overlay = page
+            self.page = page
+            page.window?.makeFirstResponder(page.songList)
+            guard animated else { scroll.alphaValue = CGFloat(ViewTransitionTiming.backgroundOpacity); return }
+            transitioning = true
+            hiddenTile = source?.tile
+            AlbumPageTransition.open(page, in: host, grid: scroll, from: source?.rect ?? .zero, image: image,
+                                     hideTileCover: { source?.tile.setCoverHidden($0) },
+                                     done: { [weak self] in self?.transitioning = false })
+        }
+
+        @MainActor func closePage(in collection: NSCollectionView) {
+            guard let host, let page, !transitioning, let scroll = collection.enclosingScrollView else { return }
+            let index = page.album.flatMap { album in albums.firstIndex { $0.id == album.id } }
+            if let index {
+                collection.layoutSubtreeIfNeeded()
+                collection.scrollToItems(at: [IndexPath(item: index, section: 0)], scrollPosition: .nearestHorizontalEdge)
+            }
+            let target = index.flatMap { tileCover($0, in: collection) }
+            transitioning = true
+            AlbumPageTransition.close(page, in: host, grid: scroll, to: target?.rect,
+                                      hideTileCover: { target?.tile.setCoverHidden($0) },
+                                      done: { [weak self, weak collection] in
+                                          self?.hiddenTile?.setCoverHidden(false)
+                                          self?.hiddenTile = nil
+                                          page.removeFromSuperview()
+                                          host.overlay = nil
+                                          scroll.alphaValue = 1
+                                          self?.page = nil
+                                          self?.transitioning = false
+                                          if let collection { collection.window?.makeFirstResponder(collection) }
+                                      })
+        }
+
+        /// The library changed under an open page: show the album's new songs, or leave it if it's gone.
+        @MainActor func refreshPage() {
+            guard let page, let album = page.album else { return }
+            if let fresh = albums.first(where: { $0.id == album.id }) {
+                page.show(fresh, image: page.cover.image, folder: folder, onPlay: onPlay)
+            } else {
+                page.removeFromSuperview(); host?.overlay = nil
+                collectionView?.enclosingScrollView?.alphaValue = 1
+                self.page = nil
             }
         }
         func playAlbum(at path: IndexPath) {
@@ -298,11 +359,18 @@ struct AlbumBrowser: NSViewRepresentable {
             guard albums.indices.contains(index) else { return nil }
             return albums[index].id
         }
+        /// Albums open their page on a click: the ring marks only a selection of several.
+        /// Games, which a click selects, keep it for one.
+        var showsSelectionRing: Bool { onOpen != nil || selectedIDs.count > 1 || contextMenuOpen }
+        /// A right-click rings the album its menu acts on, until the menu closes.
+        var contextMenuOpen = false
+        func refreshSelectionRings(in collectionView: NSCollectionView) { updateVisibleSelection(in: collectionView) }
         private func updateVisibleSelection(in collectionView: NSCollectionView) {
             for item in collectionView.visibleItems() {
                 guard let tile = item as? AlbumTile,
                       let path = collectionView.indexPath(for: tile),
                       let id = albumID(at: path) else { continue }
+                tile.ringAllowed = showsSelectionRing
                 tile.setSelected(selectedIDs.contains(id) || id == selectedID)
             }
         }
@@ -395,23 +463,28 @@ struct AlbumBrowser: NSViewRepresentable {
                     return true
                 }
             }
+            // Several albums: a stack of smaller covers in the space of one, with the song count
+            // in a red badge at its lower right, like Finder's.
             let stackAlbums = Array(draggedAlbums.prefix(3))
-            let canvasSize = NSSize(width: side + 28, height: side + 28)
+            let canvasSize = NSSize(width: side, height: side)
+            let trackCount = draggedAlbums.reduce(0) { $0 + $1.rows.count }
+            let mini = round(side * 0.74 / 3)
             return NSImage(size: canvasSize, flipped: false) { _ in
                 NSGraphicsContext.current?.imageInterpolation = .high
                 let offsets: [(CGFloat, CGFloat, CGFloat)] = [(-6, 10, -4), (6, 4, 4), (0, 0, 0)]
                 let start = max(0, offsets.count - stackAlbums.count)
                 for (idx, album) in stackAlbums.enumerated().reversed() {
-                    let (dx, dy, angle) = offsets[start + idx]
+                    let (dx0, dy0, angle) = offsets[start + idx]
+                    let dx = dx0 * 0.7, dy = dy0 * 0.7 - 4
                     let img = self.artworkImage(for: album, fallbackTile: idx == 0 ? clickedTile : nil)
                     NSGraphicsContext.saveGraphicsState()
                     let center = NSPoint(x: canvasSize.width / 2 + dx, y: canvasSize.height / 2 + dy)
                     let xform = NSAffineTransform()
                     xform.translateX(by: center.x, yBy: center.y)
                     xform.rotate(byDegrees: angle)
-                    xform.translateX(by: -side / 2, yBy: -side / 2)
+                    xform.translateX(by: -mini / 2, yBy: -mini / 2)
                     xform.concat()
-                    let rect = NSRect(x: 0, y: 0, width: side, height: side)
+                    let rect = NSRect(x: 0, y: 0, width: mini, height: mini)
                     NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4).addClip()
                     img.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.85)
                     NSColor.white.withAlphaComponent(0.35).setStroke()
@@ -420,15 +493,15 @@ struct AlbumBrowser: NSViewRepresentable {
                     border.stroke()
                     NSGraphicsContext.restoreGraphicsState()
                 }
-                let badgeText = "\(draggedAlbums.count)" as NSString
+                let badgeText = "\(trackCount)" as NSString
                 let attrs: [NSAttributedString.Key: Any] = [
                     .font: NSFont.systemFont(ofSize: 12, weight: .bold),
                     .foregroundColor: NSColor.white
                 ]
                 let textSize = badgeText.size(withAttributes: attrs)
                 let badgeW = max(22, textSize.width + 12)
-                let badgeRect = NSRect(x: canvasSize.width - badgeW - 2, y: canvasSize.height - 24, width: badgeW, height: 22)
-                NSColor.controlAccentColor.setFill()
+                let badgeRect = NSRect(x: canvasSize.width - badgeW - 2, y: 2, width: badgeW, height: 22)
+                NSColor.systemRed.setFill()
                 NSBezierPath(roundedRect: badgeRect, xRadius: 11, yRadius: 11).fill()
                 badgeText.draw(at: NSPoint(x: badgeRect.midX - textSize.width / 2, y: badgeRect.midY - textSize.height / 2), withAttributes: attrs)
                 return true
@@ -451,10 +524,11 @@ private final class SelectionMarqueeView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.16).cgColor
-        layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.75).cgColor
+        // Finder's rubber band: a neutral gray, not the accent color.
+        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
+        layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.35).cgColor
         layer?.borderWidth = 1
-        layer?.cornerRadius = 2
+        layer?.cornerRadius = 0
     }
     required init?(coder: NSCoder) { fatalError() }
 }
@@ -473,7 +547,7 @@ private final class AlbumScrollView: NSScrollView {
     }
 }
 
-private final class AlbumCollectionView: NSCollectionView {
+private final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
     weak var coordinator: AlbumBrowser.Coordinator?
     private lazy var marqueeView: SelectionMarqueeView = {
         let v = SelectionMarqueeView()
@@ -504,7 +578,14 @@ private final class AlbumCollectionView: NSCollectionView {
         guard let item = TrackInfoCommand.menuItem(for: selectedSongs()) else { return nil }
         let menu = NSMenu()
         menu.addItem(item)
+        menu.delegate = self
+        coordinator.contextMenuOpen = true
+        coordinator.refreshSelectionRings(in: self)
         return menu
+    }
+    func menuDidClose(_ menu: NSMenu) {
+        coordinator?.contextMenuOpen = false
+        coordinator?.refreshSelectionRings(in: self)
     }
     override func selectAll(_ sender: Any?) {
         coordinator?.selectAll(in: self)
@@ -657,7 +738,7 @@ private final class AlbumCollectionView: NSCollectionView {
 }
 
 @MainActor
-private final class BlurredArtworkCache {
+final class BlurredArtworkCache {
     static let shared = BlurredArtworkCache()
     private var cache: [URL: NSImage] = [:]
     private var inFlight: [URL: Task<Void, Never>] = [:]
@@ -1070,6 +1151,11 @@ private final class AlbumTile: NSCollectionViewItem {
     func setAlbumPlaying(_ playing: Bool, animated: Bool) {
         playButton.setPlaying(playing, animated: animated)
     }
+    /// The cover's frame in `view`'s coordinates (the View transition flies from or to it).
+    func coverRect(in other: NSView) -> NSRect { self.view.convert(shadow.frame, to: other) }
+    /// Hidden while its copy flies to or from the Album page.
+    func setCoverHidden(_ hidden: Bool) { shadow.alphaValue = hidden ? 0 : 1; playButton.isHidden = hidden }
+    var ringAllowed = true
     func setSelected(_ selected: Bool) {
         tileSelected = selected
         view.setAccessibilitySelected(selected)
@@ -1098,7 +1184,7 @@ private final class AlbumTile: NSCollectionViewItem {
         }
     }
     private func updateTileAppearance(animated: Bool) {
-        let showBorder = tileSelected && !isDraggingHidden
+        let showBorder = tileSelected && ringAllowed && !isDraggingHidden
         let ringAlpha: CGFloat = showBorder ? 1 : 0
         selectionRing.layer?.borderColor = NSColor.controlAccentColor.cgColor
         let textAlpha: CGFloat = isDraggingHidden ? 0 : 1

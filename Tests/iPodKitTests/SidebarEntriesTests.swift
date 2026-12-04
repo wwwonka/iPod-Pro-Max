@@ -22,3 +22,11 @@ import Testing
         #expect(SidebarEntries.replacement(for: "albums", hidden: hidden) == nil)
     }
 }
+
+@Suite struct ViewTransitionTimingTests {
+    @Test func rowsStaggerThenCap() {
+        #expect(ViewTransitionTiming.rowDelay(0) == ViewTransitionTiming.firstRowDelay)
+        #expect(ViewTransitionTiming.rowDelay(1) > ViewTransitionTiming.rowDelay(0))
+        #expect(ViewTransitionTiming.rowDelay(100) == ViewTransitionTiming.rowDelay(ViewTransitionTiming.maxStaggeredRows))
+    }
+}

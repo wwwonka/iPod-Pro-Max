@@ -363,8 +363,17 @@ extension Array {
                 sortRevision += 1
             }
 
+            /// Album page: every other song sits on a rounded card, as in Apple Music.
+            var cardRows = false
+            /// Called when a row's view is made (a song scrolling into view): the Album page fades it in.
+            var onRowAdded: ((NSTableRowView, Int) -> Void)?
+            func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
+                onRowAdded?(rowView, row)
+            }
             func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-                RoundedTrackRowView()
+                let view = RoundedTrackRowView()
+                view.isCard = cardRows && row % 2 == 0
+                return view
             }
 
             func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
@@ -492,6 +501,12 @@ extension Array {
 
     final class RoundedTrackRowView: NSTableRowView {
         override var wantsUpdateLayer: Bool { false }
+        var isCard = false
+        override func drawBackground(in dirtyRect: NSRect) {
+            guard isCard else { return super.drawBackground(in: dirtyRect) }
+            NSColor.labelColor.withAlphaComponent(0.045).setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 1), xRadius: 6, yRadius: 6).fill()
+        }
         override func drawSelection(in dirtyRect: NSRect) {
             guard selectionHighlightStyle != .none else { return }
             let color: NSColor = isEmphasized
@@ -683,7 +698,7 @@ extension Array {
         override init(frame: NSRect) {
             super.init(frame: frame)
             label.lineBreakMode = .byTruncatingTail
-            lyrics.image = systemSymbol("text.quote", pointSize: 12)
+            lyrics.image = systemSymbol("quote.bubble", pointSize: 12)
             lyrics.contentTintColor = .secondaryLabelColor
             lyrics.toolTip = "Lyrics available"
             cover.imageScaling = .scaleProportionallyUpOrDown

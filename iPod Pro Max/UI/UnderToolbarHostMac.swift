@@ -29,6 +29,9 @@
     final class UnderToolbarHost: NSView {
         let scroll: NSScrollView
         private var extra: CGFloat = -1
+        /// A page shown over the list (an Album page): it gets the list's frame and toolbar inset.
+        var overlay: NSView? { didSet { place() } }
+        var onPlaceOverlay: ((NSView, CGFloat) -> Void)?
 
         init(_ scroll: NSScrollView) {
             self.scroll = scroll
@@ -71,7 +74,13 @@
             }
             let frame = NSRect(x: 0, y: isFlipped ? -reach.extend : 0, width: bounds.width, height: bounds.height + reach.extend)
             if scroll.frame != frame { scroll.frame = frame }
-            defer { ContentReflectionView.refreshToolbarMask() }
+            defer {
+                if let overlay {
+                    if overlay.frame != frame { overlay.frame = frame }
+                    onPlaceOverlay?(overlay, scroll.contentInsets.top)
+                }
+                ContentReflectionView.refreshToolbarMask()
+            }
             guard reach.inset != extra else { return }
             extra = reach.inset
             let wasAtTop = scroll.contentView.bounds.minY <= -scroll.contentInsets.top + 0.5
