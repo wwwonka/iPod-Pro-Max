@@ -166,7 +166,6 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
     private let addArtworkButton = NSButton(title: "Add Artwork", target: nil, action: nil)
     private let customLyricsCheckbox = NSButton(checkboxWithTitle: "Custom Lyrics", target: nil, action: nil)
     private let fetchLyricsButton = NSButton(title: "Fetch Lyrics", target: nil, action: nil)
-    private let errorLabel = NSTextField(labelWithString: "")
     private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
     private let okButton = NSButton(title: "OK", target: nil, action: nil)
     private var lookupTask: Task<Void, Never>?
@@ -514,11 +513,6 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         fetchLyricsButton.action = #selector(fetchLyricsClicked)
         fetchLyricsButton.translatesAutoresizingMaskIntoConstraints = false
 
-        errorLabel.font = .systemFont(ofSize: 11)
-        errorLabel.textColor = .systemRed
-        errorLabel.lineBreakMode = .byTruncatingTail
-        errorLabel.translatesAutoresizingMaskIntoConstraints = false
-        errorLabel.isHidden = true
 
         cancelButton.bezelStyle = .rounded
         cancelButton.keyEquivalent = "\u{1b}"
@@ -538,7 +532,6 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         bar.addSubview(addArtworkButton)
         bar.addSubview(customLyricsCheckbox)
         bar.addSubview(fetchLyricsButton)
-        bar.addSubview(errorLabel)
         bar.addSubview(cancelButton)
         bar.addSubview(okButton)
 
@@ -571,9 +564,6 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
             cancelButton.centerYAnchor.constraint(equalTo: prevButton.centerYAnchor),
             cancelButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 72),
 
-            errorLabel.leadingAnchor.constraint(equalTo: nextButton.trailingAnchor, constant: 12),
-            errorLabel.trailingAnchor.constraint(lessThanOrEqualTo: cancelButton.leadingAnchor, constant: -8),
-            errorLabel.centerYAnchor.constraint(equalTo: prevButton.centerYAnchor),
         ])
 
         return bar
@@ -1068,8 +1058,6 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
 
         let cachedImage = cachedArtworkImage(for: track.artworkKey)
         draft = MetadataDraft(track: track, artworkImage: cachedImage)
-        errorLabel.isHidden = true
-        errorLabel.stringValue = ""
 
         populateGenres()
         populateAllFields()
@@ -1103,8 +1091,6 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         let sameArt = keys.allSatisfy { $0 == sharedArtKey }
         let cachedImage = sameArt ? cachedArtworkImage(for: sharedArtKey) : nil
         draft = MetadataDraft(track: first, artworkImage: cachedImage)
-        errorLabel.isHidden = true
-        errorLabel.stringValue = ""
 
         populateGenres()
         populateMultiEditFields(tracks: tracks)
@@ -1526,10 +1512,15 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         }
 
         isSaving = true
-        errorLabel.isHidden = true
         updateNavButtons()
 
+        let activityID = "metadata-save-" + UUID().uuidString
+        PlayerActivityController.shared.begin(activityID, kind: .importing, title: "Saving song information")
         onSaveTracks(tracksToSave, artworkData) { [weak self] result in
+            switch result {
+            case .success: PlayerActivityController.shared.finish(activityID)
+            case .failure(let error): PlayerActivityController.shared.finish(activityID, error: error.localizedDescription)
+            }
             guard let self else { return }
             self.isSaving = false
             self.updateNavButtons()
@@ -1539,9 +1530,7 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
                 self.lookupTask?.cancel()
                 self.lyricsTask?.cancel()
                 self.window?.close()
-            case .failure(let error):
-                self.errorLabel.stringValue = error.localizedDescription
-                self.errorLabel.isHidden = false
+            case .failure: break
             }
         }
     }
@@ -1604,7 +1593,6 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
     @objc private func lookupClicked() {
         guard !isMultiEdit, let track = draft?.track else { return }
         lookupTask?.cancel()
-        errorLabel.isHidden = true
         lookupButton.isEnabled = false
         lookupButton.title = "Searching…"
 
@@ -1623,9 +1611,7 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
             self.lookupButton.title = "Lookup…"
 
             if matches.isEmpty {
-                self.errorLabel.textColor = .secondaryLabelColor
-                self.errorLabel.stringValue = "No metadata matches found."
-                self.errorLabel.isHidden = false
+                PlayerActivityController.shared.notice("No metadata matches found.")
                 return
             }
 
@@ -1674,7 +1660,6 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
     @objc private func fetchLyricsClicked() {
         guard !isMultiEdit, let track = draft?.track else { return }
         lyricsTask?.cancel()
-        errorLabel.isHidden = true
         fetchLyricsButton.isEnabled = false
         fetchLyricsButton.title = "Fetching…"
 
@@ -1692,9 +1677,7 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
             self.fetchLyricsButton.title = "Fetch Lyrics"
 
             guard let text = match?.bestText else {
-                self.errorLabel.textColor = .secondaryLabelColor
-                self.errorLabel.stringValue = "No lyrics found."
-                self.errorLabel.isHidden = false
+                PlayerActivityController.shared.notice("No lyrics found.")
                 return
             }
             self.lyricsTextView.string = text

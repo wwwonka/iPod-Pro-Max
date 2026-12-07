@@ -453,6 +453,144 @@ final class PluginKitTests: XCTestCase {
         // Calling again must refuse without overwriting
         XCTAssertThrowsError(try PluginCLI.createSkeleton(name: "Deezer", roles: [.playlistSource], at: target))
     }
+
+    // MARK: - ADR-008 Accounts, Provides, Hosts & Shared AccountStore
+
+    func testADR008ManifestAccountShorthandProvidesAndGrouping() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // 1. String shorthand "account": "google" + provides + hosts
+        let ytmJSON = """
+        {
+          "id": "google-photos",
+          "name": "Google Photos",
+          "version": "1.0.0",
+          "apiVersion": 1,
+          "description": "Syncs Google Photos albums.",
+          "author": "Community Dev",
+          "roles": ["playlistSource"],
+          "executable": {"macos": "bin/macos/gp"},
+          "account": "google",
+          "provides": ["photos.albums", "artwork"],
+          "hosts": ["photoslibrary.googleapis.com", "accounts.google.com"]
+        }
+        """
+        let validatedGP = try ManifestValidator.validate(data: Data(ytmJSON.utf8), platform: .macos)
+        XCTAssertEqual(validatedGP.manifest.account?.id, "google")
+        XCTAssertEqual(validatedGP.manifest.providesSections, [.photos])
+        XCTAssertEqual(validatedGP.manifest.enrichmentCapabilities, ["artwork"])
+        XCTAssertEqual(validatedGP.manifest.hosts, ["photoslibrary.googleapis.com", "accounts.google.com"])
+
+        // 2. Invalid account id or whitespace host rejected
+        let badAccount = """
+        {
+          "id": "bad", "name": "Bad", "version": "1.0.0", "apiVersion": 1,
+          "description": "d", "roles": ["resolver"], "executable": {"macos": "bin/b"},
+          "account": "Bad Account"
+        }
+        """
+        XCTAssertThrowsError(try ManifestValidator.validate(data: Data(badAccount.utf8)))
+
+        let badHost = """
+        {
+          "id": "bad", "name": "Bad", "version": "1.0.0", "apiVersion": 1,
+          "description": "d", "roles": ["resolver"], "executable": {"macos": "bin/b"},
+          "hosts": ["bad host.com"]
+        }
+        """
+        XCTAssertThrowsError(try ManifestValidator.validate(data: Data(badHost.utf8)))
+
+        // 3. Grouping multiple plug-ins under one shared "google" account
+        let ytmManifest = PluginManifest(
+            id: "youtube-music",
+            name: "YouTube Music",
+            version: "1.0.0",
+            description: "YTM",
+            author: "iPod Pro Max",
+            serviceName: "YouTube Music",
+            roles: ["playlistSource"],
+            executable: ["macos": "bin/ytm"],
+            account: PluginAccountManifest(id: "google", name: "Google", method: .browser, oauth: true),
+            provides: ["music.playlists"],
+            hosts: ["music.youtube.com", "accounts.google.com"]
+        )
+        let spotifyManifest = PluginManifest(
+            id: "spotify",
+            name: "Spotify",
+            version: "1.0.0",
+            description: "Spotify",
+            author: "iPod Pro Max",
+            serviceName: "Spotify",
+            roles: ["playlistSource"],
+            executable: ["macos": "bin/sp"],
+            account: PluginAccountManifest(id: "spotify", name: "Spotify", method: .browser, oauth: true),
+            provides: ["music.playlists"],
+            hosts: ["open.spotify.com"]
+        )
+        let gpPlugin = DiscoveredPlugin(
+            id: "google-photos", name: "Google Photos", version: "1.0.0", isUnpacked: false,
+            rootURL: dir, manifest: validatedGP.manifest, executableURL: dir,
+            badgeSVG: nil, badgeError: nil, warnings: [], availability: .available
+        )
+        let ytmPlugin = DiscoveredPlugin(
+            id: "youtube-music", name: "YouTube Music", version: "1.0.0", isUnpacked: false,
+            rootURL: dir, manifest: ytmManifest, executableURL: dir,
+            badgeSVG: nil, badgeError: nil, warnings: [], availability: .available
+        )
+        let spPlugin = DiscoveredPlugin(
+            id: "spotify", name: "Spotify", version: "1.0.0", isUnpacked: false,
+            rootURL: dir, manifest: spotifyManifest, executableURL: dir,
+            badgeSVG: nil, badgeError: nil, warnings: [], availability: .available
+        )
+
+        let accounts = DiscoveredAccount.group(from: [ytmPlugin, gpPlugin, spPlugin])
+        XCTAssertEqual(accounts.map(\.id), ["google", "spotify"])
+        let google = accounts[0]
+        XCTAssertEqual(google.name, "Google")
+        XCTAssertEqual(google.sections, [.music, .photos])
+        XCTAssertEqual(Set(google.pluginIDs), Set(["youtube-music", "google-photos"]))
+        XCTAssertTrue(google.hasCommunityPlugin)
+        XCTAssertTrue(google.hosts.contains("accounts.google.com"))
+        XCTAssertTrue(google.hosts.contains("music.youtube.com"))
+        XCTAssertTrue(google.hosts.contains("photoslibrary.googleapis.com"))
+
+        // 4. Shared AccountStore round-trip
+        let store = AccountStore(persistentDataDir: dir)
+        let record = StoredAccountRecord(
+            accountID: "google",
+            displayName: "Julien",
+            credentials: ["cookie": "SAPISID=abc"]
+        )
+        try store.save(record)
+        let loaded = store.load(accountID: "google")
+        XCTAssertEqual(loaded?.displayName, "Julien")
+        XCTAssertEqual(loaded?.credentials["cookie"], "SAPISID=abc")
+        try store.clear(accountID: "google")
+        XCTAssertNil(store.load(accountID: "google"))
+    }
+
+    func testBuiltInSpotifyAndYouTubeMusicManifestsConformToADR008() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let spotifyURL = repoRoot.appendingPathComponent("Plug-ins/Spotify/plugin.json")
+        let ytmURL = repoRoot.appendingPathComponent("Plug-ins/YouTubeMusic/plugin.json")
+
+        let spotify = try ManifestValidator.loadAndValidate(from: spotifyURL, platform: .macos)
+        XCTAssertEqual(spotify.manifest.account?.id, "spotify")
+        XCTAssertEqual(spotify.manifest.providesSections, [.music])
+        XCTAssertFalse((spotify.manifest.hosts ?? []).isEmpty)
+        XCTAssertNotNil(spotify.manifest.accountSettingDefinition)
+
+        let ytm = try ManifestValidator.loadAndValidate(from: ytmURL, platform: .macos)
+        XCTAssertEqual(ytm.manifest.account?.id, "google")
+        XCTAssertEqual(ytm.manifest.account?.name, "Google")
+        XCTAssertEqual(ytm.manifest.providesSections, [.music])
+        XCTAssertTrue((ytm.manifest.hosts ?? []).contains("accounts.google.com"))
+        XCTAssertNotNil(ytm.manifest.accountSettingDefinition)
+    }
 }
 
 private final class LockedBox<T>: @unchecked Sendable {

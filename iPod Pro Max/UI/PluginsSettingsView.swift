@@ -16,13 +16,30 @@ struct PluginsSettingsTabView: View {
     private var controller: PluginController { .shared }
     private var hasLibrary: Bool { SettingsController.shared.hasLibrary }
 
+    private var advancedPlugins: [DiscoveredPlugin] {
+        controller.plugins.filter { plugin in
+            if plugin.isUnpacked || plugin.overriddenByUnpacked { return true }
+            // Account-backed services live in Settings › Accounts (ADR-008);
+            // sensitive download sources (Soulseek, yt-dlp) live in Advanced.
+            return plugin.manifest?.account == nil
+        }
+    }
+
     var body: some View {
         let _ = revision
         VStack(alignment: .leading, spacing: 22) {
-            if controller.plugins.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Download Sources & Advanced")
+                    .font(.system(size: 14, weight: .semibold))
+                    .padding(.leading, 2)
+                Caption("Peer-to-peer and video download sources are disabled by default. Only enable sources you choose to use and are permitted to access.")
+                    .padding(.leading, 2)
+            }
+
+            if advancedPlugins.isEmpty {
                 emptyState
             } else {
-                ForEach(controller.plugins, id: \.id) { plugin in
+                ForEach(advancedPlugins, id: \.id) { plugin in
                     pluginCard(plugin)
                 }
 
@@ -39,7 +56,7 @@ struct PluginsSettingsTabView: View {
             controller.observe("plugins-tab") { revision += 1 }
             SubscriptionController.shared.observe("plugins-tab") { revision += 1 }
             ShareController.shared.observe("plugins-tab") { revision += 1 }
-            controller.onPluginsTabOpened()
+            controller.onAccountsTabOpened()
         }
     }
 
@@ -855,7 +872,7 @@ struct PluginsSettingsTabView: View {
     private var footerSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                if !controller.plugins.isEmpty {
+                if !advancedPlugins.isEmpty {
                     Button("Install Plug-in…") { pickAndInstallPackage() }
                         .disabled(!hasLibrary)
                 }

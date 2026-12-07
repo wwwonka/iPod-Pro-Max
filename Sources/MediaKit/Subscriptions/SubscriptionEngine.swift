@@ -837,7 +837,7 @@ public actor SubscriptionEngine {
     private func friendlyMessage(for error: PluginError, serviceName: String) -> String {
         switch error.code {
         case .unauthorized:
-            return "Sign in to \(serviceName) again in Settings › Plug-ins"
+            return "Sign in to \(serviceName) again in Settings › Accounts"
         case .network:
             return "Offline or couldn't reach \(serviceName)"
         case .rateLimited:
