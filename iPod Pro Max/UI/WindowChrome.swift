@@ -37,6 +37,15 @@ enum TitleBarButtons {
     static let hoverFade = 0.15
 }
 
+/// The ring around an item while its context menu is open, as Finder draws it on a sidebar row:
+/// a line in the accent color along the inside of the item's own rounded shape, no fill. Drawn by
+/// hand on every platform (a layer border on macOS, a bordered element on WinUI, a CSS outline on GTK).
+enum ContextMenuRing {
+    static let lineWidth = 2.0
+    /// Shows at once when the menu opens, fades when it closes.
+    static let fadeOut = 0.15
+}
+
 /// Width the traffic lights and the sidebar toggle take at the window's top-left corner.
 let titleBarControlsWidth = TitleBarButtons.width
 /// Height of the title area: dragging it, outside its controls, moves the window.

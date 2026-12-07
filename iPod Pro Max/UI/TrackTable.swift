@@ -56,7 +56,7 @@ private func subscriptionStatusPresentation(for state: SubscribedTrackState) -> 
     case .failed(let reason):
         return ("⚠ Failed", reason, true)
     case .noDownloadSource:
-        return ("⊘ No Source", "Enable a download plug-in in Settings › Plug-ins", true)
+        return ("⊘ No Source", "Enable a download source in Settings › Advanced", true)
     }
 }
 

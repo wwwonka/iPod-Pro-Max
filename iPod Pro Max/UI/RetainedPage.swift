@@ -31,9 +31,9 @@ struct RetainedPage<Content: View>: View {
             children.node = AnyViewGraphNode(for: view, backend: backend, environment: environment)
         }
         #if canImport(AppKitBackend)
-        // A native resize only changes the retained viewport. Re-measuring the entire control-heavy
-        // device tree on every pointer event is wasted work; one final layout follows live resize.
-        if (MacChrome.shared.isSliding || MacChrome.shared.isLiveResizing), var cached = children.lastLayout {
+        // Freeze the animated sidebar slide only. Window resizing must lay out the
+        // visible page immediately, rather than jump to its new geometry on release.
+        if MacChrome.shared.isSliding, var cached = children.lastLayout {
             children.frozen = true
             cached.size = ViewSize(proposedSize.width ?? cached.size.width, proposedSize.height ?? cached.size.height)
             return cached

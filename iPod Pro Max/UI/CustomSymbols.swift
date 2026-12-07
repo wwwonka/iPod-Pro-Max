@@ -99,6 +99,9 @@ let customSymbols: [String: CustomSymbol] = [
     "playlist-lines": CustomSymbol(
         svgPath: "M 3.4 3.0 L 13.6 3.0 C 14.4 3.0 15.0 3.6 15.0 4.4 C 15.0 5.2 14.4 5.8 13.6 5.8 L 3.4 5.8 C 2.6 5.8 2.0 5.2 2.0 4.4 C 2.0 3.6 2.6 3.0 3.4 3.0 Z M 3.4 8.0 L 13.6 8.0 C 14.4 8.0 15.0 8.6 15.0 9.4 C 15.0 10.2 14.4 10.8 13.6 10.8 L 3.4 10.8 C 2.6 10.8 2.0 10.2 2.0 9.4 C 2.0 8.6 2.6 8.0 3.4 8.0 Z M 3.4 13.0 L 13.6 13.0 C 14.4 13.0 15.0 13.6 15.0 14.4 C 15.0 15.2 14.4 15.8 13.6 15.8 L 3.4 15.8 C 2.6 15.8 2.0 15.2 2.0 14.4 C 2.0 13.6 2.6 13.0 3.4 13.0 Z"
     ),
+    "google": CustomSymbol(
+        svgPath: "M 12.0 10.2 L 21.3 10.2 C 21.4 10.8 21.5 11.4 21.5 12.0 C 21.5 17.25 17.25 21.5 12.0 21.5 C 6.75 21.5 2.5 17.25 2.5 12.0 C 2.5 6.75 6.75 2.5 12.0 2.5 C 14.5 2.5 16.8 3.45 18.5 5.05 L 15.8 7.8 C 14.8 6.9 13.45 6.4 12.0 6.4 C 8.91 6.4 6.4 8.91 6.4 12.0 C 6.4 15.09 8.91 17.6 12.0 17.6 C 14.6 17.6 16.75 15.95 17.4 13.7 L 12.0 13.7 Z"
+    ),
 ]
 
 /// Windows and Linux draw symbols from a font that has no glyph for them yet: they show the
@@ -108,5 +111,7 @@ let customSymbolFontStandIns: [String: String] = [
     "podcasts": "antenna.radiowaves.left.and.right",
     "music.quarternote.3": "music.note",
     "person": "person.fill",
+    "person.crop.circle": "person.fill",
+    "google": "person.fill",
     "long.text.page.and.pencil": "pencil",
 ]
