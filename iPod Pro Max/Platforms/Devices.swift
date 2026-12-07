@@ -15,10 +15,16 @@ func connectedIPods() -> [IPodDevice] {
 
 /// Calls `update` with the mounted iPods now, then each time a volume is mounted, unmounted or
 /// renamed. Waits on the OS's notifications (DeviceKit's `VolumeWatcher`): nothing runs in between.
-func watchIPods(_ update: @MainActor ([IPodDevice]) -> Void) async {
-    await update(Task.detached(priority: .utility) { connectedIPods() }.value)
+@MainActor func watchIPods(_ update: @escaping @MainActor ([IPodDevice]) -> Void) async {
+    let refresh: @MainActor () async -> Void = {
+        let found = await Task.detached(priority: .utility) { connectedIPods() }.value
+        update(DeviceRenameController.shared.retainingActive(in: found))
+    }
+    DeviceRenameController.shared.refreshDevices = refresh
+    defer { DeviceRenameController.shared.refreshDevices = nil }
+    await refresh()
     for await _ in VolumeWatcher.changes() {
-        await update(Task.detached(priority: .utility) { connectedIPods() }.value)
+        await refresh()
     }
 }
 
