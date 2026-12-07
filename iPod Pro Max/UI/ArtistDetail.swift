@@ -1,25 +1,32 @@
 import Foundation
 import SwiftCrossUI
+#if canImport(AppKitBackend)
+import AppKit
+import AppKitBackend
+#endif
 
-// The "By Artist" page, as it was in the SwiftUI app: the artist in a header card, then one
-// section per album with its cover and its numbered songs. Songs use a virtualized native
-// list so selection/dragging stay available and offscreen tracks create no widgets.
+// The "By Artist" page: artist heading with circular Play/Shuffle/More controls, summary bar,
+// then two-column album blocks (cover + summary on left, album header & card track list on right).
 
-/// "12 songs, 48 min", or "1 hr 5 min".
+/// "12 songs, 48 min", "1 hr 5 min", or "12 songs" when duration is 0 minutes.
 private func songsSummary(count: Int, durationMs: Int) -> String {
-    let minutes = durationMs / 60_000
-    let time = minutes >= 60 ? "\(minutes / 60) hr \(minutes % 60) min" : "\(minutes) min"
-    return "\(songCount(count)), \(time)"
+    let songs = songCount(count)
+    guard let time = formattedAlbumDuration(durationMs: durationMs, fullUnits: false) else {
+        return songs
+    }
+    return "\(songs), \(time)"
 }
 
 struct ArtistDetail: View {
     var artist: NamedGroup
     var albums: [AlbumInfo]
     var artworkFolder: URL?
+    var playlists: [Playlist] = []
     /// Names of the connected iPods.
     var devices: [String]
     var isBusy: (String) -> Bool
     var onSend: ([String], String) -> Void
+    var onAddToPlaylist: ([String], String) -> Void = { _, _ in }
     var onChoosePhoto: () -> Void
     var query: String
     var allowsPhotoSelection = true
@@ -30,57 +37,54 @@ struct ArtistDetail: View {
     @State private var rowsCache = ArtistRowsCache()
 
     private var allIDs: [String] { albums.flatMap { $0.rows.map(\.id) } }
+    private var allTracks: [TrackRow] { albums.flatMap(\.rows) }
 
     var body: some View {
         VStack(spacing: 0) {
-            header.padding(.horizontal, 24).padding(.vertical, 16)
-            Divider()
             #if canImport(AppKitBackend)
-                ArtistTrackList(albums: albums, artworkFolder: artworkFolder, query: query,
-                                devices: devices, busyDevices: Set(devices.filter(isBusy)), onSend: onSend, onPlay: onPlay,
-                                onToggleFavorite: onToggleFavorite)
+                ArtistTrackList(
+                    artistID: artist.id,
+                    artistTitle: artist.displayName ?? artist.id,
+                    artistTrackCount: artist.count,
+                    albums: albums,
+                    artworkFolder: artworkFolder,
+                    playlists: playlists,
+                    showArtistInAlbumHeader: !allowsPhotoSelection,
+                    allowsPhotoSelection: allowsPhotoSelection,
+                    query: query,
+                    devices: devices,
+                    busyDevices: Set(devices.filter(isBusy)),
+                    onSend: onSend,
+                    onAddToPlaylist: onAddToPlaylist,
+                    onChoosePhoto: onChoosePhoto,
+                    onPlay: onPlay,
+                    onToggleFavorite: onToggleFavorite
+                )
             #else
+                header.padding(.horizontal, 36).padding(.top, 18).padding(.bottom, 10)
                 TrackTable(rows: rowsCache.rows(albums, query: query), onPlay: onPlay, artworkFolder: artworkFolder,
                            viewKey: "artist", onToggleFavorite: onToggleFavorite)
             #endif
         }
     }
 
+    #if !canImport(AppKitBackend)
     private var header: some View {
-        let duration = albums.reduce(0) { $0 + $1.durationMs }
-        let cover = artist.photo
-        return HStack(spacing: 18) {
-            ArtistPhoto(url: cover, size: 96)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(artist.id).font(.system(size: 28, weight: .bold)).lineLimit(2)
-                Text("\(albums.count) album\(albums.count == 1 ? "" : "s") · \(songsSummary(count: artist.count, durationMs: duration))")
-                    .foregroundColor(MacColor.secondaryText)
+        let countSummary = "\(albums.count) ALBUM\(albums.count == 1 ? "" : "S"), \(songCount(artist.count).uppercased())"
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                Text(artist.displayName ?? artist.id).font(.system(size: 28, weight: .bold)).lineLimit(2)
+                Spacer()
+                if allowsPhotoSelection { Button("Choose Photo…") { onChoosePhoto() } }
+                SendButtons(devices: devices, isBusy: isBusy, onSend: { onSend(allIDs, $0) })
             }
-            Spacer()
-            if allowsPhotoSelection { Button("Choose Photo…") { onChoosePhoto() } }
-            SendButtons(devices: devices, isBusy: isBusy, onSend: { onSend(allIDs, $0) })
+            Divider()
+            Text(countSummary)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(MacColor.secondaryText)
         }
-        .padding(.vertical, 8)
     }
-}
-
-/// The artist's round picture (their first cover), or a gray disc with a microphone.
-private struct ArtistPhoto: View {
-    var url: URL?
-    var size: Double
-
-    var body: some View {
-        ZStack {
-            Circle().fill(Color(white: 0.5, opacity: 0.18))
-            if let url {
-                Thumbnail(url: url, pixels: Int(size * 2)).frame(width: size, height: size)
-            } else {
-                Symbol(name: "music.mic", size: size / 2, pointSize: size / 3, tint: .secondary)
-            }
-        }
-        .frame(width: size, height: size)
-        .cornerRadius(Int(size / 2))
-    }
+    #endif
 }
 
 /// One "Send to iPod" button per connected iPod.

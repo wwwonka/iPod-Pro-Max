@@ -46,4 +46,29 @@ import Testing
         #expect(TrackListSort.reselect(["b"], in: rows, id: \.id) == [1])
         #expect(TrackListSort.reselect([], in: rows, id: \.id).isEmpty)
     }
+
+    @Test func perListColumnDefaultsAndOverrides() {
+        #expect(!TrackListKind.recentMusic.defaultHiddenColumns.contains("dateAdded"), "Recently Added shows Date Added")
+        #expect(TrackListKind.recentMusic.defaultHiddenColumns.contains("number"), "Recently Added hides track number")
+        #expect(TrackListKind.allSongs.defaultHiddenColumns.contains("dateAdded"), "All Songs hides Date Added by default")
+        #expect(!TrackListKind.playlist.defaultHiddenColumns.contains("number"), "Playlists show #")
+        #expect(TrackListKind.podcasts.defaultHiddenColumns.contains("album"), "Single podcast show hides redundant Album/Show")
+        #expect(!TrackListKind.recentPodcasts.defaultHiddenColumns.contains("album"), "Recently Updated podcasts shows Show")
+
+        let resolved = TrackListColumns.hiddenColumns(
+            for: .recentMusic,
+            overrides: ["recentMusic": ["title", "year"]],
+            legacyHidden: ["artist"]
+        )
+        #expect(!resolved.contains("title"), "Title can never be hidden")
+        #expect(resolved.contains("year"))
+        #expect(!resolved.contains("artist"), "Legacy all-songs override does not leak into Recently Added")
+
+        let legacyAllSongs = TrackListColumns.hiddenColumns(
+            for: .allSongs,
+            overrides: [:],
+            legacyHidden: ["album"]
+        )
+        #expect(legacyAllSongs == ["album"])
+    }
 }

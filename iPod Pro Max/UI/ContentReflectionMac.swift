@@ -17,7 +17,8 @@ final class ContentReflectionView: NSView {
     private final class Source {
         weak var scroll: NSScrollView?
         let clip = CAShapeLayer()
-        var bitmap: NSBitmapImageRep?
+        var context: CGContext?
+        var contextSize = NSSize.zero
         var image: CGImage?
         var frame = NSRect.zero
         var includesToolbar = false
@@ -164,14 +165,32 @@ final class ContentReflectionView: NSView {
             source.progress = Float(fraction * fraction * (3 - 2 * fraction))
             guard source.progress > 0 else { source.image = nil; return }
         } else { source.progress = 1 }
-        guard let bitmap = Self.bitmap(size: sample.size, reusing: source.bitmap),
-              let context = NSGraphicsContext(bitmapImageRep: bitmap)?.cgContext else { source.image = nil; return }
-        source.bitmap = bitmap
-        context.clear(CGRect(origin: .zero, size: bitmap.size))
+        let scale: CGFloat = 0.5
+        let pixelWidth = max(1, Int(ceil(sample.size.width * scale)))
+        let pixelHeight = max(1, Int(ceil(sample.size.height * scale)))
+        let context: CGContext
+        if let existing = source.context, source.contextSize == NSSize(width: pixelWidth, height: pixelHeight) {
+            context = existing
+        } else {
+            guard let created = CGContext(
+                data: nil,
+                width: pixelWidth,
+                height: pixelHeight,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+            ) else { source.image = nil; return }
+            created.scaleBy(x: scale, y: scale)
+            source.context = created
+            source.contextSize = NSSize(width: pixelWidth, height: pixelHeight)
+            context = created
+        }
+        context.clear(CGRect(origin: .zero, size: sample.size))
         for view in views {
             let cached = Self.tiles.object(forKey: view) ?? Tile()
             let signature = Self.signature(of: view)
-            guard let tile = Self.bitmap(size: view.bounds.size, reusing: cached.bitmap) else { continue }
+            guard let tile = Self.bitmap(size: view.bounds.size, scale: scale, reusing: cached.bitmap) else { continue }
             if cached.bitmap !== tile || cached.signature != signature {
                 guard let tileContext = NSGraphicsContext(bitmapImageRep: tile)?.cgContext else { continue }
                 tileContext.clear(CGRect(origin: .zero, size: tile.size))
@@ -185,26 +204,14 @@ final class ContentReflectionView: NSView {
                 context.draw(image, in: target)
             }
         }
-        // The compositor consumes an immutable frame while the pooled bitmap is reused next scroll.
-        source.image = nil
-        if let bytes = bitmap.bitmapData,
-           let provider = CGDataProvider(data: Data(bytes: bytes, count: bitmap.bytesPerRow * bitmap.pixelsHigh) as CFData) {
-            source.image = CGImage(width: bitmap.pixelsWide, height: bitmap.pixelsHigh, bitsPerComponent: 8,
-                                   bitsPerPixel: 32, bytesPerRow: bitmap.bytesPerRow, space: CGColorSpaceCreateDeviceRGB(),
-                                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
-        }
+        // CoreGraphics copies-on-write if the pooled context is drawn into on a later frame.
+        source.image = context.makeImage()
         source.frame = sample
     }
 
     /// Visual content, not position in the scroll view, invalidates a cached tile.
     private static func signature(of root: NSView) -> Int {
         var hash = Hasher()
-        func colour(_ value: NSColor?) {
-            let rgb = value?.usingColorSpace(.deviceRGB)
-            hash.combine(rgb?.redComponent); hash.combine(rgb?.greenComponent)
-            hash.combine(rgb?.blueComponent); hash.combine(rgb?.alphaComponent)
-        }
         @MainActor func visit(_ view: NSView, isRoot: Bool) {
             hash.combine(view.bounds.width); hash.combine(view.bounds.height)
             hash.combine(view.bounds.origin.x); hash.combine(view.bounds.origin.y)
@@ -220,11 +227,11 @@ final class ContentReflectionView: NSView {
             }
             if let text = view as? NSTextField {
                 hash.combine(text.attributedStringValue.hash); hash.combine(text.font?.hash)
-                colour(text.textColor)
+                hash.combine(text.textColor)
             }
             if let image = view as? NSImageView {
                 hash.combine(image.image?.hash); hash.combine(image.imageScaling.rawValue)
-                colour(image.contentTintColor)
+                hash.combine(image.contentTintColor)
             }
             if let button = view as? NSButton {
                 hash.combine(button.title); hash.combine(button.state.rawValue)
@@ -235,15 +242,14 @@ final class ContentReflectionView: NSView {
         }
         hash.combine(root.effectiveAppearance.name.rawValue)
         hash.combine(root.window?.isKeyWindow)
-        colour(.controlAccentColor)
+        hash.combine(NSColor.controlAccentColor)
         visit(root, isRoot: true)
         return hash.finalize()
     }
 
-    private static func bitmap(size: NSSize, reusing old: NSBitmapImageRep?) -> NSBitmapImageRep? {
+    private static func bitmap(size: NSSize, scale: CGFloat, reusing old: NSBitmapImageRep?) -> NSBitmapImageRep? {
         guard size.width > 0, size.height > 0 else { return nil }
-        // One pixel per point is sufficient before a strong blur, including on Retina displays.
-        let width = Int(ceil(size.width)), height = Int(ceil(size.height))
+        let width = max(1, Int(ceil(size.width * scale))), height = max(1, Int(ceil(size.height * scale)))
         if let old, old.pixelsWide == width, old.pixelsHigh == height, old.size == size { return old }
         let result = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
                                      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,

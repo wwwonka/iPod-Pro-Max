@@ -23,10 +23,15 @@ final class ListAppearance {
     static let shared = ListAppearance()
 
     private(set) var favoriteIcon = FavoriteIcon.heart
-    /// Identifiers of the hidden columns (see `trackColumns`).
-    private(set) var hiddenColumns: Set<String> = ListAppearance.defaultHiddenColumns
+    /// Identifiers of the hidden columns for the default list (`All Songs`), kept for callers without a kind.
+    var hiddenColumns: Set<String> { hiddenColumns(for: .allSongs) }
+    private var hiddenColumnsByList: [TrackListKind: Set<String>] = [:]
     /// Columns hidden until the user asks for them.
-    static let defaultHiddenColumns: Set<String> = ["dateAdded"]
+    static let defaultHiddenColumns: Set<String> = TrackListKind.allSongs.defaultHiddenColumns
+
+    func hiddenColumns(for kind: TrackListKind) -> Set<String> {
+        hiddenColumnsByList[kind] ?? kind.defaultHiddenColumns
+    }
 
     /// Favorites clicked but not saved yet: shown at once, dropped when the write ends.
     private var pendingFavorites: [String: Bool] = [:]
@@ -54,10 +59,17 @@ final class ListAppearance {
         guard loadedStore != store.data.url else { return }
         loadedStore = store.data.url
         let icon = FavoriteIcon(rawValue: settings?.favoriteIcon ?? "") ?? .heart
-        let hidden = settings?.hiddenTrackColumns.map(Set.init) ?? Self.defaultHiddenColumns
-        guard icon != favoriteIcon || hidden != hiddenColumns else { return }
+        var loadedByList: [TrackListKind: Set<String>] = [:]
+        let overrides = settings?.hiddenTrackColumnsByList ?? [:]
+        for kind in TrackListKind.allCases {
+            let resolved = TrackListColumns.hiddenColumns(for: kind, overrides: overrides, legacyHidden: settings?.hiddenTrackColumns)
+            if overrides[kind.rawValue] != nil || (kind == .allSongs && settings?.hiddenTrackColumns != nil) {
+                loadedByList[kind] = resolved
+            }
+        }
+        guard icon != favoriteIcon || loadedByList != hiddenColumnsByList else { return }
         favoriteIcon = icon
-        hiddenColumns = hidden
+        hiddenColumnsByList = loadedByList
         notify()
     }
 
@@ -68,10 +80,16 @@ final class ListAppearance {
         notify()
     }
 
-    func setColumn(_ id: String, hidden: Bool) {
-        guard hidden != hiddenColumns.contains(id) else { return }
-        if hidden { hiddenColumns.insert(id) } else { hiddenColumns.remove(id) }
-        if let store { PortablePreferences.shared.stageHiddenTrackColumns(hiddenColumns.sorted(), store: store) }
+    func setColumn(_ id: String, hidden: Bool, for kind: TrackListKind = .allSongs) {
+        var current = hiddenColumns(for: kind)
+        guard hidden != current.contains(id) else { return }
+        if hidden { current.insert(id) } else { current.remove(id) }
+        hiddenColumnsByList[kind] = current
+        if let store {
+            let sorted = current.sorted()
+            PortablePreferences.shared.stageHiddenTrackColumns(sorted, listKind: kind.rawValue, store: store)
+            if kind == .allSongs { PortablePreferences.shared.stageHiddenTrackColumns(sorted, store: store) }
+        }
         notify()
     }
 

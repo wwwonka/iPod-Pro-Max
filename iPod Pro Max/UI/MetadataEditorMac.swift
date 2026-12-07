@@ -397,7 +397,6 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         headerArtworkView.wantsLayer = true
         headerArtworkView.layer?.cornerRadius = 8
         headerArtworkView.layer?.masksToBounds = true
-        headerArtworkView.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
 
         headerTitleLabel.font = .systemFont(ofSize: 18, weight: .semibold)
         headerTitleLabel.lineBreakMode = .byTruncatingTail
@@ -1099,9 +1098,10 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         inspectedTrackID = nil
         resetMultiEditPlaceholders()
 
-        let firstArtKey = first.artworkKey
-        let sameArt = tracks.allSatisfy { $0.artworkKey == firstArtKey }
-        let cachedImage = sameArt ? cachedArtworkImage(for: firstArtKey) : nil
+        let keys = tracks.map { ($0.artworkKey?.isEmpty == false) ? $0.artworkKey : nil }
+        let sharedArtKey = keys.first ?? nil
+        let sameArt = keys.allSatisfy { $0 == sharedArtKey }
+        let cachedImage = sameArt ? cachedArtworkImage(for: sharedArtKey) : nil
         draft = MetadataDraft(track: first, artworkImage: cachedImage)
         errorLabel.isHidden = true
         errorLabel.stringValue = ""
@@ -1111,7 +1111,7 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         updateHeader()
         updateNavButtons()
         updateBottomBarVisibility()
-        if sameArt {
+        if sameArt, sharedArtKey != nil {
             loadArtworkAsyncIfNeeded(for: first)
         }
         if selectedTab == .file {
@@ -1475,18 +1475,8 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         }
     }
 
-    private lazy var placeholder64: NSImage? = makePlaceholderArtworkImage(size: 64)
-    private lazy var placeholder260: NSImage? = makePlaceholderArtworkImage(size: 260)
-
     private func placeholderArtworkImage(size: CGFloat) -> NSImage? {
-        size <= 100 ? placeholder64 : placeholder260
-    }
-
-    private func makePlaceholderArtworkImage(size: CGFloat) -> NSImage? {
-        guard #available(macOS 11, *) else { return nil }
-        let cfg = NSImage.SymbolConfiguration(pointSize: size * 0.42, weight: .regular)
-        return NSImage(systemSymbolName: "music.note", accessibilityDescription: nil)?
-            .withSymbolConfiguration(cfg)
+        AlbumArtwork.placeholder(for: size <= 100 ? headerArtworkView : largeArtworkView)
     }
 
     // MARK: - Actions & Syncing
@@ -1516,6 +1506,7 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
     }
 
     @objc private func okClicked() {
+        window?.makeFirstResponder(nil)
         commitTextViewsToDraft()
         guard let draft else {
             window?.close()

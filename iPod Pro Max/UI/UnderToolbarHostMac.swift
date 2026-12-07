@@ -82,15 +82,45 @@
                 ContentReflectionView.refreshToolbarMask()
             }
             guard reach.inset != extra else { return }
+            let initialPlacement = extra < 0
             extra = reach.inset
-            let wasAtTop = scroll.contentView.bounds.minY <= -scroll.contentInsets.top + 0.5
+            let wasAtTop = initialPlacement || scroll.contentView.bounds.minY <= -scroll.contentView.contentInsets.top + 0.5
             scroll.contentInsets = NSEdgeInsets(top: reach.inset, left: 0, bottom: 0, right: 0)
-            scroll.scrollerInsets = NSEdgeInsets(top: reach.inset, left: 0, bottom: 0, right: 0)
-            // Keep a list that was at its top at its top, now below the bar.
+            scroll.scrollerInsets = .init() // contentInsets already offsets the scroller below the toolbar.
+            // Keep a list that was at its top at its top, now below the bar (and any table header).
             if wasAtTop, scroll.documentView?.isFlipped ?? true {
-                scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: -reach.inset))
+                scroll.tile()
+                scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: -scroll.contentView.contentInsets.top))
                 scroll.reflectScrolledClipView(scroll.contentView)
             }
         }
+    }
+    @MainActor func checkToolbarScrollerGeometry() {
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.scrollerStyle = .legacy
+        scroll.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 780, height: 2000))
+        let host = UnderToolbarHost(scroll)
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        let window = NSWindow(contentRect: root.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = root
+        host.frame = NSRect(x: 0, y: 0, width: 800, height: 600 - CGFloat(titleBarHeight))
+        root.addSubview(host)
+        host.layoutSubtreeIfNeeded()
+        scroll.tile()
+        precondition(scroll.contentInsets.top == CGFloat(titleBarHeight))
+        precondition(abs((scroll.verticalScroller?.frame.minY ?? -1) - CGFloat(titleBarHeight)) < 0.5,
+                     "The scrollbar must start immediately below the toolbar, with no doubled inset")
+        let page = AlbumPageView(frame: scroll.frame)
+        page.topInset = scroll.contentInsets.top
+        host.addSubview(page)
+        host.overlay = page
+        page.layoutSubtreeIfNeeded()
+        page.scroll.scrollerStyle = .legacy
+        page.scroll.tile()
+        precondition(abs((page.scroll.verticalScroller?.frame.minY ?? -1) - page.topInset) < 0.5,
+                     "The Album scrollbar must span the whole section too")
+        window.orderOut(nil)
+        log("PASS: list/grid and Album scrollbars begin immediately below the toolbar")
     }
 #endif

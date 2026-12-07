@@ -183,6 +183,17 @@ extension AudioEngine {
         queue.start(ids: displayed.filter { $0.path != nil }.map(\.id), at: track.id)
         load(track)
     }
+
+    func refreshMetadata(_ updated: [TrackRow]) {
+        let byID = Dictionary(updated.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        for (id, row) in byID where rows[id] != nil {
+            rows[id] = row
+        }
+        if let current = track, let updatedCurrent = byID[current.id] {
+            track = updatedCurrent
+            publishSession()
+        }
+    }
     private func load(_ row: TrackRow) {
         guard let path = row.path else { return }
         replacingTrack = true

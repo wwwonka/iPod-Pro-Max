@@ -10,8 +10,13 @@ import ImageIO
 /// timer and no file probing on render. Concurrent requests for one thumbnail share a task.
 @MainActor final class ThumbnailStore {
     static let shared = ThumbnailStore()
+    private final class PendingLoad {
+        let operation: BlockOperation
+        var waiters: [(id: UUID, continuation: CheckedContinuation<CGImage?, Never>)] = []
+        init(_ operation: BlockOperation) { self.operation = operation }
+    }
     private let cache = NSCache<NSString, NSImage>()
-    private var pending: [String: Task<CGImage?, Never>] = [:]
+    private var pending: [String: PendingLoad] = [:]
     private var failed: Set<String> = []
     private let queue: OperationQueue = {
         let queue = OperationQueue()
@@ -27,31 +32,64 @@ import ImageIO
         let key = key(url, pixels)
         if let image = cache.object(forKey: key as NSString) { return image }
         if failed.contains(key) { return nil }
-        if let task = pending[key] {
-            guard let decoded = await task.value else { return nil }
-            return store(decoded, key: key)
-        }
-        let queue = queue
-        let task = Task { () -> CGImage? in
+        let waiterID = UUID()
+        let decoded: CGImage? = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                queue.addOperation {
-                    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
-                        continuation.resume(returning: nil); return
-                    }
-                    continuation.resume(returning: CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                        kCGImageSourceCreateThumbnailFromImageAlways: true,
-                        kCGImageSourceThumbnailMaxPixelSize: pixels,
-                        kCGImageSourceCreateThumbnailWithTransform: true,
-                        kCGImageSourceShouldCacheImmediately: true
-                    ] as CFDictionary))
+                if let existing = pending[key] {
+                    existing.waiters.append((waiterID, continuation))
+                    return
                 }
+                let operation = BlockOperation()
+                let load = PendingLoad(operation)
+                load.waiters.append((waiterID, continuation))
+                pending[key] = load
+                operation.addExecutionBlock { [weak operation] in
+                    var image: CGImage?
+                    var wasCancelled = operation?.isCancelled ?? true
+                    if !wasCancelled, let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
+                        wasCancelled = operation?.isCancelled ?? true
+                        if !wasCancelled {
+                            image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                kCGImageSourceThumbnailMaxPixelSize: pixels,
+                                kCGImageSourceCreateThumbnailWithTransform: true,
+                                kCGImageSourceShouldCacheImmediately: true
+                            ] as CFDictionary)
+                        }
+                    }
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            let finished = ThumbnailStore.shared.pending.removeValue(forKey: key)
+                            if let image {
+                                _ = ThumbnailStore.shared.store(image, key: key)
+                            } else if !wasCancelled {
+                                ThumbnailStore.shared.failed.insert(key)
+                            }
+                            for waiter in finished?.waiters ?? [] {
+                                waiter.continuation.resume(returning: image)
+                            }
+                        }
+                    }
+                }
+                queue.addOperation(operation)
+            }
+        } onCancel: {
+            Task { @MainActor in
+                ThumbnailStore.shared.cancelWaiter(key: key, id: waiterID)
             }
         }
-        pending[key] = task
-        let result = await task.value
-        pending[key] = nil
-        guard let result else { failed.insert(key); return nil }
-        return store(result, key: key)
+        guard let decoded else { return nil }
+        return store(decoded, key: key)
+    }
+    private func cancelWaiter(key: String, id: UUID) {
+        guard let load = pending[key],
+              let index = load.waiters.firstIndex(where: { $0.id == id }) else { return }
+        let waiter = load.waiters.remove(at: index)
+        waiter.continuation.resume(returning: nil)
+        if load.waiters.isEmpty {
+            load.operation.cancel()
+            pending.removeValue(forKey: key)
+        }
     }
     private func store(_ decoded: CGImage, key: String) -> NSImage {
         if let image = cache.object(forKey: key as NSString) { return image }

@@ -22,6 +22,7 @@ struct TrackColumn {
 }
 
 let trackColumns: [TrackColumn] = [
+    TrackColumn(id: "favorite", title: "", width: 18, value: \.title, locked: true),
     TrackColumn(id: "number", title: "#", width: 36, value: \.number),
     TrackColumn(id: "title", title: "Title", width: 0.4, value: \.title, locked: true),
     TrackColumn(id: "artist", title: "Artist", width: 0.3, value: \.artist),
@@ -32,9 +33,10 @@ let trackColumns: [TrackColumn] = [
     TrackColumn(id: "status", title: "Status", width: 84, value: \.title),
 ]
 private let columns = trackColumns
-/// The title column carries the cover, the favorite icon and the lyrics mark.
-private let titleColumn = 1
-private let statusColumn = 7
+private let favoriteColumn = 0
+/// The title column carries the cover and the lyrics mark.
+private let titleColumn = 2
+private let statusColumn = 8
 
 private func subscriptionStatusPresentation(for state: SubscribedTrackState) -> (text: String, tooltip: String, isError: Bool) {
     switch state {
@@ -62,9 +64,19 @@ extension TrackRow {
     /// The day the song was added, as `2026-11-13`; "" when unknown. Only computed for visible cells.
     var addedText: String {
         guard let dateAdded else { return "" }
+        #if canImport(Darwin)
+        var t = time_t(dateAdded.timeIntervalSince1970)
+        var tm = Darwin.tm()
+        localtime_r(&t, &tm)
+        let year = Int(tm.tm_year) + 1900
+        let month = Int(tm.tm_mon) + 1
+        let day = Int(tm.tm_mday)
+        return "\(year)-\(month < 10 ? "0" : "")\(month)-\(day < 10 ? "0" : "")\(day)"
+        #else
         let parts = Calendar.current.dateComponents([.year, .month, .day], from: dateAdded)
         guard let year = parts.year, let month = parts.month, let day = parts.day else { return "" }
         return "\(year)-\(month < 10 ? "0" : "")\(month)-\(day < 10 ? "0" : "")\(day)"
+        #endif
     }
 }
 
@@ -104,6 +116,8 @@ extension Array {
         var viewKey = ""
         /// A different scope starts from the list's own order again (Recently Added: newest first).
         var sortScope = ""
+        /// Which list is displayed, controlling default columns and per-list column toggles.
+        var listKind: TrackListKind = .allSongs
         /// nil hides the favorite icon (lists of things that can't be favorites).
         var onToggleFavorite: (([String], Bool) -> Void)?
         /// Non-nil on subscribed playlists (`SUB-6`): shows the Status column and enables retry.
@@ -122,10 +136,13 @@ extension Array {
             table.target = context.coordinator
             table.doubleAction = #selector(Coordinator.playSelected(_:))
             if #available(macOS 11, *) { table.style = .inset }
-            table.usesAlternatingRowBackgroundColors = true
+            table.backgroundColor = .clear
+            table.usesAlternatingRowBackgroundColors = false
+            table.gridStyleMask = []
             table.rowHeight = 42
             table.allowsMultipleSelection = true
             table.allowsColumnReordering = true
+            table.wantsLayer = true
             table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
             table.registerForDraggedTypes([.string])
             table.columnAutoresizingStyle = .noColumnAutoresizing
@@ -135,6 +152,7 @@ extension Array {
                 c.width = column.width >= 1 ? column.width : 150
                 table.addTableColumn(c)
             }
+            table.headerView = TranslucentHeaderView()
             table.dataSource = context.coordinator
             table.delegate = context.coordinator
             // Right-click anywhere on the header: which columns to show.
@@ -143,6 +161,8 @@ extension Array {
             menu.autoenablesItems = false
             table.headerView?.menu = menu
             context.coordinator.table = table
+            context.coordinator.listKind = listKind
+            context.coordinator.showsFavorites = (onToggleFavorite != nil)
             context.coordinator.applyColumns()
             ListAppearance.shared.observe(context.coordinator) { [weak coordinator = context.coordinator] in
                 coordinator?.appearanceChanged()
@@ -152,6 +172,7 @@ extension Array {
             scroll.documentView = table
             scroll.hasVerticalScroller = true
             scroll.drawsBackground = false
+            scroll.contentView.drawsBackground = false
             return UnderToolbarHost(scroll)
         }
 
@@ -174,6 +195,8 @@ extension Array {
             coordinator.showsFavorites = showsFavorites
             let subChanged = coordinator.subscriptionPlaylistID != subscriptionPlaylistID
             let subRevChanged = coordinator.subscriptionRevision != subscriptionRevision
+            let listKindChanged = coordinator.listKind != listKind
+            coordinator.listKind = listKind
             coordinator.subscriptionPlaylistID = subscriptionPlaylistID
             coordinator.subscriptionStates = subscriptionStates
             coordinator.subscriptionRevision = subscriptionRevision
@@ -182,7 +205,7 @@ extension Array {
             coordinator.setActive(isActive, in: scroll)
             if isActive { NativePlaybackReveal.active = coordinator }
             guard let table = scroll.documentView as? NSTableView else { return }
-            if subChanged {
+            if subChanged || listKindChanged || favoritesChanged {
                 coordinator.applyColumns()
             }
             if coordinator.sortScope != sortScope {
@@ -191,7 +214,7 @@ extension Array {
             }
             // Same array storage means same rows: skip the reload on unrelated redraws.
             guard let rows, !coordinator.sourceRows.sameStorage(as: rows) else {
-                if favoritesChanged { coordinator.reloadTitleCells() }
+                if favoritesChanged { coordinator.reloadFavoriteCells() }
                 if subRevChanged && subscriptionPlaylistID != nil { coordinator.reloadStatusCells() }
                 return
             }
@@ -204,6 +227,7 @@ extension Array {
             weak var table: NSTableView?
             var viewKey = ""
             var sortScope = ""
+            var listKind: TrackListKind = .allSongs
             var showsFavorites = false
             var onToggleFavorite: (([String], Bool) -> Void)?
             var rows: [TrackRow] = []
@@ -250,6 +274,18 @@ extension Array {
                 onToggleFavorite(targets.map(\.id), favorite)
             }
 
+            /// Only the visible favorite cells are redrawn: selection and scroll position stay.
+            func reloadFavoriteCells() {
+                guard let table else { return }
+                let colID = showsFavorites ? "\(favoriteColumn)" : "\(titleColumn)"
+                let column = table.column(withIdentifier: NSUserInterfaceItemIdentifier(colID))
+                guard column >= 0 else { return }
+                let visible = table.rows(in: table.visibleRect)
+                guard visible.length > 0 else { return }
+                table.reloadData(forRowIndexes: IndexSet(integersIn: visible.location..<NSMaxRange(visible)), columnIndexes: IndexSet(integer: column))
+                table.needsDisplay = true
+            }
+
             /// Only the visible title cells are redrawn: selection and scroll position stay.
             func reloadTitleCells() {
                 guard let table else { return }
@@ -274,7 +310,7 @@ extension Array {
             /// The favorite icon, a pending favorite or the visible columns changed.
             func appearanceChanged() {
                 applyColumns()
-                reloadTitleCells()
+                reloadFavoriteCells()
             }
 
             // MARK: Columns
@@ -282,13 +318,15 @@ extension Array {
             /// Shows and hides the native columns; no reload, so the scroll position stays.
             func applyColumns() {
                 guard let table else { return }
-                let hidden = ListAppearance.shared.hiddenColumns
+                let hidden = ListAppearance.shared.hiddenColumns(for: listKind)
                 var changed = false
                 for column in table.tableColumns {
                     guard let index = Int(column.identifier.rawValue), columns.indices.contains(index) else { continue }
                     let hide: Bool
                     if columns[index].id == "status" {
                         hide = (subscriptionPlaylistID == nil)
+                    } else if columns[index].id == "favorite" {
+                        hide = !showsFavorites
                     } else {
                         hide = !columns[index].locked && hidden.contains(columns[index].id)
                     }
@@ -304,8 +342,8 @@ extension Array {
 
             func menuNeedsUpdate(_ menu: NSMenu) {
                 menu.removeAllItems()
-                let hidden = ListAppearance.shared.hiddenColumns
-                for column in columns where column.id != "status" {
+                let hidden = ListAppearance.shared.hiddenColumns(for: listKind)
+                for column in columns where column.id != "status" && column.id != "favorite" {
                     let item = NSMenuItem(title: column.menuTitle, action: #selector(toggleColumn(_:)), keyEquivalent: "")
                     item.target = self
                     item.representedObject = column.id
@@ -317,7 +355,7 @@ extension Array {
 
             @objc private func toggleColumn(_ sender: NSMenuItem) {
                 guard let id = sender.representedObject as? String else { return }
-                ListAppearance.shared.setColumn(id, hidden: sender.state == .on)
+                ListAppearance.shared.setColumn(id, hidden: sender.state == .on, for: listKind)
             }
 
             func resetSort(in table: NSTableView) {
@@ -330,9 +368,10 @@ extension Array {
             private var sort = TrackListSort()
             private func updateHeaderTitles(in table: NSTableView) {
                 for column in table.tableColumns {
-                    guard let i = Int(column.identifier.rawValue), columns.indices.contains(i) else { continue }
+                    guard let i = Int(column.identifier.rawValue), columns.indices.contains(i), i != favoriteColumn else { continue }
                     column.title = sort.title(columns[i].title, column: i)
                 }
+                table.headerView?.needsDisplay = true
             }
             private func selectedIDs(in table: NSTableView) -> Set<String> {
                 Set(table.selectedRowIndexes.compactMap { rows.indices.contains($0) ? rows[$0].id : nil })
@@ -363,15 +402,20 @@ extension Array {
                 sortRevision += 1
             }
 
-            /// Album page: every other song sits on a rounded card, as in Apple Music.
-            var cardRows = false
+            /// Every other song sits on a subtle translucent rounded card over the frosted surface.
+            var cardRows = true
             /// Called when a row's view is made (a song scrolling into view): the Album page fades it in.
             var onRowAdded: ((NSTableRowView, Int) -> Void)?
+            private static let rowViewID = NSUserInterfaceItemIdentifier("trackRow")
             func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
                 onRowAdded?(rowView, row)
             }
             func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-                let view = RoundedTrackRowView()
+                let view = (tableView.makeView(withIdentifier: Self.rowViewID, owner: nil) as? RoundedTrackRowView) ?? {
+                    let v = RoundedTrackRowView()
+                    v.identifier = Self.rowViewID
+                    return v
+                }()
                 view.isCard = cardRows && row % 2 == 0
                 return view
             }
@@ -393,8 +437,16 @@ extension Array {
                 return true
             }
 
+            func tableView(_ tableView: NSTableView, shouldReorderColumn columnIndex: Int, toColumn newColumnIndex: Int) -> Bool {
+                guard tableView.tableColumns.indices.contains(columnIndex),
+                      let index = Int(tableView.tableColumns[columnIndex].identifier.rawValue),
+                      index != favoriteColumn else { return false }
+                let favCol = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier("\(favoriteColumn)"))
+                return favCol < 0 || newColumnIndex > favCol
+            }
+
             func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
-                guard let index = Int(tableColumn.identifier.rawValue), columns.indices.contains(index) else { return }
+                guard let index = Int(tableColumn.identifier.rawValue), columns.indices.contains(index), index != favoriteColumn else { return }
                 sort.clickHeader(index, inPlaylist: currentPlaylistID != nil)
                 updateHeaderTitles(in: tableView)
                 applySort(in: tableView)
@@ -433,6 +485,8 @@ extension Array {
                 scroll.setAccessibilityHidden(!active)
             }
             private let cellID = NSUserInterfaceItemIdentifier("cell")
+            private let titleCellID = NSUserInterfaceItemIdentifier("titleCell")
+            private let favoriteCellID = NSUserInterfaceItemIdentifier("favoriteCell")
 
             private var dragPayload: String?
             func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
@@ -459,10 +513,32 @@ extension Array {
 
             func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
                 guard let tableColumn, let index = Int(tableColumn.identifier.rawValue) else { return nil }
-                let cell = (tableView.makeView(withIdentifier: cellID, owner: nil) as? CenteredTrackCell) ?? CenteredTrackCell()
-                cell.identifier = cellID
                 let rowModel = rows[row]
                 let isUnavailable = rowModel.path == nil
+                if index == favoriteColumn {
+                    let cell = (tableView.makeView(withIdentifier: favoriteCellID, owner: nil) as? FavoriteTrackCell) ?? {
+                        let created = FavoriteTrackCell()
+                        created.identifier = favoriteCellID
+                        return created
+                    }()
+                    if showsFavorites && !isUnavailable {
+                        cell.favorite.isHidden = false
+                        cell.favorite.show(ListAppearance.shared.isFavorite(rowModel)) { [weak self, weak tableView, weak cell] in
+                            guard let self, let tableView, let cell else { return }
+                            self.toggleFavorite(row: tableView.row(for: cell))
+                        }
+                    } else {
+                        cell.favorite.isHidden = true
+                    }
+                    return cell
+                }
+                let isTitle = index == titleColumn
+                let id = isTitle ? titleCellID : cellID
+                let cell = (tableView.makeView(withIdentifier: id, owner: nil) as? CenteredTrackCell) ?? {
+                    let created = CenteredTrackCell()
+                    created.identifier = id
+                    return created
+                }()
                 if columns[index].id == "status" {
                     if let key = rowModel.subscriptionKey, let state = subscriptionStates[key] {
                         let pres = subscriptionStatusPresentation(for: state)
@@ -474,58 +550,105 @@ extension Array {
                         cell.label.textColor = .secondaryLabelColor
                         cell.toolTip = nil
                     }
-                    cell.setLyrics(false)
-                    cell.showArtwork(nil, reservesSpace: false)
-                    cell.hideFavorite()
                     return cell
                 }
                 cell.toolTip = nil
                 let value = rowModel[keyPath: columns[index].value]
                 // A list without the clickable icon (an album's songs in the grid) still marks its favorites.
-                cell.label.stringValue = index == titleColumn && !showsFavorites && rowModel.isFavorite
+                cell.label.stringValue = isTitle && !showsFavorites && rowModel.isFavorite
                     ? ListAppearance.shared.favoriteIcon.filledCharacter + "  " + value : value
                 cell.label.textColor = isUnavailable ? .secondaryLabelColor : .labelColor
-                cell.setLyrics(index == titleColumn && rowModel.hasLyrics)
-                cell.showArtwork(index == titleColumn && showsArtwork ? rowModel.artworkKey.flatMap { artworkFolder?.appendingPathComponent($0 + ".jpg") } : nil,
-                                 reservesSpace: index == titleColumn && showsArtwork)
-                if index == titleColumn && showsFavorites && !isUnavailable {
-                    cell.showFavorite(ListAppearance.shared.isFavorite(rowModel)) { [weak self, weak tableView, weak cell] in
-                        guard let self, let tableView, let cell else { return }
-                        self.toggleFavorite(row: tableView.row(for: cell))
-                    }
-                } else { cell.hideFavorite() }
+                guard isTitle else { return cell }
+                cell.setLyrics(rowModel.hasLyrics)
+                cell.showArtwork(showsArtwork ? rowModel.artworkKey.flatMap { artworkFolder?.appendingPathComponent($0 + ".jpg", isDirectory: false) } : nil,
+                                 reservesSpace: showsArtwork)
                 return cell
             }
         }
     }
 
+    /// Translucent rounded card/selection row backed by one CALayer for zero CPU rasterization while scrolling.
     final class RoundedTrackRowView: NSTableRowView {
-        override var wantsUpdateLayer: Bool { false }
-        var isCard = false
-        override func drawBackground(in dirtyRect: NSRect) {
-            guard isCard else { return super.drawBackground(in: dirtyRect) }
-            NSColor.labelColor.withAlphaComponent(0.045).setFill()
-            NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 1), xRadius: 6, yRadius: 6).fill()
+        private let cardLayer = CALayer()
+        var isCard = false { didSet { if isCard != oldValue { updateCardAppearance() } } }
+        var fillsFullRow = false {
+            didSet {
+                guard fillsFullRow != oldValue else { return }
+                cardLayer.cornerRadius = fillsFullRow ? 0 : 6
+                needsLayout = true
+            }
         }
-        override func drawSelection(in dirtyRect: NSRect) {
-            guard selectionHighlightStyle != .none else { return }
-            let color: NSColor = isEmphasized
-                ? .selectedContentBackgroundColor
-                : .unemphasizedSelectedContentBackgroundColor
-            color.setFill()
-            NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 1), xRadius: 6, yRadius: 6).fill()
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            wantsLayer = true
+            cardLayer.cornerRadius = 6
+            if #available(macOS 10.15, *) { cardLayer.cornerCurve = .continuous }
+            layer?.addSublayer(cardLayer)
+        }
+        required init?(coder: NSCoder) { fatalError() }
+
+        override var isSelected: Bool { didSet { if isSelected != oldValue { updateCardAppearance() } } }
+        override var isEmphasized: Bool { didSet { if isEmphasized != oldValue { updateCardAppearance() } } }
+        override var selectionHighlightStyle: NSTableView.SelectionHighlightStyle {
+            didSet { if selectionHighlightStyle != oldValue { updateCardAppearance() } }
+        }
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            updateCardAppearance()
+        }
+        override func layout() {
+            super.layout()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            cardLayer.frame = fillsFullRow ? bounds : bounds.insetBy(dx: 6, dy: 1)
+            CATransaction.commit()
+        }
+        override func drawBackground(in dirtyRect: NSRect) {}
+        override func drawSelection(in dirtyRect: NSRect) {}
+
+        private func updateCardAppearance() {
+            let saved = NSAppearance.current
+            NSAppearance.current = effectiveAppearance
+            defer { NSAppearance.current = saved }
+            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let color: CGColor?
+            if isSelected && selectionHighlightStyle != .none {
+                color = trackSelectionColor(emphasized: isEmphasized).cgColor
+            } else if isCard {
+                color = (isDark
+                    ? NSColor.white.withAlphaComponent(0.038)
+                    : NSColor.black.withAlphaComponent(0.032)).cgColor
+            } else {
+                color = nil
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            cardLayer.backgroundColor = color
+            CATransaction.commit()
         }
     }
 
     final class MusicTrackTable: NSTableView {
-    /// The alternating rows stop at the first row: the inset that reaches under the toolbar stays
-    /// clear, so the bar keeps the rail's colour at rest.
-    override func drawBackground(inClipRect clipRect: NSRect) {
-        let rows = NSRect(x: clipRect.minX, y: max(clipRect.minY, 0), width: clipRect.width, height: max(0, clipRect.maxY - max(clipRect.minY, 0)))
-        guard !rows.isEmpty else { return }
-        super.drawBackground(inClipRect: rows)
-    }
+        override var isOpaque: Bool { false }
+        override func drawBackground(inClipRect clipRect: NSRect) {}
         weak var coordinator: TrackTable.Coordinator?
+
+        override func mouseDown(with event: NSEvent) {
+            let point = convert(event.locationInWindow, from: nil)
+            let hit = hitTest(point)
+            if let button = hit as? FavoriteButton, !button.isHidden {
+                button.performClick(nil)
+                return
+            }
+            if let cell = hit as? FavoriteTrackCell ?? hit?.superview as? FavoriteTrackCell,
+               !cell.favorite.isHidden,
+               cell.favorite.bounds.insetBy(dx: -4, dy: -6).contains(cell.favorite.convert(point, from: self)) {
+                cell.favorite.performClick(nil)
+                return
+            }
+            super.mouseDown(with: event)
+        }
 
         override func menu(for event: NSEvent) -> NSMenu? {
             let clicked = row(at: convert(event.locationInWindow, from: nil))
@@ -685,69 +808,177 @@ extension Array {
         }
     }
 
+    /// Translucent table column header matching the frosted surface instead of an opaque system bar.
+    final class TranslucentHeaderView: NSTableHeaderView {
+        private final class PassThroughGlass: NSVisualEffectView {
+            override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        }
+        private final class PassThroughTint: NSBox {
+            override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        }
+        private final class HeaderLabelsView: NSView {
+            override var isFlipped: Bool { true }
+            override func hitTest(_ point: NSPoint) -> NSView? { nil }
+            override func draw(_ dirtyRect: NSRect) {
+                guard let header = superview as? NSTableHeaderView, let table = header.tableView else { return }
+                let count = table.tableColumns.count
+                let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                let dividerColor = NSColor.labelColor.withAlphaComponent(isDark ? 0.12 : 0.10)
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.lineBreakMode = .byTruncatingTail
+                for col in 0..<count {
+                    let tableColumn = table.tableColumns[col]
+                    guard !tableColumn.isHidden else { continue }
+                    let rect = header.headerRect(ofColumn: col)
+                    guard !rect.isEmpty, rect.intersects(dirtyRect) else { continue }
+                    if let index = Int(tableColumn.identifier.rawValue), columns.indices.contains(index), columns[index].id == "favorite" {
+                        continue
+                    }
+                    let padded = rect.insetBy(dx: 6, dy: 0)
+                    let font = tableColumn.headerCell.font ?? NSFont.systemFont(ofSize: 11, weight: .medium)
+                    let textHeight = ceil(font.ascender - font.descender)
+                    let centered = NSRect(x: padded.minX,
+                                          y: rect.minY + ((rect.height - textHeight) / 2).rounded(),
+                                          width: max(0, padded.width),
+                                          height: textHeight)
+                    (tableColumn.title as NSString).draw(in: centered, withAttributes: [
+                        .font: font,
+                        .foregroundColor: NSColor.secondaryLabelColor,
+                        .paragraphStyle: paragraph,
+                    ])
+                    if col < count - 1 {
+                        dividerColor.setFill()
+                        NSRect(x: rect.maxX - 0.5, y: 6, width: 1, height: max(0, bounds.height - 12)).fill()
+                    }
+                }
+                dividerColor.setFill()
+                NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
+            }
+        }
+        private let glass = PassThroughGlass()
+        private let tint = PassThroughTint()
+        private let labels = HeaderLabelsView()
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            glass.material = .underWindowBackground
+            glass.blendingMode = .behindWindow
+            glass.state = .active
+            addSubview(glass)
+            tint.boxType = .custom
+            tint.borderWidth = 0
+            tint.fillColor = GlassDepth.tintColor(for: .elevatedContent)
+            addSubview(tint)
+            addSubview(labels)
+        }
+        required init?(coder: NSCoder) { fatalError() }
+        override var isOpaque: Bool { false }
+        override func draw(_ dirtyRect: NSRect) {}
+        override func setNeedsDisplay(_ invalidRect: NSRect) {
+            super.setNeedsDisplay(invalidRect)
+            labels.needsDisplay = true
+        }
+        override func layout() {
+            super.layout()
+            glass.frame = bounds
+            tint.frame = bounds
+            labels.frame = bounds
+            labels.needsDisplay = true
+        }
+    }
+
+    /// Leading favorite column cell: holds only the centered `FavoriteButton`.
+    final class FavoriteTrackCell: NSTableCellView {
+        let favorite = FavoriteButton()
+        override var backgroundStyle: NSView.BackgroundStyle {
+            didSet { favorite.emphasized = backgroundStyle == .emphasized }
+        }
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            addSubview(favorite)
+        }
+        required init?(coder: NSCoder) { fatalError() }
+        override func layout() {
+            super.layout()
+            favorite.frame = NSRect(x: ((bounds.width - 16) / 2).rounded(), y: ((bounds.height - 16) / 2).rounded(), width: 16, height: 16)
+        }
+    }
+
     /// Keep the text centered in the native row, regardless of the row-height preference.
+    /// Auxiliary views (`cover`, `lyrics`) are created lazily so text-only columns carry only `label`.
     final class CenteredTrackCell: NSTableCellView {
+        private static let lyricsImage = systemSymbol("quote.bubble", pointSize: 12)
         let label = NSTextField(labelWithString: "")
-        private let lyrics = NSImageView()
-        private let cover = NSImageView()
-        /// Made for the first title cell that needs it: the other columns' cells never get one.
-        private var favorite: FavoriteButton?
+        private var lyrics: NSImageView?
+        private var cover: NSImageView?
         private var url: URL?
         private var task: Task<Void, Never>?
         private var reservesSpace = false
         override init(frame: NSRect) {
             super.init(frame: frame)
             label.lineBreakMode = .byTruncatingTail
-            lyrics.image = systemSymbol("quote.bubble", pointSize: 12)
-            lyrics.contentTintColor = .secondaryLabelColor
-            lyrics.toolTip = "Lyrics available"
-            cover.imageScaling = .scaleProportionallyUpOrDown
-            cover.wantsLayer = true; cover.layer?.cornerRadius = 5; cover.layer?.masksToBounds = true
-            for child in [cover, label, lyrics] { addSubview(child) }
+            addSubview(label)
         }
         func showArtwork(_ newURL: URL?, reservesSpace: Bool) {
-            self.reservesSpace = reservesSpace; cover.isHidden = !reservesSpace
-            needsLayout = true
-            guard url != newURL else { return }
-            url = newURL; task?.cancel(); cover.image = nil
-            guard let newURL else { return }
-            cover.image = ThumbnailStore.shared.cached(newURL, pixels: 64)
-            guard cover.image == nil else { return }
-            task = Task { [weak self] in
-                let image = await ThumbnailStore.shared.image(newURL, pixels: 64)
-                guard !Task.isCancelled, self?.url == newURL else { return }
-                self?.cover.image = image
-            }
-        }
-        func setLyrics(_ available: Bool) { lyrics.isHidden = !available }
-        func showFavorite(_ isFavorite: Bool, onToggle: @escaping () -> Void) {
-            if favorite == nil {
-                let button = FavoriteButton()
-                addSubview(button)
-                favorite = button
+            if self.reservesSpace != reservesSpace {
+                self.reservesSpace = reservesSpace
                 needsLayout = true
             }
-            if favorite?.isHidden == true { favorite?.isHidden = false; needsLayout = true }
-            favorite?.emphasized = backgroundStyle == .emphasized
-            favorite?.show(isFavorite, onToggle: onToggle)
+            if reservesSpace && cover == nil {
+                let imageView = NSImageView()
+                imageView.imageScaling = .scaleProportionallyUpOrDown
+                imageView.wantsLayer = true
+                imageView.layer?.cornerRadius = 5
+                imageView.layer?.masksToBounds = true
+                addSubview(imageView)
+                cover = imageView
+                needsLayout = true
+            }
+            if let cover, cover.isHidden == reservesSpace {
+                cover.isHidden = !reservesSpace
+            }
+            guard url != newURL || (reservesSpace && cover?.image == nil) else { return }
+            url = newURL; task?.cancel()
+            guard let newURL else {
+                cover?.image = reservesSpace ? cover.map { AlbumArtwork.placeholder(for: $0) } : nil
+                return
+            }
+            if let cached = ThumbnailStore.shared.cached(newURL, pixels: 64) {
+                cover?.image = cached
+                return
+            }
+            cover?.image = reservesSpace ? cover.map { AlbumArtwork.placeholder(for: $0) } : nil
+            task = Task { [weak self] in
+                let image = await ThumbnailStore.shared.image(newURL, pixels: 64)
+                guard !Task.isCancelled, self?.url == newURL, let image else { return }
+                self?.cover?.image = image
+            }
         }
-        func hideFavorite() {
-            guard let favorite, !favorite.isHidden else { return }
-            favorite.isHidden = true
-            needsLayout = true
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            if reservesSpace, url == nil, let cover {
+                cover.image = AlbumArtwork.placeholder(for: cover)
+            }
         }
-        /// On a selected row the icon is drawn in the selection's text color, to stay readable.
-        override var backgroundStyle: NSView.BackgroundStyle {
-            didSet { favorite?.emphasized = backgroundStyle == .emphasized }
+        func setLyrics(_ available: Bool) {
+            if available && lyrics == nil {
+                let view = NSImageView()
+                view.image = Self.lyricsImage
+                view.contentTintColor = .secondaryLabelColor
+                view.toolTip = "Lyrics available"
+                addSubview(view)
+                lyrics = view
+                needsLayout = true
+            }
+            if let lyrics, lyrics.isHidden == available {
+                lyrics.isHidden = !available
+            }
         }
         override func layout() {
             super.layout()
             let start: CGFloat = reservesSpace ? 42 : 0
-            let heart: CGFloat = favorite?.isHidden == false ? 22 : 0
-            cover.frame = NSRect(x: 2, y: (bounds.height - 32) / 2, width: 32, height: 32)
-            label.frame = NSRect(x: start, y: (bounds.height - 18) / 2, width: max(0, bounds.width - start - (reservesSpace ? 20 : 2) - heart), height: 18)
-            lyrics.frame = NSRect(x: max(0, bounds.width - 16), y: (bounds.height - 14) / 2, width: 14, height: 14)
-            favorite?.frame = NSRect(x: max(0, bounds.width - 18 - heart), y: (bounds.height - 20) / 2, width: 20, height: 20)
+            cover?.frame = NSRect(x: 2, y: (bounds.height - 32) / 2, width: 32, height: 32)
+            label.frame = NSRect(x: start, y: (bounds.height - 18) / 2, width: max(0, bounds.width - start - (reservesSpace ? 20 : 2)), height: 18)
+            lyrics?.frame = NSRect(x: max(0, bounds.width - 16), y: (bounds.height - 14) / 2, width: 14, height: 14)
         }
         required init?(coder: NSCoder) { fatalError() }
     }
@@ -783,7 +1014,7 @@ extension Array {
             if name != symbol {
                 symbol = name
                 // One image per icon for every row.
-                if Self.images[name] == nil { Self.images[name] = systemSymbol(name, pointSize: 13) }
+                if Self.images[name] == nil { Self.images[name] = systemSymbol(name, pointSize: 11) }
                 image = Self.images[name]
                 toolTip = isFavorite ? "Remove from Favorites" : "Add to Favorites"
                 setAccessibilityLabel(toolTip)
@@ -801,8 +1032,9 @@ extension Array {
 
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
-            for area in trackingAreas { removeTrackingArea(area) }
-            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+            if trackingAreas.isEmpty {
+                addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+            }
         }
         override func mouseEntered(with event: NSEvent) { hovered = true; tint() }
         override func mouseExited(with event: NSEvent) { hovered = false; tint() }
@@ -900,12 +1132,44 @@ extension Array {
         }
     }
 
+    /// Stepped frosted-glass depth tiers: deeper layers become progressively darker while keeping blur.
+    enum GlassTier {
+        /// Sidebar panel, floating one step below the un-tinted top toolbar / rail (`windowGlass`).
+        case sidebar
+        /// Master sub-lists (`ArtistList`, `PodcastShowList`) and list chrome above scrolling rows.
+        case elevatedContent
+        /// Deepest scrollable content plane (`TrackTable`, `AlbumBrowser`, `ArtistDetail`, `AlbumPage`).
+        case content
+    }
+
+    enum GlassDepth {
+        static func tintAlpha(for tier: GlassTier, dark: Bool) -> CGFloat {
+            switch (tier, dark) {
+            case (.sidebar, true): return 0.18
+            case (.sidebar, false): return 0.06
+            case (.elevatedContent, true): return 0.26
+            case (.elevatedContent, false): return 0.09
+            case (.content, true): return 0.38
+            case (.content, false): return 0.15
+            }
+        }
+
+        static func tintColor(for tier: GlassTier) -> NSColor {
+            NSColor(name: nil) { appearance in
+                let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                return NSColor.black.withAlphaComponent(tintAlpha(for: tier, dark: dark))
+            }
+        }
+    }
+
     final class FrostedSurface: NSView {
         private let glass = NSVisualEffectView()
         private let tint = NSBox()
         private let tintMask = CAShapeLayer()
         private let leftRounded: Bool
-        init(leftRounded: Bool = false) {
+        private let tier: GlassTier
+        init(tier: GlassTier = .content, leftRounded: Bool = false) {
+            self.tier = tier
             self.leftRounded = leftRounded
             super.init(frame: .zero)
             if leftRounded {
@@ -917,6 +1181,7 @@ extension Array {
             commonInit()
         }
         override init(frame: NSRect) {
+            tier = .content
             leftRounded = false
             super.init(frame: frame)
             commonInit()
@@ -929,11 +1194,7 @@ extension Array {
             addSubview(glass)
             tint.boxType = .custom
             tint.borderWidth = 0
-            tint.fillColor = NSColor(name: nil) { appearance in
-                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                    ? NSColor.black.withAlphaComponent(0.50)
-                    : NSColor.white.withAlphaComponent(0.50)
-            }
+            tint.fillColor = GlassDepth.tintColor(for: tier)
             tint.autoresizingMask = [.width, .height]
             addSubview(tint)
         }
@@ -985,6 +1246,7 @@ extension Array {
         /// Kept for the same call as on macOS; GTK has no sorting to reset and replaces its model.
         var viewKey = ""
         var sortScope = ""
+        var listKind: TrackListKind = .allSongs
         /// nil hides the favorite icon (lists of things that can't be favorites).
         var onToggleFavorite: (([String], Bool) -> Void)?
         /// Non-nil on subscribed playlists (`SUB-6`): shows the Status column and enables retry.
@@ -1021,11 +1283,11 @@ extension Array {
             // GTK shows a column's header menu on a secondary click; boolean actions draw the checks.
             let actions = g_simple_action_group_new()!
             let menu = g_menu_new()!
-            for column in columns {
+            for column in columns where column.id != "status" && column.id != "favorite" {
                 let action = g_simple_action_new_stateful(column.id, nil, g_variant_new_boolean(1))!
                 g_simple_action_set_enabled(action, column.locked ? 0 : 1)
                 g_signal_connect_data(cast(action), "activate", unsafeBitCast(toggleTrackColumn, to: GCallback.self),
-                    Unmanaged.passRetained(ColumnChoice(id: column.id)).toOpaque(), releaseColumnChoice, GConnectFlags(rawValue: 0))
+                    Unmanaged.passRetained(ColumnChoice(id: column.id, coordinator: coordinator)).toOpaque(), releaseColumnChoice, GConnectFlags(rawValue: 0))
                 g_action_map_add_action(cast(actions), cast(action))
                 coordinator.columnActions.append(cast(action))
                 g_menu_append(menu, column.menuTitle, "columns." + column.id)
@@ -1081,13 +1343,15 @@ extension Array {
             let favoritesChanged = (coordinator.onToggleFavorite == nil) != (onToggleFavorite == nil) || coordinator.dark != dark
             let subChanged = coordinator.subscriptionPlaylistID != subscriptionPlaylistID
             let subRevChanged = coordinator.subscriptionRevision != subscriptionRevision
+            let listKindChanged = coordinator.listKind != listKind
+            coordinator.listKind = listKind
             coordinator.onToggleFavorite = onToggleFavorite
             coordinator.subscriptionPlaylistID = subscriptionPlaylistID
             coordinator.subscriptionStates = subscriptionStates
             coordinator.subscriptionRevision = subscriptionRevision
             coordinator.onRetrySubscribedTrack = onRetrySubscribedTrack
             coordinator.dark = dark
-            if subChanged { coordinator.applyColumns() }
+            if subChanged || listKindChanged { coordinator.applyColumns() }
             if favoritesChanged { coordinator.refreshFavorites() }
             gtk_widget_set_visible(widget.widgetPointer, isActive ? 1 : 0)
             gtk_widget_set_sensitive(widget.widgetPointer, isActive ? 1 : 0)
@@ -1115,6 +1379,7 @@ extension Array {
             var subscriptionRevision = 0
             var onRetrySubscribedTrack: ((String, String) -> Void)?
             var dark = false
+            var listKind: TrackListKind = .allSongs
             /// The columns and their menu actions, in the order of `trackColumns`.
             var columnViews: [OpaquePointer] = []
             var columnActions: [OpaquePointer] = []
@@ -1124,11 +1389,15 @@ extension Array {
             /// Shows and hides the columns and checks the menu to match; the model isn't touched,
             /// so the selection and the scroll position stay.
             @MainActor func applyColumns() {
-                let hidden = ListAppearance.shared.hiddenColumns
-                for (index, column) in columns.enumerated() where columnViews.indices.contains(index) && columnActions.indices.contains(index) {
-                    let visible = column.id == "status" ? (subscriptionPlaylistID != nil) : (column.locked || !hidden.contains(column.id))
+                let hidden = ListAppearance.shared.hiddenColumns(for: listKind)
+                var actionIndex = 0
+                for (index, column) in columns.enumerated() where columnViews.indices.contains(index) {
+                    let visible = column.id == "status" ? (subscriptionPlaylistID != nil) : column.id == "favorite" ? false : (column.locked || !hidden.contains(column.id))
                     gtk_column_view_column_set_visible(cast(columnViews[index]), visible ? 1 : 0)
-                    g_simple_action_set_state(cast(columnActions[index]), g_variant_new_boolean(visible ? 1 : 0))
+                    if column.id != "status" && column.id != "favorite", columnActions.indices.contains(actionIndex) {
+                        g_simple_action_set_state(cast(columnActions[actionIndex]), g_variant_new_boolean(visible ? 1 : 0))
+                        actionIndex += 1
+                    }
                 }
             }
 
@@ -1238,7 +1507,8 @@ extension Array {
     /// What a column's menu item carries: the column it shows or hides.
     private final class ColumnChoice {
         let id: String
-        init(id: String) { self.id = id }
+        weak var coordinator: TrackTable.Coordinator?
+        init(id: String, coordinator: TrackTable.Coordinator?) { self.id = id; self.coordinator = coordinator }
     }
     private let releaseColumnChoice: @convention(c) (gpointer?, UnsafeMutablePointer<GClosure>?) -> Void = { data, _ in
         guard let data else { return }
@@ -1246,9 +1516,11 @@ extension Array {
     }
     private let toggleTrackColumn: @convention(c) (OpaquePointer?, OpaquePointer?, gpointer?) -> Void = { _, _, data in
         guard let data else { return }
-        let id = Unmanaged<ColumnChoice>.fromOpaque(data).takeUnretainedValue().id
+        let choice = Unmanaged<ColumnChoice>.fromOpaque(data).takeUnretainedValue()
+        let id = choice.id
         MainActor.assumeIsolated {
-            ListAppearance.shared.setColumn(id, hidden: !ListAppearance.shared.hiddenColumns.contains(id))
+            let kind = choice.coordinator?.listKind ?? .allSongs
+            ListAppearance.shared.setColumn(id, hidden: !ListAppearance.shared.hiddenColumns(for: kind).contains(id), for: kind)
         }
     }
 
@@ -1368,6 +1640,7 @@ extension Array {
         /// Kept for the same call as on macOS; WinUI has no sorting to reset and replaces its items.
         var viewKey = ""
         var sortScope = ""
+        var listKind: TrackListKind = .allSongs
         /// nil hides the favorite mark. Rows are one line of text for now, so the mark can't be
         /// clicked here yet: the title bar's Favorite buttons do it.
         var onToggleFavorite: (([String], Bool) -> Void)?
@@ -1399,14 +1672,15 @@ extension Array {
             clear.color = UWP.Color(a: 0, r: 0, g: 0, b: 0)
             header.background = clear
             let flyout = MenuFlyout()
-            for column in columns {
+            for column in columns where column.id != "favorite" {
                 let item = ToggleMenuFlyoutItem()
                 item.text = column.menuTitle
                 item.isEnabled = !column.locked
                 let id = column.id
-                item.click.addHandler { _, _ in
+                item.click.addHandler { [weak coordinator] _, _ in
                     MainActor.assumeIsolated {
-                        ListAppearance.shared.setColumn(id, hidden: !ListAppearance.shared.hiddenColumns.contains(id))
+                        let kind = coordinator?.listKind ?? .allSongs
+                        ListAppearance.shared.setColumn(id, hidden: !ListAppearance.shared.hiddenColumns(for: kind).contains(id), for: kind)
                     }
                 }
                 flyout.items.append(item)
@@ -1513,6 +1787,8 @@ extension Array {
             let favoritesChanged = coordinator.showsFavorites != (onToggleFavorite != nil)
             let subChanged = coordinator.subscriptionPlaylistID != subscriptionPlaylistID
             let subRevChanged = coordinator.subscriptionRevision != subscriptionRevision
+            let listKindChanged = coordinator.listKind != listKind
+            coordinator.listKind = listKind
             coordinator.showsFavorites = onToggleFavorite != nil
             coordinator.subscriptionPlaylistID = subscriptionPlaylistID
             coordinator.subscriptionStates = subscriptionStates
@@ -1520,7 +1796,7 @@ extension Array {
             coordinator.onRetrySubscribedTrack = onRetrySubscribedTrack
             root.visibility = isActive ? .visible : .collapsed
             root.isHitTestVisible = isActive
-            if subChanged { coordinator.applyColumns() }
+            if subChanged || listKindChanged { coordinator.applyColumns() }
             guard let rows, !coordinator.rows.sameStorage(as: rows) else {
                 if favoritesChanged || subRevChanged { coordinator.showRows() }
                 return
@@ -1553,10 +1829,10 @@ extension Array {
         }
 
         /// Collapses the hidden columns of a header or row grid: no width, no text.
-        @MainActor static func applyColumns(to grid: WinUI.Grid, showStatus: Bool = false) {
-            let hidden = ListAppearance.shared.hiddenColumns
+        @MainActor static func applyColumns(to grid: WinUI.Grid, showStatus: Bool = false, listKind: TrackListKind = .allSongs) {
+            let hidden = ListAppearance.shared.hiddenColumns(for: listKind)
             for (index, column) in columns.enumerated() {
-                let visible = column.id == "status" ? showStatus : (column.locked || !hidden.contains(column.id))
+                let visible = column.id == "status" ? showStatus : column.id == "favorite" ? false : (column.locked || !hidden.contains(column.id))
                 guard let definition = grid.columnDefinitions.getAt(UInt32(index)) else { continue }
                 definition.width = !visible ? GridLength(value: 0, gridUnitType: .pixel)
                     : column.width >= 1 ? GridLength(value: column.width, gridUnitType: .pixel)
@@ -1567,6 +1843,7 @@ extension Array {
 
         final class Coordinator {
             var showsFavorites = false
+            var listKind: TrackListKind = .allSongs
             var subscriptionPlaylistID: String?
             var subscriptionStates: [String: SubscribedTrackState] = [:]
             var subscriptionRevision = 0
@@ -1576,12 +1853,13 @@ extension Array {
             var columnItems: [ToggleMenuFlyoutItem] = []
 
             @MainActor func applyColumns() {
-                let hidden = ListAppearance.shared.hiddenColumns
+                let hidden = ListAppearance.shared.hiddenColumns(for: listKind)
                 let showStatus = subscriptionPlaylistID != nil
-                for (index, column) in columns.enumerated() where columnItems.indices.contains(index) {
+                let menuColumns = columns.filter { $0.id != "favorite" }
+                for (index, column) in menuColumns.enumerated() where columnItems.indices.contains(index) {
                     columnItems[index].isChecked = column.id == "status" ? showStatus : (column.locked || !hidden.contains(column.id))
                 }
-                if let header { TrackTable.applyColumns(to: header, showStatus: showStatus) }
+                if let header { TrackTable.applyColumns(to: header, showStatus: showStatus, listKind: listKind) }
             }
 
             /// "♥  " or "★  " before a favorite's title, in the icon chosen in Settings.
@@ -1594,10 +1872,10 @@ extension Array {
             /// bindable collection), so the items go in one by one.
             @MainActor func showRows() {
                 guard let items = list?.items else { return }
-                let hidden = ListAppearance.shared.hiddenColumns
+                let hidden = ListAppearance.shared.hiddenColumns(for: listKind)
                 let showStatus = subscriptionPlaylistID != nil
                 let shown = columns.filter {
-                    $0.id != "number" && ($0.id == "status" ? showStatus : ($0.locked || !hidden.contains($0.id)))
+                    $0.id != "number" && $0.id != "favorite" && ($0.id == "status" ? showStatus : ($0.locked || !hidden.contains($0.id)))
                 }
                 items.clear()
                 for row in rows {
@@ -1627,6 +1905,7 @@ extension Array {
         var isActive = true
         var viewKey = ""
         var sortScope = ""
+        var listKind: TrackListKind = .allSongs
         var onToggleFavorite: (([String], Bool) -> Void)?
         var subscriptionPlaylistID: String? = nil
         var subscriptionStates: [String: SubscribedTrackState] = [:]
@@ -1669,7 +1948,23 @@ extension Array {
               let index = coordinator.entries.firstIndex(where: { if case .song(let row) = $0 { return row.id == id }; return false }) else { return }
         pending = nil
         table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
-        table.scrollRowToVisible(index)
+        coordinator.syncSelectionCards()
+        table.window?.makeFirstResponder(table)
+        table.layoutSubtreeIfNeeded()
+        if let scroll = table.enclosingScrollView {
+            let rowRect = table.rect(ofRow: index)
+            let visible = scroll.contentView.bounds
+            let topInset = scroll.contentInsets.top
+            if rowRect.minY < visible.minY + topInset {
+                scroll.contentView.scroll(to: NSPoint(x: visible.minX, y: rowRect.minY - topInset - 8))
+                scroll.reflectScrolledClipView(scroll.contentView)
+            } else if rowRect.maxY > visible.maxY {
+                scroll.contentView.scroll(to: NSPoint(x: visible.minX, y: rowRect.maxY - visible.height + 12))
+                scroll.reflectScrolledClipView(scroll.contentView)
+            }
+        } else {
+            table.scrollRowToVisible(index)
+        }
     }
     static var pendingAlbumID: String? { kind == .album ? pending : nil }
     static func completeAlbum() { if kind == .album { pending = nil } }
@@ -1678,6 +1973,7 @@ extension Array {
               let index = active.rows.firstIndex(where: { $0.id == id }) else { return }
         pending = nil
         table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+        table.window?.makeFirstResponder(table)
         table.scrollRowToVisible(index)
     }
 }

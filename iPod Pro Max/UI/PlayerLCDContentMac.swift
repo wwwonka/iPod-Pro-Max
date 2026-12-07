@@ -92,9 +92,13 @@ import MediaKit
             guard let self else { return }
             let overTimeline = value != nil && (self.plot.isScrubbing || (self.plot.hoverPoint.y >= 0 && self.plot.hoverPoint.y <= 7))
             self.progressOverlay.setPointerX(overTimeline ? self.plot.hoverX : nil)
+            self.hoverTime.stringValue = value.map { (self.plot.hoverChapter.map { $0 + " · " } ?? "") + self.time($0) } ?? ""
             self.hoverTime.isHidden = !overTimeline || self.activities.list.selected != nil || self.display.resolvedMode == .spectrum
             self.needsLayout = true
-            self.hoverTime.stringValue = value.map { (self.plot.hoverChapter.map { $0 + " · " } ?? "") + self.time($0) } ?? ""
+            if !self.hoverTime.isHidden {
+                self.layoutSubtreeIfNeeded()
+                self.hoverTime.layoutSubtreeIfNeeded()
+            }
         }
         title.onClick = { [weak self] in
             guard self?.display.resolvedMode == .title else { return }; self?.revealTrack()
@@ -213,7 +217,8 @@ import MediaKit
             cancel.isEnabled = shown.cancelEnabled
             cancel.setSymbol(shown.cancelSymbol, size: 10)
         }
-        title.canAnimate = shown.textScrolls && isDisplayVisible
+        let canLoopText = track != nil && activity == nil && (effective == .title || effective == .lyrics) && isDisplayVisible
+        title.canAnimate = canLoopText
         let trackOpacity = CGFloat(shown.metadataOpacity)
         let spectrumOverlay = (available || plot.isReleasingSpectrum) && effective == .spectrum
         let active = MacWindowLifecycle.shared.isWindowVisuallyActive(window)
@@ -237,6 +242,8 @@ import MediaKit
         elapsed.textColor = active ? .secondaryLabelColor : NSColor.labelColor.withAlphaComponent(0.3)
         remaining.refreshTextTint()
         subtitle.canAnimate = title.canAnimate
+        title.isPaused = !playback.playing
+        subtitle.isPaused = !playback.playing
         fade(plot, to: 1, animated: false)
         plot.update(trackID: track?.id, position: position, duration: playback.duration, mode: effective, samples: playback.samples, chapters: display.chapters)
         let showReleasingSpectrum = !available && activity == nil && playback.error.isEmpty && plot.isReleasingSpectrum
@@ -294,18 +301,18 @@ import MediaKit
         // The stop button sits right of the title: center the pair, not the title alone.
         let stopWidth: CGFloat = stopSync.isEnabled ? 17 : 0
         let start = left + (availableWidth - titleWidth - stopWidth) / 2
-        title.frame = NSRect(x: start, y: height - 19, width: titleWidth, height: 15)
+        title.frame = NSRect(x: start, y: height - 19.5, width: titleWidth, height: 15)
         // Long secondary metadata shares the lower row with the clocks: keep
         // its scrolling viewport between them so glyphs can never overlap.
         let clockClearance: CGFloat = playback.rate == 1 ? 60 : 90
-        subtitle.frame = NSRect(x: left + clockClearance, y: height - 31,
+        subtitle.frame = NSRect(x: left + clockClearance, y: height - 31.5,
                                 width: max(0, availableWidth - clockClearance - 60), height: 12)
         if playback.track == nil && activities.list.selected == nil { title.frame.origin.y = 14 }
         elapsed.frame = NSRect(x: left, y: 4, width: playback.rate == 1 ? 54 : 84, height: 12)
         remaining.frame = NSRect(x: width - right - 54, y: 3, width: 54, height: 14)
         reveal.frame = .zero
-        more.frame = NSRect(x: title.frame.maxX + 2, y: height - 20, width: 18, height: 16)
-        stopSync.frame = NSRect(x: title.frame.maxX + 3, y: height - 19, width: 14, height: 14)
+        more.frame = NSRect(x: title.frame.maxX + 2, y: height - 20.5, width: 18, height: 16)
+        stopSync.frame = NSRect(x: title.frame.maxX + 3, y: height - 19.5, width: 14, height: 14)
         backActivity.frame = NSRect(x: width - 70, y: 20, width: 16, height: 16)
         nextActivity.frame = NSRect(x: width - 52, y: 20, width: 16, height: 16)
         cancel.frame = NSRect(x: width - 52, y: 3, width: 16, height: 16)
@@ -314,7 +321,7 @@ import MediaKit
         plot.frame = NSRect(x: artEdge, y: 0, width: max(0, width - artEdge), height: expanded && activities.list.selected == nil ? height - 3 : 7)
         progressOverlay.frame = NSRect(x: artEdge, y: 0, width: max(0, width - artEdge), height: 7)
         spinner.frame = NSRect(x: width - 72, y: 3, width: 12, height: 12)
-        let tooltipWidth = min(160, max(38, hoverTime.intrinsicContentSize.width + 10))
+        let tooltipWidth = min(220, max(44, ceil(hoverTime.intrinsicContentSize.width) + 14))
         let handle = convert(progressOverlay.hoverHandleRect, from: progressOverlay)
         // Match the 3 pt bottom clearance of the LCD inside the toolbar.
         let tooltip = NSRect(x: handle.midX - tooltipWidth / 2, y: handle.maxY + 3, width: tooltipWidth, height: 15)
@@ -532,7 +539,7 @@ import MediaKit
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        label.lineBreakMode = .byTruncatingMiddle
+        label.lineBreakMode = .byTruncatingTail
         label.usesSingleLineMode = true
         addSubview(label)
     }
@@ -546,7 +553,7 @@ import MediaKit
         super.layout()
         layer?.backgroundColor = backgroundColor?.cgColor
         let size = label.intrinsicContentSize
-        let width = min(bounds.width - 4, size.width)
+        let width = min(bounds.width - 2, ceil(size.width) + 4)
         let capOffset: CGFloat = -0.5
         label.frame = NSRect(x: (bounds.width - width) / 2,
                              y: (bounds.height - size.height) / 2 + capOffset,
@@ -595,7 +602,7 @@ import MediaKit
     private let placeholder = LCDArtworkPlaceholder()
     var fillsArtwork = false { didSet { placeholder.isHidden = fillsArtwork; needsDisplay = true } }
     override func mouseDown(with event: NSEvent) {
-        guard fillsArtwork, let window else {
+        guard isEnabled, let window else {
             window?.performDrag(with: event)
             return
         }
@@ -623,17 +630,21 @@ import MediaKit
     }
     override init(frame: NSRect) {
         super.init(frame: frame); wantsLayer = true
-        placeholder.image = systemSymbol("music.note", pointSize: 16)
-        placeholder.contentTintColor = .secondaryLabelColor
-        placeholder.imageScaling = .scaleNone; placeholder.setAccessibilityHidden(true)
+        placeholder.isHidden = true; placeholder.setAccessibilityHidden(true)
         addSubview(placeholder)
     }
     required init?(coder: NSCoder) { fatalError() }
     override func layout() { super.layout(); placeholder.frame = bounds }
     override func draw(_ dirtyRect: NSRect) {
         guard fillsArtwork else {
-            NSColor.labelColor.withAlphaComponent(0.075).setFill(); bounds.fill()
-            NSGradient(starting: NSColor.white.withAlphaComponent(0.06), ending: NSColor.black.withAlphaComponent(0.08))?.draw(in: bounds, angle: -90)
+            let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            (dark ? NSColor.white.withAlphaComponent(0.06) : NSColor.black.withAlphaComponent(0.05)).setFill()
+            bounds.fill()
+            NSGradient(
+                starting: NSColor.white.withAlphaComponent(dark ? 0.09 : 0.28),
+                ending: NSColor.black.withAlphaComponent(dark ? 0.14 : 0.08)
+            )?.draw(in: bounds, angle: -90)
+            AlbumArtwork.drawPlaceholderGlyph(in: bounds, dark: dark)
             return
         }
         guard let image, image.size.width > 0, image.size.height > 0 else { return }
@@ -656,6 +667,12 @@ import MediaKit
     var stringValue: String { get { label.stringValue } set { setText(newValue) } }
     var canAnimate = false {
         didSet { guard canAnimate != oldValue else { return }; if !canAnimate { stop() }; needsLayout = true }
+    }
+    var isPaused = false {
+        didSet {
+            guard isPaused != oldValue else { return }
+            if isPaused { freezeMarquee() } else { resumeMarquee() }
+        }
     }
     override func hitTest(_ point: NSPoint) -> NSView? {
         tracksClick && !stringValue.isEmpty ? super.hitTest(point) : nil
@@ -728,7 +745,35 @@ import MediaKit
         canAnimate = true; layoutSubtreeIfNeeded()
         precondition(label.layer?.animation(forKey: "marquee") != nil, "Resuming a visible long label restores its loop")
     }
-    func stop() { for view in [label, continuation] { view.layer?.removeAnimation(forKey: "marquee") } }
+    func stop() {
+        for view in [label, continuation] {
+            if let layer = view.layer {
+                layer.speed = 1
+                layer.timeOffset = 0
+                layer.beginTime = 0
+                layer.removeAnimation(forKey: "marquee")
+            }
+        }
+    }
+    private func freezeMarquee() {
+        for view in [label, continuation] {
+            guard let layer = view.layer, layer.animation(forKey: "marquee") != nil, layer.speed != 0 else { continue }
+            let pausedTime = layer.convertTime(CACurrentMediaTime(), from: nil)
+            layer.speed = 0
+            layer.timeOffset = pausedTime
+        }
+    }
+    private func resumeMarquee() {
+        for view in [label, continuation] {
+            guard let layer = view.layer, layer.speed == 0 else { continue }
+            let pausedTime = layer.timeOffset
+            layer.speed = 1
+            layer.timeOffset = 0
+            layer.beginTime = 0
+            let timeSincePause = layer.convertTime(CACurrentMediaTime(), from: nil) - pausedTime
+            layer.beginTime = timeSincePause
+        }
+    }
     func scrollOnce() {
         guard canAnimate, !isHidden, window?.occlusionState.contains(.visible) == true, bounds.width > 0, naturalWidth > bounds.width + 4,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
@@ -740,7 +785,15 @@ import MediaKit
         animation.keyTimes = [0, NSNumber(value: rest / (rest + travel)), 1]
         animation.duration = rest + travel; animation.repeatCount = .infinity
         animation.calculationMode = .linear
-        for view in [label, continuation] { view.layer?.add(animation, forKey: "marquee") }
+        for view in [label, continuation] {
+            if let layer = view.layer {
+                layer.speed = 1
+                layer.timeOffset = 0
+                layer.beginTime = 0
+                layer.add(animation, forKey: "marquee")
+            }
+        }
+        if isPaused { freezeMarquee() }
     }
 }
 

@@ -67,3 +67,60 @@ public struct TrackListSort: Equatable, Sendable {
         value.split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) }
     }
 }
+
+/// Which list view is showing tracks, so each list picks appropriate default columns and
+/// remembers user column toggles independently.
+public enum TrackListKind: String, CaseIterable, Sendable {
+    case allSongs
+    case recentMusic
+    case favorites
+    case playlist
+    case album
+    case podcasts
+    case recentPodcasts
+    case audiobooks
+    case videos
+    case tvShows
+    case ipod
+
+    /// Column identifiers hidden by default for this list kind. `"title"` is never hidden.
+    public var defaultHiddenColumns: Set<String> {
+        switch self {
+        case .allSongs, .favorites, .ipod:
+            return ["number", "dateAdded"]
+        case .recentMusic:
+            return ["number", "year"]
+        case .playlist, .audiobooks:
+            return ["year", "dateAdded"]
+        case .album:
+            return ["artist", "album", "year", "dateAdded"]
+        case .podcasts:
+            return ["artist", "album", "year"]
+        case .recentPodcasts:
+            return ["number", "artist", "year"]
+        case .videos:
+            return ["number", "album", "dateAdded"]
+        case .tvShows:
+            return ["artist", "dateAdded"]
+        }
+    }
+}
+
+/// Resolves visible/hidden columns per `TrackListKind`, keeping `"title"` locked visible.
+public enum TrackListColumns {
+    public static func hiddenColumns(
+        for kind: TrackListKind,
+        overrides: [String: [String]],
+        legacyHidden: [String]? = nil
+    ) -> Set<String> {
+        let raw: Set<String>
+        if let listOverride = overrides[kind.rawValue] {
+            raw = Set(listOverride)
+        } else if kind == .allSongs, let legacyHidden {
+            raw = Set(legacyHidden)
+        } else {
+            raw = kind.defaultHiddenColumns
+        }
+        return raw.subtracting(["title"])
+    }
+}

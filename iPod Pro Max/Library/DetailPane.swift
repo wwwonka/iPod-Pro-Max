@@ -1,4 +1,5 @@
 import Foundation
+import iPodKit
 
 /// What the detail pane shows for a sidebar page, platform-neutral and without UI: the song rows
 /// (before search), whether the song table is live, and the empty state that covers it. Every
@@ -23,6 +24,24 @@ import Foundation
     var isSubscribed: (String) -> Bool = { _ in false }
     var subscriptionIsEmpty: (String) -> Bool = { _ in false }
 
+    /// Which list kind's column configuration applies to the active table.
+    var listKind: TrackListKind {
+        switch selection {
+        case .music: return .allSongs
+        case .recentMusic: return .recentMusic
+        case .favorites: return .favorites
+        case .playlist: return .playlist
+        case .albums: return .album
+        case .podcasts: return .podcasts
+        case .recentPodcasts: return .recentPodcasts
+        case .audiobooks: return .audiobooks
+        case .tvShows, .videoPlaylist: return .tvShows
+        case .videos, .movies, .webVideos, .musicVideos: return .videos
+        case .device: return .ipod
+        default: return .allSongs
+        }
+    }
+
     /// Keeping native rows for reuse must never keep an obscured table interactive.
     var tableActive: Bool {
         switch selection {
@@ -32,8 +51,8 @@ import Foundation
         case .audiobooks: return !audiobookRows.isEmpty
         case .recentMusic: return !library.recentRows.isEmpty
         case .albums: return selectedAlbumID != nil
-        case .playlist: return true
-        case .videos, .movies, .tvShows, .webVideos, .musicVideos, .videoPlaylist: return true
+        case .playlist: return cover == nil
+        case .videos, .movies, .tvShows, .webVideos, .musicVideos, .videoPlaylist: return cover == nil
         default: return false
         }
     }
@@ -114,7 +133,7 @@ import Foundation
                               message: "Pick an artist in the list to see their songs.")
         case .podcasts where noPodcasts && !addingPodcast,
              .recentPodcasts where noPodcasts && !addingPodcast:
-            return EmptyState(icon: "antenna.radiowaves.left.and.right", title: "No Podcasts Yet",
+            return EmptyState(icon: SidebarItem.podcasts.icon, title: "No Podcasts Yet",
                               message: "Subscribe by searching Apple Podcasts or pasting a feed, OHdio or YouTube link with +. Episodes are downloaded here and copied to the iPod's Podcasts menu when you drag them onto it.")
         case .audiobooks where audiobookRows.isEmpty:
             return EmptyState(icon: "book", title: scanning ? "Scanning…" : "No Audiobooks Yet",

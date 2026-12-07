@@ -21,6 +21,7 @@ final class PortablePreferences {
         var playerLCDMode: String?
         var playerShowsRemaining: Bool?
         var hiddenTrackColumns: [String]?
+        var hiddenTrackColumnsByList: [String: [String]] = [:]
         var sidebarOrder: [String: [String]] = [:]
         var hiddenSidebarEntries: [String]?
         var listWidths: [String: Double] = [:]
@@ -67,6 +68,9 @@ final class PortablePreferences {
     func stageHiddenTrackColumns(_ value: [String], store: PortableLibraryStore) {
         stage(store) { guard $0.hiddenTrackColumns != value else { return false }; $0.hiddenTrackColumns = value; return true }
     }
+    func stageHiddenTrackColumns(_ value: [String], listKind: String, store: PortableLibraryStore) {
+        stage(store) { guard $0.hiddenTrackColumnsByList[listKind] != value else { return false }; $0.hiddenTrackColumnsByList[listKind] = value; return true }
+    }
     func stageHiddenSidebarEntries(_ value: [String], store: PortableLibraryStore) {
         stage(store) { guard $0.hiddenSidebarEntries != value else { return false }; $0.hiddenSidebarEntries = value; return true }
     }
@@ -109,12 +113,12 @@ final class PortablePreferences {
     }
     func flush() async throws {
         while let value = pending {
-            try await writer.write(cacheLimitMB: value.cacheLimitMB, clearSpectrum: value.clearSpectrum, clearWaveforms: value.clearWaveforms, playerLCDMode: value.playerLCDMode, playerShowsRemaining: value.playerShowsRemaining, mode: value.mode, sidebarWidth: value.sidebarWidth, lastTab: value.lastTab, sectionTabs: value.sectionTabs, sidebarOpen: value.sidebarOpen, gridArtworkSizes: value.gridArtworkSizes, syncArtwork: value.syncArtwork, favoriteIcon: value.favoriteIcon, hiddenTrackColumns: value.hiddenTrackColumns, sidebarOrder: value.sidebarOrder, hiddenSidebarEntries: value.hiddenSidebarEntries, listWidths: value.listWidths, preferredFormats: value.preferredFormats, minimumBitrateKbps: value.minimumBitrateKbps, acceptYouTubeFallback: value.acceptYouTubeFallback, store: value.store)
+            try await writer.write(cacheLimitMB: value.cacheLimitMB, clearSpectrum: value.clearSpectrum, clearWaveforms: value.clearWaveforms, playerLCDMode: value.playerLCDMode, playerShowsRemaining: value.playerShowsRemaining, mode: value.mode, sidebarWidth: value.sidebarWidth, lastTab: value.lastTab, sectionTabs: value.sectionTabs, sidebarOpen: value.sidebarOpen, gridArtworkSizes: value.gridArtworkSizes, syncArtwork: value.syncArtwork, favoriteIcon: value.favoriteIcon, hiddenTrackColumns: value.hiddenTrackColumns, hiddenTrackColumnsByList: value.hiddenTrackColumnsByList, sidebarOrder: value.sidebarOrder, hiddenSidebarEntries: value.hiddenSidebarEntries, listWidths: value.listWidths, preferredFormats: value.preferredFormats, minimumBitrateKbps: value.minimumBitrateKbps, acceptYouTubeFallback: value.acceptYouTubeFallback, store: value.store)
             if pending?.revision == value.revision { pending = nil }
         }
     }
     private actor Writer {
-        func write(cacheLimitMB: Int?, clearSpectrum: Bool?, clearWaveforms: Bool?, playerLCDMode: String?, playerShowsRemaining: Bool?, mode: String?, sidebarWidth: Double?, lastTab: String?, sectionTabs: [String: String], sidebarOpen: Bool?, gridArtworkSizes: [String: Double], syncArtwork: Bool?, favoriteIcon: String?, hiddenTrackColumns: [String]?, sidebarOrder: [String: [String]], hiddenSidebarEntries: [String]?, listWidths: [String: Double], preferredFormats: [String]?, minimumBitrateKbps: Int?, acceptYouTubeFallback: Bool?, store: PortableLibraryStore) throws {
+        func write(cacheLimitMB: Int?, clearSpectrum: Bool?, clearWaveforms: Bool?, playerLCDMode: String?, playerShowsRemaining: Bool?, mode: String?, sidebarWidth: Double?, lastTab: String?, sectionTabs: [String: String], sidebarOpen: Bool?, gridArtworkSizes: [String: Double], syncArtwork: Bool?, favoriteIcon: String?, hiddenTrackColumns: [String]?, hiddenTrackColumnsByList: [String: [String]], sidebarOrder: [String: [String]], hiddenSidebarEntries: [String]?, listWidths: [String: Double], preferredFormats: [String]?, minimumBitrateKbps: Int?, acceptYouTubeFallback: Bool?, store: PortableLibraryStore) throws {
             try store.data.requireAvailableStorage()
             var value = try store.data.readChecked(PortableSettings.self, from: "settings.json") ?? PortableSettings()
             guard value.version == 1 else { throw IPodDBError.unsupported("Unsupported settings.json version") }
@@ -133,6 +137,10 @@ final class PortablePreferences {
             if let syncArtwork, value.syncArtwork != syncArtwork { value.syncArtwork = syncArtwork; changed = true }
             if let favoriteIcon, value.favoriteIcon != favoriteIcon { value.favoriteIcon = favoriteIcon; changed = true }
             if let hiddenTrackColumns, value.hiddenTrackColumns != hiddenTrackColumns { value.hiddenTrackColumns = hiddenTrackColumns; changed = true }
+            for (kind, cols) in hiddenTrackColumnsByList where value.hiddenTrackColumnsByList[kind] != cols {
+                value.hiddenTrackColumnsByList[kind] = cols
+                changed = true
+            }
             for (section, items) in sidebarOrder where value.sidebarOrder[section] != items {
                 value.sidebarOrder[section] = items
                 changed = true

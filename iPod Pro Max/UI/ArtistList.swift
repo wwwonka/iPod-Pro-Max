@@ -11,10 +11,25 @@ import SwiftCrossUI
     import AppKitBackend
     import ImageIO
 
+    private func makeDisplayedArtists(_ groups: [NamedGroup], showsAll: Bool) -> [NamedGroup] {
+        guard showsAll, !groups.isEmpty else { return groups }
+        let all = NamedGroup(
+            id: NamedGroup.allArtistsID,
+            count: groups.reduce(0) { $0 + $1.count },
+            albumCount: groups.reduce(0) { $0 + $1.albumCount },
+            displayName: "All Artists",
+            isAllEntry: true
+        )
+        return [all] + groups
+    }
+
     struct ArtistList: NSViewRepresentable {
         var artists: [NamedGroup]
         var tracksByArtist: [String: [TrackRow]]
+        var showsAllArtists = false
         var multipleSelection = true
+        var artworkFolder: URL? = nil
+        var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
         @Binding var selection: Set<String>
 
         func makeCoordinator() -> Coordinator { Coordinator() }
@@ -24,17 +39,28 @@ import SwiftCrossUI
             table.coordinator = context.coordinator
             if #available(macOS 11, *) { table.style = .plain }
             table.headerView = nil
+            table.backgroundColor = .clear
+            table.usesAlternatingRowBackgroundColors = false
+            table.wantsLayer = true
             table.rowHeight = 46
             table.allowsMultipleSelection = multipleSelection
             table.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("artist")))
             table.dataSource = context.coordinator
             table.delegate = context.coordinator
+            table.target = context.coordinator
+            table.doubleAction = #selector(Coordinator.doubleClickedRow(_:))
             table.setDraggingSourceOperationMask(.copy, forLocal: true)
             let scroll = NSScrollView()
             scroll.documentView = table
             scroll.hasVerticalScroller = true
             scroll.drawsBackground = false
-            return UnderToolbarHost(scroll)
+            scroll.contentView.drawsBackground = false
+            let host = UnderToolbarHost(scroll)
+            let backdrop = FrostedSurface(tier: .elevatedContent)
+            backdrop.autoresizingMask = [.width, .height]
+            backdrop.frame = host.bounds
+            host.addSubview(backdrop, positioned: .below, relativeTo: scroll)
+            return host
         }
 
         func updateNSView(_ host: UnderToolbarHost, context: Context) {
@@ -44,17 +70,22 @@ import SwiftCrossUI
             let coordinator = context.coordinator
             coordinator.onSelect = { selection = $0 }
             coordinator.tracksByArtist = tracksByArtist
-            if !coordinator.artists.sameStorage(as: artists) {
-                coordinator.artists = artists
+            coordinator.artworkFolder = artworkFolder
+            coordinator.onPlay = onPlay
+            if !coordinator.sourceArtists.sameStorage(as: artists) || coordinator.showsAllArtists != showsAllArtists {
+                coordinator.sourceArtists = artists
+                coordinator.showsAllArtists = showsAllArtists
+                coordinator.artists = makeDisplayedArtists(artists, showsAll: showsAllArtists)
                 // Photos arrive while an artist is selected: reloading must not look like the user deselecting it.
                 coordinator.isSyncing = true
                 table.reloadData()
                 coordinator.isSyncing = false
             }
-            let indexes = IndexSet(artists.indices.filter { selection.contains(artists[$0].id) })
+            let indexes = IndexSet(coordinator.artists.indices.filter { selection.contains(coordinator.artists[$0].id) })
             if table.selectedRowIndexes != indexes {
                 coordinator.isSyncing = true
                 table.selectRowIndexes(indexes, byExtendingSelection: false)
+                coordinator.lastSelectedIDs = selection
                 coordinator.isSyncing = false
             }
         }
@@ -65,10 +96,11 @@ import SwiftCrossUI
 
         /// The group list: Track Info edits every song of the selected groups.
         final class GroupTable: NSTableView {
+            override var isOpaque: Bool { false }
+            override func drawBackground(inClipRect clipRect: NSRect) {}
             weak var coordinator: Coordinator?
             func selectedSongs() -> [TrackRow] {
-                guard let c = coordinator else { return [] }
-                return TrackInfoSelection.songs(selectedRowIndexes.compactMap { c.artists.indices.contains($0) ? c.tracksByArtist[c.artists[$0].id] : nil })
+                coordinator?.tracks(for: selectedRowIndexes) ?? []
             }
             override func becomeFirstResponder() -> Bool {
                 TrackInfoCommand.register { [weak self] in self?.selectedSongs() ?? [] }
@@ -79,27 +111,65 @@ import SwiftCrossUI
                 super.keyDown(with: event)
             }
             override func menu(for event: NSEvent) -> NSMenu? {
+                guard let coordinator else { return nil }
                 let row = self.row(at: convert(event.locationInWindow, from: nil))
                 guard row >= 0 else { return nil }
                 if !selectedRowIndexes.contains(row) { selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
-                guard let item = TrackInfoCommand.menuItem(for: selectedSongs()) else { return nil }
-                let menu = NSMenu()
-                menu.addItem(item)
-                return menu
+                let tracks = selectedSongs()
+                let title: String?
+                if selectedRowIndexes.count == 1, let selected = selectedRowIndexes.first, coordinator.artists.indices.contains(selected) {
+                    let group = coordinator.artists[selected]
+                    title = group.isAllEntry ? "All Artists" : (group.displayName ?? group.id)
+                } else {
+                    title = nil
+                }
+                return CollectionContextMenu.menu(
+                    title: title,
+                    tracks: tracks,
+                    artworkFolder: coordinator.artworkFolder,
+                    onPlay: coordinator.onPlay
+                )
             }
         }
 
         final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+            var sourceArtists: [NamedGroup] = []
+            var showsAllArtists = false
             var artists: [NamedGroup] = []
             var tracksByArtist: [String: [TrackRow]] = [:]
-                var onSelect: (Set<String>) -> Void = { _ in }
+            var artworkFolder: URL?
+            var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
+            var onSelect: (Set<String>) -> Void = { _ in }
             var isSyncing = false
+            var lastSelectedIDs: Set<String> = []
             private var dragPayload: String?
+
+            func tracks(for rowIndices: IndexSet) -> [TrackRow] {
+                let groups = rowIndices.compactMap { row -> [TrackRow]? in
+                    guard artists.indices.contains(row) else { return nil }
+                    let group = artists[row]
+                    if group.isAllEntry {
+                        return artists.filter { !$0.isAllEntry }.flatMap { tracksByArtist[$0.id] ?? [] }
+                    }
+                    return tracksByArtist[group.id]
+                }
+                return TrackInfoSelection.songs(groups)
+            }
+
+            @MainActor @objc func doubleClickedRow(_ sender: NSTableView) {
+                let row = sender.clickedRow
+                guard row >= 0 else { return }
+                let rows = tracks(for: IndexSet(integer: row))
+                playTracksInOrder(rows, artworkFolder: artworkFolder, onPlay: onPlay)
+            }
             func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-                guard artists.indices.contains(row) else { return nil }
+                guard artists.indices.contains(row), !artists[row].isAllEntry else { return nil }
                 if dragPayload == nil {
                     let indexes = tableView.selectedRowIndexes.contains(row) ? tableView.selectedRowIndexes : IndexSet(integer: row)
-                    let ids = indexes.flatMap { index in (tracksByArtist[artists[index].id] ?? []).map(\.id) }
+                    let ids = indexes.flatMap { index in
+                        guard artists.indices.contains(index), !artists[index].isAllEntry else { return [TrackRow]() }
+                        return tracksByArtist[artists[index].id] ?? []
+                    }.map(\.id)
                     dragPayload = TrackDrag.begin(ids)
                 }
                 guard let dragPayload else { return nil }
@@ -112,65 +182,214 @@ import SwiftCrossUI
                 TrackDrag.end()
             }
 
+            private static let rowViewID = NSUserInterfaceItemIdentifier("artistRow")
+            func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+                let rowView = (tableView.makeView(withIdentifier: Self.rowViewID, owner: nil) as? RoundedTrackRowView) ?? {
+                    let v = RoundedTrackRowView()
+                    v.identifier = Self.rowViewID
+                    return v
+                }()
+                rowView.fillsFullRow = true
+                return rowView
+            }
+
             func numberOfRows(in tableView: NSTableView) -> Int { artists.count }
 
             func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
                 let id = NSUserInterfaceItemIdentifier("artistCell")
                 let cell = tableView.makeView(withIdentifier: id, owner: nil) as? ArtistCell ?? ArtistCell(id: id)
-                let artist = artists[row]
-                cell.name.stringValue = artist.displayName ?? artist.id
-                cell.count.stringValue = artist.subtitle ?? "\(artist.albumCount) album\(artist.albumCount == 1 ? "" : "s") · \(artist.count) song\(artist.count == 1 ? "" : "s")"
-                cell.showPhoto(artist.photo)
+                cell.showGroup(artists[row])
                 return cell
             }
 
             func tableViewSelectionDidChange(_ notification: Notification) {
                 guard !isSyncing, let table = notification.object as? NSTableView else { return }
-                onSelect(Set(table.selectedRowIndexes.compactMap { artists.indices.contains($0) ? artists[$0].id : nil }))
+                var rows = table.selectedRowIndexes
+                if rows.count > 1, artists.first?.isAllEntry == true, rows.contains(0) {
+                    isSyncing = true
+                    if lastSelectedIDs.contains(NamedGroup.allArtistsID) {
+                        rows.remove(0)
+                    } else {
+                        rows = IndexSet(integer: 0)
+                    }
+                    table.selectRowIndexes(rows, byExtendingSelection: false)
+                    isSyncing = false
+                }
+                let next = Set(rows.compactMap { artists.indices.contains($0) ? artists[$0].id : nil })
+                lastSelectedIDs = next
+                onSelect(next)
             }
         }
 
-        /// A round cover, the artist's name, and "N albums · M songs" in gray under it.
+        /// True aspect-fill circle avatar: either cropped photo, gray mic disc, or stand mic for "All Artists".
+        final class ArtistAvatarView: NSView {
+            private static let allSymbol: NSImage? = {
+                guard #available(macOS 11, *) else { return nil }
+                return (NSImage(systemSymbolName: "microphone.dynamic.on.stand", accessibilityDescription: "All Artists")
+                    ?? NSImage(systemSymbolName: "music.mic", accessibilityDescription: "All Artists"))?
+                    .withSymbolConfiguration(.init(pointSize: 16, weight: .regular))
+            }()
+            private static let fallbackSymbol: NSImage? = {
+                guard #available(macOS 11, *) else { return nil }
+                return NSImage(systemSymbolName: "music.mic", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
+            }()
+
+            private let photoLayer = CALayer()
+            private let glyph = NSImageView()
+            private var isAll = false
+            private var hasImage = false
+            var emphasized = false { didSet { if emphasized != oldValue { updateAppearance() } } }
+
+            override init(frame frameRect: NSRect) {
+                super.init(frame: frameRect)
+                wantsLayer = true
+                layer?.masksToBounds = true
+                if #available(macOS 10.15, *) { layer?.cornerCurve = .circular }
+                photoLayer.contentsGravity = .resizeAspectFill
+                photoLayer.masksToBounds = true
+                if #available(macOS 10.15, *) { photoLayer.cornerCurve = .circular }
+                layer?.addSublayer(photoLayer)
+                glyph.image = Self.fallbackSymbol
+                glyph.imageScaling = .scaleNone
+                glyph.translatesAutoresizingMaskIntoConstraints = false
+                addSubview(glyph)
+                NSLayoutConstraint.activate([
+                    glyph.centerXAnchor.constraint(equalTo: centerXAnchor),
+                    glyph.centerYAnchor.constraint(equalTo: centerYAnchor),
+                ])
+                updateAppearance()
+            }
+            required init?(coder: NSCoder) { fatalError() }
+
+            override func viewDidMoveToWindow() {
+                super.viewDidMoveToWindow()
+                updateAppearance()
+            }
+
+            override func layout() {
+                super.layout()
+                let radius = min(bounds.width, bounds.height) / 2
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                layer?.cornerRadius = radius
+                photoLayer.frame = bounds
+                photoLayer.cornerRadius = radius
+                photoLayer.contentsScale = window?.backingScaleFactor ?? 2
+                CATransaction.commit()
+            }
+
+            func showAllArtists() {
+                isAll = true
+                hasImage = false
+                CATransaction.begin(); CATransaction.setDisableActions(true)
+                photoLayer.contents = nil
+                CATransaction.commit()
+                glyph.image = Self.allSymbol
+                glyph.isHidden = false
+                updateAppearance()
+            }
+
+            func showPhoto(_ image: NSImage?) {
+                isAll = false
+                let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                hasImage = (cg != nil)
+                CATransaction.begin(); CATransaction.setDisableActions(true)
+                photoLayer.contentsScale = window?.backingScaleFactor ?? 2
+                photoLayer.contents = cg
+                CATransaction.commit()
+                if cg != nil {
+                    glyph.isHidden = true
+                } else {
+                    glyph.image = Self.fallbackSymbol
+                    glyph.isHidden = false
+                }
+                updateAppearance()
+            }
+
+            override func viewDidChangeEffectiveAppearance() {
+                super.viewDidChangeEffectiveAppearance()
+                updateAppearance()
+            }
+
+            private func updateAppearance() {
+                let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                CATransaction.begin(); CATransaction.setDisableActions(true)
+                if isAll || hasImage {
+                    layer?.backgroundColor = nil
+                } else {
+                    layer?.backgroundColor = AlbumArtwork.placeholderBackgroundColor(dark: dark).cgColor
+                }
+                CATransaction.commit()
+                if isAll {
+                    glyph.contentTintColor = emphasized ? .alternateSelectedControlTextColor : .labelColor
+                } else if !hasImage {
+                    glyph.contentTintColor = emphasized ? .alternateSelectedControlTextColor : AlbumArtwork.placeholderGlyphColor(dark: dark)
+                }
+            }
+        }
+
+        /// A round cover (or "All Artists" symbol) and the artist's name. Podcasts show an optional subtitle.
         final class ArtistCell: NSTableCellView {
-            let photo = NSImageView()
-            let placeholder = NSImageView()
+            let avatar = ArtistAvatarView()
             let name = NSTextField(labelWithString: "")
             let count = NSTextField(labelWithString: "")
+            private let separator = NSBox()
             private var photoURL: URL?
+            private var hasConfiguredPhoto = false
             private var photoTask: Task<Void, Never>?
+            private var nameCenterY: NSLayoutConstraint!
+            private var nameAboveSubtitle: NSLayoutConstraint!
+
+            override var backgroundStyle: NSView.BackgroundStyle {
+                didSet { avatar.emphasized = backgroundStyle == .emphasized }
+            }
+
+            func showGroup(_ artist: NamedGroup) {
+                name.stringValue = artist.displayName ?? artist.id
+                if let subtitle = artist.subtitle, !subtitle.isEmpty {
+                    count.stringValue = subtitle
+                    count.isHidden = false
+                    nameCenterY.isActive = false
+                    nameAboveSubtitle.isActive = true
+                } else {
+                    count.stringValue = ""
+                    count.isHidden = true
+                    nameAboveSubtitle.isActive = false
+                    nameCenterY.isActive = true
+                }
+                if artist.isAllEntry {
+                    photoURL = nil
+                    hasConfiguredPhoto = false
+                    photoTask?.cancel()
+                    avatar.showAllArtists()
+                } else {
+                    showPhoto(artist.photo)
+                }
+            }
+
             func showPhoto(_ url: URL?) {
-                guard photoURL != url else { return }
+                guard !hasConfiguredPhoto || photoURL != url else { return }
+                hasConfiguredPhoto = true
                 photoURL = url
                 photoTask?.cancel()
-                photo.image = url.flatMap { ThumbnailStore.shared.cached($0, pixels: 68) }
-                placeholder.isHidden = photo.image != nil
-                guard let url, photo.image == nil else { return }
+                let cached = url.flatMap { ThumbnailStore.shared.cached($0, pixels: 72) }
+                avatar.showPhoto(cached)
+                guard let url, cached == nil else { return }
                 photoTask = Task { [weak self] in
-                    let image = await ThumbnailStore.shared.image(url, pixels: 68)
+                    let image = await ThumbnailStore.shared.image(url, pixels: 72)
                     guard !Task.isCancelled, self?.photoURL == url else { return }
-                    self?.photo.image = image
-                    self?.placeholder.isHidden = image != nil
+                    self?.avatar.showPhoto(image)
                 }
             }
 
             init(id: NSUserInterfaceItemIdentifier) {
                 super.init(frame: .zero)
                 identifier = id
-                for view in [photo, placeholder] {
-                    view.wantsLayer = true
-                    view.layer?.cornerRadius = 17
-                    view.layer?.masksToBounds = true
-                    view.translatesAutoresizingMaskIntoConstraints = false
-                    addSubview(view)
-                }
-                photo.imageScaling = .scaleProportionallyUpOrDown
-                placeholder.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
-                if #available(macOS 11, *) {
-                    placeholder.image = NSImage(systemSymbolName: "music.mic", accessibilityDescription: nil)
-                    placeholder.symbolConfiguration = .init(pointSize: 14, weight: .regular)
-                }
-                placeholder.contentTintColor = .secondaryLabelColor
+                avatar.translatesAutoresizingMaskIntoConstraints = false
+                addSubview(avatar)
                 name.lineBreakMode = .byTruncatingTail
+                name.font = .systemFont(ofSize: 13)
                 count.lineBreakMode = .byTruncatingTail
                 count.font = .systemFont(ofSize: 11)
                 count.textColor = .secondaryLabelColor
@@ -179,19 +398,27 @@ import SwiftCrossUI
                     addSubview(field)
                     field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
                 }
+                separator.boxType = .custom
+                separator.borderWidth = 0
+                separator.fillColor = NSColor.labelColor.withAlphaComponent(0.08)
+                separator.translatesAutoresizingMaskIntoConstraints = false
+                addSubview(separator)
+                nameCenterY = name.centerYAnchor.constraint(equalTo: centerYAnchor)
+                nameAboveSubtitle = name.bottomAnchor.constraint(equalTo: centerYAnchor, constant: 1)
                 NSLayoutConstraint.activate([
-                    photo.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-                    photo.centerYAnchor.constraint(equalTo: centerYAnchor),
-                    photo.widthAnchor.constraint(equalToConstant: 34), photo.heightAnchor.constraint(equalToConstant: 34),
-                    placeholder.leadingAnchor.constraint(equalTo: photo.leadingAnchor),
-                    placeholder.centerYAnchor.constraint(equalTo: centerYAnchor),
-                    placeholder.widthAnchor.constraint(equalToConstant: 34), placeholder.heightAnchor.constraint(equalToConstant: 34),
-                    name.leadingAnchor.constraint(equalTo: photo.trailingAnchor, constant: 10),
+                    avatar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+                    avatar.centerYAnchor.constraint(equalTo: centerYAnchor),
+                    avatar.widthAnchor.constraint(equalToConstant: 34), avatar.heightAnchor.constraint(equalToConstant: 34),
+                    name.leadingAnchor.constraint(equalTo: avatar.trailingAnchor, constant: 10),
                     name.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-                    name.bottomAnchor.constraint(equalTo: centerYAnchor, constant: 1),
+                    nameCenterY,
                     count.leadingAnchor.constraint(equalTo: name.leadingAnchor),
                     count.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
                     count.topAnchor.constraint(equalTo: centerYAnchor, constant: 1),
+                    separator.leadingAnchor.constraint(equalTo: name.leadingAnchor),
+                    separator.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+                    separator.bottomAnchor.constraint(equalTo: bottomAnchor),
+                    separator.heightAnchor.constraint(equalToConstant: 1),
                 ])
             }
 
@@ -207,6 +434,7 @@ import SwiftCrossUI
     struct ArtistList: GtkWidgetRepresentable {
         var artists: [NamedGroup]
         var tracksByArtist: [String: [TrackRow]]
+        var showsAllArtists = false
         var multipleSelection = true
         @Binding var selection: Set<String>
 
@@ -251,10 +479,11 @@ import SwiftCrossUI
             coordinator.onSelect = { selection = $0 }
             coordinator.tracksByArtist = tracksByArtist
             coordinator.show(artists)
+            let visible = coordinator.artists
             if let model = coordinator.selectionModel {
                 coordinator.isSyncing = true
-                for index in artists.indices {
-                    let selected = selection.contains(artists[index].id)
+                for index in visible.indices {
+                    let selected = selection.contains(visible[index].id)
                     if (gtk_selection_model_is_selected(cast(model), UInt32(index)) != 0) != selected {
                         if selected { gtk_selection_model_select_item(cast(model), UInt32(index), 0) }
                         else { gtk_selection_model_unselect_item(cast(model), UInt32(index)) }
@@ -368,7 +597,8 @@ import SwiftCrossUI
                   position < coordinator.artists.count else { return }
             let artist = coordinator.artists[position]
             gtk_label_set_text(cast(name), artist.displayName ?? artist.id)
-            gtk_label_set_text(cast(count), artist.subtitle ?? "\(artist.albumCount) album\(artist.albumCount == 1 ? "" : "s") · \(artist.count) song\(artist.count == 1 ? "" : "s")")
+            gtk_label_set_text(cast(count), artist.subtitle ?? "")
+            gtk_widget_set_visible(count, (artist.subtitle?.isEmpty == false) ? 1 : 0)
             setGtkThumbnail(photo, url: artist.photo, pixels: 68)
         }
     }
@@ -411,6 +641,7 @@ import SwiftCrossUI
     struct ArtistList: WinUIElementRepresentable {
         var artists: [NamedGroup]
         var tracksByArtist: [String: [TrackRow]]
+        var showsAllArtists = false
         var multipleSelection = true
         @SwiftCrossUI.Binding var selection: Set<String>
 
@@ -493,13 +724,15 @@ import SwiftCrossUI
             let name = TextBlock()
             name.text = artist.displayName ?? artist.id
             name.textTrimming = .characterEllipsis
-            let count = TextBlock()
-            count.text = artist.subtitle ?? "\(artist.albumCount) album\(artist.albumCount == 1 ? "" : "s") · \(artist.count) song\(artist.count == 1 ? "" : "s")"
-            count.fontSize = 11
-            count.opacity = 0.55
-            count.textTrimming = .characterEllipsis
             text.children.append(name)
-            text.children.append(count)
+            if let subtitle = artist.subtitle, !subtitle.isEmpty {
+                let count = TextBlock()
+                count.text = subtitle
+                count.fontSize = 11
+                count.opacity = 0.55
+                count.textTrimming = .characterEllipsis
+                text.children.append(count)
+            }
             WinUI.Grid.setColumn(text, 1)
             grid.children.append(photo)
             grid.children.append(text)

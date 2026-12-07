@@ -65,6 +65,12 @@ final class LibrarySession: SwiftCrossUI.ObservableObject {
         if ProcessInfo.processInfo.environment["IPPM_BENCH_REINDEX"] != nil { benchReindex(loaded, indexed) }
     }
 
+    func updateInMemory(_ transform: (Library) -> Library) {
+        guard let current = library else { return }
+        library = transform(current)
+        onReindexed?()
+    }
+
     /// `IPPM_BENCH_REINDEX=1`: times a full reindex against a playlist-only one on this library.
     private func benchReindex(_ loaded: LoadedPortableLibrary, _ indexed: Library) {
         Task.detached(priority: .utility) {
@@ -263,6 +269,11 @@ final class LibrarySession: SwiftCrossUI.ObservableObject {
         guard !ids.isEmpty else { return }
         let selected = Set(ids)
         ListAppearance.shared.beginFavoriteWrite(ids, favorite: favorite)
+        if loaded == nil {
+            library?.applyFavorite(favorite, ids: selected)
+            ListAppearance.shared.endFavoriteWrite(saved: true)
+            return
+        }
         write("favorites", completion: { result in
             if case .success = result { ListAppearance.shared.endFavoriteWrite(saved: true) }
             else { ListAppearance.shared.endFavoriteWrite(saved: false) }

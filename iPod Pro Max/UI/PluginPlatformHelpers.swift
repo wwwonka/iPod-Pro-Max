@@ -136,6 +136,7 @@ private final class PackageDropOverlayView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
+        if TrackDrag.payload != nil { return nil }
         if let type = NSApp.currentEvent?.type {
             switch type {
             case .leftMouseDown, .leftMouseDragged, .leftMouseUp,

@@ -52,12 +52,14 @@ import SwiftCrossUI
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         table.frame = NSRect(x: 0, y: 0, width: 390, height: 0)
         table.dataSource = self; table.delegate = self; table.rowHeight = 46
+        table.backgroundColor = .clear; table.usesAlternatingRowBackgroundColors = false
         table.allowsMultipleSelection = true; table.target = self; table.doubleAction = #selector(playSelected)
         table.deleteSelection = { [weak self] in self?.removeSelected() }
         table.registerForDraggedTypes([Self.queueType, .string])
         table.setDraggingSourceOperationMask([.move, .delete], forLocal: true)
         table.setDraggingSourceOperationMask(.delete, forLocal: false)
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 390, height: 374))
+        scroll.drawsBackground = false; scroll.contentView.drawsBackground = false
         scroll.autoresizingMask = [.width, .height]; scroll.documentView = table; scroll.hasVerticalScroller = true
         view.addSubview(scroll)
         empty.alignment = .center; empty.textColor = .secondaryLabelColor
@@ -193,6 +195,9 @@ import SwiftCrossUI
         duration.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular); duration.textColor = .secondaryLabelColor
         for field in [title, artist] { field.lineBreakMode = .byTruncatingTail }
         art.imageScaling = .scaleProportionallyUpOrDown
+        art.wantsLayer = true
+        art.layer?.cornerRadius = 4
+        art.layer?.masksToBounds = true
         for child in [art, title, artist, duration] { addSubview(child) }
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -200,10 +205,11 @@ import SwiftCrossUI
         task?.cancel(); id = track.id
         title.stringValue = (current ? "▶  " : "") + (track.playbackTitle ?? track.title)
         artist.stringValue = track.artist; duration.stringValue = track.duration
-        art.imageScaling = .scaleNone; art.image = systemSymbol("music.note", pointSize: 18)
+        art.imageScaling = .scaleProportionallyUpOrDown
+        art.image = AlbumArtwork.placeholder(for: art)
         if let key = track.artworkKey, let folder = PlayerArtwork.folder {
             task = Task { [weak self] in
-                let image = await ThumbnailStore.shared.image(folder.appendingPathComponent(key + ".jpg"), pixels: 80)
+                let image = await ThumbnailStore.shared.image(folder.appendingPathComponent(key + ".jpg", isDirectory: false), pixels: 80)
                 guard !Task.isCancelled, self?.id == track.id else { return }; if let image { self?.art.imageScaling = .scaleProportionallyUpOrDown; self?.art.image = image }
             }
         }

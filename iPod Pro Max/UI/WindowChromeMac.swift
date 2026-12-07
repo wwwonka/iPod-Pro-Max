@@ -752,6 +752,8 @@
         private var headerContentObservation: NSKeyValueObservation?
         private let searchField = PlayerSearchField()
         private let searchButton = ToolbarPlaybackButton()
+        private let albumSpeedSlider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
+        private let albumSpeedLabel = NSTextField(labelWithString: "")
         /// Which page owns the search, and its narrow-window expansion (shared rules).
         private var search = PlayerHeaderRules.Search()
         private var onSearchChange: (String) -> Void = { _ in }
@@ -1134,11 +1136,21 @@
                     })
                 }
             }
+            albumSpeedSlider.isContinuous = true
+            albumSpeedSlider.controlSize = .small
+            albumSpeedSlider.target = self
+            albumSpeedSlider.action = #selector(changeAlbumSpeed(_:))
+            albumSpeedSlider.setAccessibilityLabel("Album animation speed")
+            albumSpeedLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+            albumSpeedLabel.textColor = .secondaryLabelColor
+            albumSpeedLabel.alignment = .right
+            AlbumTransitionPlayback.shared.observe(self) { [weak self] in self?.refreshAlbumSpeed() }
+            refreshAlbumSpeed()
             searchButton.setSymbol("magnifyingglass", size: 15)
             searchButton.isBordered = false; searchButton.target = self; searchButton.action = #selector(expandSearch(_:))
             searchButton.setAccessibilityLabel("Search"); searchButton.toolTip = "Search"
             searchField.isHidden = !search.hasOwner; searchButton.isHidden = true
-            for view in [player.transport, player.volumeView, player.route, player.lcd, queueButton, searchField, searchButton] { header.addSubview(view) }
+            for view in [player.transport, player.volumeView, player.route, player.lcd, queueButton, searchField, searchButton, albumSpeedSlider, albumSpeedLabel] { header.addSubview(view) }
             content.addSubview(header, positioned: .above, relativeTo: nil)
             attachFrameBackdrop(to: content, below: header)
             // inspectWindow runs before the backend installs its final content root.
@@ -1174,13 +1186,34 @@
 
         }
 
+        @objc private func changeAlbumSpeed(_ sender: NSSlider) {
+            AlbumTransitionPlayback.shared.setSliderValue(sender.doubleValue)
+        }
+
+        private func refreshAlbumSpeed() {
+            let playback = AlbumTransitionPlayback.shared
+            albumSpeedSlider.doubleValue = playback.sliderValue
+            albumSpeedLabel.stringValue = playback.label
+            let help = "Album transition: \(Int((playback.rate * 100).rounded()))% of normal speed. Adjust during the animation."
+            albumSpeedSlider.toolTip = help
+            albumSpeedLabel.toolTip = help
+        }
+
         private func layoutPlayerHeader() {
             guard let header = playerHeader else { return }
-            player.trailingControlsWidth = !searchField.isHidden ? 194 : !searchButton.isHidden ? 63 : 12
+            let hasSearch = !searchField.isHidden || !searchButton.isHidden
+            let sliderWidth: CGFloat = header.bounds.width < 900 ? 64 : 84
+            let speedWidth = hasSearch ? sliderWidth + 58 : 0
+            albumSpeedSlider.isHidden = !hasSearch
+            albumSpeedLabel.isHidden = !hasSearch
+            player.trailingControlsWidth = (!searchField.isHidden ? 194 : !searchButton.isHidden ? 63 : 12) + speedWidth
             player.layout(in: header)
             queueButton.frame = NSRect(x: player.lcd.frame.maxX + 8, y: 9, width: 39, height: 26)
             searchField.frame = NSRect(x: floor(header.bounds.width - 182), y: 10, width: 170, height: 24)
             searchButton.frame = NSRect(x: floor(header.bounds.width - 51), y: 9, width: 39, height: 26)
+            let anchor = searchField.isHidden ? searchButton.frame.minX : searchField.frame.minX
+            albumSpeedSlider.frame = NSRect(x: anchor - speedWidth, y: 13, width: sliderWidth, height: 18)
+            albumSpeedLabel.frame = NSRect(x: albumSpeedSlider.frame.maxX + 4, y: 15, width: 42, height: 14)
         }
 
         // MARK: Sidebar

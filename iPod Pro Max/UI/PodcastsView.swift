@@ -216,7 +216,7 @@ final class PodcastRowsCache: SwiftCrossUI.ObservableObject {
                             year: year, duration: Self.duration(episode.durationMs ?? 0), path: episode.localPath,
                             playbackTitle: episode.title,
                             playbackSubtitle: show.title + (episode.publishedAt.map { " — " + DateFormatter.localizedString(from: $0, dateStyle: .medium, timeStyle: .none) } ?? ""),
-                            playbackKind: .podcast, artworkKey: show.artworkKey)
+                            playbackKind: .podcast, artworkKey: show.artworkKey, dateAdded: episode.publishedAt)
         }
         if showID == show.id, fresh == rows { return rows }
         showID = show.id
@@ -241,7 +241,7 @@ final class PodcastRowsCache: SwiftCrossUI.ObservableObject {
                             year: year, duration: Self.duration(episode.durationMs ?? 0), path: episode.localPath,
                             playbackTitle: episode.title,
                             playbackSubtitle: show.title + (episode.publishedAt.map { " — " + DateFormatter.localizedString(from: $0, dateStyle: .medium, timeStyle: .none) } ?? ""),
-                            playbackKind: .podcast, artworkKey: show.artworkKey)
+                            playbackKind: .podcast, artworkKey: show.artworkKey, dateAdded: episode.publishedAt)
         }
         return rows
     }

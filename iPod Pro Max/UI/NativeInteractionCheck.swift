@@ -385,21 +385,37 @@ private func checkSongListAppearance() {
     precondition(favoriteSymbol(true) == "star.fill" && favoriteSymbol(false) == "star")
     appearance.setFavoriteIcon(.heart)
     precondition(favoriteSymbol(true) == "heart.fill" && favoriteSymbol(false) == "heart")
-    let titleCell = list.tableView(table, viewFor: table.tableColumns[1], row: 0) as? CenteredTrackCell
-    precondition(titleCell?.subviews.contains { $0 is FavoriteButton && !$0.isHidden } == true, "Title cells carry the favorite icon")
-    let artistCell = list.tableView(table, viewFor: table.tableColumns[2], row: 0) as? CenteredTrackCell
+    func column(_ id: String) -> NSTableColumn { table.tableColumns[trackColumns.firstIndex { $0.id == id }!] }
+    table.layoutSubtreeIfNeeded()
+    let favCell = table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? FavoriteTrackCell
+    precondition(favCell != nil && !favCell!.favorite.isHidden, "Leading favorite column carries the favorite button")
+    let titleCell = list.tableView(table, viewFor: column("title"), row: 0) as? CenteredTrackCell
+    precondition(titleCell?.subviews.contains { $0 is FavoriteButton } == false)
+    let artistCell = list.tableView(table, viewFor: column("artist"), row: 0) as? CenteredTrackCell
     precondition(artistCell?.subviews.contains { $0 is FavoriteButton } == false)
+    toggled = nil
+    favCell?.favorite.performClick(nil)
+    precondition(toggled?.ids == ["song-0"] && toggled?.favorite == false, "Clicking FavoriteButton toggles favorite state")
+    precondition(list.tableView(table, shouldReorderColumn: 0, toColumn: 1) == false && list.tableView(table, shouldReorderColumn: 2, toColumn: 0) == false)
 
-    // Columns: one choice for every list, the title can't be hidden, the menu shows the state.
+    // Columns: per-list defaults, the title can't be hidden, the menu shows the state.
+    let savedRecentHidden = appearance.hiddenColumns(for: .recentMusic)
+    defer {
+        for column in trackColumns {
+            appearance.setColumn(column.id, hidden: savedRecentHidden.contains(column.id), for: .recentMusic)
+        }
+    }
+    precondition(!appearance.hiddenColumns(for: .recentMusic).contains("dateAdded"), "Recently Added shows Date Added by default")
+    precondition(appearance.hiddenColumns(for: .allSongs).contains("dateAdded"), "All Songs hides Date Added by default")
     appearance.setColumn("artist", hidden: true)
     appearance.setColumn("title", hidden: true)
     appearance.setColumn("dateAdded", hidden: false)
     list.applyColumns()
-    func column(_ id: String) -> NSTableColumn { table.tableColumns[trackColumns.firstIndex { $0.id == id }!] }
     precondition(column("artist").isHidden && !column("title").isHidden && !column("dateAdded").isHidden && !column("album").isHidden)
+    precondition(!appearance.hiddenColumns(for: .recentMusic).contains("artist"), "Toggling All Songs does not alter Recently Added")
     let menu = NSMenu()
     list.menuNeedsUpdate(menu)
-    precondition(menu.items.count == trackColumns.filter { $0.id != "status" }.count)
+    precondition(menu.items.count == trackColumns.filter { $0.id != "status" && $0.id != "favorite" }.count)
     let item = { (id: String) in menu.items.first { $0.representedObject as? String == id }! }
     precondition(item("artist").state == .off && item("album").state == .on)
     precondition(item("title").state == .on && !item("title").isEnabled && item("album").isEnabled)
@@ -409,6 +425,146 @@ private func checkSongListAppearance() {
     appearance.setColumn("album", hidden: true)
     list.applyColumns()
     precondition(column("album").isHidden && column("album").title == "Album" && list.rows.map(\.id) == rows.map(\.id))
-    log("PASS: Recently Added order, favorite icon toggles and shared column visibility")
+
+    // Artists section: All Artists entry, name-only cells and two-column album entries.
+    let cache = ArtistSelectionCache()
+    let lib = Library(
+        source: "artist-check",
+        allRows: rows,
+        artists: [NamedGroup(id: "Artist A", count: 1, albumCount: 1), NamedGroup(id: "Artist B", count: 2, albumCount: 1)],
+        rowsByArtist: ["Artist A": [rows[0]], "Artist B": Array(rows[1...])],
+        albumsByArtist: [
+            "Artist A": [AlbumInfo(id: "a", title: "A", year: "2020", rows: [rows[0]], durationMs: 60_000)],
+            "Artist B": [AlbumInfo(id: "b", title: "B", year: "2021", rows: Array(rows[1...]), durationMs: 120_000)],
+        ],
+        artworkFolder: nil, playlists: [], rowsByPlaylist: [:], loadMs: 0, indexMs: 0
+    )
+    let allGroup = cache.group(lib, selected: [NamedGroup.allArtistsID])!
+    precondition(allGroup.artist.isAllEntry && allGroup.albums.count == 2 && allGroup.photoArtist == nil)
+    let browseArtistCell = ArtistList.ArtistCell(id: .init("checkArtistCell"))
+    browseArtistCell.showGroup(allGroup.artist)
+    precondition(browseArtistCell.name.stringValue == "All Artists" && browseArtistCell.count.isHidden)
+    browseArtistCell.showGroup(lib.artists[0])
+    precondition(browseArtistCell.name.stringValue == "Artist A" && browseArtistCell.count.isHidden, "Artist rows hide album/song subtitle")
+    precondition(browseArtistCell.avatar.layer?.backgroundColor != nil, "No-photo artist reused from All Artists gets translucent placeholder pill")
+    let trackListCoord = ArtistTrackList.Coordinator()
+    trackListCoord.albums = allGroup.albums
+    trackListCoord.rebuildEntries(sameAlbums: false)
+    precondition(trackListCoord.entries.count == 7, "Each album emits header + songs + spacer")
+    let wideSpacer = trackListCoord.updateSpacerHeights(forTableWidth: 1000)
+    precondition(wideSpacer.count == 2, "Widening the table expands cover spacers responsively")
+    let artistScroll = ArtistTrackList.ArtistScrollView()
+    artistScroll.hasVerticalScroller = true
+    artistScroll.automaticallyAdjustsContentInsets = false
+    artistScroll.contentInsets = NSEdgeInsets(top: 116, left: 0, bottom: 0, right: 0)
+    let artistHost = ArtistTrackList.ArtistPageHostView(scroll: artistScroll)
+    artistHost.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+    artistHost.layoutSubtreeIfNeeded()
+    precondition(artistScroll.frame == artistHost.bounds && artistScroll.scrollerInsets.top == 0, "Artist scrollbar spans to section top")
+    if let scroller = artistScroll.verticalScroller, !scroller.isHidden {
+        precondition(abs(scroller.frame.minY) < 0.5, "Artist vertical scroller starts at y = 0 even with top contentInset")
+    }
+    precondition(artistScroll.contentView.layer?.mask is CAGradientLayer, "Clip view carries soft top fade mask")
+
+    log("PASS: Recently Added order, favorite icon toggles, shared column visibility and Artists layout")
+}
+
+/// Measures scrolling a 5,000-row virtualized `TrackTable` through `UnderToolbarHost` + `ContentReflectionView`.
+@MainActor
+func checkSongListScrollPerformance() {
+    checkSongListAppearance()
+    let now = Date()
+    let rows = (0..<5000).map { index in
+        TrackRow(
+            id: "scroll-\(index)",
+            title: "Song Title \(index)",
+            artist: "Artist \(index % 120)",
+            album: "Album \(index % 400)",
+            number: "\(index % 16 + 1)",
+            year: "\(1970 + index % 56)",
+            duration: "3:45",
+            path: "/music/\(index).mp3",
+            hasLyrics: index % 4 == 0,
+            dateAdded: now.addingTimeInterval(Double(-index * 3600)),
+            isFavorite: index % 7 == 0
+        )
+    }
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700),
+        styleMask: [.titled, .closable, .resizable],
+        backing: .buffered,
+        defer: false
+    )
+    let container = NSView(frame: NSRect(x: 0, y: 0, width: 1000, height: 700))
+    let bg = FrostedSurface()
+    bg.frame = container.bounds
+    bg.autoresizingMask = [.width, .height]
+    container.addSubview(bg)
+
+    let table = MusicTrackTable()
+    if #available(macOS 11, *) { table.style = .inset }
+    table.backgroundColor = .clear
+    table.usesAlternatingRowBackgroundColors = false
+    table.gridStyleMask = []
+    table.rowHeight = 42
+    table.wantsLayer = true
+    for (i, column) in trackColumns.enumerated() {
+        let c = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("\(i)"))
+        c.title = column.title
+        c.width = column.width >= 1 ? column.width : 180
+        table.addTableColumn(c)
+    }
+    let coordinator = TrackTable.Coordinator()
+    coordinator.table = table
+    coordinator.listKind = .allSongs
+    coordinator.showsFavorites = true
+    table.coordinator = coordinator
+    table.dataSource = coordinator
+    table.delegate = coordinator
+    coordinator.applyColumns()
+
+    let scroll = TrackScrollView()
+    scroll.documentView = table
+    scroll.hasVerticalScroller = true
+    scroll.drawsBackground = false
+    scroll.contentView.drawsBackground = false
+    let host = UnderToolbarHost(scroll)
+    host.frame = NSRect(x: 0, y: 0, width: 1000, height: 700 - CGFloat(titleBarHeight))
+    container.addSubview(host)
+
+    let reflection = ContentReflectionView(frame: NSRect(x: 0, y: 700 - CGFloat(titleBarHeight), width: 1000, height: CGFloat(titleBarHeight)))
+    container.addSubview(reflection)
+    window.contentView = container
+    window.layoutIfNeeded()
+    coordinator.setRows(rows, in: table)
+    host.layoutSubtreeIfNeeded()
+    scroll.tile()
+    window.displayIfNeeded()
+
+    // Verify top row is not clipped behind the table header at rest.
+    let topInset = scroll.contentView.contentInsets.top
+    precondition(abs(scroll.contentView.bounds.minY - (-topInset)) <= 1.0,
+                 "At rest, row 0 must sit below toolbar + header (minY=\(scroll.contentView.bounds.minY), expected=-\(topInset))")
+
+    var frameMs: [Double] = []
+    let maxY = max(0, table.bounds.height - scroll.contentView.bounds.height)
+    let steps = 120
+    for step in 1...steps {
+        let y = -topInset + (maxY + topInset) * CGFloat(step) / CGFloat(steps)
+        let started = ProcessInfo.processInfo.systemUptime
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        table.layoutSubtreeIfNeeded()
+        ContentReflectionView.refreshToolbarMask()
+        window.displayIfNeeded()
+        frameMs.append((ProcessInfo.processInfo.systemUptime - started) * 1000)
+    }
+    window.orderOut(nil)
+    frameMs.sort()
+    let median = frameMs[frameMs.count / 2]
+    let p95 = frameMs[Int(Double(frameMs.count) * 0.95)]
+    let worst = frameMs.last ?? 0
+    log(String(format: "PASS: 5000-row TrackTable scroll (%d frames): median %.2f ms, p95 %.2f ms, max %.2f ms", steps, median, p95, worst))
+    precondition(median < 16.0, "Long list scroll median frame time must stay well under 16 ms (got \(median) ms)")
 }
 #endif

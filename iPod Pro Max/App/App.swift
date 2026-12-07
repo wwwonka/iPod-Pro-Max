@@ -71,6 +71,7 @@ struct ContentView: View {
     @State private var appearanceRevision = 0
     @State private var pluginSheetRevision = 0
     @State private var subscriptionRevision = 0
+    @State private var playbackRevealRevision = 0
     @State private var subscriptionsLoaded = false
     private struct RemotePlaylistTarget: Equatable {
         var pluginID: String
@@ -101,6 +102,7 @@ struct ContentView: View {
     var body: some View {
         let _ = appearanceRevision
         let _ = subscriptionRevision
+        let _ = playbackRevealRevision
         let currentTableRows = library.flatMap { tableRows($0) }
         #if canImport(AppKitBackend)
         // Before the layout of this pass, so the sidebar and the page change in the same frame.
@@ -168,7 +170,9 @@ struct ContentView: View {
             PlayerDisplayController.shared.canReveal = { id in
                 library?.trackIDs.contains(id) == true || audiobookRows.contains(where: { $0.id == id }) || PodcastController.shared.episodeIDs.contains(UUID(uuidString: id) ?? UUID())
             }
-            PlayerDisplayController.shared.favoriteValue = { id in library?.allRows.first { $0.id == id }?.isFavorite }
+            PlayerDisplayController.shared.favoriteValue = { id in
+                library?.allRows.first { $0.id == id }.map { ListAppearance.shared.isFavorite($0) }
+            }
             PlayerDisplayController.shared.onFavorite = { id, favorite in setFavorite(favorite, ids: [id]) }
             PlaybackController.shared.host.rows = { ids in
                 let wanted = Set(ids)
@@ -226,9 +230,27 @@ struct ContentView: View {
             }
             #if canImport(AppKitBackend)
             // The sidebar's state machine alone (open, close, drag, restore), against the real split view.
+            if ProcessInfo.processInfo.environment["IPPM_CHECK_ALBUM_PAGE"] != nil {
+                checkNativeAlbumGrid()
+                checkNativeAlbumPage()
+                checkAlbumArtworkSurface()
+                checkToolbarScrollerGeometry()
+                await checkAlbumFlightMaskGeometry()
+                checkBrowseGroupTransition()
+                checkAlbumTransitionClock()
+                checkDetachedAlbumEntranceClock()
+                await checkAlbumTransitionReplay()
+                checkAlbumSelectionGestures()
+                await checkAlbumDeferredRows()
+                flushLog(); exit(0)
+            }
             if ProcessInfo.processInfo.environment["IPPM_CHECK_SIDEBAR"] != nil {
                 await checkNativeSidebarPersistence()
                 exit(0)
+            }
+            if ProcessInfo.processInfo.environment["IPPM_CHECK_SCROLL"] != nil {
+                checkSongListScrollPerformance()
+                flushLog(); exit(0)
             }
             #endif
             if ProcessInfo.processInfo.environment["IPPM_SETTINGS_SNAPSHOT"] != nil { AppCommands.openSettings?() }
@@ -340,6 +362,20 @@ struct ContentView: View {
                     preview.artworkFolder = URL(fileURLWithPath: path)
                 }
                 library = preview
+                #if canImport(AppKitBackend)
+                configureMetadataEditor()
+                #endif
+                if let page = ProcessInfo.processInfo.environment["IPPM_PREVIEW_PAGE"],
+                   let item = SidebarItem(persistentName: page) {
+                    if item == .artists {
+                        selection = .music
+                        mode = .byArtist
+                        if let first = preview.artists.first?.id { selectedArtists = [first] }
+                    } else {
+                        selection = item
+                        if item == .music { mode = .allSongs }
+                    }
+                }
                 LaunchReadiness.shared.mark(.library)
                 return
             }
@@ -540,9 +576,18 @@ struct ContentView: View {
 
     private var navigationSelection: Binding<SidebarItem> {
         Binding(get: { selection == .music && mode == .byArtist ? .artists : selection }, set: { item in
+            let current = selection == .music && mode == .byArtist ? SidebarItem.artists : selection
+            if item == current {
+                if item.isAlbumGrid && selectedAlbumID != nil { selectedAlbumID = nil }
+                return
+            }
             selectedAlbumID = nil
             selectedSongIDs = []
-            if item == .artists { selection = .music; mode = .byArtist }
+            if item == .artists {
+                selection = .music
+                mode = .byArtist
+                if selectedArtists.isEmpty { selectedArtists = [NamedGroup.allArtistsID] }
+            }
             else { selection = item; if item == .music { mode = .allSongs } }
             if case .playlist(let id) = item {
                 SubscriptionController.shared.onPlaylistSelected(id)
@@ -572,6 +617,7 @@ struct ContentView: View {
             if origin == .podcasts || origin == .recentPodcasts { selectedShowID = show; addingPodcast = false }
             search = ""; selectedSongIDs = [id]
             NativePlaybackReveal.request(id, kind: origin.isAlbumGrid ? .album : (origin == .music && originMode == .byArtist) || origin.albumShelf != nil ? .artist : .table)
+            playbackRevealRevision &+= 1
         }
         #endif
     }
@@ -748,7 +794,7 @@ struct ContentView: View {
 
     @State var mode: MusicMode? = .allSongs
     @State var search = ""
-    @State var selectedArtists: Set<String> = []
+    @State var selectedArtists: Set<String> = [NamedGroup.allArtistsID]
     /// The selected group of each other Browse view (Soundtracks, Classical), by page name.
     @State var browseSelections: [String: Set<String>] = [:]
     @State var artistSelection = ArtistSelectionCache()
@@ -948,16 +994,54 @@ struct ContentView: View {
     #endif
 
     #if canImport(AppKitBackend)
+    private func lookupLibraryTrack(id: UUID) -> LibraryTrack? {
+        if let track = portableLibrary?.cache.tracks.first(where: { $0.id == id }) {
+            return track
+        }
+        let targetID = id.uuidString
+        guard let currentLibrary = library,
+              let row = currentLibrary.allRows.first(where: { $0.id == targetID })
+        else { return nil }
+        let stored = currentLibrary.tracks.first { $0.id == targetID }
+        let albumInfo = currentLibrary.albums.first { album in
+            album.rows.contains { $0.id == targetID }
+        }
+        let parsedYear = Int(row.year) ?? Int(albumInfo?.year ?? "") ?? 0
+        return LibraryTrack(
+            id: id,
+            path: row.path ?? stored?.path ?? "",
+            title: row.title,
+            artist: stored?.artist ?? (row.artist.isEmpty ? nil : row.artist),
+            album: stored?.album ?? (row.album.isEmpty ? nil : row.album),
+            albumArtist: stored?.albumArtist ?? albumInfo?.artist,
+            genre: stored?.genre ?? albumInfo?.genre,
+            year: stored?.year ?? parsedYear,
+            trackNumber: stored?.trackNumber ?? Int(row.number) ?? 0,
+            discNumber: stored?.discNumber ?? 0,
+            durationMs: stored?.durationMs ?? 0,
+            fileExtension: URL(fileURLWithPath: row.path ?? "").pathExtension,
+            hasLyrics: row.hasLyrics,
+            isFavorite: row.isFavorite,
+            dateAdded: row.dateAdded ?? Date(),
+            artworkKey: row.artworkKey,
+            lyrics: row.lyrics
+        )
+    }
+
+    private func availableMetadataGenres() -> [String] {
+        if let tracks = portableLibrary?.cache.tracks {
+            let genres = tracks.compactMap { $0.genre?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            return Array(Set(genres.filter { !$0.isEmpty })).sorted()
+        }
+        let genres = library?.tracks.compactMap { $0.genre?.trimmingCharacters(in: .whitespacesAndNewlines) } ?? []
+        return Array(Set(genres.filter { !$0.isEmpty })).sorted()
+    }
+
     private func configureMetadataEditor() {
         MetadataEditorController.shared.configure(
-            artworkFolder: portableLibrary?.store.artwork,
-            trackLookup: { [self] id in
-                portableLibrary?.cache.tracks.first { $0.id == id }
-            },
-            genreProvider: { [self] in
-                guard let tracks = portableLibrary?.cache.tracks else { return [] }
-                return Array(Set(tracks.compactMap { $0.genre?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })).sorted()
-            },
+            artworkFolder: portableLibrary?.store.artwork ?? library?.artworkFolder,
+            trackLookup: { [self] id in lookupLibraryTrack(id: id) },
+            genreProvider: { [self] in availableMetadataGenres() },
             onSaveTracks: { [self] updatedTracks, customArtworkData, completion in
                 saveTracksMetadata(updatedTracks, customArtworkData: customArtworkData, completion: completion)
             }
@@ -974,23 +1058,50 @@ struct ContentView: View {
                 // Write audio file tags + artwork off the main thread via MediaKit.TagWriter.
                 try await Task.detached(priority: .utility) {
                     for track in updatedTracks where track.source == .file && FileManager.default.fileExists(atPath: track.path) {
-                        try await TagWriter.writeTags(for: track, customArtworkData: customArtworkData)
+                        do {
+                            try await TagWriter.writeTags(for: track, customArtworkData: customArtworkData)
+                        } catch let error as IPodDBError {
+                            if case .unsupported = error {
+                                log("[metadata] skipping audio file tag write for \(URL(fileURLWithPath: track.path).lastPathComponent): ffmpeg unavailable")
+                                continue
+                            }
+                            throw error
+                        }
                     }
                 }.value
 
-                session.write("metadata", completion: completion) { cache, artworkFolder in
-                    let savedArtworkKey = customArtworkData.flatMap {
-                        MetadataArtworkSaver.saveCustomArtwork($0, into: artworkFolder)
-                    }
-                    let byID = Dictionary(uniqueKeysWithValues: updatedTracks.map { ($0.id, $0) })
-                    for idx in cache.tracks.indices {
-                        if var updated = byID[cache.tracks[idx].id] {
-                            if let savedArtworkKey {
-                                updated.artworkKey = savedArtworkKey
+                let editedIDs = Set(updatedTracks.map { $0.id.uuidString })
+                if portableLibrary != nil {
+                    session.write("metadata", completion: { result in
+                        if case .success = result, let updatedRows = self.library?.allRows.filter({ editedIDs.contains($0.id) }) {
+                            PlaybackController.shared.refreshMetadata(updatedRows)
+                        }
+                        completion(result)
+                    }) { cache, artworkFolder in
+                        let savedArtworkKey = customArtworkData.flatMap {
+                            MetadataArtworkSaver.saveCustomArtwork($0, into: artworkFolder)
+                        }
+                        let byID = Dictionary(uniqueKeysWithValues: updatedTracks.map { ($0.id, $0) })
+                        for idx in cache.tracks.indices {
+                            if var updated = byID[cache.tracks[idx].id] {
+                                if let savedArtworkKey {
+                                    updated.artworkKey = savedArtworkKey
+                                }
+                                cache.tracks[idx] = updated
                             }
-                            cache.tracks[idx] = updated
                         }
                     }
+                } else {
+                    let artworkFolder = library?.artworkFolder
+                    let savedArtworkKey = await Task.detached(priority: .utility) {
+                        guard let customArtworkData, let artworkFolder else { return nil as String? }
+                        return MetadataArtworkSaver.saveCustomArtwork(customArtworkData, into: artworkFolder)
+                    }.value
+                    session.updateInMemory { $0.updatingMetadata(updatedTracks, savedArtworkKey: savedArtworkKey) }
+                    if let updatedRows = library?.allRows.filter({ editedIDs.contains($0.id) }) {
+                        PlaybackController.shared.refreshMetadata(updatedRows)
+                    }
+                    completion(.success(()))
                 }
             } catch {
                 completion(.failure(error))
@@ -1289,6 +1400,7 @@ struct ContentView: View {
                 onRefreshSubscription: { id in SubscriptionController.shared.refresh(playlistID: id) },
                 onStopSubscription: { id in SubscriptionController.shared.stop(playlistID: id) },
                 onAddTracksToPlaylist: { ids, playlistID in addTracksToPlaylist(ids, playlistID) },
+                onAddTracksToFavorites: { ids in setFavorite(true, ids: ids) },
                 onUnsubscribePlaylist: { id in unsubscribePlaylist(id) },
                 onMovePlaylistToFolder: { id, folderID, index in movePlaylist(id, toFolder: folderID, atIndex: index) },
                 onSendPlaylistToDevice: { id, device in sendPlaylist(id, toDevice: device) },
@@ -1340,7 +1452,11 @@ struct ContentView: View {
                 #endif
                 HStack(spacing: 0) {
                     if let browse = library.browse(for: selection, mode: mode), !browse.groups.isEmpty {
-                        ArtistList(artists: browse.groups, tracksByArtist: browse.rowsByGroup, selection: browseSelection)
+                        ArtistList(artists: browse.groups, tracksByArtist: browse.rowsByGroup,
+                                   showsAllArtists: selection == .music && mode == .byArtist,
+                                   artworkFolder: library.artworkFolder,
+                                   onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: library) },
+                                   selection: browseSelection)
                             .frame(width: Int(listWidth(listWidthKey, default: 250)))
                         columnEdge(width: listWidth(listWidthKey, default: 250)) { setListWidth($0, page: listWidthKey) }
                     }
@@ -1377,10 +1493,11 @@ struct ContentView: View {
                         )
                         Divider()
                     }
+                    let pane = detailPane(library)
                     // The cover only hides the table: over the artist list, it would swallow the
                     // clicks that pick an artist.
                     ZStack {
-                        TrackTable(rows: cachedTableRows, isActive: trackTableActive(library),
+                        TrackTable(rows: cachedTableRows, isActive: pane.tableActive,
                                    onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: library) },
                                    artworkFolder: library.artworkFolder,
                                    playlists: selection.media == .videos ? library.videoPlaylists : library.playlists,
@@ -1393,6 +1510,7 @@ struct ContentView: View {
                                        if ids != selectedSongIDs { selectedSongIDs = ids }
                                    },
                                    viewKey: "\(selection)", sortScope: selection == .recentMusic ? "recent" : "",
+                                   listKind: pane.listKind,
                                    onToggleFavorite: showsFavoriteIcon ? { ids, favorite in setFavorite(favorite, ids: ids) } : nil,
                                    subscriptionPlaylistID: selectedPlaylistID.flatMap { SubscriptionController.shared.subscription(forPlaylistID: $0) != nil ? $0 : nil },
                                    subscriptionStates: selectedPlaylistID.map { SubscriptionController.shared.statusStates(forPlaylistID: $0) } ?? [:],
@@ -1405,8 +1523,8 @@ struct ContentView: View {
                                      artworkSizes: gridArtworkSizes, store: portableLibrary?.store,
                                      action: .expand(onSelect: { selectedAlbumID = $0 },
                                                      onPlay: { row, rows in startPlayback(row, displayed: rows, library: library) }),
+                                     onToggleFavorite: { ids, favorite in setFavorite(favorite, ids: ids) },
                                      onArtworkSizesChange: { gridArtworkSizes = $0 })
-                                .background(WindowBackground())
                         }
                         ForEach(ipods, id: \.id) { device in
                             RetainedPage(active: selection == .device(device.id)) {
@@ -1428,8 +1546,10 @@ struct ContentView: View {
                         if let browse = library.browse(for: selection, mode: mode),
                            let group = artistSelection.group(library, index: browse, selected: browseSelection.wrappedValue) {
                             ArtistDetail(artist: group.artist, albums: group.albums, artworkFolder: library.artworkFolder,
+                                playlists: library.playlists,
                                 devices: ipods.map(\.id), isBusy: { busyDevices.contains($0) },
                                 onSend: { ids, device in _ = MusicTransfer.shared.onDrop(ids, device) },
+                                onAddToPlaylist: addTracksToPlaylist,
                                 onChoosePhoto: {
                                     Task {
                                         guard let name = group.photoArtist else { return }
@@ -1443,7 +1563,6 @@ struct ContentView: View {
                                 onPlay: { row, displayed in
                                     startPlayback(row, displayed: displayed, library: library)
                                 }, onToggleFavorite: { ids, favorite in setFavorite(favorite, ids: ids) })
-                                .background(WindowBackground())
                         }
                         if selection == .photos {
                             PhotosView(store: portableLibrary?.store, devices: ipods.filter(\.generation.supportsPhotos).map(\.id),
@@ -1454,25 +1573,22 @@ struct ContentView: View {
                                 },
                                 onAddFolder: { await addSource(kind: SourceKind.photos.rawValue, folder: $0) },
                                 onRemoveFolder: { await removeSource(id: $0) })
-                                .background(WindowBackground())
                         }
                         if selection == .games {
                             GamesView(store: portableLibrary?.store, query: search, artworkSizes: gridArtworkSizes,
                                 onArtworkSizesChange: { gridArtworkSizes = $0 },
                                 onAddFolder: { await addSource(kind: SourceKind.games.rawValue, folder: $0) },
                                 onRemoveFolder: { await removeSource(id: $0) })
-                                .background(WindowBackground())
                         }
                         if selection.media == .podcasts && addingPodcast {
                             PodcastAddPanel(onSubscribed: { selectedShowID = $0; addingPodcast = false }, onClose: { addingPodcast = false })
-                                .background(WindowBackground())
                         }
                         if case .device = selection {
-                            if case .device(let id) = selection, ipod(named: id) == nil, let cover = cover(library) {
-                                cover.background(WindowBackground())
+                            if case .device(let id) = selection, ipod(named: id) == nil, let cover = pane.cover {
+                                cover
                             }
-                        } else if let cover = cover(library) {
-                            cover.background(WindowBackground())
+                        } else if let cover = pane.cover {
+                            cover
                         }
                     }
                     }

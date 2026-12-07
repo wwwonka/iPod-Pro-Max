@@ -257,6 +257,8 @@ public struct PortableSettings: Codable, Sendable {
     public var favoriteIcon = "heart"
     /// Identifiers of the list columns the user hid, shared by every list view; nil keeps the defaults.
     public var hiddenTrackColumns: [String]?
+    /// Per-list-kind column overrides (`TrackListKind.rawValue` -> hidden column IDs).
+    public var hiddenTrackColumnsByList: [String: [String]] = [:]
     /// Custom row order per sidebar section title, keyed by `SidebarItem.persistentName`.
     public var sidebarOrder: [String: [String]] = [:]
     /// Library entries the user hid with Edit Sidebar (`SidebarEntries`); nil keeps the defaults.
@@ -269,7 +271,7 @@ public struct PortableSettings: Codable, Sendable {
     public var acceptYouTubeFallback: Bool?
     public init() {}
     private enum CodingKeys: String, CodingKey {
-        case version, syncArtwork, musicViewMode, sidebarWidth, lastTab, sectionTabs, sidebarOpen, gridArtworkSizes, favoriteIcon, hiddenTrackColumns, sidebarOrder, hiddenSidebarEntries, listWidths
+        case version, syncArtwork, musicViewMode, sidebarWidth, lastTab, sectionTabs, sidebarOpen, gridArtworkSizes, favoriteIcon, hiddenTrackColumns, hiddenTrackColumnsByList, sidebarOrder, hiddenSidebarEntries, listWidths
         case temporaryCacheLimitMB, clearSpectrumOnExit, clearWaveformsOnExit, playerLCDMode, playerShowsRemaining
         case preferredFormats, minimumBitrateKbps, acceptYouTubeFallback
     }
@@ -296,6 +298,7 @@ public struct PortableSettings: Codable, Sendable {
         }
         favoriteIcon = try values.decodeIfPresent(String.self, forKey: .favoriteIcon) ?? "heart"
         hiddenTrackColumns = try values.decodeIfPresent([String].self, forKey: .hiddenTrackColumns)
+        hiddenTrackColumnsByList = try values.decodeIfPresent([String: [String]].self, forKey: .hiddenTrackColumnsByList) ?? [:]
         sidebarOrder = try values.decodeIfPresent([String: [String]].self, forKey: .sidebarOrder) ?? [:]
         hiddenSidebarEntries = try values.decodeIfPresent([String].self, forKey: .hiddenSidebarEntries)
         listWidths = try values.decodeIfPresent([String: Double].self, forKey: .listWidths) ?? [:]

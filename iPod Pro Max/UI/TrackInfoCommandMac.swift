@@ -42,4 +42,52 @@ import AppKit
         @objc func fire(_ sender: NSMenuItem) { TrackInfoCommand.open(rows) }
     }
 }
+
+@MainActor enum CollectionContextMenu {
+    static func menu(
+        title: String?,
+        tracks: [TrackRow],
+        artworkFolder: URL?,
+        onPlay: @escaping (TrackRow, [TrackRow]) -> Void
+    ) -> NSMenu? {
+        let infoItem = TrackInfoCommand.menuItem(for: tracks)
+        let playable = tracks.contains { $0.path != nil }
+        guard playable || infoItem != nil else { return nil }
+        let menu = NSMenu()
+        if playable {
+            let suffix = title.map { " \"\($0)\"" } ?? ""
+            Target.shared.tracks = tracks
+            Target.shared.artworkFolder = artworkFolder
+            Target.shared.onPlay = onPlay
+
+            let playItem = NSMenuItem(title: "Play\(suffix)", action: #selector(Target.play(_:)), keyEquivalent: "")
+            playItem.target = Target.shared
+            menu.addItem(playItem)
+
+            let shuffleItem = NSMenuItem(title: "Shuffle\(suffix)", action: #selector(Target.shuffle(_:)), keyEquivalent: "")
+            shuffleItem.target = Target.shared
+            menu.addItem(shuffleItem)
+        }
+        if let infoItem {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            menu.addItem(infoItem)
+        }
+        return menu
+    }
+
+    @MainActor private final class Target: NSObject {
+        static let shared = Target()
+        var tracks: [TrackRow] = []
+        var artworkFolder: URL?
+        var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
+
+        @objc func play(_ sender: NSMenuItem) {
+            playTracksInOrder(tracks, artworkFolder: artworkFolder, onPlay: onPlay)
+        }
+
+        @objc func shuffle(_ sender: NSMenuItem) {
+            shuffleTracks(tracks, artworkFolder: artworkFolder, onPlay: onPlay)
+        }
+    }
+}
 #endif

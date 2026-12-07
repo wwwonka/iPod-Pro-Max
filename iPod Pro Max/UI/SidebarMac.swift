@@ -39,6 +39,7 @@
         var onRefreshSubscription: (String) -> Void = { _ in }
         var onStopSubscription: (String) -> Void = { _ in }
         var onAddTracksToPlaylist: ([String], String) -> Void = { _, _ in }
+        var onAddTracksToFavorites: ([String]) -> Void = { _ in }
         var onUnsubscribePlaylist: (String) -> Void = { _ in }
         var onMovePlaylistToFolder: (String, String?, Int?) -> Void = { _, _, _ in }
         var onSendPlaylistToDevice: (String, String) -> Void = { _, _ in }
@@ -117,6 +118,7 @@
             coordinator.onRefreshSubscription = onRefreshSubscription
             coordinator.onStopSubscription = onStopSubscription
             coordinator.onAddTracksToPlaylist = onAddTracksToPlaylist
+            coordinator.onAddTracksToFavorites = onAddTracksToFavorites
             coordinator.onUnsubscribePlaylist = onUnsubscribePlaylist
             coordinator.onMovePlaylistToFolder = onMovePlaylistToFolder
             coordinator.onSendPlaylistToDevice = onSendPlaylistToDevice
@@ -246,7 +248,7 @@
                 if let list = scroll as? NSScrollView, list.contentInsets.top != reach.inset {
                     let atTop = list.contentView.bounds.minY <= -list.contentInsets.top + 0.5
                     list.contentInsets = NSEdgeInsets(top: reach.inset, left: 0, bottom: 0, right: 0)
-                    list.scrollerInsets = NSEdgeInsets(top: reach.inset, left: 0, bottom: 0, right: 0)
+                    list.scrollerInsets = .init() // contentInsets already offsets the scroller below the toolbar.
                     if atTop { list.contentView.scroll(to: NSPoint(x: 0, y: -reach.inset)); list.reflectScrolledClipView(list.contentView) }
                 }
                 if scroll.frame != target {
@@ -734,6 +736,7 @@
             var onRefreshSubscription: (String) -> Void = { _ in }
             var onStopSubscription: (String) -> Void = { _ in }
             var onAddTracksToPlaylist: ([String], String) -> Void = { _, _ in }
+            var onAddTracksToFavorites: ([String]) -> Void = { _ in }
             var onUnsubscribePlaylist: (String) -> Void = { _ in }
             var onMovePlaylistToFolder: (String, String?, Int?) -> Void = { _, _, _ in }
         var onSendPlaylistToDevice: (String, String) -> Void = { _, _ in }
@@ -1349,9 +1352,16 @@
                 if case .playlist = node.item { return true }
                 return false
             }())
-            window.makeFirstResponder(self)
-
             let wasAlreadySelected = (clickedRow == selectedRow)
+            if !canDrag {
+                window.makeFirstResponder(self)
+                if !wasAlreadySelected, let coordinator, coordinator.outlineView(self, shouldSelectItem: node) {
+                    coordinator.suppressedSelectionItem = nil
+                    selectRowIndexes(IndexSet(integer: clickedRow), byExtendingSelection: false)
+                }
+                return
+            }
+
             let prevSelectedRow = (!wasAlreadySelected && selectedRow >= 0) ? (rowView(atRow: selectedRow, makeIfNecessary: false) as? NeutralSidebarRow) : nil
             let pressedRow = !wasAlreadySelected ? (rowView(atRow: clickedRow, makeIfNecessary: false) as? NeutralSidebarRow) : nil
 
@@ -1369,6 +1379,7 @@
                 }
                 let currentPoint = convert(next.locationInWindow, from: nil)
                 if next.type == .leftMouseUp {
+                    window.makeFirstResponder(self)
                     if wasAlreadySelected,
                        next.clickCount == 1,
                        case .playlist = node.item,
@@ -1383,17 +1394,15 @@
                             }
                             pendingEditWork = work
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
-                            window.makeFirstResponder(self)
                             return
                         }
                     }
-                    if let coordinator, coordinator.outlineView(self, shouldSelectItem: node) {
+                    if !wasAlreadySelected, let coordinator, coordinator.outlineView(self, shouldSelectItem: node) {
                         coordinator.suppressedSelectionItem = nil
                         selectRowIndexes(IndexSet(integer: clickedRow), byExtendingSelection: false)
                     }
                     pressedRow?.isPressed = false
                     prevSelectedRow?.suppressSelection = false
-                    window.makeFirstResponder(self)
                     return
                 }
                 if !didForceClick && hypot(currentPoint.x - startPoint.x, currentPoint.y - startPoint.y) >= 4 {
@@ -1401,6 +1410,7 @@
                     break
                 }
             }
+            window.makeFirstResponder(self)
             pressedRow?.isPressed = false
             prevSelectedRow?.suppressSelection = false
             guard dragStarted, canDrag else { return }
@@ -1720,6 +1730,7 @@
         // it validates a drop, so this view answers the drag events directly and draws the one highlight.
         private enum DropTarget {
             case device(String)
+            case favorites
             case playlist(String)
         }
 
@@ -1731,6 +1742,8 @@
             switch node.item {
             case .device(let id):
                 return (row, .device(id))
+            case .favorites:
+                return (row, .favorites)
             case .playlist(let id) where !node.isFolder:
                 return (row, .playlist(id))
             default:
@@ -1754,6 +1767,10 @@
             switch hit.target {
             case .device(let id):
                 return TrackDrag.accept(pasteboardPayload, device: id)
+            case .favorites:
+                guard let pasteboardPayload, pasteboardPayload == TrackDrag.payload, !TrackDrag.ids.isEmpty else { return false }
+                coordinator?.onAddTracksToFavorites(TrackDrag.ids)
+                return true
             case .playlist(let id):
                 guard let pasteboardPayload, pasteboardPayload == TrackDrag.payload, !TrackDrag.ids.isEmpty else { return false }
                 coordinator?.onAddTracksToPlaylist(TrackDrag.ids, id)

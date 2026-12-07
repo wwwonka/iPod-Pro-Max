@@ -119,7 +119,7 @@ struct DeviceView: View {
                 TrackTable(rows: songs, isActive: tab == .music,
                            currentPlaylistID: isBusy || isDeleting ? nil : Self.musicListID,
                            onRemoveFromPlaylist: { ids, _ in deleteSongs(ids) },
-                           viewKey: songsKey, sortScope: songsKey,
+                           viewKey: songsKey, sortScope: songsKey, listKind: .ipod,
                            removeTitle: "Delete from iPod")
             }
         } else {

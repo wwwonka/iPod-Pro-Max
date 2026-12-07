@@ -71,6 +71,8 @@ struct TrackRow: Equatable {
 }
 
 struct NamedGroup: Identifiable {
+    static let allArtistsID = "__all_artists__"
+
     var id: String
     var count: Int
     var albumCount = 0
@@ -82,6 +84,8 @@ struct NamedGroup: Identifiable {
     var cover: URL?
     /// What the lists and the page show: the artist's Deezer photo, else the cover.
     var photo: URL?
+    /// Synthetic "All Artists" entry prepended at the top of the Artists list.
+    var isAllEntry = false
 }
 
 /// The Browse view's data: a list of groups (artists, composers…) and, for each, its albums.
@@ -227,6 +231,38 @@ struct Library {
     /// The Browse view of each shelf: its artists (composers) and their albums on that shelf.
     var shelfBrowse: [AlbumShelf: BrowseIndex] = [:]
     var recentAlbums: [AlbumInfo] = []
+    /// Decoded music tracks kept for instant in-memory metadata updates.
+    var tracks: [Track] = []
+
+    /// Updates favorite state across every pre-indexed collection (used in-memory when no portable root is open).
+    mutating func applyFavorite(_ favorite: Bool, ids: Set<String>) {
+        func update(_ rows: inout [TrackRow]) {
+            for index in rows.indices where ids.contains(rows[index].id) {
+                rows[index].isFavorite = favorite
+            }
+        }
+        func updateAlbums(_ list: inout [AlbumInfo]) {
+            for index in list.indices {
+                update(&list[index].rows)
+            }
+        }
+        update(&allRows)
+        update(&recentRows)
+        favoriteRows = allRows.filter(\.isFavorite)
+        for key in rowsByArtist.keys { if var r = rowsByArtist[key] { update(&r); rowsByArtist[key] = r } }
+        for key in rowsByPlaylist.keys { if var r = rowsByPlaylist[key] { update(&r); rowsByPlaylist[key] = r } }
+        updateAlbums(&albums)
+        updateAlbums(&recentAlbums)
+        for key in albumsByArtist.keys { if var a = albumsByArtist[key] { updateAlbums(&a); albumsByArtist[key] = a } }
+        for key in shelfAlbums.keys { if var a = shelfAlbums[key] { updateAlbums(&a); shelfAlbums[key] = a } }
+        for shelf in shelfBrowse.keys {
+            if var b = shelfBrowse[shelf] {
+                for key in b.albumsByGroup.keys { if var a = b.albumsByGroup[key] { updateAlbums(&a); b.albumsByGroup[key] = a } }
+                for key in b.rowsByGroup.keys { if var r = b.rowsByGroup[key] { update(&r); b.rowsByGroup[key] = r } }
+                shelfBrowse[shelf] = b
+            }
+        }
+    }
 
     /// The Artists page as a Browse view.
     var artistBrowse: BrowseIndex { BrowseIndex(groups: artists, albumsByGroup: albumsByArtist, rowsByGroup: rowsByArtist) }
@@ -279,9 +315,16 @@ struct Library {
             }
             return (playlist.id, playlistRows)
         })
-        library.artworkFolder = artworkFolder
+        library = library.applyingArtworkFolder(artworkFolder)
+        library.trackIDs = Set(library.allRows.map(\.id))
+        return library
+    }
+
+    func applyingArtworkFolder(_ artworkFolder: URL?) -> Library {
+        var copy = self
+        copy.artworkFolder = artworkFolder
         if let artworkFolder {
-            library.artists = library.artists.map { artist in
+            copy.artists = copy.artists.map { artist in
                 var artist = artist
                 if let key = artist.artworkKey {
                     let url = artworkFolder.appendingPathComponent("\(key).jpg")
@@ -290,8 +333,47 @@ struct Library {
                 return artist
             }
         }
-        library.trackIDs = Set(library.allRows.map(\.id))
-        return library
+        return copy
+    }
+
+    func updatingMetadata(_ updatedTracks: [LibraryTrack], savedArtworkKey: String?) -> Library {
+        let byID = Dictionary(uniqueKeysWithValues: updatedTracks.map { ($0.id.uuidString, $0) })
+        let byPath = Dictionary(
+            updatedTracks.compactMap { $0.path.isEmpty ? nil : ($0.path, $0) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+        let nextTracks = tracks.map { track -> Track in
+            guard let edited = byID[track.id] ?? track.path.flatMap({ byPath[$0] }) else { return track }
+            var copy = track
+            copy.title = edited.title
+            copy.artist = edited.artist
+            copy.album = edited.album
+            copy.albumArtist = edited.albumArtist
+            copy.year = edited.year > 0 ? edited.year : nil
+            copy.trackNumber = edited.trackNumber > 0 ? edited.trackNumber : nil
+            copy.discNumber = edited.discNumber > 0 ? edited.discNumber : nil
+            copy.genre = edited.genre
+            copy.lyrics = edited.lyrics
+            copy.hasLyrics = edited.hasLyrics
+            copy.isFavorite = edited.isFavorite
+            if let savedArtworkKey {
+                copy.artworkKey = savedArtworkKey
+            } else if let key = edited.artworkKey {
+                copy.artworkKey = key
+            }
+            return copy
+        }
+        let doc = LibraryDocument(
+            tracks: nextTracks,
+            playlists: playlists,
+            favoriteReferences: favoriteRows.map { LibraryFavoriteRef(id: $0.id) }
+        )
+        var indexed = Self.index(doc, source: source).applyingArtworkFolder(artworkFolder)
+        indexed.videoPlaylists = videoPlaylists
+        indexed.videoRows = videoRows
+        indexed.videoRowsByCategory = videoRowsByCategory
+        indexed.rowsByVideoPlaylist = rowsByVideoPlaylist
+        return indexed
     }
 
     /// After an edit that only touched playlists: rebuilds the playlist lists and their rows from the
@@ -457,6 +539,7 @@ struct Library {
         datedAlbums.sort { $0.latest == $1.latest ? $0.index < $1.index : $0.latest > $1.latest }
         library.recentAlbums = datedAlbums.map { $0.album }
         library.trackIDs = Set(library.allRows.map(\.id))
+        library.tracks = tracks
         return library
     }
 
@@ -507,4 +590,24 @@ private func ms(_ a: Date, _ b: Date) -> Int { Int(b.timeIntervalSince(a) * 1000
 func formatDuration(_ ms: Int) -> String {
     let s = ms / 1000
     return "\(s / 60):" + (s % 60 < 10 ? "0" : "") + "\(s % 60)"
+}
+
+/// Omits duration when total length rounds to 0 minutes (no "0 min" / "0 minutes").
+func formattedAlbumDuration(durationMs: Int, fullUnits: Bool) -> String? {
+    let totalMinutes = max(0, durationMs / 60_000)
+    guard totalMinutes > 0 else { return nil }
+    if totalMinutes >= 60 {
+        let hours = totalMinutes / 60
+        let mins = totalMinutes % 60
+        if fullUnits {
+            let h = "\(hours) hour\(hours == 1 ? "" : "s")"
+            return mins > 0 ? "\(h), \(mins) minute\(mins == 1 ? "" : "s")" : h
+        }
+        let h = "\(hours) hr"
+        return mins > 0 ? "\(h) \(mins) min" : h
+    }
+    if fullUnits {
+        return "\(totalMinutes) minute\(totalMinutes == 1 ? "" : "s")"
+    }
+    return "\(totalMinutes) min"
 }

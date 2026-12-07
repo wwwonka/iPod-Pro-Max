@@ -996,8 +996,11 @@ final class MediaRailView: NSView {
     /// The iPod a drop would go to: the open one, else the first, when the pointer is on the iPod button.
     private func dropTarget(for sender: any NSDraggingInfo) -> String? {
         guard !devices.isEmpty else { return nil }
+        let pasteboardPayload = musicDragPayload(in: sender.draggingPasteboard)
+        guard let pasteboardPayload, pasteboardPayload == TrackDrag.payload,
+              !TrackDrag.ids.isEmpty || !TrackDrag.gameFiles.isEmpty else { return nil }
         let point = convert(sender.draggingLocation, from: nil)
-        guard buttons[0].frame.insetBy(dx: -6, dy: -6).contains(point) else { return nil }
+        guard buttons[0].frame.insetBy(dx: -8, dy: -8).contains(point) else { return nil }
         if case .device(let id) = lastSelection, devices.contains(id) { return id }
         return devices.first
     }
@@ -1290,9 +1293,9 @@ final class SidebarGlassView: NSView {
         glass.maskImage = Self.leftRoundedMask(radius: CGFloat(floatingPanelRadius))
         glass.autoresizingMask = [.width, .height]
         addSubview(glass)
-        // Darker than the plain material, still translucent.
+        // Lighter than the deeper content panes, one step below the un-tinted toolbar/rail.
         tint.wantsLayer = true
-        tint.layer?.backgroundColor = NSColor.black.withAlphaComponent(railGlassTint).cgColor
+        updateTint()
         // Round on the left only. A shape mask, not `maskedCorners`: that one isn't honored when the
         // layer is rendered into an image, which rounded the right corners too.
         tint.layer?.mask = tintMask
@@ -1303,6 +1306,16 @@ final class SidebarGlassView: NSView {
         addSubview(edge)
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateTint()
+    }
+
+    private func updateTint() {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        tint.layer?.backgroundColor = NSColor.black.withAlphaComponent(GlassDepth.tintAlpha(for: .sidebar, dark: dark)).cgColor
+    }
 
     override func layout() {
         super.layout()
