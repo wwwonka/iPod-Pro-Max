@@ -402,3 +402,48 @@ Le fondu des ondes utilise une courbe cubique `(0,22 ; 0 ; 0,30 ; 1)` pour une a
 - Les builds debug et macOS universels optimisés (arm64 et x86_64) passent. L’app produite dans `Build/` a été relancée avec l’iPod simulé comme racine portable après les changements, puis après le correctif de taille de Soundtracks.
 
 Ces contrôles sont des scénarios natifs ciblés et des mesures synthétiques ; les scripts utilisés pendant la session étaient temporaires, pas une suite de régression ajoutée au dépôt. L’appréciation finale de la réfraction, du dosage des couleurs et de la fluidité sur la bibliothèque réelle reste une validation visuelle dans l’app. Le travail de cette session porte sur macOS uniquement ; aucun portage ni build Windows/Linux n’a été effectué.
+
+## Temps au survol et déplacement du spectre — 29 novembre 2026
+
+La mini timeline affiche le temps correspondant à l’abscisse du pointeur. `LCDHoverLabel` mesure désormais le texte source avec sa police au lieu de reprendre la taille intrinsèque du champ déjà tronqué : une étiquette initialement vide peut ainsi grandir sans afficher uniquement une ellipse. Le texte est dessiné directement dans cette petite vue passive, avec une marge de 4 pt de chaque côté, pour éviter l’état de troncature d’une cellule `NSTextField`.
+
+Après correction du comportement de survol, le timestamp est réservé aux 7 pt de mini timeline et à sa manipulation. Le simple survol des barres ou du reste du LCD n’affiche aucune étiquette. Elle garde son ancrage au-dessus de la capsule. La zone des barres, au-dessus des 7 pt de timeline, transmet l’appui à `PlayerHeaderMac` pour utiliser le déplacement natif de fenêtre. Un clic ou un glisser sur les barres ne propose ni ne valide de nouvelle position de lecture. La timeline conserve son clic/glisser de recherche, y compris en mode Spectre. Aucun timer supplémentaire n’est ajouté : tout réagit aux événements de souris.
+
+Les contrôles natifs couvrent la correspondance position/temps, les largeurs `0:30`, `12:34`, `1:02:03`, l’absence de recherche depuis les barres et la recherche conservée sur la timeline. Le contrôle de composition vérifie aussi l’absence de timestamp au survol des barres en mode Spectre. Lors de cette vérification, les scénarios plus larges ont signalé séparément une interception par `NSVisualEffectView` dans le contrôle de zone de titre et un échec du scénario de recherche intégrée ; ces contrôles globaux ne sont donc pas déclarés entièrement réussis.
+
+### Sortie du survol et sections d’activité
+
+La sortie du plot efface explicitement son état de pointeur et le temps ; la sortie du LCD efface aussi le pointeur de la timeline. Un relâchement ne réaffiche plus une étiquette après une sortie de zone. Le déplacement du gizmo sous un pointeur immobile ne déclenche plus une nouvelle animation de survol : l’entrée colorée attend un événement du pointeur, tout en permettant la sortie d’un survol déjà actif. `IPPM_CHECK_LCD_POINTER=1` couvre ces gestes sans lancer les scénarios globaux de recherche et de zone de titre.
+
+Les anciennes flèches horizontales propres aux activités sont retirées. `PlayerLCDSection`, partagé dans MediaKit, organise une seule boucle comprenant les modes de lecture et les activités en cours ; les flèches latérales existantes et leur menu donnent accès à toutes ces sections. Revenir d’une activité au lecteur ne supprime pas l’activité.
+
+L’éditeur de métadonnées n’affiche plus son ancienne étiquette d’erreur sur la même ligne que ses boutons. Sauvegarde, absence de résultat et erreur passent par `PlayerActivityController` dans le LCD. Une erreur de sauvegarde conserve le brouillon dans l’éditeur, et son activité peut être consultée ou fermée depuis le lecteur. Les détails multilignes sont présentés sur une seule ligne défilante, sans superposer les contrôles de l’éditeur.
+
+### Évaluation de SwiftWaveform
+
+Sources examinées : [qenze05/SwiftWaveform](https://github.com/qenze05/SwiftWaveform), commit `d17d568b25fa0685b16061af532651d3cc331c83`. La bibliothèque est sous licence MIT. La bibliothèque iOS n’est pas ajoutée comme dépendance ; le rendu réactif est adapté sur notre pipeline existant.
+
+- `WaveformView` dépend de UIKit (`UIView`, `UIBezierPath`, `UIColor`) ; son wrapper SwiftUI est un `UIViewRepresentable`. Le paquet ne fournit donc pas directement de vue AppKit, WinUI ou GTK.
+- `WFProcessor` possède son propre lecteur `AVAudioEngine`/`AVAudioPlayerNode` et utilise Accelerate pour FFT/RMS. Le reprendre entièrement introduirait un autre moteur audio et des dépendances Apple à remplacer lors des ports.
+- Les animations interpolent des chemins de barres avec `CABasicAnimation`. Leur principe peut être adapté sur Mac et reproduit dans les futurs rendus Windows/Linux, mais ces vues devront être réécrites pour chaque backend.
+- L’app possède déjà `SpectrumAnalyzer`, avec un chemin Accelerate sur Mac et un repli FFT en Swift, ainsi qu’une analyse mise en cache. Avant ce changement, `LCDWaveform` montrait l’enveloppe du morceau entier avec sa progression. Le propriétaire a choisi une onde réactive à l’audio : le nouveau rendu garde les données partagées et leur cache, sans importer le lecteur iOS de SwiftWaveform.
+
+### Onde réactive à l’audio
+
+`PlayerReactiveWaveform` dans MediaKit transforme les 32 bandes stéréo déjà calculées en un contour normalisé de 64 points : fusion des canaux, interpolation, lissage spatial et atténuation des extrémités. Les niveaux invalides sont bornés ou ignorés. Ce calcul n’utilise aucun type de dessin Apple et reste partagé pour les futurs ports.
+
+Dans la première version, `LCDWaveformMac` dessine ce contour rempli, symétrique et teinté par la couleur d’accent ; le thème à trois rubans ci-dessous remplace ensuite ce traitement. Une interpolation de chemin Core Animation repart de la présentation courante, sans animer les textes. La position de lecture reste indiquée par la mini timeline ; l’onde réactive elle-même transmet le cliquer-glisser au déplacement de fenêtre, comme les barres du spectre.
+
+Le spectre et l’onde partagent le même display link, plafonné à 30 Hz, et le même cache d’analyse : aucune seconde lecture de fichier, aucun moteur audio ou timer supplémentaire. Les niveaux reviennent au repos à la pause ; le display link s’arrête après cette extinction et lorsque la vue est masquée. Réduire les animations désactive l’interpolation de forme et conserve la cadence réduite existante.
+
+Validation : neuf tests partagés de présentation/géométrie passent ; le contrôle natif vérifie une forme énergique, son interpolation et le repos sans animation. `IPPM_NO_LAUNCH_PANEL=1 IPPM_PLAYER_PREVIEW=qa-waveform IPPM_PLAYER_FIXTURE=<wav>` vérifie avec un WAV stéréo modulé que la forme change pendant la lecture, revient à zéro et arrête son horloge à la pause, reprend puis arrête son horloge au masquage. La fixture est temporaire et le contrôle n’édite aucun morceau de la bibliothèque.
+
+Mesure synthétique sur une vue native de 600 × 40 pt, 160 mises à jour : médiane **0,086 ms**, maximum **0,254 ms** pour le calcul de géométrie et la soumission Core Animation. Le relevé ne mesure ni le rendu GPU ni le coût complet d’une lecture.
+
+### Thème inspiré de Siri
+
+À la demande du propriétaire, l’onde utilise trois rubans fluides superposés au lieu d’un seul contour de couleur d’accent. La palette passe du cyan au bleu, au violet et au rose ; les transparences et les légers décalages de forme donnent de la profondeur. Une lumière vectorielle très discrète accompagne le premier ruban, sans flou ni filtre d’ombre recalculé à chaque image. Les horloges et les textes restent nets et indépendants de ces couches.
+
+`PlayerReactiveWaveform.ribbons` fournit les trois contours normalisés dans MediaKit. Seuls les dégradés et l’interpolation des chemins sont propres au rendu Mac. La cadence plafonnée, le retour au repos, l’arrêt à la pause/au masquage et Réduire les animations conservent le même fonctionnement.
+
+Dix tests partagés passent, dont les extrémités communes des rubans, leurs différences de forme et leur retour au silence. Les contrôles natifs et la lecture réelle d’un WAV modulé passent également. Sur le même scénario synthétique de 160 mises à jour, 600 × 40 pt, géométrie et soumission Core Animation prennent **0,283 ms** en médiane, **0,464 ms** au maximum. Le coût est supérieur au contour unique, reste inférieur à une milliseconde dans ce relevé et exclut le rendu GPU.

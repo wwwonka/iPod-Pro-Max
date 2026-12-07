@@ -55,4 +55,5 @@ import MediaKit
     func dismiss(_ id: String) { deadlines.removeValue(forKey: id)?.cancel(); pending[id] = nil; cancellations[id] = nil; list.remove(id) }
     func cancel(_ id: String) { cancellations[id]?() }
     func cycle(_ direction: Int) { list.cycle(direction) }
+    func select(_ id: String?) { list.select(id) }
 }

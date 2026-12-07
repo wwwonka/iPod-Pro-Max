@@ -97,6 +97,9 @@ public struct PlayerActivityList: Sendable {
     public private(set) var selectedID: String?
     public init() {}
     public var selected: PlayerActivity? { items.first { $0.id == selectedID } }
+    public mutating func select(_ id: String?) {
+        selectedID = id.flatMap { candidate in items.contains(where: { $0.id == candidate }) ? candidate : nil }
+    }
     public mutating func update(_ activity: PlayerActivity) {
         if let index = items.firstIndex(where: { $0.id == activity.id }) { items[index] = activity }
         else { items.append(activity); selectedID = activity.id }

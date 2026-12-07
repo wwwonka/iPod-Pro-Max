@@ -16,6 +16,7 @@ import MediaKit
     private var gestureCancelled = false
     var onSeek: (Double) -> Void = { PlaybackController.shared.seek($0) }
     var currentTrackID: () -> String? = { PlaybackController.shared.track?.id }
+    var onWindowDrag: ((NSEvent) -> Void)?
     private(set) var hoverChapter: String?
     private var duration = 0.0, position = 0.0
     private var mode: PlayerLCDMode = .title
@@ -25,6 +26,7 @@ import MediaKit
     private var chapters: [PlaybackChapter] = []
     private var spectrumLink: LCDSpectrumDisplayLink?
     var isSpectrumAnimating: Bool { spectrumLink?.isRunning == true }
+    var waveformSnapshot: [Float] { waveform.renderedAmplitudes }
     private var spectrumWasPlaying = false
     private var peakRelease = PlayerSpectrumPeakRelease()
     private var spectrumRelease = PlayerSpectrumRelease()
@@ -36,7 +38,7 @@ import MediaKit
     func suspendSpectrum() {
         let wasReleasing = spectrumRelease.isReleasing || peakRelease.isReleasing
         spectrumLink?.stop()
-        if window?.occlusionState.contains(.visible) != true || !PlaybackController.shared.playing { waveform.suspend() }
+        waveform.suspend()
         if !PlaybackController.shared.playing {
             spectrumRelease.finish(); spectrumLevels = spectrumRelease.levels
             spectrumPeaks = PlayerSpectrumPeaks(); spectrumWasPlaying = false; peakRelease.finish(); needsDisplay = true
@@ -45,7 +47,7 @@ import MediaKit
     }
     private func updateSpectrum() {
         let timeline = PlayerDisplayController.shared.spectrum
-        guard mode == .spectrum, activity == nil,
+        guard (mode == .spectrum || mode == .waveform), activity == nil,
               timeline != nil || spectrumRelease.isReleasing || peakRelease.isReleasing else { suspendSpectrum(); return }
         let visible = window?.isVisible == true && window?.isMiniaturized == false && window?.occlusionState.contains(.visible) == true
         let now = ProcessInfo.processInfo.systemUptime
@@ -67,10 +69,14 @@ import MediaKit
         if playing { spectrumPeaks.update(levels: spectrumLevels, elapsed: now - spectrumLast, reset: reduced) }
         else { peakRelease.advance(to: now) }
         spectrumLast = now
-        spectrumLit.levels = spectrumLevels
-        spectrumLit.peaks = spectrumPeaks.values
-        spectrumLit.peakOpacities = peakRelease.opacities
-        spectrumLit.needsDisplay = true
+        if mode == .waveform {
+            waveform.update(levels: spectrumLevels, animated: visible && !reduced)
+        } else {
+            spectrumLit.levels = spectrumLevels
+            spectrumLit.peaks = spectrumPeaks.values
+            spectrumLit.peakOpacities = peakRelease.opacities
+            spectrumLit.needsDisplay = true
+        }
         needsDisplay = true
         if visible && (running || spectrumRelease.isReleasing || peakRelease.isReleasing) {
             if spectrumLink == nil { spectrumLink = LCDSpectrumDisplayLink { [weak self] in self?.updateSpectrum() } }
@@ -96,7 +102,6 @@ import MediaKit
         let showSpectrum = mode == .spectrum && activity == nil && (trackID != nil || spectrumRelease.isReleasing || peakRelease.isReleasing)
         spectrumIdle.isHidden = !showSpectrum; spectrumLit.isHidden = !showSpectrum
         waveform.isHidden = mode != .waveform || activity != nil
-        waveform.update(samples: samples, fraction: duration > 0 ? (scrub.proposed ?? position) / duration : 0, playing: PlaybackController.shared.playing && !waveform.isHidden, scrubbing: scrub.proposed != nil)
         needsDisplay = true
         setAccessibilityValue(duration > 0 ? position / duration : 0)
     }
@@ -117,13 +122,17 @@ import MediaKit
         hover = true; mouseMoved(with: event); needsDisplay = true
     }
     override func mouseExited(with event: NSEvent) {
+        clearHover()
+    }
+    func clearHover() {
         hover = false
-        guard !isScrubbing else { return }
         onHover(nil); needsDisplay = true
     }
     override func mouseMoved(with event: NSEvent) {
         guard (allowsPointerInteraction || isScrubbing), duration > 0 else { onHover(nil); return }
         hoverPoint = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(hoverPoint) else { clearHover(); return }
+        hover = bounds.contains(hoverPoint)
         hoverX = min(max(0, hoverPoint.x), bounds.width)
         let target = min(duration, max(0, Double(hoverX / max(1, bounds.width)) * duration))
         hoverChapter = chapters.first { abs($0.time - target) / duration * bounds.width <= 6 }?.title
@@ -137,6 +146,19 @@ import MediaKit
         onPreview(scrub.proposed); needsDisplay = true
     }
     override func mouseDown(with event: NSEvent) {
+        if (mode == .spectrum || mode == .waveform), activity == nil, convert(event.locationInWindow, from: nil).y > 7 {
+            isScrubbing = false
+            onHover(nil)
+            if let onWindowDrag { onWindowDrag(event) }
+            else {
+                var ancestor = superview
+                while let view = ancestor {
+                    if let header = view as? PlayerHeaderMac { header.mouseDown(with: event); return }
+                    ancestor = view.superview
+                }
+            }
+            return
+        }
         guard duration > 0 && activity == nil else {
             superview?.mouseDown(with: event)
             return
@@ -144,7 +166,10 @@ import MediaKit
         isScrubbing = true
         mouseMoved(with: event); gestureCancelled = false; window?.makeFirstResponder(self); propose(event)
     }
-    override func mouseDragged(with event: NSEvent) { mouseMoved(with: event); propose(event) }
+    override func mouseDragged(with event: NSEvent) {
+        guard isScrubbing else { return }
+        mouseMoved(with: event); propose(event)
+    }
     override func mouseUp(with event: NSEvent) {
         isScrubbing = false
         if scrub.proposed != nil {
@@ -153,7 +178,7 @@ import MediaKit
         }
         if let window {
             let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-            if bounds.contains(point) {
+            if hover && bounds.contains(point) {
                 hoverPoint = point; hoverX = min(max(0, point.x), bounds.width)
                 let target = min(duration, max(0, Double(hoverX / max(1, bounds.width)) * duration))
                 onHover(target)
