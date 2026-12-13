@@ -10,7 +10,7 @@ La séparation entre modèles portables, moteur, analyse utility et dessin natif
 
 ### R1 P2 Échap n’annule pas tout le geste de scrub
 
-Source : `Sources/App/UI/PlayerLCDContentMac.swift:553–566`, `LCDPlaybackPlot.keyDown` et `propose`.
+Source : `Sources/UI/AppShell/Toolbar/PlayerLCDContentMac.swift:553–566`, `LCDPlaybackPlot.keyDown` et `propose`.
 
 Après un appui dans la timeline, Échap efface la proposition, mais ne met pas `gestureCancelled` à vrai. Un mouvement supplémentaire avec le bouton encore tenu appelle `propose`, qui redémarre immédiatement un nouveau scrub. Le relâchement effectue alors un seek malgré l’annulation demandée. Le même état permet à un geste horizontal déjà engagé de reprendre après Échap.
 
@@ -52,7 +52,7 @@ Correction à prévoir : isoler les fichiers de travail par session/processus et
 
 ### R5 P2 Une fenêtre auxiliaire peut réactiver la progression du lecteur masqué
 
-Sources : `Sources/App/Platforms/AudioEngine.swift:34–39,89–97` et `Sources/App/UI/PlayerLCDContentMac.swift:104–108`.
+Sources : `Sources/App/Platforms/AudioEngine.swift:34–39,89–97` et `Sources/UI/AppShell/Toolbar/PlayerLCDContentMac.swift:104–108`.
 
 La visibilité du lecteur a deux propriétaires. Le LCD transmet la visibilité de sa propre fenêtre, tandis que le moteur la remplace sur les notifications par la présence de n’importe quelle fenêtre visible de l’application. Pendant une lecture avec fenêtre principale masquée et Préférences visibles, ce second chemin peut remettre `visible=true` et réinstaller l’observateur de progression à 250 ms. L’état « lecteur invisible » ne suffit donc pas à garantir l’arrêt de cette horloge.
 
@@ -62,7 +62,7 @@ Correction à prévoir : donner au moteur une seule source de visibilité, liée
 
 ### R6 P2 Le harnais de hover transforme une perte de focus en crash de contrôle
 
-Source : `Sources/App/UI/ToolbarPlayerMac.swift:610–648`, `checkHoverFeedback`.
+Source : `Sources/UI/AppShell/Toolbar/ToolbarPlayerMac.swift:610–648`, `checkHoverFeedback`.
 
 La sonde crée sa fenêtre, attend puis impose par `precondition` l’apparition d’un hover ou d’une ombre active. Pourtant les chemins de survol refusent justement ces effets si la fenêtre perd le statut key. Le harnais ne vérifie pas que cette condition est restée vraie pendant ses attentes. Les derniers essais ont échoué à `Delayed native hover plate` et à `Elevation base: key=false, enabled=true, shadow=0.12, plate=0.0`. Cette seconde valeur est cohérente avec l’état inactif du bouton.
 
