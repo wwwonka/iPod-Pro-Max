@@ -4,6 +4,7 @@
 //
 //  Writes audio metadata tags, lyrics, and cover artwork back to local audio files:
 //  - Pure Swift ID3v2.4 writer for `.mp3` (instant, zero-copy audio, preserves existing APIC if no new artwork)
+//  - Pure Swift FLAC metadata writer for `.flac` (zero subprocess dependency, preserves STREAMINFO & audio frames)
 //  - FFmpeg remuxer (`-c copy`) for `.m4a`, `.m4b`, `.mp4`, and other formats supported by the bundled FFmpeg.
 //
 
@@ -35,6 +36,17 @@ public enum TagWriter {
                 customArtworkData: customArtworkData,
                 additionalArtworkData: additionalArtworkData,
                 isrc: isrc ?? track.isrc
+            )
+            return
+        }
+        if ext == "flac" {
+            try writeFLAC(
+                url: url,
+                track: track,
+                customArtworkData: customArtworkData,
+                additionalArtworkData: additionalArtworkData,
+                isrc: isrc ?? track.isrc,
+                stripExistingNonTechnical: stripExistingNonTechnical
             )
             return
         }
@@ -377,6 +389,318 @@ public enum TagWriter {
             | (Int(data[offset + 1]) << 16)
             | (Int(data[offset + 2]) << 8)
             | Int(data[offset + 3])
+    }
+
+    // MARK: - Pure Swift FLAC Writer (.flac)
+
+    private static let flacManagedVorbisKeys: Set<String> = [
+        "TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", "ALBUM ARTIST", "ALBUM_ARTIST",
+        "COMPOSER", "GROUPING", "CONTENTGROUP", "GENRE", "DATE", "YEAR", "ORIGINALDATE",
+        "TRACKNUMBER", "TRACKTOTAL", "TOTALTRACKS", "DISCNUMBER", "DISCTOTAL", "TOTALDISCS",
+        "COMMENT", "DESCRIPTION", "COMPILATION", "BPM", "ISRC",
+        "LYRICS", "UNSYNCEDLYRICS", "UNSYNCEDLYRIC",
+        "TITLESORT", "TITLE-SORT", "ALBUMSORT", "ALBUM-SORT",
+        "ARTISTSORT", "ARTIST-SORT", "ALBUMARTISTSORT", "ALBUM_ARTIST-SORT",
+        "COMPOSERSORT", "COMPOSER-SORT", MusicSection.tagKey,
+    ]
+
+    private static func writeFLAC(
+        url: URL,
+        track: LibraryTrack,
+        customArtworkData: Data?,
+        additionalArtworkData: [Data]?,
+        isrc: String?,
+        stripExistingNonTechnical: Bool
+    ) throws {
+        let input = try FileHandle(forReadingFrom: url)
+        defer { try? input.close() }
+        let totalSize = Int(try input.seekToEnd())
+        guard totalSize >= 42 else {
+            throw IPodDBError.io("Invalid FLAC file: \(url.lastPathComponent)")
+        }
+
+        func readRange(_ offset: Int, _ count: Int) throws -> Data {
+            guard offset >= 0, offset < totalSize, count > 0 else { return Data() }
+            try input.seek(toOffset: UInt64(offset))
+            return try input.read(upToCount: min(count, totalSize - offset)) ?? Data()
+        }
+
+        // Skip legacy leading ID3v2 header if present so standard fLaC blocks come cleanly first.
+        var cursor = 0
+        let probeHead = try readRange(0, 10)
+        if probeHead.count == 10, probeHead[0] == 0x49, probeHead[1] == 0x44, probeHead[2] == 0x33 {
+            let tagSize = decodeSynchsafe32(probeHead, offset: 6)
+            let hasFooter = (probeHead[5] & 0x10) != 0
+            cursor = min(totalSize, 10 + tagSize + (hasFooter ? 10 : 0))
+        }
+
+        guard try readRange(cursor, 4) == Data("fLaC".utf8) else {
+            throw IPodDBError.io("Not a valid FLAC stream: \(url.lastPathComponent)")
+        }
+        cursor += 4
+
+        var nonCommentNonPaddingBlocks: [(type: UInt8, payload: Data)] = []
+        var existingPictures: [Data] = []
+        var existingVendor = "reference libFLAC"
+        var existingComments: [(key: String, value: String)] = []
+        var existingSection: MusicSection?
+        var existingLyrics: [(key: String, value: String)] = []
+
+        var isLast = false
+        while !isLast, cursor + 4 <= totalSize {
+            let header = try readRange(cursor, 4)
+            guard header.count == 4 else { break }
+            isLast = (header[0] & 0x80) != 0
+            let blockType = header[0] & 0x7F
+            let blockLen = (Int(header[1]) << 16) | (Int(header[2]) << 8) | Int(header[3])
+            cursor += 4
+            guard blockLen >= 0, cursor + blockLen <= totalSize else {
+                throw IPodDBError.io("Corrupt FLAC metadata block in \(url.lastPathComponent)")
+            }
+            let payload = try readRange(cursor, blockLen)
+            cursor += blockLen
+
+            switch blockType {
+            case 1:
+                // PADDING: regenerated cleanly at end of metadata section.
+                break
+            case 4:
+                let parsed = parseVorbisCommentBlock(payload)
+                if let vendor = parsed.vendor, !vendor.isEmpty {
+                    existingVendor = vendor
+                }
+                for (rawKey, val) in parsed.comments {
+                    let upper = rawKey.uppercased()
+                    if upper == MusicSection.tagKey, existingSection == nil {
+                        existingSection = MusicSection(tagValue: val)
+                    } else if ["LYRICS", "UNSYNCEDLYRICS", "UNSYNCEDLYRIC"].contains(upper),
+                              LyricsText.isReal(val) {
+                        existingLyrics.append((rawKey, val))
+                    } else {
+                        existingComments.append((rawKey, val))
+                    }
+                }
+            case 6:
+                existingPictures.append(payload)
+            default:
+                nonCommentNonPaddingBlocks.append((blockType, payload))
+            }
+        }
+
+        let audioStart = cursor
+        guard audioStart > 4, audioStart <= totalSize else {
+            throw IPodDBError.io("Truncated FLAC file: \(url.lastPathComponent)")
+        }
+
+        let replaceArtworks = (customArtworkData != nil || additionalArtworkData != nil)
+        let resolvedSection = track.section ?? (stripExistingNonTechnical ? nil : existingSection)
+
+        var newComments: [(String, String)] = []
+        func appendComment(_ key: String, _ value: String?) {
+            guard let value, !value.isEmpty else { return }
+            newComments.append((key, value))
+        }
+
+        appendComment("TITLE", track.title)
+        appendComment("ARTIST", track.artist)
+        appendComment("ALBUM", track.album)
+        appendComment("ALBUMARTIST", track.albumArtist)
+        appendComment("COMPOSER", track.composer)
+        appendComment("GROUPING", track.grouping)
+        appendComment("GENRE", track.genre)
+        if track.year > 0 { appendComment("DATE", "\(track.year)") }
+        if track.trackNumber > 0 { appendComment("TRACKNUMBER", "\(track.trackNumber)") }
+        if track.trackCount > 0 { appendComment("TRACKTOTAL", "\(track.trackCount)") }
+        if track.discNumber > 0 { appendComment("DISCNUMBER", "\(track.discNumber)") }
+        if track.discCount > 0 { appendComment("DISCTOTAL", "\(track.discCount)") }
+        if track.bpm > 0 { appendComment("BPM", "\(track.bpm)") }
+        if track.compilation { appendComment("COMPILATION", "1") }
+        appendComment("COMMENT", track.comment)
+        appendComment("ISRC", isrc)
+        appendComment("TITLESORT", track.sortTitle)
+        appendComment("ALBUMSORT", track.sortAlbum)
+        appendComment("ARTISTSORT", track.sortArtist)
+        appendComment("ALBUMARTISTSORT", track.sortAlbumArtist)
+        appendComment("COMPOSERSORT", track.sortComposer)
+        if let resolvedSection {
+            appendComment(MusicSection.tagKey, resolvedSection.tagValue)
+        }
+
+        if track.customLyrics == true {
+            let plain = track.lyrics.map(LyricsText.strippedPlainText)
+            if LyricsText.isReal(plain) {
+                appendComment("LYRICS", plain)
+            }
+        } else if track.customLyrics == nil && !stripExistingNonTechnical {
+            for (k, v) in existingLyrics {
+                appendComment(k, v)
+            }
+        }
+
+        for (rawKey, value) in existingComments {
+            let upper = rawKey.uppercased()
+            if replaceArtworks && (upper == "METADATA_BLOCK_PICTURE" || upper == "COVERART") {
+                continue
+            }
+            if stripExistingNonTechnical {
+                if upper.hasPrefix("REPLAYGAIN_") || upper == "ITUNES_CDDB_1" || upper == "SOUNDCHECK" {
+                    newComments.append((rawKey, value))
+                }
+                continue
+            }
+            if !flacManagedVorbisKeys.contains(upper) {
+                newComments.append((rawKey, value))
+            }
+        }
+
+        var picturePayloads: [Data] = []
+        if replaceArtworks {
+            if let primary = customArtworkData, !primary.isEmpty {
+                picturePayloads.append(makeFLACPictureBlock(imageData: primary, pictureType: 3))
+            }
+            if let additionalArtworkData {
+                for extra in additionalArtworkData where !extra.isEmpty {
+                    picturePayloads.append(makeFLACPictureBlock(imageData: extra, pictureType: 0))
+                }
+            }
+        } else {
+            picturePayloads = existingPictures
+        }
+
+        let vorbisPayload = makeVorbisCommentBlock(vendor: existingVendor, comments: newComments)
+
+        var outBlocks: [(type: UInt8, payload: Data)] = []
+        for b in nonCommentNonPaddingBlocks where b.type == 0 {
+            outBlocks.append(b)
+        }
+        for b in nonCommentNonPaddingBlocks where b.type != 0 {
+            outBlocks.append(b)
+        }
+        if vorbisPayload.count <= 0xFFFFFF {
+            outBlocks.append((4, vorbisPayload))
+        }
+        for pic in picturePayloads where pic.count <= 0xFFFFFF {
+            outBlocks.append((6, pic))
+        }
+        outBlocks.append((1, Data(count: 4096)))
+
+        let token = UUID().uuidString
+        let tempOutput = url.deletingLastPathComponent().appendingPathComponent("\(url.deletingPathExtension().lastPathComponent).ippm-\(token).flac")
+        let fm = FileManager.default
+        defer {
+            if fm.fileExists(atPath: tempOutput.path) { try? fm.removeItem(at: tempOutput) }
+        }
+
+        fm.createFile(atPath: tempOutput.path, contents: nil)
+        let out = try FileHandle(forWritingTo: tempOutput)
+        do {
+            try out.write(contentsOf: Data("fLaC".utf8))
+            for (index, block) in outBlocks.enumerated() {
+                let isLastOut = index == outBlocks.count - 1
+                let len = block.payload.count
+                let headerByte: UInt8 = (isLastOut ? 0x80 : 0x00) | (block.type & 0x7F)
+                let hdr = Data([
+                    headerByte,
+                    UInt8((len >> 16) & 0xFF),
+                    UInt8((len >> 8) & 0xFF),
+                    UInt8(len & 0xFF),
+                ])
+                try out.write(contentsOf: hdr)
+                try out.write(contentsOf: block.payload)
+            }
+
+            try input.seek(toOffset: UInt64(audioStart))
+            let chunkBytes = 4 * 1024 * 1024
+            while true {
+                let chunk = try input.read(upToCount: chunkBytes) ?? Data()
+                if chunk.isEmpty { break }
+                try out.write(contentsOf: chunk)
+            }
+            try out.synchronize()
+            try out.close()
+        } catch {
+            try? out.close()
+            throw error
+        }
+
+        try replaceFile(at: url, with: tempOutput)
+    }
+
+    private static func parseVorbisCommentBlock(_ data: Data) -> (vendor: String?, comments: [(String, String)]) {
+        let b = [UInt8](data)
+        var offset = 0
+        func readLE32() -> Int? {
+            guard offset + 4 <= b.count else { return nil }
+            let val = Int(b[offset])
+                | (Int(b[offset + 1]) << 8)
+                | (Int(b[offset + 2]) << 16)
+                | (Int(b[offset + 3]) << 24)
+            offset += 4
+            return val
+        }
+        guard let vendorLen = readLE32(), vendorLen >= 0, offset + vendorLen <= b.count else {
+            return (nil, [])
+        }
+        let vendor = String(decoding: b[offset..<(offset + vendorLen)], as: UTF8.self)
+        offset += vendorLen
+
+        guard let count = readLE32(), count >= 0 else {
+            return (vendor, [])
+        }
+        var comments: [(String, String)] = []
+        comments.reserveCapacity(min(count, 256))
+        for _ in 0..<min(count, 10_000) {
+            guard let entryLen = readLE32(), entryLen >= 0, offset + entryLen <= b.count else { break }
+            let entry = String(decoding: b[offset..<(offset + entryLen)], as: UTF8.self)
+            offset += entryLen
+            guard let eq = entry.firstIndex(of: "=") else { continue }
+            comments.append((String(entry[..<eq]), String(entry[entry.index(after: eq)...])))
+        }
+        return (vendor, comments)
+    }
+
+    private static func makeVorbisCommentBlock(vendor: String, comments: [(String, String)]) -> Data {
+        var data = Data()
+        func appendLE32(_ value: Int) {
+            let v = UInt32(clamping: max(0, value))
+            data.append(UInt8(v & 0xFF))
+            data.append(UInt8((v >> 8) & 0xFF))
+            data.append(UInt8((v >> 16) & 0xFF))
+            data.append(UInt8((v >> 24) & 0xFF))
+        }
+        let vendorBytes = Data(vendor.utf8)
+        appendLE32(vendorBytes.count)
+        data.append(vendorBytes)
+        appendLE32(comments.count)
+        for (key, value) in comments {
+            let entryBytes = Data("\(key)=\(value)".utf8)
+            appendLE32(entryBytes.count)
+            data.append(entryBytes)
+        }
+        return data
+    }
+
+    private static func makeFLACPictureBlock(imageData: Data, pictureType: UInt32) -> Data {
+        let isPNG = imageData.starts(with: [0x89, 0x50, 0x4E, 0x47])
+        let mime = Data((isPNG ? "image/png" : "image/jpeg").utf8)
+        var data = Data(capacity: 32 + mime.count + imageData.count)
+        func appendBE32(_ value: UInt32) {
+            data.append(UInt8((value >> 24) & 0xFF))
+            data.append(UInt8((value >> 16) & 0xFF))
+            data.append(UInt8((value >> 8) & 0xFF))
+            data.append(UInt8(value & 0xFF))
+        }
+        appendBE32(pictureType)
+        appendBE32(UInt32(mime.count))
+        data.append(mime)
+        appendBE32(0) // empty description
+        appendBE32(0) // width (optional per spec)
+        appendBE32(0) // height (optional per spec)
+        appendBE32(0) // color depth
+        appendBE32(0) // indexed color count
+        appendBE32(UInt32(imageData.count))
+        data.append(imageData)
+        return data
     }
 
     // MARK: - Helpers

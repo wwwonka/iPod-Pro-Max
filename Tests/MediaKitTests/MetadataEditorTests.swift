@@ -208,4 +208,89 @@ final class MetadataEditorTests: XCTestCase {
             XCTAssertEqual(try PortableTagReader.read(url).section, item.section)
         }
     }
+
+    func testPureSwiftFLACTagWriterRoundTripWithoutFFmpeg() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ippm-flac-swift-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let flacURL = dir.appendingPathComponent("love-me-do.flac")
+
+        // Construct valid FLAC container: "fLaC" + last STREAMINFO (34 bytes) + dummy audio payload.
+        var streamInfo = Data(count: 34)
+        // Sample rate 44100 Hz (20 bits) + channels/bps/samples
+        streamInfo[10] = 0x0A
+        streamInfo[11] = 0xC4
+        streamInfo[12] = 0x42
+        let audioPayload = Data([0xFF, 0xF8, 0xCC, 0x1C, 0x00, 0xDE, 0xAD, 0xBE, 0xEF])
+
+        var rawFLAC = Data("fLaC".utf8)
+        rawFLAC.append(contentsOf: [0x80, 0x00, 0x00, 34]) // isLast=1, STREAMINFO (0), length 34
+        rawFLAC.append(streamInfo)
+        rawFLAC.append(audioPayload)
+        try rawFLAC.write(to: flacURL)
+
+        let frontCover = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4])
+        let extraCover = Data([0xFF, 0xD8, 0xFF, 0xE0, 5, 6, 7, 8])
+
+        var track = LibraryTrack(
+            path: flacURL.path,
+            title: "Love Me Do",
+            artist: "The Beatles",
+            album: "Past Masters 1",
+            albumArtist: "The Beatles (Edited)",
+            genre: "Rock",
+            composer: "Lennon/McCartney",
+            comment: "Mono single",
+            grouping: "Early Singles",
+            year: 1962,
+            trackNumber: 1,
+            trackCount: 18,
+            discNumber: 1,
+            discCount: 2,
+            fileExtension: "flac",
+            compilation: true,
+            bpm: 148,
+            lyrics: "Love, love me do",
+            customLyrics: true,
+            section: .soundtrack
+        )
+
+        try await TagWriter.writeTags(
+            for: track,
+            customArtworkData: frontCover,
+            additionalArtworkData: [extraCover],
+            isrc: "GBAYE0900609"
+        )
+
+        let portable = try PortableTagReader.read(flacURL)
+        XCTAssertEqual(portable.title, "Love Me Do")
+        XCTAssertEqual(portable.artist, "The Beatles")
+        XCTAssertEqual(portable.album, "Past Masters 1")
+        XCTAssertEqual(portable.albumArtist, "The Beatles (Edited)")
+        XCTAssertEqual(portable.composer, "Lennon/McCartney")
+        XCTAssertEqual(portable.grouping, "Early Singles")
+        XCTAssertEqual(portable.genre, "Rock")
+        XCTAssertEqual(portable.year, 1962)
+        XCTAssertEqual(portable.trackNumber, 1)
+        XCTAssertEqual(portable.trackCount, 18)
+        XCTAssertEqual(portable.discNumber, 1)
+        XCTAssertEqual(portable.discCount, 2)
+        XCTAssertEqual(portable.bpm, 148)
+        XCTAssertTrue(portable.compilation)
+        XCTAssertTrue(portable.hasLyrics)
+        XCTAssertEqual(portable.section, .soundtrack)
+        XCTAssertEqual(portable.artworkData, frontCover)
+        XCTAssertEqual(PortableTagReader.readArtworks(flacURL), [frontCover, extraCover])
+
+        // Edit Album Artist without touching artwork -> existing PICTURE blocks survive and audio stays verbatim.
+        track.albumArtist = "The Beatles Complete"
+        try await TagWriter.writeTags(for: track, customArtworkData: nil, additionalArtworkData: nil)
+        XCTAssertEqual(try PortableTagReader.read(flacURL).albumArtist, "The Beatles Complete")
+        XCTAssertEqual(PortableTagReader.readArtworks(flacURL), [frontCover, extraCover])
+
+        // Verify audio bytes at end of metadata blocks match original audioPayload byte-for-byte.
+        let rewritten = try Data(contentsOf: flacURL)
+        XCTAssertTrue(rewritten.suffix(audioPayload.count) == audioPayload)
+    }
 }
