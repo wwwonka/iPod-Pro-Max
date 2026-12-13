@@ -39,6 +39,16 @@ public enum TagWriter {
             )
             return
         }
+        if ext == "aiff" || ext == "aif" || ext == "aifc" {
+            try writeAIFF(
+                url: url,
+                track: track,
+                customArtworkData: customArtworkData,
+                additionalArtworkData: additionalArtworkData,
+                isrc: isrc ?? track.isrc
+            )
+            return
+        }
         if ext == "flac" {
             try writeFLAC(
                 url: url,
@@ -51,6 +61,10 @@ public enum TagWriter {
             return
         }
 
+        // The bundled ffmpeg only writes MPEG-4 containers (Tools/FFmpeg/build.sh, MUXERS).
+        guard ["m4a", "m4b", "m4v", "mp4", "mov"].contains(ext) else {
+            throw IPodDBError.io("Tags can’t be written to .\(ext) files yet.")
+        }
         try await writeWithFFmpeg(
             url: url,
             ext: ext,
@@ -194,8 +208,80 @@ public enum TagWriter {
         isrc: String?
     ) throws {
         let originalData = try Data(contentsOf: url)
-        let (audioOffset, existingAPICs, replayGainFrames, existingLyrics, existingSection) = parseExistingID3v2Header(in: originalData)
+        let audioOffset = parseExistingID3v2Header(in: originalData).audioOffset
         let audioBody = originalData.subdata(in: audioOffset..<originalData.count)
+        let tag = makeID3Tag(existing: originalData, track: track, customArtworkData: customArtworkData,
+                             additionalArtworkData: additionalArtworkData, isrc: isrc)
+
+        var combined = Data(capacity: tag.count + audioBody.count)
+        combined.append(tag)
+        combined.append(audioBody)
+
+        let token = UUID().uuidString
+        let tempOutput = url.deletingLastPathComponent().appendingPathComponent("\(url.deletingPathExtension().lastPathComponent).ippm-\(token).mp3")
+        try combined.write(to: tempOutput, options: .atomic)
+        try replaceFile(at: url, with: tempOutput)
+    }
+
+    // MARK: - AIFF (pure Swift: an "ID3 " chunk, as iTunes and Music write it)
+
+    /// Replaces the file's ID3 chunk (or adds one) and keeps every other chunk byte for byte.
+    private static func writeAIFF(
+        url: URL,
+        track: LibraryTrack,
+        customArtworkData: Data?,
+        additionalArtworkData: [Data]?,
+        isrc: String?
+    ) throws {
+        let original = try Data(contentsOf: url)
+        guard original.count >= 12, original.prefix(4) == Data("FORM".utf8),
+              [Data("AIFF".utf8), Data("AIFC".utf8)].contains(original.subdata(in: 8..<12)) else {
+            throw IPodDBError.io("Not an AIFF file: \(url.lastPathComponent)")
+        }
+        var chunks = Data()
+        var existingID3 = Data()
+        var offset = 12
+        while offset + 8 <= original.count {
+            let id = original.subdata(in: offset..<offset + 4)
+            let size = readUInt32BE(original, offset: offset + 4)
+            let end = min(original.count, offset + 8 + size)
+            let padded = min(original.count, end + (size % 2))
+            if id == Data("ID3 ".utf8) || id == Data("id3 ".utf8) {
+                existingID3 = original.subdata(in: offset + 8..<end)
+            } else {
+                chunks.append(original.subdata(in: offset..<padded))
+                // Chunks start on even offsets: restore a pad byte missing at the end of the file.
+                if (padded - offset) % 2 == 1 { chunks.append(0) }
+            }
+            offset = padded
+        }
+        let tag = makeID3Tag(existing: existingID3, track: track, customArtworkData: customArtworkData,
+                             additionalArtworkData: additionalArtworkData, isrc: isrc)
+        func be32(_ value: Int) -> Data { withUnsafeBytes(of: UInt32(value).bigEndian) { Data($0) } }
+        chunks.append(Data("ID3 ".utf8)); chunks.append(be32(tag.count)); chunks.append(tag)
+        if tag.count % 2 == 1 { chunks.append(0) }
+
+        var output = Data("FORM".utf8)
+        output.append(be32(4 + chunks.count))
+        output.append(original.subdata(in: 8..<12))
+        output.append(chunks)
+
+        let tempOutput = url.deletingLastPathComponent()
+            .appendingPathComponent("\(url.deletingPathExtension().lastPathComponent).ippm-\(UUID().uuidString).\(url.pathExtension)")
+        try output.write(to: tempOutput, options: .atomic)
+        try replaceFile(at: url, with: tempOutput)
+    }
+
+    /// A complete ID3v2.4 tag for the track. `existing` is the file's current tag (or data starting
+    /// with it): its pictures, ReplayGain, lyrics and section survive unless the edit replaces them.
+    private static func makeID3Tag(
+        existing: Data,
+        track: LibraryTrack,
+        customArtworkData: Data?,
+        additionalArtworkData: [Data]?,
+        isrc: String?
+    ) -> Data {
+        let (_, existingAPICs, replayGainFrames, existingLyrics, existingSection) = parseExistingID3v2Header(in: existing)
 
         var frames = Data()
         func appendText(_ id: String, _ value: String?) {
@@ -291,16 +377,7 @@ public enum TagWriter {
 
         var header = Data([0x49, 0x44, 0x33, 0x04, 0x00, 0x00]) // "ID3" v2.4.0 flags=0
         header.append(encodeSynchsafe32(UInt32(frames.count)))
-
-        var combined = Data(capacity: header.count + frames.count + audioBody.count)
-        combined.append(header)
-        combined.append(frames)
-        combined.append(audioBody)
-
-        let token = UUID().uuidString
-        let tempOutput = url.deletingLastPathComponent().appendingPathComponent("\(url.deletingPathExtension().lastPathComponent).ippm-\(token).mp3")
-        try combined.write(to: tempOutput, options: .atomic)
-        try replaceFile(at: url, with: tempOutput)
+        return header + frames
     }
 
     private static func parseExistingID3v2Header(in data: Data) -> (audioOffset: Int, apicPayloads: [Data], replayGain: [(id: String, payload: Data)], lyrics: [Data], section: MusicSection?) {
