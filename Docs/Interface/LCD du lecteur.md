@@ -378,7 +378,7 @@ Le fondu des ondes utilise une courbe cubique `(0,22 ; 0 ; 0,30 ; 1)` pour une a
 
 ### Repères dans les sources
 
-| Fichier dans `Sources/App/UI/` | Responsabilité dans ce polissage |
+| Fichier dans `Sources/UI/AppShell/Toolbar/` | Responsabilité dans ce polissage |
 |---|---|
 | `ContentReflectionMac.swift` | Collecte du premier plan, cache, masques, filtres et progression iPod |
 | `WindowChromeMac.swift` | Hébergement du reflet du cadre ; retrait de l’ancien backdrop et du voile |

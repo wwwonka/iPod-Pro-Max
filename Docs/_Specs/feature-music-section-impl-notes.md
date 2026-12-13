@@ -12,7 +12,7 @@ Ces notes préparent le terrain pour l'implémentation de [feature-music-section
 Remplacer la grille d'albums actuellement affichée pour `Recently Added` par la vue liste partagée (`TrackTable`), triée par défaut par date d'ajout décroissante et respectant les colonnes globales.
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/App/App.swift` (dans `header(_:)`, `trackTableActive(_:)`, `tableRows(_:)` et `cover(_:)` pour `.recentMusic` : passer de `library.recentAlbums` / `AlbumBrowser` à `library.recentRows` / `TrackTable`, et retirer le bouton de retour d'album pour `.recentMusic`)
+- `Sources/App/App.swift` (dans `header(_:)`, `trackTableActive(_:)`, `tableRows(_:)` et `cover(_:)` pour `.recentMusic` : passer de `library.recentAlbums` / `AlbumBrowser` à `library.recentRows` / `TrackTable`, et retirer le bouton de retour d'album pour `.recentMusic`)
 - `Sources/Logic/Library/Library.swift` (`library.recentRows` existe déjà et trie par `dateAdded` décroissante avec départage par l'ordre déjà trié artiste/album/disque/piste ; vérifier le message d'état vide et l'exposition de `dateAdded` pour le tri par colonne)
 - `Sources/UI/Pages/TrackTable.swift` (supporter le tri initial par défaut par date d'ajout décroissante lorsqu'on entre dans `.recentMusic`, ainsi que le basculement sur clic d'en-tête sur macOS, GTK et WinUI)
 
@@ -44,7 +44,7 @@ Remplacer le préfixe texte `"★  "` actuellement figé dans les cellules par u
 **FICHIERS EXISTANTS**  
 - `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryTrack.isFavorite` existe déjà en `Bool?`, persisté dans le cache portable et réconcilié via `PortableFavoriteReference` dans `Sources/Kits/iPodKit/PortableLibrary.swift`)
 - `Sources/Logic/Library/Library.swift` (`Track.isFavorite` et `TrackRow.isFavorite` existent déjà)
-- `Sources/App/App/App.swift` (`setFavorite(_:)` et `enqueueLibraryWrite("favorites")` existent déjà ; attention : ligne 681 efface `selectedSongIDs = []` après écriture, ce qui contredit la règle « sans modifier la sélection » ; également revoir les boutons temporaires `Favorite` / `Remove Favorite` de la barre de titre)
+- `Sources/App/App.swift` (`setFavorite(_:)` et `enqueueLibraryWrite("favorites")` existent déjà ; attention : ligne 681 efface `selectedSongIDs = []` après écriture, ce qui contredit la règle « sans modifier la sélection » ; également revoir les boutons temporaires `Favorite` / `Remove Favorite` de la barre de titre)
 - `Sources/UI/Pages/TrackTable.swift` (remplacer le `"★  "` textuel dans `CenteredTrackCell` sur macOS, dans `setupCell`/`bindCell` sur GTK et dans `TrackTable` sur WinUI par un contrôle icône cliquable avec état survol, contour vs plein couleur d'accent, et gestion de la sélection multiple ou mixte)
 - `Sources/UI/Pages/ArtistTrackList.swift` (remplacer également `"★  " + song.title` par le même composant/comportement d'icône favori)
 - `Sources/UI/Pages/AlbumBrowser.swift`, `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift`, `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (afficher l'icône de favori dans la vue Albums / détail d'album)
@@ -79,7 +79,7 @@ Ajouter dans les Préférences un réglage permettant de choisir l'icône de fav
 - `Sources/Logic/Install/PortablePreferences.swift` (ajouter `stageFavoriteIcon` dans `Pending` et `Writer.write` pour persister dans `settings.json`)
 - `Sources/Logic/SettingsController.swift` (exposer l'état courant du symbole favori, lire depuis `settings.json` dans `attach(_:)`, mettre à jour via `PortablePreferences` et notifier via `onChange` / un observateur partagé avec la fenêtre principale)
 - `Sources/UI/Panels/SettingsView.swift` (ajouter le sélecteur visuel cœur vs étoile avec aperçu des icônes dans l'onglet `General` ou `Playback`)
-- `Sources/App/App/App.swift` (relayer le changement de réglage à la fenêtre principale sans redémarrage pour rafraîchir `TrackTable`, `AlbumBrowser` et le Metadata Editor)
+- `Sources/App/App.swift` (relayer le changement de réglage à la fenêtre principale sans redémarrage pour rafraîchir `TrackTable`, `AlbumBrowser` et le Metadata Editor)
 
 **A CRÉER**  
 - Un type ou énumération partagé décrivant le style d'icône de favori (cœur vs étoile, noms SF Symbol plein et contour) accessible à la fois depuis `SettingsController` et les vues.
@@ -139,10 +139,10 @@ Partager l'ensemble des colonnes visibles entre toutes les vues liste (`Songs`, 
 - `Sources/Kits/iPodKit/PortableLibrary.swift` (ajouter le réglage des colonnes visibles dans `PortableSettings`, par exemple une liste d'identifiants de colonnes masquées ou visibles)
 - `Sources/Logic/Install/PortablePreferences.swift` (ajouter le staging et l'écriture de la liste des colonnes dans `settings.json`)
 - `Sources/UI/Pages/TrackTable.swift` (remplacer le tableau statique `columns` par la lecture de l'état global ; masquer/afficher les `NSTableColumn` sur macOS, les `GtkColumnViewColumn` sur GTK, et reconstruire/masquer les colonnes du `Grid` sous WinUI sans perdre la position de défilement)
-- `Sources/App/App/App.swift` (charger et appliquer les préférences de colonnes au chargement de la bibliothèque dans `loadPortable` et propager aux instances `TrackTable`)
+- `Sources/App/App.swift` (charger et appliquer les préférences de colonnes au chargement de la bibliothèque dans `loadPortable` et propager aux instances `TrackTable`)
 
 **A CRÉER**  
-- Un contrôleur ou store observable léger (ex. `ColumnVisibilityStore` dans `Sources/App/UI/` ou `Sources/App/Library/`) qui détient l'état courant en mémoire, notifie toutes les vues `TrackTable` actives immédiatement, et déclenche `PortablePreferences.shared` pour la persistance.
+- Un contrôleur ou store observable léger (ex. `ColumnVisibilityStore` dans `Sources/Logic/Library/`) qui détient l'état courant en mémoire, notifie toutes les vues `TrackTable` actives immédiatement, et déclenche `PortablePreferences.shared` pour la persistance.
 
 **DEPENDANCES**  
 - MUS-4 (le menu contextuel lit et modifie cet état global).
@@ -252,7 +252,7 @@ Sauvegarder l'ordre personnalisé des éléments de chaque groupe de la sidebar 
   - Pour les éléments fixes du groupe `Music` (`recentMusic`, `artists`, `albums`, `favorites`, `music`), ajouter un champ dans `PortableSettings` (ex. ordre des identifiants `SidebarItem.rawValue`).
 - `Sources/Logic/Install/PortablePreferences.swift` (ajouter le staging et la sauvegarde de l'ordre des items de la bibliothèque dans `settings.json`)
 - `Sources/UI/AppShell/Sidebar/Sidebar.swift` (`sidebarSections(...)` doit trier les lignes de `Music` selon l'ordre sauvegardé, en ajoutant à la fin tout nouvel item non encore présent dans la liste sauvegardée)
-- `Sources/App/App/App.swift` (transmettre l'ordre sauvegardé à `Sidebar` et gérer le callback de réordonnancement : `PortablePreferences` pour les items fixes, `updatePlaylists` pour les playlists)
+- `Sources/App/App.swift` (transmettre l'ordre sauvegardé à `Sidebar` et gérer le callback de réordonnancement : `PortablePreferences` pour les items fixes, `updatePlaylists` pour les playlists)
 
 **A CRÉER**  
 - Aucun nouveau fichier ; extension de `PortableSettings` / `PortablePreferences` et callback `onReorder` sur `Sidebar`.
@@ -437,7 +437,7 @@ Afficher un bouton `+` en fondu au survol du titre de groupe `Playlists` dans la
 - `Sources/UI/AppShell/Sidebar/SidebarMac.swift` (`SidebarCell` a déjà un `plusButton` pour `node.isMain` ; étendre le support au groupe `"Playlists"` avec `NSTrackingArea` pour l'apparition en fondu au survol et ouverture d'un `NSMenu` au clic ; garder accessible via menu contextuel sur le titre du groupe)
 - `Sources/Platforms/Linux/Rendering/SidebarGtk.swift` (ajouter un `GtkMenuButton` ou bouton avec `GtkEventControllerMotion` sur la ligne d'en-tête `"Playlists"`)
 - `Sources/Platforms/Windows/Rendering/SidebarWinUI.swift` (ajouter un bouton avec `MenuFlyout` sur le header `"Playlists"`, apparaissant sur `PointerEntered`)
-- `Sources/App/App/App.swift` (câbler les trois actions du menu depuis `Sidebar`)
+- `Sources/App/App.swift` (câbler les trois actions du menu depuis `Sidebar`)
 
 **A CRÉER**  
 - Aucun nouveau fichier ; extension des en-têtes de section dans `SidebarMac`, `SidebarGtk` et `SidebarWinUI`.
@@ -459,7 +459,7 @@ Afficher un bouton `+` en fondu au survol du titre de groupe `Playlists` dans la
 Depuis le menu `+` de `Playlists`, ouvrir un sélecteur de dossier, ajouter le dossier choisi aux sources musicales de la bibliothèque et importer son contenu.
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/App/App.swift` (`chooseAndAdd(.music, title: ...)` et `addSource(kind: SourceKind.music.rawValue, folder: ...)` existent déjà et appellent `refreshAfterSourceChange` pour rescanner !)
+- `Sources/App/App.swift` (`chooseAndAdd(.music, title: ...)` et `addSource(kind: SourceKind.music.rawValue, folder: ...)` existent déjà et appellent `refreshAfterSourceChange` pour rescanner !)
 - `Sources/Logic/Library/PortableLoading.swift` (vérifier la détection de dossier déjà présent ou sous-dossier d'une source existante afin d'informer l'utilisateur plutôt que de dupliquer silencieusement)
 - `Sources/Kits/MediaKit/FolderImporter.swift` (import parallèle existant des fichiers audio)
 
@@ -484,7 +484,7 @@ Depuis le menu `+` de `Playlists`, ouvrir un sélecteur de dossier, ajouter le d
 Depuis le menu `+` de `Playlists`, créer une nouvelle playlist vide à la fin du groupe `Playlists` avec son nom immédiatement en édition inline dans la sidebar (texte sélectionné, `Entrée` valide, `Échap` garde le nom par défaut).
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/App/App.swift` (ajouter la création de `LibraryPlaylist` via `updatePlaylists`, en générant un nom unique `"New Playlist"`, `"New Playlist 2"`, etc., et en déclenchant le mode édition inline dans la sidebar ; noter que `renamePlaylist` utilisait jusque-là une `NSAlert` modale)
+- `Sources/App/App.swift` (ajouter la création de `LibraryPlaylist` via `updatePlaylists`, en générant un nom unique `"New Playlist"`, `"New Playlist 2"`, etc., et en déclenchant le mode édition inline dans la sidebar ; noter que `renamePlaylist` utilisait jusque-là une `NSAlert` modale)
 - `Sources/UI/AppShell/Sidebar/SidebarMac.swift`, `Sources/Platforms/Linux/Rendering/SidebarGtk.swift`, `Sources/Platforms/Windows/Rendering/SidebarWinUI.swift` (supporter l'édition inline d'une cellule de playlist nouvellement créée avec sélection automatique du texte et gestion de `Entrée` / `Échap` / perte de focus)
 
 **A CRÉER**  
@@ -512,7 +512,7 @@ Depuis le menu `+` de `Playlists`, créer un dossier de playlists vide à la fin
 - `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryPlaylist` n'a aujourd'hui que `id`, `name`, `trackIDs` : il faut modéliser les dossiers de playlists, par exemple un champ optionnel `isFolder` / `parentID` ou une liste hiérarchique rétrocompatible avec les `library.json` existants)
 - `Sources/Logic/Library/Library.swift` (`Playlist` doit exposer la structure dossier/hiérarchie à `Sidebar`)
 - `Sources/UI/AppShell/Sidebar/Sidebar.swift`, `Sources/UI/AppShell/Sidebar/SidebarMac.swift`, `Sources/Platforms/Linux/Rendering/SidebarGtk.swift`, `Sources/Platforms/Windows/Rendering/SidebarWinUI.swift` (afficher les dossiers avec icône dossier + chevron dépliable/repliable, et édition inline du nom à la création)
-- `Sources/App/App/App.swift` (action de création de dossier et renommage/suppression)
+- `Sources/App/App.swift` (action de création de dossier et renommage/suppression)
 
 **A CRÉER**  
 - Extension rétrocompatible de `LibraryPlaylist` (et/ou nouveau type `PlaylistFolder`) dans `Sources/Kits/iPodKit/LibraryModels.swift` avec décodage tolérant l'absence de champs dans les anciennes bibliothèques.
@@ -538,7 +538,7 @@ Depuis le menu `+` de `Playlists`, créer un dossier de playlists vide à la fin
 Afficher le contenu d'une playlist dans `TrackTable` en suivant les colonnes globales, trié par défaut selon l'ordre de la playlist, avec réordonnancement manuel des morceaux par glisser-déposer interne et message d'état vide quand la playlist est vide.
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/App/App.swift` (`tableRows(_:)` utilise déjà `TrackTable` pour `.playlist(let id)` ; ajouter un `EmptyState` dans `cover(_:)` lorsque `library.rowsByPlaylist[id]` est vide, et câbler un callback `onReorderPlaylistTracks` sur `TrackTable`)
+- `Sources/App/App.swift` (`tableRows(_:)` utilise déjà `TrackTable` pour `.playlist(let id)` ; ajouter un `EmptyState` dans `cover(_:)` lorsque `library.rowsByPlaylist[id]` est vide, et câbler un callback `onReorderPlaylistTracks` sur `TrackTable`)
 - `Sources/UI/Pages/TrackTable.swift` (ajouter le support d'une colonne d'ordre de playlist propre à la vue — exclue des colonnes globales — et activer le glisser-déposer de réordonnancement interne uniquement quand la liste est triée par l'ordre de la playlist ; désactiver le réordonnancement manuel si un autre tri de colonne est actif)
 
 **A CRÉER**  
@@ -565,14 +565,14 @@ Afficher le contenu d'une playlist dans `TrackTable` en suivant les colonnes glo
 Remplacer la boîte de dialogue modale rudimentaire actuelle (`NSAlert` dans `MusicTrackTable.showTrackInfo()`) par une véritable fenêtre externe indépendante et multiplateforme, laissant la fenêtre principale visible derrière.
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/App/App.swift` (déclarer une nouvelle `Window` SwiftCrossUI dédiée au Metadata Editor, sur le modèle de `Window("Settings", id: "settings")`, et câbler son ouverture via `@Environment(\.openWindow)` / `AppCommands`)
-- `Sources/App/App/AppCommands.swift` (ajouter les commandes/raccourci `⌘I` / `Track Info` pour ouvrir l'éditeur depuis la barre de menus ou les vues)
+- `Sources/App/App.swift` (déclarer une nouvelle `Window` SwiftCrossUI dédiée au Metadata Editor, sur le modèle de `Window("Settings", id: "settings")`, et câbler son ouverture via `@Environment(\.openWindow)` / `AppCommands`)
+- `Sources/App/AppCommands.swift` (ajouter les commandes/raccourci `⌘I` / `Track Info` pour ouvrir l'éditeur depuis la barre de menus ou les vues)
 - `Sources/UI/Pages/TrackTable.swift` (`MusicTrackTable.showTrackInfo()` sur macOS, plus menu contextuel GTK/WinUI pour ouvrir la nouvelle fenêtre au lieu de l'`NSAlert`)
 - `Sources/Platforms/Mac/System/AppMenuMac.swift` (raccourci `⌘I` / entrée menu si applicable)
 
 **A CRÉER**  
-- Un contrôleur partagé (ex. `MetadataEditorController` dans `Sources/App/Library/`) sur le modèle de `SettingsController`, contenant l'état du ou des morceaux édités, la liste d'origine pour la navigation, les brouillons d'édition et la logique de sauvegarde hors thread principal.
-- La vue racine du Metadata Editor (ex. `Sources/App/UI/MetadataEditorView.swift`).
+- Un contrôleur partagé (ex. `MetadataEditorController` dans `Sources/Logic/`) sur le modèle de `SettingsController`, contenant l'état du ou des morceaux édités, la liste d'origine pour la navigation, les brouillons d'édition et la logique de sauvegarde hors thread principal.
+- La vue racine du Metadata Editor (ex. `Sources/UI/Panels/MetadataEditorView.swift`).
 
 **DEPENDANCES**  
 - MUS-22 à MUS-32 (tous les composants internes de la fenêtre).
@@ -597,7 +597,7 @@ Afficher en haut de la fenêtre un en-tête persistant entre les onglets avec la
 - `Sources/UI/Components/Thumbnail.swift` (réutiliser le chargement asynchrone mis en cache pour la vignette de l'en-tête)
 
 **A CRÉER**  
-- Vue d'en-tête intégrée à `Sources/App/UI/MetadataEditorView.swift` (ou sous-vue dédiée), liée aux champs brouillons `title`, `artist`, `album` et à la pochette en cours d'édition.
+- Vue d'en-tête intégrée à `Sources/UI/Panels/MetadataEditorView.swift` (ou sous-vue dédiée), liée aux champs brouillons `title`, `artist`, `album` et à la pochette en cours d'édition.
 
 **DEPENDANCES**  
 - MUS-21 (fenêtre externe).
@@ -622,7 +622,7 @@ Structurer le corps du Metadata Editor autour d'une barre de six onglets (`Detai
 - `Sources/UI/Panels/SettingsView.swift` (réutiliser le même pattern de barre d'onglets `AppAccent.color` / survol et de disposition verticale)
 
 **A CRÉER**  
-- Énumération des 6 onglets et barre d'onglets dans `Sources/App/UI/MetadataEditorView.swift`.
+- Énumération des 6 onglets et barre d'onglets dans `Sources/UI/Panels/MetadataEditorView.swift`.
 
 **DEPENDANCES**  
 - MUS-24, MUS-27, MUS-28, MUS-29, MUS-30, MUS-31 (contenu de chacun des six onglets).
@@ -692,7 +692,7 @@ Ajouter les flèches précédent/suivant en bas à gauche de la fenêtre pour na
 Ajouter les boutons `Cancel` (`Échap`) et `OK` (`Entrée`) en bas à droite, portant sur l'ensemble des onglets, avec écriture des tags hors thread principal et désactivation de `OK` pendant l'enregistrement.
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/App/App.swift` (mettre à jour `PortableLibraryCache` via `enqueueLibraryWrite` après écriture réussie sur disque et ré-indexer `Library`)
+- `Sources/App/App.swift` (mettre à jour `PortableLibraryCache` via `enqueueLibraryWrite` après écriture réussie sur disque et ré-indexer `Library`)
 
 **A CRÉER**  
 - Pipeline de sauvegarde transactionnelle dans `MetadataEditorController` : écriture des tags dans le(s) fichier(s) hors thread principal -> si échec, garder la fenêtre ouverte, conserver les saisies et afficher l'erreur -> si succès, mettre à jour le cache portable et fermer la fenêtre.
