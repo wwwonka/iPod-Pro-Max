@@ -48,7 +48,7 @@ Remplacer le préfixe texte `"★  "` actuellement figé dans les cellules par u
 - `Sources/UI/Pages/TrackTable.swift` (remplacer le `"★  "` textuel dans `CenteredTrackCell` sur macOS, dans `setupCell`/`bindCell` sur GTK et dans `TrackTable` sur WinUI par un contrôle icône cliquable avec état survol, contour vs plein couleur d'accent, et gestion de la sélection multiple ou mixte)
 - `Sources/UI/Pages/ArtistTrackList.swift` (remplacer également `"★  " + song.title` par le même composant/comportement d'icône favori)
 - `Sources/UI/Pages/AlbumBrowser.swift`, `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift`, `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (afficher l'icône de favori dans la vue Albums / détail d'album)
-- `Sources/App/UI/Symbols.swift` (ajouter les codepoints SF-Symbols 4 pour `heart`, `heart.fill`, `star`, `star.fill` afin qu'ils s'affichent sous Linux GTK et Windows WinUI, pas seulement `star.fill` en caractère Unicode)
+- `Sources/UI/Components/Symbols.swift` (ajouter les codepoints SF-Symbols 4 pour `heart`, `heart.fill`, `star`, `star.fill` afin qu'ils s'affichent sous Linux GTK et Windows WinUI, pas seulement `star.fill` en caractère Unicode)
 
 **A CRÉER**  
 - Un composant ou helper réutilisable de bouton favori par plateforme (ou logique partagée d'état/icône + gestion de sélection mixte : si au moins un morceau sélectionné n'est pas favori, tout passer à favori).
@@ -280,7 +280,7 @@ Soigner l'apparence du glisser d'album depuis la grille : fondu du titre, de l'a
 - `Sources/UI/Pages/AlbumBrowser.swift` (`AlbumTile`, `AlbumCollectionView`, et `collectionView(_:pasteboardWriterForItemAt:)` / `draggingSession` sur macOS)
 - `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift` (ajouter la source de drag GTK sur les tuiles d'albums + icône de drag personnalisée avec pile/compteur)
 - `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (ajouter `canDrag` / `dragStarting` sur les tuiles d'albums WinUI)
-- `Sources/App/UI/TrackDrag.swift` (étendre si besoin pour fournir un aperçu visuel ou compter les albums/pistes glissés)
+- `Sources/UI/Components/TrackDrag.swift` (étendre si besoin pour fournir un aperçu visuel ou compter les albums/pistes glissés)
 
 **A CRÉER**  
 - Un générateur/cache d'image d'aperçu de drag (ex. empilement de 1 à 3 pochettes réduites + badge compteur au-delà de quelques albums) calculé une seule fois au début du drag.
@@ -409,7 +409,7 @@ Afficher en fondu un bouton de lecture (`play.circle.fill`) au survol d'une poch
 - `Sources/UI/Pages/AlbumBrowser.swift` (`AlbumTile` : ajouter `NSTrackingArea` pour détecter le survol et afficher le bouton `play.circle.fill` en fondu ; masquer pendant un drag ou un tracé de rectangle ; appeler `onPlay(album.rows.first, album.rows)` au clic sans propager le clic à `AlbumCollectionView`)
 - `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift` (ajouter un `GtkEventControllerMotion` + bouton superposé dans un `GtkOverlay` sur chaque tuile)
 - `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (ajouter `pointerEntered` / `pointerExited` + bouton dans un `WinUI.Grid` sur chaque tuile)
-- `Sources/App/UI/Symbols.swift` (ajouter le codepoint `play.circle.fill` pour GTK/WinUI)
+- `Sources/UI/Components/Symbols.swift` (ajouter le codepoint `play.circle.fill` pour GTK/WinUI)
 
 **A CRÉER**  
 - Aucun fichier ; composant bouton de lecture intégré aux tuiles d'albums.
@@ -594,7 +594,7 @@ Remplacer la boîte de dialogue modale rudimentaire actuelle (`NSAlert` dans `Mu
 Afficher en haut de la fenêtre un en-tête persistant entre les onglets avec la vignette de pochette à gauche (ou image de remplacement), le titre en grand (tronqué si trop long) et l'artiste/album en dessous, reflétant en direct les saisies.
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/UI/Thumbnail.swift` (réutiliser le chargement asynchrone mis en cache pour la vignette de l'en-tête)
+- `Sources/UI/Components/Thumbnail.swift` (réutiliser le chargement asynchrone mis en cache pour la vignette de l'en-tête)
 
 **A CRÉER**  
 - Vue d'en-tête intégrée à `Sources/App/UI/MetadataEditorView.swift` (ou sous-vue dédiée), liée aux champs brouillons `title`, `artist`, `album` et à la pochette en cours d'édition.
