@@ -29,7 +29,7 @@ Testé sur une piste YouTube Music réelle (`https://music.youtube.com/watch?v=f
 | Linux x86_64 | `yt-dlp_linux` : 39,26 Mio | `deno-x86_64-unknown-linux-gnu.zip` : 40,02 Mio | ~120 Mio |
 | Linux aarch64 | `yt-dlp_linux_aarch64` : 38,90 Mio | `deno-aarch64-unknown-linux-gnu.zip` : 38,26 Mio | ~115 Mio |
 
-**Décision** : embarquer `yt-dlp` **et** `deno` dans `Plug-ins/yt-dlp/vendor/` via `Tools/Build/fetch-ytdlp-vendor.sh` (téléchargement à version figée + vérification SHA256), et passer `--js-runtimes deno:<chemin>` lorsque `deno` est présent (avec repli gracieux si absent).
+**Décision** : embarquer `yt-dlp` **et** `deno` dans `Plugins/yt-dlp/vendor/` via `Tools/Build/fetch-ytdlp-vendor.sh` (téléchargement à version figée + vérification SHA256), et passer `--js-runtimes deno:<chemin>` lorsque `deno` est présent (avec repli gracieux si absent).
 
 ---
 

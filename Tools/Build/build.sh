@@ -42,15 +42,15 @@ if [ -x Tools/Build/fetch-ytdlp-vendor.sh ]; then
     for t in "${TARGETS[@]}"; do
         case "$t" in
             mac)
-                if [ ! -x "Plug-ins/yt-dlp/vendor/macos/yt-dlp" ] || [ ! -x "Plug-ins/yt-dlp/vendor/macos-arm64/deno" ] || [ ! -x "Plug-ins/yt-dlp/vendor/macos-x64/deno" ]; then
+                if [ ! -x "Plugins/yt-dlp/vendor/macos/yt-dlp" ] || [ ! -x "Plugins/yt-dlp/vendor/macos-arm64/deno" ] || [ ! -x "Plugins/yt-dlp/vendor/macos-x64/deno" ]; then
                     Tools/Build/fetch-ytdlp-vendor.sh macos || { echo "error: bundled yt-dlp and Deno are required for macOS" >&2; exit 1; }
                 fi ;;
             linux)
-                if [ ! -x "Plug-ins/yt-dlp/vendor/linux-x86_64/yt-dlp" ] || [ ! -x "Plug-ins/yt-dlp/vendor/linux-aarch64/yt-dlp" ]; then
+                if [ ! -x "Plugins/yt-dlp/vendor/linux-x86_64/yt-dlp" ] || [ ! -x "Plugins/yt-dlp/vendor/linux-aarch64/yt-dlp" ]; then
                     Tools/Build/fetch-ytdlp-vendor.sh linux || echo "warning: yt-dlp vendor fetch failed for linux" >&2
                 fi ;;
             windows)
-                if [ ! -f "Plug-ins/yt-dlp/vendor/windows-arm64/yt-dlp.exe" ] || [ ! -f "Plug-ins/yt-dlp/vendor/windows-x64/yt-dlp.exe" ]; then
+                if [ ! -f "Plugins/yt-dlp/vendor/windows-arm64/yt-dlp.exe" ] || [ ! -f "Plugins/yt-dlp/vendor/windows-x64/yt-dlp.exe" ]; then
                     Tools/Build/fetch-ytdlp-vendor.sh windows || echo "warning: yt-dlp vendor fetch failed for windows" >&2
                 fi ;;
         esac
@@ -73,8 +73,8 @@ build_mac() {
     build_arch() { # <arch> <scratch>
         local product
         local products=(iPodProMaxApp ipodpromax FAT32LabelHelper)
-        if [ -d "$ROOT/Plug-ins" ]; then
-            for pjson in "$ROOT"/Plug-ins/*/plugin.json; do
+        if [ -d "$ROOT/Plugins" ]; then
+            for pjson in "$ROOT"/Plugins/*/plugin.json; do
                 [ -f "$pjson" ] || continue
                 local pdir target
                 pdir=$(dirname "$pjson")
@@ -180,9 +180,9 @@ EOF
 EOF
     codesign --force --sign "$sign_id" "$app"
 
-    # Bundled plug-ins (Plug-ins/<Name>/): copy metadata/assets and universal binaries.
-    if [ -d "$ROOT/Plug-ins" ]; then
-        for pjson in "$ROOT"/Plug-ins/*/plugin.json; do
+    # Bundled plug-ins (Plugins/<Name>/): copy metadata/assets and universal binaries.
+    if [ -d "$ROOT/Plugins" ]; then
+        for pjson in "$ROOT"/Plugins/*/plugin.json; do
             [ -f "$pjson" ] || continue
             local pdir pid mac_exec target
             pdir=$(dirname "$pjson")

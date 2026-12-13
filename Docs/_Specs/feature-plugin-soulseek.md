@@ -275,7 +275,7 @@ Régler la fenêtre de recherche sur des mesures réelles, et livrer le plug-in 
 ### Sous-tâches
 
 - **SLSK-15** : mesurer `searchWindowSeconds` sur 50 morceaux réels : taux trouvé et temps jusqu'au premier candidat accepté, selon la fenêtre (4, 6, 8 et 12 s). Résultats notés dans `Docs/`.
-- **SLSK-16** : écrire `fixtures.json`, faire passer `ipodpromax plugin test Plug-ins/Soulseek`, et compiler sur les 3 OS.
+- **SLSK-16** : écrire `fixtures.json`, faire passer `ipodpromax plugin test Plugins/Soulseek`, et compiler sur les 3 OS.
 
 ### Comportement utilisateur
 

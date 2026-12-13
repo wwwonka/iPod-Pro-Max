@@ -106,8 +106,8 @@ EOF
         cp /out/FFmpeg/linux-$FFARCH/ffmpeg /out/linux-cli/$ARCH/ffmpeg
 
         # Bundled plug-ins (static Linux musl executables)
-        if [ -d /work/src/Plug-ins ]; then
-            for pjson in /work/src/Plug-ins/*/plugin.json; do
+        if [ -d /work/src/Plugins ]; then
+            for pjson in /work/src/Plugins/*/plugin.json; do
                 [ -f "$pjson" ] || continue
                 pdir=$(dirname "$pjson")
                 pid=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))[\"id\"])" "$pjson")

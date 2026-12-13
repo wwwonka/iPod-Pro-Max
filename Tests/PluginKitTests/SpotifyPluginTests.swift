@@ -16,7 +16,7 @@ final class SpotifyPluginTests: XCTestCase {
     // MARK: - SPO-1: Manifest & urlPatterns
 
     func testSpotifyManifestURLPatternsAndConfig() throws {
-        let pluginFolder = Self.repoRoot().appendingPathComponent("Plug-ins/Spotify", isDirectory: true)
+        let pluginFolder = Self.repoRoot().appendingPathComponent("Plugins/Spotify", isDirectory: true)
         let manifestURL = pluginFolder.appendingPathComponent("plugin.json")
         let validated = try ManifestValidator.loadAndValidate(from: manifestURL)
         let manifest = validated.manifest
@@ -252,7 +252,7 @@ final class SpotifyPluginTests: XCTestCase {
     // MARK: - SPO-10: Offline CLI Conformance Check
 
     func testSpotifyPluginOfflineConformance() async throws {
-        let pluginFolder = Self.repoRoot().appendingPathComponent("Plug-ins/Spotify", isDirectory: true)
+        let pluginFolder = Self.repoRoot().appendingPathComponent("Plugins/Spotify", isDirectory: true)
         let validated = try ManifestValidator.loadAndValidate(from: pluginFolder.appendingPathComponent("plugin.json"))
         guard let execRel = validated.executableRelativePath,
               FileManager.default.isExecutableFile(atPath: pluginFolder.appendingPathComponent(execRel).path) else {

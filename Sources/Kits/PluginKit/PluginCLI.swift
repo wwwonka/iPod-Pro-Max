@@ -488,10 +488,10 @@ public enum PluginCLI {
 
         ```sh
         swift build --product \(targetName)
-        mkdir -p Plug-ins/\(name)/bin/macos
-        cp .build/debug/\(targetName) Plug-ins/\(name)/bin/macos/\(id)-plugin
-        swift run ipodpromax plugin test Plug-ins/\(name) --offline
-        swift run ipodpromax plugin pack Plug-ins/\(name)
+        mkdir -p Plugins/\(name)/bin/macos
+        cp .build/debug/\(targetName) Plugins/\(name)/bin/macos/\(id)-plugin
+        swift run ipodpromax plugin test Plugins/\(name) --offline
+        swift run ipodpromax plugin pack Plugins/\(name)
         ```
         """
     }

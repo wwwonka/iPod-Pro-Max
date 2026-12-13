@@ -231,7 +231,7 @@ Livrer le plug-in sur les 3 OS, vérifié par le test de conformité, comme exem
 - Structure :
 
 ```
-Plug-ins/Spotify/
+Plugins/Spotify/
 ├─ plugin.json
 ├─ badge.svg             logo Spotify monochrome, un seul tracé (repris de Resources/Symbols/spotify.svg)
 ├─ README.md             fonctionnement et procédure pour retrouver un hash
@@ -246,7 +246,7 @@ Plug-ins/Spotify/
 ```
 
 - Les tests des parsers utilisent des réponses enregistrées et n'appellent pas le réseau. Un test avec le marqueur « réseau » lit une vraie playlist publique ; il ne tourne qu'à la demande.
-- `ipodpromax plugin test Plug-ins/Spotify` doit passer sur les 3 OS.
+- `ipodpromax plugin test Plugins/Spotify` doit passer sur les 3 OS.
 
 ### États visuels
 

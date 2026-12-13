@@ -38,7 +38,7 @@ To find the current hash manually from any desktop browser:
 
 ```bash
 swift build --product SpotifyPlugin
-mkdir -p Plug-ins/Spotify/bin/macos
-cp .build/debug/SpotifyPlugin Plug-ins/Spotify/bin/macos/spotify-plugin
-swift run ipodpromax plugin test Plug-ins/Spotify --offline
+mkdir -p Plugins/Spotify/bin/macos
+cp .build/debug/SpotifyPlugin Plugins/Spotify/bin/macos/spotify-plugin
+swift run ipodpromax plugin test Plugins/Spotify --offline
 ```

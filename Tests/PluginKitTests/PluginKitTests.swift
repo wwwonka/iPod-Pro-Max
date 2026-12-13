@@ -575,8 +575,8 @@ final class PluginKitTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-        let spotifyURL = repoRoot.appendingPathComponent("Plug-ins/Spotify/plugin.json")
-        let ytmURL = repoRoot.appendingPathComponent("Plug-ins/YouTubeMusic/plugin.json")
+        let spotifyURL = repoRoot.appendingPathComponent("Plugins/Spotify/plugin.json")
+        let ytmURL = repoRoot.appendingPathComponent("Plugins/YouTubeMusic/plugin.json")
 
         let spotify = try ManifestValidator.loadAndValidate(from: spotifyURL, platform: .macos)
         XCTAssertEqual(spotify.manifest.account?.id, "spotify")

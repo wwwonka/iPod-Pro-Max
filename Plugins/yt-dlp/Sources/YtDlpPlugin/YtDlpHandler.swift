@@ -712,7 +712,7 @@ public actor YtDlpHandler: Resolver, Downloader, PluginConfigurable, PluginActio
         let roots = [
             pluginRootFromBin.appendingPathComponent("vendor", isDirectory: true),
             cwdURL.appendingPathComponent("vendor", isDirectory: true),
-            cwdURL.appendingPathComponent("Plug-ins/yt-dlp/vendor", isDirectory: true),
+            cwdURL.appendingPathComponent("Plugins/yt-dlp/vendor", isDirectory: true),
             execURL.deletingLastPathComponent().appendingPathComponent("vendor", isDirectory: true),
         ]
 

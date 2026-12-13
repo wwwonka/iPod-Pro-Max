@@ -175,7 +175,7 @@ Livrer le plug-in vérifié sur les 3 OS.
 
 ### Sous-tâches
 
-- **YTD-7** : écrire `fixtures.json` et faire passer `ipodpromax plugin test Plug-ins/yt-dlp`.
+- **YTD-7** : écrire `fixtures.json` et faire passer `ipodpromax plugin test Plugins/yt-dlp`.
 - **YTD-8** : compiler sur les 3 OS et placer les binaires dans `Build/iPod Pro Max/Plug-ins/yt-dlp/`.
 
 ### Comportement utilisateur

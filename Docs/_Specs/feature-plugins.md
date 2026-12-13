@@ -455,9 +455,9 @@ Qu'un agent puisse créer, vérifier et empaqueter un plug-in en ligne de comman
 
 ### Comportement utilisateur (développeur ou agent)
 
-- `ipodpromax plugin new Deezer --role playlistSource` crée `Plug-ins/Deezer/` avec un manifeste, `Sources/`, `Tests/fixtures.json` et un rôle à remplir.
-- `ipodpromax plugin test Plug-ins/Deezer` affiche une ligne par vérification (✓ ou ✗) et sort avec le code 0 seulement si tout passe.
-- `ipodpromax plugin pack Plug-ins/Deezer` produit `Deezer-1.0.0.ippmplugin`.
+- `ipodpromax plugin new Deezer --role playlistSource` crée `Plugins/Deezer/` avec un manifeste, `Sources/`, `Tests/fixtures.json` et un rôle à remplir.
+- `ipodpromax plugin test Plugins/Deezer` affiche une ligne par vérification (✓ ou ✗) et sort avec le code 0 seulement si tout passe.
+- `ipodpromax plugin pack Plugins/Deezer` produit `Deezer-1.0.0.ippmplugin`.
 - `ipodpromax plugin install Deezer-1.0.0.ippmplugin` installe sur l'iPod courant, ou sur `Build/` si aucun iPod n'est branché.
 
 ### Règles d'interaction
@@ -474,14 +474,14 @@ Qu'un agent puisse créer, vérifier et empaqueter un plug-in en ligne de comman
 - Avec `--offline`, les appels réseau sont remplacés par les réponses enregistrées dans `fixtures.json`, si le plug-in en fournit.
 - **Marche à suivre pour un agent qui ajoute une source** :
   1. `plugin new` ;
-  2. remplir `fetch(url:)` en s'inspirant de `Plug-ins/Spotify/` ;
+  2. remplir `fetch(url:)` en s'inspirant de `Plugins/Spotify/` ;
   3. déclarer `urlPatterns` et `badge` ;
   4. remplir `fixtures.json` ;
   5. `plugin test` ;
   6. ajouter la cible au `Package.swift` racine et la ligne de build dans `Tools/Build/`.
 
   **Il ne touche jamais au moteur d'abonnements, aux Préférences ni aux autres plug-ins.** S'il doit le faire, c'est que le contrat est incomplet : on corrige d'abord cette spec.
-- Les plug-ins fournis avec l'app sont des cibles du `Package.swift` racine (un seul `Package.swift`), avec leurs sources dans `Plug-ins/<Nom>/` à la racine du dépôt.
+- Les plug-ins fournis avec l'app sont des cibles du `Package.swift` racine (un seul `Package.swift`), avec leurs sources dans `Plugins/<Nom>/` à la racine du dépôt.
 
 ### États visuels
 

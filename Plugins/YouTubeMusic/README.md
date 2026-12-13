@@ -23,7 +23,7 @@ Credential-free `playlistSource` plug-in for iPod Pro Max. Reads public YouTube 
 
 ```bash
 swift build --product YouTubeMusicPlugin
-mkdir -p Plug-ins/YouTubeMusic/bin/macos
-cp .build/debug/YouTubeMusicPlugin Plug-ins/YouTubeMusic/bin/macos/youtube-music-plugin
-swift run ipodpromax plugin test Plug-ins/YouTubeMusic --offline
+mkdir -p Plugins/YouTubeMusic/bin/macos
+cp .build/debug/YouTubeMusicPlugin Plugins/YouTubeMusic/bin/macos/youtube-music-plugin
+swift run ipodpromax plugin test Plugins/YouTubeMusic --offline
 ```

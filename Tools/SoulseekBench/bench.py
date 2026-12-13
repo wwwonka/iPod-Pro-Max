@@ -170,7 +170,7 @@ class RpcSession:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--binary", default="Plug-ins/Soulseek/bin/macos/soulseek-plugin")
+    parser.add_argument("--binary", default="Plugins/Soulseek/bin/macos/soulseek-plugin")
     parser.add_argument("--windows", default="4,6,8,12")
     parser.add_argument("--limit", type=int, default=50)
     parser.add_argument("--pace", type=float, default=2.2, help="Minimum spacing (s) between search starts per worker to avoid Soulseek flood mutes")

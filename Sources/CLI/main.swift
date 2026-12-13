@@ -27,7 +27,7 @@ USAGE
   ipodpromax init-sim <folder> [--model <number>] [--name <iPod name>]
                                           makes <folder> look like an iPod, for trying things out
   ipodpromax plugin new <Name> --role <role> [--id <id>]
-                                          creates a plug-in skeleton in Plug-ins/<Name>/
+                                          creates a plug-in skeleton in Plugins/<Name>/
   ipodpromax plugin test <folder> [--offline]
                                           runs conformance checks on a plug-in
   ipodpromax plugin pack <folder> [--output <path>]
@@ -422,7 +422,7 @@ func pluginCommand(_ args: Arguments) async {
         }
         let dest = args.options["--output"].map { URL(fileURLWithPath: $0, isDirectory: true) }
             ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
-                .appendingPathComponent("Plug-ins/\(name)", isDirectory: true)
+                .appendingPathComponent("Plugins/\(name)", isDirectory: true)
         do {
             try PluginCLI.createSkeleton(name: name, id: args.options["--id"], roles: roles, at: dest)
             print("Created plug-in skeleton at \(FileOps.nativePath(dest))")

@@ -35,8 +35,8 @@ Un agent qui écrit un nouveau plug-in ne touche **ni au moteur d'abonnements, n
    ```sh
    swift run ipodpromax plugin new Deezer --role playlistSource
    ```
-   Crée `Plug-ins/Deezer/` avec `plugin.json`, `Sources/DeezerPlugin/main.swift`, `DeezerHandler.swift`, `badge.svg`, `README.md` et `Tests/fixtures.json`.
-2. **Implémenter le rôle** (en s'inspirant de `Plug-ins/Spotify/` et `Plug-ins/YouTubeMusic/` pour les sources) :
+   Crée `Plugins/Deezer/` avec `plugin.json`, `Sources/DeezerPlugin/main.swift`, `DeezerHandler.swift`, `badge.svg`, `README.md` et `Tests/fixtures.json`.
+2. **Implémenter le rôle** (en s'inspirant de `Plugins/Spotify/` et `Plugins/YouTubeMusic/` pour les sources) :
    - conformer le gestionnaire aux protocoles nécessaires (`PlaylistSource`, `Resolver`, `Downloader`, `ShareProvider`, `PluginConfigurable`, `PluginAccountHandling`, `PluginActionHandling`) ;
    - vérifier `Task.checkCancellation()` pendant les appels longs pour répondre `cancelled` en moins de 2 s ;
    - pour un `PlaylistSource`, calculer une `Playlist.revision` déterministe (par exemple `SHA256` du titre + `sourceID` ordonnés).
@@ -47,9 +47,9 @@ Un agent qui écrit un nouveau plug-in ne touche **ni au moteur d'abonnements, n
 5. **Ajouter la cible exécutable au `Package.swift` racine** (dépendant uniquement de `"PluginKit"`), puis compiler et vérifier :
    ```sh
    swift build --product DeezerPlugin
-   mkdir -p Plug-ins/Deezer/bin/macos
-   cp .build/debug/DeezerPlugin Plug-ins/Deezer/bin/macos/deezer-plugin
-   swift run ipodpromax plugin test Plug-ins/Deezer --offline
+   mkdir -p Plugins/Deezer/bin/macos
+   cp .build/debug/DeezerPlugin Plugins/Deezer/bin/macos/deezer-plugin
+   swift run ipodpromax plugin test Plugins/Deezer --offline
    ```
    `plugin test` vérifie dans l'ordre :
    1. manifeste valide ;
@@ -60,9 +60,9 @@ Un agent qui écrit un nouveau plug-in ne touche **ni au moteur d'abonnements, n
    6. `badge.svg` lisible par `SVGBadgeParser` / `CustomSymbol` ;
    7. `shutdown` propre (code de sortie 0) ;
    8. arrêt du processus lorsque `stdin` se ferme.
-6. **Empaqueter** pour distribution ou **laisser dans `Plug-ins/`** si le plug-in est fourni avec l'app (`Tools/Build/build.sh` et `assemble-ipod.sh` compilent et installent automatiquement les cibles présentes sous `Plug-ins/` dans `Build/iPod Pro Max/Plug-ins/`) :
+6. **Empaqueter** pour distribution ou **laisser dans `Plugins/`** si le plug-in est fourni avec l'app (`Tools/Build/build.sh` et `assemble-ipod.sh` compilent et installent automatiquement les cibles présentes sous `Plugins/` dans `Build/iPod Pro Max/Plug-ins/`) :
    ```sh
-   swift run ipodpromax plugin pack Plug-ins/Deezer
+   swift run ipodpromax plugin pack Plugins/Deezer
    swift run ipodpromax plugin install Deezer-1.0.0.ippmplugin
    ```
 

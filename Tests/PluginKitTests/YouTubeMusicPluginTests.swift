@@ -16,7 +16,7 @@ final class YouTubeMusicPluginTests: XCTestCase {
     // MARK: - Manifest & URL Parsing
 
     func testManifestURLPatternsAndBadge() throws {
-        let pluginFolder = Self.repoRoot().appendingPathComponent("Plug-ins/YouTubeMusic", isDirectory: true)
+        let pluginFolder = Self.repoRoot().appendingPathComponent("Plugins/YouTubeMusic", isDirectory: true)
         let validated = try ManifestValidator.loadAndValidate(from: pluginFolder.appendingPathComponent("plugin.json"))
         let manifest = validated.manifest
 

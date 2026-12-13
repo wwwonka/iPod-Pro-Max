@@ -99,22 +99,22 @@ let package = Package(
         .executableTarget(
             name: "SpotifyPlugin",
             dependencies: ["PluginKit"],
-            path: "Plug-ins/Spotify/Sources/SpotifyPlugin"
+            path: "Plugins/Spotify/Sources/SpotifyPlugin"
         ),
         .executableTarget(
             name: "YouTubeMusicPlugin",
             dependencies: ["PluginKit"],
-            path: "Plug-ins/YouTubeMusic/Sources/YouTubeMusicPlugin"
+            path: "Plugins/YouTubeMusic/Sources/YouTubeMusicPlugin"
         ),
         .executableTarget(
             name: "SoulseekPlugin",
             dependencies: ["PluginKit", "CSockets", "CZlib"],
-            path: "Plug-ins/Soulseek/Sources/SoulseekPlugin"
+            path: "Plugins/Soulseek/Sources/SoulseekPlugin"
         ),
         .executableTarget(
             name: "YtDlpPlugin",
             dependencies: ["PluginKit"],
-            path: "Plug-ins/yt-dlp/Sources/YtDlpPlugin"
+            path: "Plugins/yt-dlp/Sources/YtDlpPlugin"
         ),
         .testTarget(name: "iPodKitTests", dependencies: ["iPodKit"]),
         .testTarget(name: "PluginKitTests", dependencies: ["PluginKit", "SpotifyPlugin", "YouTubeMusicPlugin", "SoulseekPlugin", "YtDlpPlugin"]),

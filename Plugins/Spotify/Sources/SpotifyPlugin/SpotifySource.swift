@@ -1617,7 +1617,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
     public func fetch(url: URL) async throws -> PlaylistFetchResult {
         try Task.checkCancellation()
 
-        // Support offline conformance suite (`ipodpromax plugin test Plug-ins/Spotify --offline`).
+        // Support offline conformance suite (`ipodpromax plugin test Plugins/Spotify --offline`).
         if let offline = try await handleOfflineOrCancelModeIfActive(requestedURL: url) {
             return offline
         }

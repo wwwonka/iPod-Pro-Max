@@ -159,7 +159,7 @@ if ($LASTEXITCODE -ge 8) { throw "robocopy to $cliDist failed ($LASTEXITCODE)" }
 Write-Output "OK: $cliDist\ipodpromax.exe"
 
 # Bundled plug-ins
-$pluginsSrc = Join-Path $Work "Plug-ins"
+$pluginsSrc = Join-Path $Work "Plugins"
 if (Test-Path $pluginsSrc) {
     $pkgText = Get-Content (Join-Path $Work "Package.swift") -Raw
     $winKey = if ($ffArch -eq "arm64") { "windows-arm64" } else { "windows-x64" }
