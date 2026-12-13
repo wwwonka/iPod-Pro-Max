@@ -127,6 +127,7 @@ private func symbolFallback(_ name: String) -> String {
     case "photo.on.rectangle.angled": "Photos"
     case "plus": "+"
     case "xmark": "×"
+    case "person.crop.circle": "Accounts"
     case "puzzlepiece.extension": "Plug-ins"
     default: name.replacingOccurrences(of: ".fill", with: "")
     }
@@ -152,7 +153,6 @@ func symbolRGB(_ tint: SymbolTint, dark: Bool) -> (r: UInt8, g: UInt8, b: UInt8)
     func systemSymbol(_ name: String, description: String? = nil, pointSize: Double? = nil) -> NSImage? {
         if let custom = customSymbols[name] { return customSymbolImage(custom, description: description, pointSize: pointSize ?? 13) }
         guard #available(macOS 11, *) else { return nil }
-        if name == "film.music" { return filmWithNote(description: description, pointSize: pointSize ?? 13) }
         // `music.mic` is Apple's earlier name for this same symbol on macOS 15 and older.
         let image = NSImage(systemSymbolName: name, accessibilityDescription: description)
             ?? (name == "microphone.dynamic.on.stand" ? NSImage(systemSymbolName: "music.mic", accessibilityDescription: description) : nil)

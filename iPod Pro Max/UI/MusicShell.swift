@@ -9,10 +9,15 @@ struct MediaRail: NSViewRepresentable {
     @Binding var selection: SidebarItem
     var devices: [String]
     var animateDeviceChanges = true
+    /// Each connected iPod's volume, for "Reveal in Finder".
+    var mountPoints: [String: URL] = [:]
+    var onEject: (String) -> Void = { _ in }
     func makeNSView(context: Context) -> MediaRailView { MediaRailView() }
     func updateNSView(_ view: MediaRailView, context: Context) {
         view.animateDeviceChanges = animateDeviceChanges
         view.devices = devices
+        view.mountPoints = mountPoints
+        view.onEject = onEject
         view.onSelect = { selection = $0 }
         view.show(selection)
     }
@@ -64,8 +69,8 @@ final class RailButton: NSButton {
         }
     }
     /// The toolbar-like plate settles gently in either direction, including when interrupted.
-    static let hoverFadeIn = 0.18
-    static let hoverFadeOut = 0.16
+    static let hoverFadeIn = SymbolInteraction.hoverFadeIn
+    static let hoverFadeOut = SymbolInteraction.hoverFadeOut
     /// Set when a click released inside: the button keeps its selected look until the selection
     /// catches up, so the glyph doesn't fall back to the hover color in between.
     private var activated = false { didSet { if activated != oldValue { refresh() } } }
@@ -106,6 +111,7 @@ final class RailButton: NSButton {
     override func layout() {
         super.layout()
         glyphView.frame = bounds
+        ringLayer.frame = bounds
     }
     /// The glyph view never takes the mouse: the button does.
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -181,8 +187,20 @@ final class RailButton: NSButton {
         contextMenuOpen = false
         labelSuppressed = false
     }
-    /// The context menu is up: hover changes (the menu takes the pointer) don't reveal the name.
-    private var contextMenuOpen = false
+    /// The context menu is up: hover changes (the menu takes the pointer) don't reveal the name, and
+    /// the button wears the accent ring.
+    private var contextMenuOpen = false { didSet { if contextMenuOpen != oldValue { updateRing() } } }
+    private let ringLayer = CALayer()
+    private func updateRing() {
+        let saved = NSAppearance.current
+        NSAppearance.current = effectiveAppearance
+        ringLayer.borderColor = NSColor.controlAccentColor.cgColor
+        NSAppearance.current = saved
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(contextMenuOpen ? 0 : ContextMenuRing.fadeOut)
+        ringLayer.opacity = contextMenuOpen ? 1 : 0
+        CATransaction.commit()
+    }
     private func updateLabel() {
         if hovering && hoverRested && !pressed && !labelSuppressed && !contextMenuOpen, let window, !label.isEmpty {
             RailLabel.shared.show(label, besideScreenRect: window.convertToScreen(convert(bounds, to: nil)))
@@ -207,6 +225,11 @@ final class RailButton: NSButton {
         glyphView.imageAlignment = .alignCenter
         glyphView.wantsLayer = true
         addSubview(glyphView)
+        ringLayer.borderWidth = ContextMenuRing.lineWidth
+        ringLayer.cornerRadius = MediaRailMetrics.cornerRadius
+        ringLayer.cornerCurve = .continuous
+        ringLayer.opacity = 0
+        layer?.addSublayer(ringLayer)
     }
 
     /// The button reacts a little beyond its drawn plate: the gaps between two buttons belong to one
@@ -372,39 +395,6 @@ final class RailButton: NSButton {
             layer.removeAnimation(forKey: "plateFade")
         }
         layer.backgroundColor = target
-    }
-}
-
-/// The order of the library buttons, chosen by dragging them. Saved in
-/// `iPod Pro Max/Persistent Data/rail-order.json`, shared by the three apps; the default order when
-/// the file is missing.
-enum RailOrder {
-    private static var file: URL? {
-        PortableRoot.url?.appendingPathComponent("iPod Pro Max/Persistent Data/rail-order.json")
-    }
-
-    static let ordered: [SidebarItem] = {
-        guard let file, let data = try? Data(contentsOf: file),
-              let names = try? JSONDecoder().decode([String].self, from: data) else { return SidebarItem.library }
-        // The libraries, plus the extra sections pinned to the rail.
-        let known = SidebarItem.library + SidebarItem.otherSections
-        return normalized(names.compactMap { name in known.first { $0.railName == name } })
-    }()
-
-    /// The libraries first, then the pinned extras, each group in the given order; libraries added
-    /// since the file was written go at the end of theirs.
-    static func normalized(_ items: [SidebarItem]) -> [SidebarItem] {
-        let libraries = items.filter { SidebarItem.library.contains($0) }
-        return libraries + SidebarItem.library.filter { !libraries.contains($0) }
-            + items.filter { SidebarItem.otherSections.contains($0) }
-    }
-
-    static func save(_ items: [SidebarItem]) {
-        guard let file, let data = try? JSONEncoder().encode(items.map(\.railName)) else { return }
-        DispatchQueue.global(qos: .utility).async {
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: file, options: .atomic)
-        }
     }
 }
 
@@ -788,7 +778,7 @@ final class ExtrasPopover {
     }
 }
 
-final class MediaRailView: NSView {
+final class MediaRailView: NSView, NSMenuDelegate {
     var animateDeviceChanges = true
     var devices: [String] = [] {
         didSet {
@@ -802,7 +792,11 @@ final class MediaRailView: NSView {
         }
     }
     var onSelect: (SidebarItem) -> Void = { _ in }
+    var mountPoints: [String: URL] = [:]
+    var onEject: (String) -> Void = { _ in }
     private var buttons: [RailButton] = []
+    /// Main sections the user took off the rail; the empty space's menu brings them back.
+    private var hiddenItems = RailOrder.hidden
     /// What the rail shows under the iPod, in order: the libraries and the extra sections pinned to it.
     private var railItems = RailOrder.ordered
     /// Under the libraries: a menu of the sections that aren't shown in the rail.
@@ -815,18 +809,33 @@ final class MediaRailView: NSView {
     private var animatingDevicePresence = false
     private var menuClosedAt = Date.distantPast
     private var extrasPopover: ExtrasPopover?
-    private var railMenuTemplate: NSMenu?
-    /// "Reset Order" only when there's something to reset: the libraries and the pinned extras in
-    /// their default order need no menu.
     /// A context menu opening here takes the place of the button's name, which fades as the Dock's does.
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
         RailLabel.shared.fadeOut()
     }
+    /// The empty space's menu: what concerns the whole rail. "Show Hidden Sections" only when one is
+    /// hidden; "Reset Order" dimmed when the order is already the default one.
     override func menu(for event: NSEvent) -> NSMenu? {
-        let pinned = railItems.filter { SidebarItem.otherSections.contains($0) }
-        let isDefault = railItems == SidebarItem.library + SidebarItem.otherSections.filter { pinned.contains($0) }
-        return isDefault ? nil : railMenuTemplate
+        let menu = NSMenu()
+        if !hiddenItems.isEmpty {
+            let show = NSMenuItem(title: "Show Hidden Sections", action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            for item in SidebarItem.library where hiddenItems.contains(item) {
+                let row = NSMenuItem(title: item.railName, action: #selector(showHiddenSection(_:)), keyEquivalent: "")
+                row.target = self; row.representedObject = item
+                sub.addItem(row)
+            }
+            show.submenu = sub
+            menu.addItem(show)
+            menu.addItem(.separator())
+        }
+        let reset = NSMenuItem(title: "Reset Order", action: #selector(resetOrder(_:)), keyEquivalent: "")
+        reset.target = self
+        reset.isEnabled = railItems != RailOrder.defaultOrder(of: railItems)
+        menu.autoenablesItems = false
+        menu.addItem(reset)
+        return menu
     }
     private var dropActive = false
     override init(frame: NSRect) {
@@ -844,12 +853,11 @@ final class MediaRailView: NSView {
         buttons[0].alphaValue = 0
         separator.isHidden = true
         separator.alphaValue = 0
-        // A click in the rail's empty space brings up its own menu.
-        let railMenu = NSMenu()
-        let reset = NSMenuItem(title: "Reset Order", action: #selector(resetOrder(_:)), keyEquivalent: "")
-        reset.target = self
-        railMenu.addItem(reset)
-        railMenuTemplate = railMenu
+        // The iPod button's menu is filled when it opens: it names the connected iPods.
+        let deviceMenu = NSMenu()
+        deviceMenu.delegate = self
+        deviceMenu.autoenablesItems = false
+        buttons[0].menu = deviceMenu
         moreButton.target = self; moreButton.action = #selector(showMoreSections(_:))
         moreButton.image = systemSymbol("ellipsis", description: "More sections", pointSize: MediaRailMetrics.symbolSize)
         moreButton.tag = -1
@@ -902,6 +910,14 @@ final class MediaRailView: NSView {
         button.item = item
         if let item {
             button.onReorder = { [weak self] in self?.reorder($0) }
+            // A main section can be hidden from its context menu.
+            if SidebarItem.library.contains(item) {
+                let menu = NSMenu()
+                let hide = NSMenuItem(title: "Hide \u{201C}\(title)\u{201D}", action: #selector(hideSection(_:)), keyEquivalent: "")
+                hide.target = self; hide.representedObject = item
+                menu.addItem(hide)
+                button.menu = menu
+            }
             // A pinned extra section can be taken off the rail from its context menu.
             if SidebarItem.otherSections.contains(item) {
                 let menu = NSMenu()
@@ -966,10 +982,77 @@ final class MediaRailView: NSView {
 
     /// Puts the libraries back in their default order and the pinned extras in theirs.
     @objc private func resetOrder(_ sender: Any?) {
-        let pinned = railItems.filter { SidebarItem.otherSections.contains($0) }
-        railItems = SidebarItem.library + SidebarItem.otherSections.filter { pinned.contains($0) }
+        railItems = RailOrder.defaultOrder(of: railItems)
         RailOrder.save(railItems)
         rebuildButtons()
+    }
+
+    /// Takes a main section off the rail; the last one stays. Its page, if open, gives way to the first.
+    @objc private func hideSection(_ sender: NSMenuItem) {
+        guard let item = sender.representedObject as? SidebarItem, libraryCount > 1,
+              let button = buttons.first(where: { $0.item == item }) else { return }
+        railItems.removeAll { $0 == item }
+        hiddenItems.append(item)
+        buttons.removeAll { $0 === button }
+        slideButtonsIntoPlace()
+        button.playDisappear { button.removeFromSuperview() }
+        RailOrder.save(railItems)
+        RailOrder.saveHidden(hiddenItems)
+        if lastSelection.media == item, let first = railItems.first { onSelect(first) } else { show(lastSelection) }
+    }
+
+    @objc private func showHiddenSection(_ sender: NSMenuItem) {
+        guard let item = sender.representedObject as? SidebarItem else { return }
+        hiddenItems.removeAll { $0 == item }
+        railItems = RailOrder.showing(item, in: railItems)
+        RailOrder.save(railItems)
+        RailOrder.saveHidden(hiddenItems)
+        rebuildButtons()
+    }
+
+    // MARK: The iPod button's menu
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        guard menu === buttons.first?.menu else { return }
+        if devices.count == 1, let id = devices.first {
+            addDeviceItems(for: id, to: menu)
+        } else {
+            // Several iPods: one submenu each, under its name.
+            for id in devices {
+                let row = NSMenuItem(title: ConnectedDeviceTitles.names[id] ?? "iPod", action: nil, keyEquivalent: "")
+                let sub = NSMenu()
+                sub.autoenablesItems = false
+                addDeviceItems(for: id, to: sub)
+                row.submenu = sub
+                menu.addItem(row)
+            }
+        }
+    }
+
+    private func addDeviceItems(for id: String, to menu: NSMenu) {
+        func add(_ title: String, _ action: Selector?, enabled: Bool = true) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self; item.representedObject = id; item.isEnabled = enabled
+            menu.addItem(item)
+        }
+        // A full sync isn't there yet (the iPod page's Sync button is dimmed too).
+        add("Sync", nil, enabled: false)
+        add("Reveal in Finder", #selector(revealDevice(_:)), enabled: mountPoints[id] != nil)
+        add("Get Info", #selector(showDeviceInfo(_:)))
+        menu.addItem(.separator())
+        add("Eject", #selector(ejectDevice(_:)))
+    }
+
+    @objc private func revealDevice(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, let url = mountPoints[id] else { return }
+        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: url.path)
+    }
+    @objc private func showDeviceInfo(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { onSelect(.device(id)) }
+    }
+    @objc private func ejectDevice(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { onEject(id) }
     }
 
     func show(_ selection: SidebarItem) {

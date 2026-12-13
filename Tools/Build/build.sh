@@ -42,8 +42,8 @@ if [ -x Tools/Build/fetch-ytdlp-vendor.sh ]; then
     for t in "${TARGETS[@]}"; do
         case "$t" in
             mac)
-                if [ ! -x "Plug-ins/yt-dlp/vendor/macos/yt-dlp" ]; then
-                    Tools/Build/fetch-ytdlp-vendor.sh macos || echo "warning: yt-dlp vendor fetch failed for macos" >&2
+                if [ ! -x "Plug-ins/yt-dlp/vendor/macos/yt-dlp" ] || [ ! -x "Plug-ins/yt-dlp/vendor/macos-arm64/deno" ] || [ ! -x "Plug-ins/yt-dlp/vendor/macos-x64/deno" ]; then
+                    Tools/Build/fetch-ytdlp-vendor.sh macos || { echo "error: bundled yt-dlp and Deno are required for macOS" >&2; exit 1; }
                 fi ;;
             linux)
                 if [ ! -x "Plug-ins/yt-dlp/vendor/linux-x86_64/yt-dlp" ] || [ ! -x "Plug-ins/yt-dlp/vendor/linux-aarch64/yt-dlp" ]; then
@@ -72,7 +72,7 @@ build_mac() {
     Tools/Build/patch-dependencies.sh "$x86"
     build_arch() { # <arch> <scratch>
         local product
-        local products=(iPodProMaxApp ipodpromax)
+        local products=(iPodProMaxApp ipodpromax FAT32LabelHelper)
         if [ -d "$ROOT/Plug-ins" ]; then
             for pjson in "$ROOT"/Plug-ins/*/plugin.json; do
                 [ -f "$pjson" ] || continue
@@ -105,12 +105,23 @@ build_mac() {
     concurrency="$(dirname "$(xcrun --find swift)")/../lib/swift-5.5/macosx/libswift_Concurrency.dylib"
     # The app's own ffmpeg (Tools/FFmpeg/build.sh), next to each executable where MediaKit looks.
     local ffmpeg="$WORK/FFmpeg/macos-universal/ffmpeg"
-    [ -x "$ffmpeg" ] || Tools/FFmpeg/build.sh || echo "warning: ffmpeg couldn't be built (Tools/FFmpeg/build.sh)" >&2
+    [ -x "$ffmpeg" ] || Tools/FFmpeg/build.sh || { echo "error: bundled ffmpeg is required (Tools/FFmpeg/build.sh)" >&2; return 1; }
+    # Prefer a local Apple signing identity so SMAppService LaunchDaemons and Touch ID XPC
+    # can establish team requirements; fall back to ad-hoc signing when none is installed.
+    local sign_id="${IPPM_SIGN_IDENTITY:-}"
+    if [ -z "$sign_id" ]; then
+        local ids
+        ids="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+        sign_id="$(printf '%s\n' "$ids" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -n 1 || true)"
+        [ -n "$sign_id" ] || sign_id="$(printf '%s\n' "$ids" | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -n 1 || true)"
+        [ -n "$sign_id" ] || sign_id="-"
+    fi
+
     extras() { # <folder>: the concurrency runtime and ffmpeg, signed
         cp "$concurrency" "$1/"
         [ -x "$ffmpeg" ] && cp "$ffmpeg" "$1/"
-        codesign --force --sign - "$1"/*.dylib
-        [ -f "$1/ffmpeg" ] && codesign --force --sign - "$1/ffmpeg"
+        codesign --force --sign "$sign_id" "$1"/*.dylib
+        [ -f "$1/ffmpeg" ] && codesign --force --sign "$sign_id" "$1/ffmpeg"
         return 0
     }
 
@@ -119,14 +130,36 @@ build_mac() {
     mkdir -p "$cli"
     universal ipodpromax "$cli/ipodpromax"
     extras "$cli"
-    codesign --force --sign - "$cli/ipodpromax"
+    codesign --force --sign "$sign_id" "$cli/ipodpromax"
 
     local app="$WORK/mac/app/iPod Pro Max.app"
     rm -rf "$app"
-    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Library/LaunchDaemons"
     universal iPodProMaxApp "$app/Contents/MacOS/iPodProMaxApp"
+    universal FAT32LabelHelper "$app/Contents/MacOS/FAT32LabelHelper"
+    codesign --force --sign "$sign_id" -i "com.ipodpromax.fat32helper" "$app/Contents/MacOS/FAT32LabelHelper"
     extras "$app/Contents/MacOS"
     cp "$WORK/icons/AppIcon.icns" "$app/Contents/Resources/"
+    cp -R "$ROOT/Sources/iPodKit/Resources/DeviceIcons" "$app/Contents/Resources/DeviceIcons"
+    cat > "$app/Contents/Library/LaunchDaemons/com.ipodpromax.fat32helper.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.ipodpromax.fat32helper</string>
+    <key>BundleProgram</key><string>Contents/MacOS/FAT32LabelHelper</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>Contents/MacOS/FAT32LabelHelper</string>
+        <string>--xpc-daemon</string>
+    </array>
+    <key>MachServices</key>
+    <dict>
+        <key>com.ipodpromax.fat32helper</key><true/>
+    </dict>
+</dict>
+</plist>
+EOF
     cat > "$app/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -144,7 +177,7 @@ build_mac() {
 </dict>
 </plist>
 EOF
-    codesign --force --sign - "$app"
+    codesign --force --sign "$sign_id" "$app"
 
     # Bundled plug-ins (Plug-ins/<Name>/): copy metadata/assets and universal binaries.
     if [ -d "$ROOT/Plug-ins" ]; then

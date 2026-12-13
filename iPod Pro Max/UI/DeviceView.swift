@@ -47,6 +47,28 @@ struct DeviceView: View {
         var isRenaming = false
         var newName = ""
         var renamed: String?
+        var renameInProgress = false
+        var nameInputRules: DeviceNameInputRules = .general
+        var displayName: String {
+            if renameInProgress { return newName }
+            if let renamed { return renamed }
+            if let name = contents?.name, !name.isEmpty { return name }
+            return device.displayName
+        }
+        mutating func beginRename(to name: String) {
+            newName = name
+            renameInProgress = true
+            isRenaming = false
+        }
+        mutating func completeRename(to name: String) {
+            renamed = name
+            renameInProgress = false
+        }
+        mutating func restoreRenameDraft(_ name: String) {
+            newName = name
+            isRenaming = true
+            renameInProgress = false
+        }
         var musicChoice: MusicChoice? = .entireLibrary
         var selectedPlaylists: Set<String> = []
         var syncPodcasts = true
@@ -62,6 +84,7 @@ struct DeviceView: View {
             self.device = device
             contents = snapshot?.contents
             savedOptions = snapshot?.options
+            nameInputRules = snapshot?.nameInputRules ?? (device.isSimulated ? .general : .fat)
             let o = snapshot?.options ?? DeviceOptions()
             musicChoice = o.syncAllMusic ? .entireLibrary : .selectedPlaylists
             selectedPlaylists = Set(o.selectedPlaylistIDs)
@@ -98,6 +121,7 @@ struct DeviceView: View {
             case .music: musicTab
             }
         }
+        .disabled(page.renameInProgress)
         .task(id: device.id + "-\(revision)") {
             SyncSelectionController.shared.observe(selectionObserverToken) {
                 selectionRevision &+= 1
@@ -243,11 +267,7 @@ struct DeviceView: View {
         })
     }
 
-    private var displayName: String {
-        if let renamed = page.renamed { return renamed }
-        if let n = page.contents?.name, !n.isEmpty { return n }
-        return device.displayName
-    }
+    private var displayName: String { page.displayName }
 
     private func nameFieldWidth(_ text: String) -> Int {
         #if canImport(AppKitBackend)
@@ -265,7 +285,7 @@ struct DeviceView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 18) {
             #if canImport(AppKitBackend)
-                MacVolumeIcon(volumeRoot: device.mountPoint)
+                MacVolumeIcon(device: device)
             #else
                 Symbol(name: "ipod", size: 80, pointSize: 56, tint: .accent)
                     .background(RoundedRectangle(cornerRadius: 16).fill(MacColor.accent.opacity(0.1)))
@@ -273,14 +293,15 @@ struct DeviceView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .center, spacing: 3) {
                     #if canImport(AppKitBackend)
-                    let textWidth = nameFieldWidth(page.isRenaming ? page.newName : displayName)
+                    let textWidth = nameFieldWidth(displayName)
                     MacInlineNameEditor(text: $page.newName, displayText: displayName,
                                         textWidth: textWidth, editing: page.isRenaming,
                                         onEdit: {
                                             page.newName = displayName
                                             page.isRenaming = true
-                                        }, onSubmit: { rename() }, onCancel: { page.isRenaming = false })
-                        .frame(width: textWidth + (page.isRenaming ? 59 : 27), height: 34)
+                                        }, onSubmit: { rename($0) }, onCancel: { page.isRenaming = false }, inputRules: page.nameInputRules)
+                        .frame(height: 34)
+                        .disabled(isBusy || page.renameInProgress)
                     #else
                     if page.isRenaming {
                         TextField("Name", text: $page.newName)
@@ -326,6 +347,7 @@ struct DeviceView: View {
             }
             Spacer()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var unsupportedBanner: some View {
@@ -623,31 +645,49 @@ struct DeviceView: View {
             page = PageState(device: device, snapshot: DevicePageCache.shared.cached(for: device))
         }
         guard let snapshot = await DevicePageCache.shared.load(device), !Task.isCancelled else { return }
-        page = PageState(device: device, snapshot: snapshot)
+        var refreshed = PageState(device: device, snapshot: snapshot)
+        if page.device == device, page.isRenaming || page.renameInProgress {
+            refreshed.isRenaming = page.isRenaming
+            refreshed.renameInProgress = page.renameInProgress
+            refreshed.newName = page.newName
+            refreshed.renamed = page.renamed
+        }
+        page = refreshed
     }
 
     /// Written to the iPod at once, as the app does, so the new name shows even without a sync.
     private func rename(_ proposedName: String? = nil) {
         let name = (proposedName ?? page.newName).trimmingCharacters(in: .whitespaces)
-        page.isRenaming = false
-        guard !name.isEmpty else { return }
-        page.renamed = name
+        guard !isBusy, !page.renameInProgress else { return }
+        if name == displayName { page.isRenaming = false; page.newName = displayName; return }
         let dev = device
+        do { _ = try DeviceName.validate(name) }
+        catch { PlayerActivityController.shared.notice(error.localizedDescription); return }
+        // One publication: never leave editing with the old title before exposing the pending name.
+        var submitted = page
+        submitted.beginRename(to: name)
+        page = submitted
+        let activity = "rename-" + dev.id
+        PlayerActivityController.shared.begin(activity, kind: .sync, title: "Renaming \(displayName)")
         Task {
-            let written = await Task.detached(priority: .utility) { () -> Bool in
-                do {
-                    var db = try dev.readDatabase()
-                    db.name = name
-                    let out = try ITunesDBWriter(database: db, checksum: dev.checksumType, firewireID: dev.firewireIDBytes,
-                                                   artistAlbumsByYear: DeviceTagRules.stored(atMountPoint: dev.mountPoint).artistAlbumsByYear).write()
-                    try FileOps.writeReplacing(out.data, to: dev.iTunesDBURL)
-                    return true
-                } catch { return false }
-            }.value
-            if written {
-                DevicePageCache.shared.renamed(dev, to: name)
+            do {
+                try await DeviceRenameController.shared.rename(dev, to: name)
+                if page.device == dev {
+                    var completed = page
+                    completed.completeRename(to: name)
+                    page = completed
+                }
                 onRename(name)
-            } else if page.device == dev { page.renamed = nil }
+                PlayerActivityController.shared.finish(activity)
+                PlayerActivityController.shared.notice("Renamed to \(name)")
+            } catch {
+                if page.device == dev {
+                    var failed = page
+                    failed.restoreRenameDraft(name)
+                    page = failed
+                }
+                PlayerActivityController.shared.finish(activity, error: error.localizedDescription)
+            }
         }
     }
 }

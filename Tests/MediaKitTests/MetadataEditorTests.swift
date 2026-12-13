@@ -3,6 +3,41 @@ import iPodKit
 @testable import MediaKit
 
 final class MetadataEditorTests: XCTestCase {
+    func testBundledFFmpegWritesM4ALyricsWithoutReencodingAudio() async throws {
+        guard let binary = FFmpeg.binaryPath() else { throw XCTSkip("Bundled ffmpeg not built") }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ippm-m4a-lyrics-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let source = dir.appendingPathComponent("source.mp3")
+        let output = dir.appendingPathComponent("song.m4a")
+        try AudioFixtures.threeSecondMP3.write(to: source)
+        try await FFmpeg.run(binary, ["-v", "error", "-i", source.path, "-c:a", "aac", output.path])
+        func audioPayload(_ url: URL) throws -> Data {
+            let data = try Data(contentsOf: url)
+            var offset = 0
+            while offset + 8 <= data.count {
+                let length = data[offset..<(offset + 4)].reduce(0) { ($0 << 8) | Int($1) }
+                guard length >= 8, offset + length <= data.count else { break }
+                if data[(offset + 4)..<(offset + 8)] == Data("mdat".utf8) {
+                    return data.subdata(in: (offset + 8)..<(offset + length))
+                }
+                offset += length
+            }
+            throw NSError(domain: "M4ATest", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing audio payload"])
+        }
+        let originalAudio = try audioPayload(output)
+        let track = LibraryTrack(path: output.path, title: "Lyrics round trip", fileExtension: "m4a",
+                                 lyrics: "Première ligne\nDeuxième ligne", customLyrics: true)
+        try await TagWriter.writeTags(for: track)
+        XCTAssertEqual(try audioPayload(output), originalAudio, "Tag edits must preserve every compressed audio byte")
+        let extracted = try await MetadataExtractor.extract(from: output)
+        XCTAssertEqual(extracted.title, track.title)
+        XCTAssertTrue(extracted.hasLyrics)
+        let tags = await FFmpeg.probe(binary, ["-i", output.path])
+        XCTAssertTrue(tags.contains("Première ligne"), "The embedded lyrics must survive a real M4A remux")
+        XCTAssertTrue(tags.contains("aac"), "The existing AAC audio must remain readable")
+    }
+
     func testTagWriterRoundTripOnMP3() async throws {
         TestFFmpeg.prepare()
         guard FFmpeg.binaryPath() != nil else {

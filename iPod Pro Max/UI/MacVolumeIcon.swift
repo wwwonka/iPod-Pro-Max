@@ -5,6 +5,7 @@
     import Foundation
     import ImageIO
     import SwiftCrossUI
+    import iPodKit
 
     /// The custom icon Finder reads from the root of a volume. Reads and ImageIO decoding happen
     /// once, off the main actor; the cached failure is just as important as a cached image because
@@ -12,6 +13,8 @@
     @MainActor
     final class MacVolumeIconLoader {
         static let shared = MacVolumeIconLoader()
+        static let changed = Notification.Name("ippm.volumeIconChanged")
+        private var versions: [String: UUID] = [:]
 
         private struct Fingerprint: Equatable {
             var path: String
@@ -26,7 +29,20 @@
 
         private var entries: [String: Entry] = [:]
         private var loads: [String: Task<Entry, Never>] = [:]
+        private var official: [String: Task<Entry, Never>] = [:]
         private(set) var readCount = 0
+
+        func image(for device: IPodDevice) async -> CGImage? {
+            if let custom = await image(for: device.mountPoint) { return custom }
+            let name = DeviceIconCatalog.name(for: device.generation, color: device.modelInfo?.color)
+            if let task = official[name] { return await task.value.image }
+            let task = Task.detached(priority: .utility) {
+                guard let url = DeviceIconCatalog.url(named: name) else { return Entry(fingerprint: nil, image: nil) }
+                return Self.read(url)
+            }
+            official[name] = task
+            return await task.value.image
+        }
 
         func image(for volumeRoot: URL) async -> CGImage? {
             let path = volumeRoot.standardizedFileURL.path
@@ -34,10 +50,13 @@
             if let load = loads[path] { return await load.value.image }
 
             let iconURL = volumeRoot.appendingPathComponent(".VolumeIcon.icns", isDirectory: false)
+            let token = UUID()
+            versions[path] = token
             readCount += 1
             let load = Task.detached(priority: .utility) { Self.read(iconURL) }
             loads[path] = load
             let entry = await load.value
+            guard versions[path] == token else { return await image(for: volumeRoot) }
             loads[path] = nil
             entries[path] = entry
             return entry.image
@@ -50,6 +69,11 @@
             loads[path]?.cancel()
             loads[path] = nil
             entries[path] = nil
+            versions[path] = UUID()
+        }
+        func invalidate(_ volumeRoot: URL) {
+            remove(volumeRoot)
+            NotificationCenter.default.post(name: Self.changed, object: volumeRoot)
         }
 
         nonisolated private static func read(_ iconURL: URL) -> Entry {
@@ -102,6 +126,8 @@
     @MainActor
     final class MacVolumeIconImageView: NSImageView {
         private var representedRoot: String?
+        private var representedDevice: IPodDevice?
+        private var iconObserver: NSObjectProtocol?
 
         override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
@@ -111,20 +137,52 @@
             widthAnchor.constraint(equalToConstant: 80).isActive = true
             heightAnchor.constraint(equalToConstant: 80).isActive = true
             showFallback()
+            toolTip = "Click to choose a custom iPod icon"
+            setAccessibilityLabel("Change iPod icon")
+            setAccessibilityRole(.button)
+            let actions = NSMenu()
+            for (title, action) in [("Choose Custom Icon…", #selector(chooseIcon)), ("Use Model Icon", #selector(resetIcon))] {
+                let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+                item.target = self; actions.addItem(item)
+            }
+            menu = actions
+            iconObserver = NotificationCenter.default.addObserver(forName: MacVolumeIconLoader.changed, object: nil, queue: .main) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, let root = event.object as? URL, let device = self.representedDevice,
+                          root.standardizedFileURL == device.mountPoint.standardizedFileURL else { return }
+                    self.representedRoot = nil
+                    self.configure(volumeRoot: root, device: device, preservingCurrentImage: true)
+                }
+            }
+        }
+        deinit { if let iconObserver { NotificationCenter.default.removeObserver(iconObserver) } }
+        override func mouseDown(with event: NSEvent) { chooseIcon() }
+        override func accessibilityPerformPress() -> Bool { chooseIcon(); return true }
+        @objc private func chooseIcon() {
+            guard let device = representedDevice, let window else { return }
+            DeviceIconCustomization.choose(for: device, window: window)
+        }
+        @objc private func resetIcon() {
+            guard let device = representedDevice else { return }
+            DeviceIconCustomization.apply(nil, to: device)
         }
 
         required init?(coder: NSCoder) { fatalError() }
 
-        func configure(volumeRoot: URL) {
-            let root = volumeRoot.standardizedFileURL.path
+        func configure(volumeRoot: URL, device: IPodDevice? = nil, preservingCurrentImage: Bool = false) {
+            representedDevice = device
+            let root = volumeRoot.standardizedFileURL.path + "|" + (device.map { DeviceIconCatalog.name(for: $0.generation, color: $0.modelInfo?.color) } ?? "")
             guard representedRoot != root else { return }
             representedRoot = root
-            showFallback()
+            if !preservingCurrentImage { showFallback() }
             Task { [weak self] in
-                let cgImage = await MacVolumeIconLoader.shared.image(for: volumeRoot)
+                let cgImage: CGImage?
+                if let device { cgImage = await MacVolumeIconLoader.shared.image(for: device) }
+                else { cgImage = await MacVolumeIconLoader.shared.image(for: volumeRoot) }
                 guard let self, self.representedRoot == root, let cgImage else { return }
                 let image = NSImage(cgImage: cgImage, size: NSSize(width: 80, height: 80))
                 image.isTemplate = false
+                if #available(macOS 11, *) { self.symbolConfiguration = nil }
                 self.contentTintColor = nil
                 self.image = image
             }
@@ -139,16 +197,16 @@
     }
 
     struct MacVolumeIcon: NSViewRepresentable {
-        var volumeRoot: URL
+        var device: IPodDevice
 
         func makeNSView(context: Context) -> MacVolumeIconImageView {
             let view = MacVolumeIconImageView(frame: .zero)
-            view.configure(volumeRoot: volumeRoot)
+            view.configure(volumeRoot: device.mountPoint, device: device)
             return view
         }
 
         func updateNSView(_ view: MacVolumeIconImageView, context: Context) {
-            view.configure(volumeRoot: volumeRoot)
+            view.configure(volumeRoot: device.mountPoint, device: device)
         }
 
         func sizeThatFits(_ proposal: ProposedViewSize, nsView: MacVolumeIconImageView, context: Context) -> ViewSize {

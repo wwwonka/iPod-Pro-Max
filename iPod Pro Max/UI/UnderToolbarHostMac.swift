@@ -80,6 +80,7 @@
                     onPlaceOverlay?(overlay, scroll.contentInsets.top)
                 }
                 ContentReflectionView.refreshToolbarMask()
+                FloatingScroller.attach(to: scroll)
             }
             guard reach.inset != extra else { return }
             let initialPlacement = extra < 0

@@ -106,7 +106,8 @@ public struct PlayerLCDPresentation: Equatable, Sendable {
         indicator = String(repeating: "•", count: min(5, input.activityCount))
 
         if let activity {
-            titleText = activity.title; subtitleText = activity.detail
+            titleText = activity.title
+            subtitleText = activity.detail.components(separatedBy: .newlines).filter { !$0.isEmpty }.joined(separator: " · ")
             titleHidden = false; subtitleHidden = false
         } else if !input.error.isEmpty {
             titleText = "⚠ " + input.error; subtitleText = ""
@@ -129,7 +130,7 @@ public struct PlayerLCDPresentation: Equatable, Sendable {
             titleHidden = true; subtitleHidden = input.idleDetail.isEmpty
         }
 
-        textScrolls = input.playing && activity == nil && (effective == .title || effective == .lyrics)
+        textScrolls = activity != nil || (input.playing && (effective == .title || effective == .lyrics))
         metadataOpacity = track != nil && !input.playing && activity == nil ? 0.65 : 1
         let hasDuration = input.duration > 0
         elapsedText = (hasDuration ? Self.time(input.position) : "--:--") + (input.rate == 1 ? "" : " · \(input.rate)×")

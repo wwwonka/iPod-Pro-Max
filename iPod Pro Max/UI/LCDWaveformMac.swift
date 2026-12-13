@@ -2,94 +2,134 @@
 import AppKit
 import MediaKit
 
-/// Cached envelope plus a clipped, colored playback pass. Position events drive
-/// finite Core Animation interpolation; this view owns no timer or audio work.
+/// Layered colored ribbons driven by the player's cached analysis and shared display link.
+/// There is no decoder, audio tap, timer or waveform-specific clock in this view.
 @MainActor final class LCDWaveform: NSView {
-    private let envelope = CAShapeLayer(), playedEnvelope = CAShapeLayer()
-    private let color = CAGradientLayer(), clip = CALayer(), cursor = CALayer()
-    private var samples: [Float] = []
+    private let contours = (0..<3).map { _ in CAShapeLayer() }
+    private let colors = (0..<3).map { _ in CAGradientLayer() }
+    private let halo = CAShapeLayer()
+    private var amplitudes = PlayerReactiveWaveform.amplitudes(levels: [])
+    var renderedAmplitudes: [Float] { amplitudes }
     private var pathSize = NSSize.zero
-    private var fraction = 0.0
-    private var playing = false
-    private var needsPath = true
+    private var phase: Float = 0
 
     override init(frame: NSRect) {
-        super.init(frame: frame); wantsLayer = true
-        layer?.addSublayer(envelope); layer?.addSublayer(clip); layer?.addSublayer(cursor)
-        clip.anchorPoint = .zero; clip.position = .zero; clip.masksToBounds = true
-        clip.addSublayer(color); color.mask = playedEnvelope
-        color.startPoint = CGPoint(x: 0, y: 0); color.endPoint = CGPoint(x: 1, y: 1)
-        cursor.cornerRadius = 0.5
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.addSublayer(halo)
+        halo.lineWidth = 1
+        halo.lineJoin = .round
+        for (index, color) in colors.enumerated() {
+            layer?.addSublayer(color)
+            color.mask = contours[index]
+            color.startPoint = CGPoint(x: 0, y: 0.35)
+            color.endPoint = CGPoint(x: 1, y: 0.65)
+            color.locations = [0, 0.36, 0.68, 1]
+            contours[index].fillColor = NSColor.white.cgColor
+        }
+        refreshColors()
     }
     required init?(coder: NSCoder) { fatalError() }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    func update(samples: [Float], fraction: Double, playing: Bool, scrubbing: Bool) {
-        if !self.samples.sameStorage(as: samples) { self.samples = samples; needsPath = true; needsLayout = true }
-        let next = min(1, max(0, fraction))
-        let interpolate = self.playing && playing && !scrubbing && abs(next - self.fraction) < 0.05
-        self.playing = playing; self.fraction = next
-        renderProgress(animated: interpolate)
+    func update(levels: [Float], animated: Bool) {
+        let next = PlayerReactiveWaveform.amplitudes(levels: levels)
+        // While playing, every frame moves the wave (its lobes drift), even on unchanged levels.
+        let moving = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard next != amplitudes || moving else { return }
+        amplitudes = next
+        phase = moving ? Float(CACurrentMediaTime().truncatingRemainder(dividingBy: 3600)) + 1 : 0
+        render(animated: animated)
     }
-    func suspend() { clip.removeAllAnimations(); cursor.removeAllAnimations() }
+    func suspend() { (contours + [halo]).forEach { $0.removeAllAnimations() } }
     override func layout() {
         super.layout()
-        if needsPath || pathSize != bounds.size { rebuildPath() }
-        renderProgress(animated: false)
+        guard pathSize != bounds.size else { return }
+        render(animated: false)
     }
-    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsPath = true; needsLayout = true }
-    private func rebuildPath() {
-        pathSize = bounds.size; needsPath = false
-        let count = min(256, max(2, Int(bounds.width / 2)))
-        let usable = max(0, bounds.height - 14), center = 8 + usable / 2
-        var amplitudes = [CGFloat](repeating: 0.5, count: count)
-        if !samples.isEmpty {
-            for index in 0..<count {
-                let start = index * samples.count / count
-                let end = max(start + 1, (index + 1) * samples.count / count)
-                var peak: Float = 0
-                for sample in start..<min(end, samples.count) { peak = max(peak, abs(samples[sample])) }
-                amplitudes[index] = max(0.6, CGFloat(min(1, peak)) * usable / 2)
-            }
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); refreshColors() }
+    private func refreshColors() {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let cyan = NSColor(srgbRed: 0.12, green: 0.88, blue: 0.97, alpha: 1)
+        let blue = NSColor(srgbRed: 0.18, green: 0.42, blue: 1, alpha: 1)
+        let purple = NSColor(srgbRed: 0.62, green: 0.3, blue: 0.98, alpha: 1)
+        let pink = NSColor(srgbRed: 1, green: 0.25, blue: 0.65, alpha: 1)
+        let palettes = [[cyan, blue, purple, pink], [blue, purple, pink, cyan], [purple, pink, cyan, blue]]
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for index in colors.indices {
+            colors[index].colors = palettes[index].map(\.cgColor)
+            colors[index].opacity = [0.52, 0.58, 0.72][index]
         }
-        let raw = amplitudes
-        for index in 1..<(count - 1) { amplitudes[index] = (raw[index - 1] + raw[index] * 2 + raw[index + 1]) / 4 }
-        let points = (0..<count).map { CGPoint(x: CGFloat($0) * bounds.width / CGFloat(count - 1), y: center + amplitudes[$0]) }
-            + (0..<count).reversed().map { CGPoint(x: CGFloat($0) * bounds.width / CGFloat(count - 1), y: center - amplitudes[$0]) }
-        let path = CGMutablePath()
-        if let first = points.first, let last = points.last {
+        // A translucent vector edge suggests light without a live blur or shadow filter.
+        halo.fillColor = cyan.withAlphaComponent(dark ? 0.035 : 0.02).cgColor
+        halo.strokeColor = cyan.withAlphaComponent(dark ? 0.05 : 0.025).cgColor
+        CATransaction.commit()
+    }
+    private func render(animated: Bool) {
+        pathSize = bounds.size
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        // Edge to edge: from the cover to the LCD's right end.
+        let inset: CGFloat = 0
+        let width = max(0, bounds.width - 2 * inset)
+        let height = max(0, bounds.height - 16)
+        let center: CGFloat = 8 + height / 2
+        let ribbons = PlayerReactiveWaveform.ribbons(amplitudes: amplitudes, phase: phase)
+        let shouldAnimate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !shouldAnimate { suspend() }
+        for (ribbonIndex, ribbon) in ribbons.enumerated() {
+            let contour = contours[ribbonIndex]
+            let color = colors[ribbonIndex]
+            let count = ribbon.count
+            let upper = ribbon.enumerated().map { index, value in
+                let skew = CGFloat(value) * CGFloat(ribbonIndex - 1) * height * 0.07
+                return CGPoint(x: inset + CGFloat(index) / CGFloat(count - 1) * width,
+                        y: center + skew + 0.5 + CGFloat(value) * height / 2)
+            }
+            let lower = ribbon.enumerated().reversed().map { index, value in
+                let skew = CGFloat(value) * CGFloat(ribbonIndex - 1) * height * 0.07
+                return CGPoint(x: inset + CGFloat(index) / CGFloat(count - 1) * width,
+                        y: center + skew - 0.5 - CGFloat(value) * height / 2)
+            }
+            let points = upper + lower
+            let path = CGMutablePath()
+            let first = points[0], last = points[points.count - 1]
             path.move(to: CGPoint(x: (first.x + last.x) / 2, y: (first.y + last.y) / 2))
             for index in points.indices {
                 let next = points[(index + 1) % points.count]
                 path.addQuadCurve(to: CGPoint(x: (points[index].x + next.x) / 2, y: (points[index].y + next.y) / 2), control: points[index])
             }
             path.closeSubpath()
+            let previous = contour.presentation()?.path ?? contour.path
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            color.frame = bounds
+            contour.frame = bounds
+            contour.path = path
+            if ribbonIndex == 0 { halo.frame = bounds; halo.path = path }
+            CATransaction.commit()
+            if shouldAnimate, let previous {
+                let animation = CABasicAnimation(keyPath: "path")
+                animation.fromValue = previous; animation.toValue = path
+                animation.duration = 1.0 / 30
+                animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                contour.add(animation, forKey: "audioShape")
+                if ribbonIndex == 0 { halo.add(animation, forKey: "audioShape") }
+            }
         }
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        envelope.path = path; playedEnvelope.path = path
-        envelope.fillColor = NSColor.labelColor.withAlphaComponent(0.17).cgColor
-        playedEnvelope.fillColor = NSColor.white.cgColor
-        color.frame = bounds
-        color.colors = [NSColor.controlAccentColor.withAlphaComponent(0.65).cgColor, NSColor.controlAccentColor.cgColor]
-        cursor.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor
-        CATransaction.commit()
     }
-    private func renderProgress(animated: Bool) {
-        let width = bounds.width * fraction
-        let previous = clip.presentation()?.bounds.width ?? clip.bounds.width
-        let previousX = cursor.presentation()?.position.x ?? cursor.position.x
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        clip.bounds = CGRect(x: 0, y: 0, width: width, height: bounds.height)
-        cursor.frame = CGRect(x: width - 0.5, y: 7, width: 1, height: max(0, bounds.height - 12))
-        cursor.isHidden = samples.isEmpty || fraction <= 0 || fraction >= 1
-        CATransaction.commit()
-        guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { suspend(); return }
-        let linear = CAMediaTimingFunction(name: .linear)
-        let reveal = CABasicAnimation(keyPath: "bounds.size.width")
-        reveal.fromValue = previous; reveal.toValue = width; reveal.duration = 0.25; reveal.timingFunction = linear
-        clip.add(reveal, forKey: "progress")
-        let move = CABasicAnimation(keyPath: "position.x")
-        move.fromValue = previousX; move.toValue = cursor.position.x; move.duration = 0.25; move.timingFunction = linear
-        cursor.add(move, forKey: "progress")
+    func checkReactiveRendering() {
+        frame = NSRect(x: 0, y: 0, width: 400, height: 40)
+        layoutSubtreeIfNeeded()
+        let contour = contours[0]
+        let idleHeight = contour.path!.boundingBox.height
+        update(levels: Array(repeating: 1, count: 32), animated: true)
+        precondition(contour.path!.boundingBox.height > idleHeight + 10, "The wave must react to audio energy")
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            precondition(contour.animation(forKey: "audioShape") != nil)
+        }
+        update(levels: [], animated: false)
+        precondition(contour.path!.boundingBox.height <= 1.01 && contour.animationKeys()?.isEmpty != false,
+                     "Silence returns to a resting line with no animation")
+        precondition(colors.count == 3 && contours.allSatisfy { $0.animationKeys()?.isEmpty != false })
+        log("PASS: reactive waveform responds to audio, interpolates its contour and rests without an animation")
     }
 }
 #endif

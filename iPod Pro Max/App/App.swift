@@ -115,7 +115,9 @@ struct ContentView: View {
             ZStack(alignment: .bottom) {
                 HStack(spacing: 0) {
                     MediaRail(selection: railSelection, devices: devices,
-                              animateDeviceChanges: didReceiveInitialDevices)
+                              animateDeviceChanges: didReceiveInitialDevices,
+                              mountPoints: Dictionary(ipods.map { ($0.id, $0.mountPoint) }, uniquingKeysWith: { a, _ in a }),
+                              onEject: { eject(.device($0)) })
                     #if canImport(AppKitBackend)
                     if nativeSplitProbe {
                         // SwiftCrossUI's own NSSplitView, as on Linux and Windows (IPPM_LEGACY_SPLIT=1: the old overlay).
@@ -264,6 +266,12 @@ struct ContentView: View {
                 await previewPlayerLCD(mode, path: path)
                 return
             }
+            #if canImport(AppKitBackend)
+            if ProcessInfo.processInfo.environment["IPPM_CHECK_LCD_POINTER"] != nil {
+                PlayerLCDContent().checkScrollRouting()
+                flushLog(); exit(0)
+            }
+            #endif
             if ProcessInfo.processInfo.environment["IPPM_CHECK_PLAYER"] != nil {
                 checkPlaybackController()
                 #if canImport(AppKitBackend)
@@ -276,6 +284,26 @@ struct ContentView: View {
                 flushLog()
                 exit(0)
             }
+            #if canImport(AppKitBackend)
+            if ProcessInfo.processInfo.environment["IPPM_CHECK_DEVICE_RESIZE"] != nil {
+                guard let root = PortableRoot.url,
+                      let device = await Task.detached(operation: { IPodDevice.detect(volume: root, simulated: true) }).value else {
+                    preconditionFailure("Resize check requires a simulated portable root")
+                }
+                library = Library.portable(PortableLibraryCache(tracks: []), source: "Resize check")
+                settingsLoaded = true
+                _ = await DevicePageCache.shared.load(device)
+                ipods = [device]; devices = [device.id]; selection = .device(device.id)
+                _ = await mainThreadIdle()
+                checkDevicePageResize()
+                flushLog(); exit(0)
+            }
+            if ProcessInfo.processInfo.environment["IPPM_CHECK_DEVICE_NAMING"] != nil {
+                await checkDeviceNamingUI()
+                flushLog()
+                exit(0)
+            }
+            #endif
             if ProcessInfo.processInfo.environment["IPPM_CHECK_INTERACTIONS"] != nil {
                 #if canImport(AppKitBackend)
                 await checkNativeMusicInteractions()
@@ -438,7 +466,7 @@ struct ContentView: View {
                     Task {
                         #if canImport(AppKitBackend)
                         if let launchDevice {
-                            let icon = await MacVolumeIconLoader.shared.image(for: launchDevice.mountPoint)
+                            let icon = await MacVolumeIconLoader.shared.image(for: launchDevice)
                             MacLaunchTransition.shared.setIcon(icon)
                         } else {
                             MacLaunchTransition.shared.setIcon(nil)
@@ -518,7 +546,7 @@ struct ContentView: View {
                 onNoDownloadSource: {
                     Task { @MainActor in
                         try? await Task.sleep(nanoseconds: 350_000_000)
-                        subscriptionNotice = "Playlist Subscribed\n\nNo download source plug-in is currently enabled. Missing tracks will remain as unavailable placeholders until you enable a download source plug-in in Settings › Plug-ins."
+                        subscriptionNotice = "Playlist Subscribed\n\nNo download source is currently enabled. Missing tracks will remain as unavailable placeholders until you enable a download source in Settings › Advanced."
                     }
                 }
             )
@@ -531,7 +559,7 @@ struct ContentView: View {
                 onNoDownloadSource: {
                     Task { @MainActor in
                         try? await Task.sleep(nanoseconds: 350_000_000)
-                        subscriptionNotice = "Playlists Imported\n\nNo download source plug-in is currently enabled. Missing tracks will remain as unavailable placeholders until you enable a download source plug-in in Settings › Plug-ins."
+                        subscriptionNotice = "Playlists Imported\n\nNo download source is currently enabled. Missing tracks will remain as unavailable placeholders until you enable a download source in Settings › Advanced."
                     }
                 }
             )

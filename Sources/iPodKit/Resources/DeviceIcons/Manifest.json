@@ -1,0 +1,972 @@
+{
+  "icons" : [
+    {
+      "height" : 64,
+      "original" : "SidebarAppleTV.icns",
+      "originalSHA256" : "1338f6929e157bbb4963994fc56ab66229e57b820ecd16eea10371fcf343f2dc",
+      "png" : "SidebarAppleTV.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebarAppleWatch.icns",
+      "originalSHA256" : "a9b162f83bfb39df45e955b976f97afc48f96e1b41b2bd249077a5bbb4f6839c",
+      "png" : "SidebarAppleWatch.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPad1.icns",
+      "originalSHA256" : "bc4b1d17929e8b5d5563597ec005acaefd7122ff025f66a32eaea76c07f3d8b9",
+      "png" : "SidebariPad1.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPadAir.icns",
+      "originalSHA256" : "af34ede98ffdadc9431d5dae9c49931c0fa70fb6a7f174dfa52f116b99512be9",
+      "png" : "SidebariPadAir.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPadFaceID.icns",
+      "originalSHA256" : "47057ca4fa54d480df1db2e37321fb411074447bef2496eb86ff193f7bd4e8a1",
+      "png" : "SidebariPadFaceID.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPadMini.icns",
+      "originalSHA256" : "cb64840545ac7ec0a11c760af4ca2ac0428551c379ef0f0ecdd2f8ee15d97883",
+      "png" : "SidebariPadMini.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPhone1.icns",
+      "originalSHA256" : "e854b9591225b22c3a393ee7a264542ee72227ed8b18e8b4ef0887ab63330b99",
+      "png" : "SidebariPhone1.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPhone5.icns",
+      "originalSHA256" : "572b6a6639c032c6da23930820fc57c0a02e2b484d2135810d016a6e1d2bb552",
+      "png" : "SidebariPhone5.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPhone6.icns",
+      "originalSHA256" : "be9a574055431e67b798d295d472cfc439a06683ad465762c8c3849ed425bd0b",
+      "png" : "SidebariPhone6.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPhoneFaceID.icns",
+      "originalSHA256" : "266958f1c34747cdcb6f761163557f89807963afba62db2daaa8944f1edd9884",
+      "png" : "SidebariPhoneFaceID.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPodClassic.icns",
+      "originalSHA256" : "0012122a5a11dcbba7ba0b7ec235d4aa8c5352a3e63d85897b82db9df80121b7",
+      "png" : "SidebariPodClassic.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPodNano1.icns",
+      "originalSHA256" : "b9f6126bd35222136f138cd0dd509582c4f3e2ad7c63e0d2f21cfd5f94c9508f",
+      "png" : "SidebariPodNano1.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPodNano3.icns",
+      "originalSHA256" : "d3d2086531e70796ea5a650c5b89a09d3768ff0fded385fd2bc1c970c4e4d57f",
+      "png" : "SidebariPodNano3.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPodNano5.icns",
+      "originalSHA256" : "c6b13be72525513e0654736c1aa355588ce10349991816544bf035f3270e136d",
+      "png" : "SidebariPodNano5.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPodNano6.icns",
+      "originalSHA256" : "dbd980d741c893133c0b3a67a7172aef4a0369c8ecbeb30c0721c8daf23cb7b3",
+      "png" : "SidebariPodNano6.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPodNano7.icns",
+      "originalSHA256" : "d304183dc8d62b184c53c4212990e081090eea895360560edc93a7194bfa8774",
+      "png" : "SidebariPodNano7.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPodShuffle1.icns",
+      "originalSHA256" : "639c2554ba21f92d59e74d9c29554b5df877b5cf4eb9411b58c0e25a50238bf5",
+      "png" : "SidebariPodShuffle1.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPodShuffle2.icns",
+      "originalSHA256" : "d52ffde13fb3b070c4de5e1db67d3e39ea9090f44c9aca06b402338112198edd",
+      "png" : "SidebariPodShuffle2.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPodShuffle3.icns",
+      "originalSHA256" : "1ebac42da689fd1168954094d62e3d76204b9dc7767a6de1ae63817e1d67e291",
+      "png" : "SidebariPodShuffle3.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPodShuffle4.icns",
+      "originalSHA256" : "c23d3df9abca1ac0654dfcc6f44c4cd7e48a6baf7288992caaa5fc26a8739c92",
+      "png" : "SidebariPodShuffle4.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPodTouch1.icns",
+      "originalSHA256" : "3c8ff426a0c4d4081dc35523e190eaa0562ef0a1d938bf6437ff7c712fe18eb1",
+      "png" : "SidebariPodTouch1.png",
+      "width" : 64
+    },
+    {
+      "height" : 64,
+      "original" : "SidebariPodTouch5.icns",
+      "originalSHA256" : "93a9f5a3bf5a3e7c4a75463d2398b2f222ca4f6bf43a54afc5f9242220cf1234",
+      "png" : "SidebariPodTouch5.png",
+      "width" : 64
+    },
+    {
+      "height" : 128,
+      "original" : "iPod1.icns",
+      "originalSHA256" : "1e8e3e1520e1b2d932f918831a91f0ec8ff7dd0e6268a0bb5ead4e41f55e5fd9",
+      "png" : "iPod1.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod11-Black.icns",
+      "originalSHA256" : "348e5eddafd85f57e2570364de1fbb2ec007b700a99e0689b930d89192408f97",
+      "png" : "iPod11-Black.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod11-Silver.icns",
+      "originalSHA256" : "5262096a2360803b710c15fe456a208613e86ea4a31b07726d9ed531ff6f2c83",
+      "png" : "iPod11-Silver.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod11B-Black.icns",
+      "originalSHA256" : "e88c4386df0045dfb550d06acbdeb8422ab586e24ff970b9423f218e8c517377",
+      "png" : "iPod11B-Black.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod12-Black.icns",
+      "originalSHA256" : "854aff3a37b470a141dff293f1798cbcfb3284884e7cb71a5a75f1e60438786c",
+      "png" : "iPod12-Black.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod12-Blue.icns",
+      "originalSHA256" : "2b5df9e6b391f99c354d3ddd565e7e1c716879c0ad89ba51edd7c1bd9f7980f8",
+      "png" : "iPod12-Blue.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod12-Green.icns",
+      "originalSHA256" : "56a467d900027cc7ea3bd9a8f77c5dd4d4d22cd4885b2a0db0fda72cbf0dcfad",
+      "png" : "iPod12-Green.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod12-Pink.icns",
+      "originalSHA256" : "897146b1b67636ab762d843e4cfefc883830ab3fb28e8d01a2e76d21d18f1e6e",
+      "png" : "iPod12-Pink.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod12-Red.icns",
+      "originalSHA256" : "aa3229f2c5a26f027edfc53f9743cc6089345e34a3da8e966c5ccb62daca4399",
+      "png" : "iPod12-Red.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod12-Silver.icns",
+      "originalSHA256" : "a7635c9d64a79be935f4c7d1cecf36cc1a97865cc2d2e7f1d653e49c22a83444",
+      "png" : "iPod12-Silver.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod128.icns",
+      "originalSHA256" : "da73427fc394959952ad9d60c634a96f9ce1f83af61c488fcae379b2babe8a18",
+      "png" : "iPod128.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod130-Blue.icns",
+      "originalSHA256" : "a7066cc14227aa375d16fb508477ed9679826a7bc421c5e8312303b9884c6059",
+      "png" : "iPod130-Blue.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod130-Green.icns",
+      "originalSHA256" : "d04e409ed2bfe6b991e3f38ff356b858751aac0615d34bcb1f68aac4eeeec185",
+      "png" : "iPod130-Green.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod130-Orange.icns",
+      "originalSHA256" : "1d1c6b05a857b5129414890b0b5f216dd2424c26fa8fad72461f16f52261cdcf",
+      "png" : "iPod130-Orange.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod130-Pink.icns",
+      "originalSHA256" : "2a40379c99f9e742338d79392b0e1e3482698ed96cfaa3e22f84b24523e078db",
+      "png" : "iPod130-Pink.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod130-Silver.icns",
+      "originalSHA256" : "8ce0899463ae9e5f0bf645e6d6fde076dbf0d50860450be2c51e25528bdf2644",
+      "png" : "iPod130-Silver.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod130C-Blue.icns",
+      "originalSHA256" : "376d5d5c0ab844efc6d5e95f8468b343f2c43de1c4d0f978af9918ad0412bd0f",
+      "png" : "iPod130C-Blue.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod130C-Green.icns",
+      "originalSHA256" : "42f87b4bc1e1dcfbe67cc00837413c5536d7a595fc119217e345b7a8e03b7693",
+      "png" : "iPod130C-Green.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod130C-Purple.icns",
+      "originalSHA256" : "39b27381502f490012937c23ecde5b0a3d1f123cd58d390abad479c7cd56f2a6",
+      "png" : "iPod130C-Purple.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod130C-Red.icns",
+      "originalSHA256" : "f94782490fc5318351e1fea3e075351babde26a4c37ae887947ad31046b9dadf",
+      "png" : "iPod130C-Red.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod130F-Blue.icns",
+      "originalSHA256" : "fbb7aace9b6a7a1a5e18cade8450b80295ac5454873f4ea187faaee3bca1d6b7",
+      "png" : "iPod130F-Blue.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod130F-Gold.icns",
+      "originalSHA256" : "72c40fe98679956550bddd7c9925b5c7907ee40029f60b21f5fd5fd270a5b32f",
+      "png" : "iPod130F-Gold.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod130F-Green.icns",
+      "originalSHA256" : "8a0fab55887c52fbd3b3e2246e83959abc91187297596d1a5ae82a0ba7ba7dde",
+      "png" : "iPod130F-Green.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod130F-Pink.icns",
+      "originalSHA256" : "a10a34bacfab27c0a2b5638df729d1fc6163b6c8ac6a28d14bd506c370cbf36c",
+      "png" : "iPod130F-Pink.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod130F-Red.icns",
+      "originalSHA256" : "80cb9cb17dc50b29c73840e320e7222bcef576d8d61b63b695a0c577004607f0",
+      "png" : "iPod130F-Red.png",
+      "width" : 128
+    },
+    {
+      "height" : 256,
+      "original" : "iPod132-Blue.icns",
+      "originalSHA256" : "3be62752b60efa34cc8633ce145b5ed9bccdcb8e3ac5577c6e0c6fc3e44c996f",
+      "png" : "iPod132-Blue.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod132-DarkGray.icns",
+      "originalSHA256" : "696e57f7ea98e53a9795822c8de70fcbba1a787b70cebc15b0484619d94ba753",
+      "png" : "iPod132-DarkGray.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod132-Green.icns",
+      "originalSHA256" : "f446e076c5e980bb3d6ee4638346d457b6dd178ab922fb74486c48b47746ca4e",
+      "png" : "iPod132-Green.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod132-Pink.icns",
+      "originalSHA256" : "53e45a9e233373db45022f5843cf362c1d1524dc9d6904d6edb381be77a83fd0",
+      "png" : "iPod132-Pink.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod132-Silver.icns",
+      "originalSHA256" : "f032249ee1ea86cd53f9fb112ea155592e2538695048d45eac7cb9d809ec0dcb",
+      "png" : "iPod132-Silver.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod132B-Silver.icns",
+      "originalSHA256" : "9206784cb7811e30f236c38250b31e1702cbc65c2fc43cb0751782cb3f51be76",
+      "png" : "iPod132B-Silver.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133-Blue.icns",
+      "originalSHA256" : "d2e83fb47590918ebd2bd86e76861594d1a7c5542bad52c057215de3484ad25f",
+      "png" : "iPod133-Blue.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133-Green.icns",
+      "originalSHA256" : "1d1ef73b5a676835ec3699bf348ef4e97b010206d1e34926c22683ea827d6b33",
+      "png" : "iPod133-Green.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133-Orange.icns",
+      "originalSHA256" : "41c622cf356e84ca4e9bc59c2d7aae0ddfe73e2feecad31ee00ab946a14ffed2",
+      "png" : "iPod133-Orange.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133-Pink.icns",
+      "originalSHA256" : "3506fdfc1ef1611a0adcbb5df7dd99be2f823521f88a5fde208873196168a9d5",
+      "png" : "iPod133-Pink.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133-Silver.icns",
+      "originalSHA256" : "bcf611f2f96da22d3f7e9ab9b0a850eb3ac599e6ca2b8da33130ec704d35f98b",
+      "png" : "iPod133-Silver.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133B-Blue.icns",
+      "originalSHA256" : "9940f4294f0dfa57b33cca27eb21ade6c5e820f42faebbaa6465d543dedd7f71",
+      "png" : "iPod133B-Blue.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133B-DarkGray.icns",
+      "originalSHA256" : "c82f7e24ffddebe855f948fc1b09a74674f381cbe2bdf44b2a5c7688dcdae3fd",
+      "png" : "iPod133B-DarkGray.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133B-Green.icns",
+      "originalSHA256" : "fce3d89f01e05d232058e23fff73c48036f230f34ec8010d1948de54f0de4409",
+      "png" : "iPod133B-Green.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133B-Pink.icns",
+      "originalSHA256" : "5dd167de09ca7ee2f3e42dbc6df61a508e22c885662fab5e87d12a38a9e9d6e2",
+      "png" : "iPod133B-Pink.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133B-Purple.icns",
+      "originalSHA256" : "80a960116bf78e7d888d93238490513b31062a059f8ce2a5697f55589ab339e3",
+      "png" : "iPod133B-Purple.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133B-Red.icns",
+      "originalSHA256" : "0afa49567bb5a152c876de9cdbe021983043952cdb799a83513108b0dc2ed08a",
+      "png" : "iPod133B-Red.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133B-Silver.icns",
+      "originalSHA256" : "d6078e4c56a14953511f60b57c2b12139e99fcac8fe4a5081071ad63dd3a5897",
+      "png" : "iPod133B-Silver.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133B-SpaceGray.icns",
+      "originalSHA256" : "0eea9cb6ae5ed5f83a97f3cfbe9715fbc6992ebb8c42aa02fef4ed55550e9cdd",
+      "png" : "iPod133B-SpaceGray.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133B-Yellow.icns",
+      "originalSHA256" : "2a074bf63456897d543be62f87c47301a9de69e44baf5d7f4448d278ca6e1de3",
+      "png" : "iPod133B-Yellow.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133D-Blue.icns",
+      "originalSHA256" : "7d8278247f8ca61218a55d3ad48af671897fa62ea0d0cbd922dbaf58b7eaef2c",
+      "png" : "iPod133D-Blue.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133D-Gold.icns",
+      "originalSHA256" : "b93292c9251850b825d2112817031787423f457e182e5e9895bfa1cd125226ae",
+      "png" : "iPod133D-Gold.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133D-Pink.icns",
+      "originalSHA256" : "c47e7bce782e803e1a9bd9ce8e1bd22bf2eb17d37c6b9e2df44eed9d519c1d2d",
+      "png" : "iPod133D-Pink.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133D-Red.icns",
+      "originalSHA256" : "75c449302759ee1c06403ae5821feb78dc74fbb17a632ce2776da22b1dfa8cb5",
+      "png" : "iPod133D-Red.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133D-Silver.icns",
+      "originalSHA256" : "6c46bae54f0b2f9e91904322bead89014f319a2c1a66d2472c8b567ae02085e3",
+      "png" : "iPod133D-Silver.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod133D-SpaceGray.icns",
+      "originalSHA256" : "c0847d6cc96c19d9848dd8e0f44aaccd72543a749d3aa3e467eb0b0f4f25fcde",
+      "png" : "iPod133D-SpaceGray.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod15-Black.icns",
+      "originalSHA256" : "2e09d3c4c8759dbcb2ca78cc00200c647ca2c606456983dfc005905f36c9d958",
+      "png" : "iPod15-Black.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod15-Blue.icns",
+      "originalSHA256" : "271ff83c4913cc8751fc8ca0b9f0e8878d02b154065ffcb9547c243570458eab",
+      "png" : "iPod15-Blue.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod15-Green.icns",
+      "originalSHA256" : "345f28860efaf5e14d45f81badb989071b24b878e2e22bf8cf96e6941c694df3",
+      "png" : "iPod15-Green.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod15-Orange.icns",
+      "originalSHA256" : "9d6ad3630a2d8c05f9efb13069160c878e5f1a4d2fe06a3bce85150f4b63d7fa",
+      "png" : "iPod15-Orange.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod15-Pink.icns",
+      "originalSHA256" : "ce40d35140102929a39d0b3e63ac9e9e8bd4ce6b10ebd681ba0fb59368c8e4f2",
+      "png" : "iPod15-Pink.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod15-Purple.icns",
+      "originalSHA256" : "172278af5d31f2397da5c3ad51008c32d5826f80418fb00f64e712657a8743a0",
+      "png" : "iPod15-Purple.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod15-Red.icns",
+      "originalSHA256" : "d813697de982b272c63f17cf9f750b7217c8c7affadc5c109a3253caf7d01111",
+      "png" : "iPod15-Red.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod15-Silver.icns",
+      "originalSHA256" : "840e280c1bb1275e6a145b6a5a47b96b8b918466cebbab02d6bcbffcaacb5a3d",
+      "png" : "iPod15-Silver.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod15-Yellow.icns",
+      "originalSHA256" : "3e0cf3eb50f158f4a3ea5ecab664a290fcc48f5157748762fc8453044fe49b92",
+      "png" : "iPod15-Yellow.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod16-Black.icns",
+      "originalSHA256" : "4be12c0bc73df4d9e8381a70be7b281a3fa5629528b435e11d086f07bd19f73e",
+      "png" : "iPod16-Black.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod16-Blue.icns",
+      "originalSHA256" : "cb23285804cefbde20acd887c2655ce6d76b28515e1ab0b5fa67ba8ffbdc6b2d",
+      "png" : "iPod16-Blue.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod16-Green.icns",
+      "originalSHA256" : "a630e98b880b553e6fcb304f32a27c83481bf2764076e67820c40357dce8e365",
+      "png" : "iPod16-Green.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod16-Orange.icns",
+      "originalSHA256" : "726423702c304b1396cd7ac17364f656643def6691f992613d8d3e22761c0c54",
+      "png" : "iPod16-Orange.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod16-Pink.icns",
+      "originalSHA256" : "3903085bff23daeb78946c3cd8b8b0481443cdb5048676ab3816209c4ab6f6a4",
+      "png" : "iPod16-Pink.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod16-Purple.icns",
+      "originalSHA256" : "95bfd159514e5d41e515911614d96f49fa24a89846ea24a0ec403dff51fbbf93",
+      "png" : "iPod16-Purple.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod16-Red.icns",
+      "originalSHA256" : "abbfce1622f59ea0bdb8a3fa918fca547984578f9d4d877ce8a814d522787f8b",
+      "png" : "iPod16-Red.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod16-Silver.icns",
+      "originalSHA256" : "1e9b445b31d443a4dbab62919d307c668640c57e7ab1929ac0cb32e7eb8e2de6",
+      "png" : "iPod16-Silver.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod16-Yellow.icns",
+      "originalSHA256" : "e7741ed03017ce8958136caacd27b578c3a55231cf107d9454d0bbec6a6cd37d",
+      "png" : "iPod16-Yellow.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod17-Blue.icns",
+      "originalSHA256" : "94767717105d66be4c48cb6b4f894f45defeed937447d22bc9b14c68f6381411",
+      "png" : "iPod17-Blue.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod17-DarkGray.icns",
+      "originalSHA256" : "f344074c7834dac99904146534b5e6f8a8615db94c6d2ff0d777890ec6821da9",
+      "png" : "iPod17-DarkGray.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod17-Green.icns",
+      "originalSHA256" : "e2b77d55a46d45723d38fed1a70729f7f14ba4f47286345743a98881c912f044",
+      "png" : "iPod17-Green.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod17-Orange.icns",
+      "originalSHA256" : "b7362377d729b4feb14b32e9e107fb3cdf002a63e344aecab5a9f697ab3ece3d",
+      "png" : "iPod17-Orange.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod17-Pink.icns",
+      "originalSHA256" : "dc8f8af277ea147c7ef4588d8aaf1616006c64e4b4e4750f65bb6ad3f6c2517e",
+      "png" : "iPod17-Pink.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod17-Red.icns",
+      "originalSHA256" : "b0a11bb2598c7a2d7db8e69e23705f9bc66906d8207b42d3ab601a6340d7a32e",
+      "png" : "iPod17-Red.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod17-Silver.icns",
+      "originalSHA256" : "bd0c3d018600cbdc697fc92bd2687dd3fa9a09b5749423db7582f092f8351558",
+      "png" : "iPod17-Silver.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod18-Blue.icns",
+      "originalSHA256" : "fa7a074655423d5bd7a708e74980a72a3e5e2f6af2057e4502f0a07bd8c047b6",
+      "png" : "iPod18-Blue.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod18-DarkGray.icns",
+      "originalSHA256" : "2e608ab5c42993a13aca964ce07fded35ca3cab6d86ce925aad681238a9a8109",
+      "png" : "iPod18-DarkGray.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod18-Green.icns",
+      "originalSHA256" : "588f10ab3247de0d36fdfaf7145f9c2abc11d200c15520fe7d18aa8b35e9c708",
+      "png" : "iPod18-Green.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod18-Pink.icns",
+      "originalSHA256" : "bded844e64afaffd338dd618e02e71ddda4673824e21b8283cc791431481fc90",
+      "png" : "iPod18-Pink.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod18-Purple.icns",
+      "originalSHA256" : "2077e31862fa27c783ea969a14383ac0e1246a1c5d89ba151c447df9c518a9e6",
+      "png" : "iPod18-Purple.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod18-Red.icns",
+      "originalSHA256" : "de0e660c92cb9efc9c6d4d65f341214f1b3f80a1827d8ccc2ba88fe4d029a32f",
+      "png" : "iPod18-Red.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod18-Silver.icns",
+      "originalSHA256" : "6a07b279b4199d755cd088b2d58bb3619e34d7935b251437380fde6e333fb439",
+      "png" : "iPod18-Silver.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod18-SpaceGray.icns",
+      "originalSHA256" : "26170f901827769e4ac654e5701e833072b62c82717ea90b4dfd05a6149bc5e2",
+      "png" : "iPod18-SpaceGray.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod18-Yellow.icns",
+      "originalSHA256" : "bb306140f336244e8084291ae13257090f15f037fcaea6ea4ecb1044538f54d9",
+      "png" : "iPod18-Yellow.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod18A-Blue.icns",
+      "originalSHA256" : "7219492f7f07a1ef05c3f1c8d64f199b154f7a477b32795dd14a746988ab9dc4",
+      "png" : "iPod18A-Blue.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod18A-Gold.icns",
+      "originalSHA256" : "b90523078ead899085846fa4679f9da121e7803646091f96fe2aa593acf43f6a",
+      "png" : "iPod18A-Gold.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod18A-Pink.icns",
+      "originalSHA256" : "15b63ba00ddeb24c138a7646d3416709b20b22fd1caaea123afa09d1ed99a1d0",
+      "png" : "iPod18A-Pink.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod18A-Red.icns",
+      "originalSHA256" : "b26e289565119f5060f58769cdf09d11877597cdb3d19d86ac670a892a94888d",
+      "png" : "iPod18A-Red.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod18A-Silver.icns",
+      "originalSHA256" : "0025ad92605aaae237a88af743b1f0870077d085da9a54fe026f7112423b35fe",
+      "png" : "iPod18A-Silver.png",
+      "width" : 256
+    },
+    {
+      "height" : 256,
+      "original" : "iPod18A-SpaceGray.icns",
+      "originalSHA256" : "dccc9cf6ffb73d464b79c1f86d9b32bb405ea93c5a7a8ff4f0e55af2a93d2ed8",
+      "png" : "iPod18A-SpaceGray.png",
+      "width" : 256
+    },
+    {
+      "height" : 128,
+      "original" : "iPod2.icns",
+      "originalSHA256" : "c9f2e711c46fba6c1f9669825fcda72537da05982fdf339404f01e0f749beffa",
+      "png" : "iPod2.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod3-Blue.icns",
+      "originalSHA256" : "2080f7c22375e116d162173e154d7fea888facae5e62961d5515ca6940ad3407",
+      "png" : "iPod3-Blue.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod3-Gold.icns",
+      "originalSHA256" : "d175950ed2ad7afc354e5e9a1f57da4da7d609ccb4726750e31b10f6c1e8c282",
+      "png" : "iPod3-Gold.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod3-Green.icns",
+      "originalSHA256" : "fcee58d198d0471d3592342e76816160a3c233d784788fb7e629307016a2dd59",
+      "png" : "iPod3-Green.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod3-Pink.icns",
+      "originalSHA256" : "4224d03cdda66f85c114227986460cf5f97976aa98b8d6606bf6d3d8df9fc627",
+      "png" : "iPod3-Pink.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod3-Silver.icns",
+      "originalSHA256" : "2a057f73cc3bc6adb89ef061f7ae8728e9782d9de2f9ca4ba467bfe15cbaab31",
+      "png" : "iPod3-Silver.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod3B-Blue.icns",
+      "originalSHA256" : "292136e952887380d3976002db8306532918ffd42fb9c4de5d85944a1eac4770",
+      "png" : "iPod3B-Blue.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod3B-Green.icns",
+      "originalSHA256" : "e48f08871b0695718fae1ad093a2fd380862769a7724af2e99dcf340a85fc989",
+      "png" : "iPod3B-Green.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod3B-Pink.icns",
+      "originalSHA256" : "83f73114954571cf119dbfea8c03ef4306c65e60cec36711d312f1f514996a4e",
+      "png" : "iPod3B-Pink.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod4-BlackRed.icns",
+      "originalSHA256" : "9088db6630104d7ced4b86eacf21285840fb9de2ab5257d957465877b07f1fa1",
+      "png" : "iPod4-BlackRed.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod4-White.icns",
+      "originalSHA256" : "bd44918e088695efa689efff958f5720a1d709125506e1d710a570e2b74d3189",
+      "png" : "iPod4-White.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod5-BlackRed.icns",
+      "originalSHA256" : "a6e07f5e9450ee1ee471f518d0e249b2c5ab0be74b0f7fa8d3623a8ba1a30c64",
+      "png" : "iPod5-BlackRed.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod5-White.icns",
+      "originalSHA256" : "a2e9da3defc4e567f0d23fa2bca731662ef24f9a476bd35db4e3f5e75976348b",
+      "png" : "iPod5-White.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod6-Black.icns",
+      "originalSHA256" : "8fdce65db1b9b322da221b90617dcb2461da5e8049238a0f643b66b39936597e",
+      "png" : "iPod6-Black.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod6-BlackRed.icns",
+      "originalSHA256" : "4fcc66eb2dfa54975cf2e22e76489239a2901d4bb821a824bc284bd8f1bc8196",
+      "png" : "iPod6-BlackRed.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod6-White.icns",
+      "originalSHA256" : "4a2b5fa0c64c2b0fd431bbcedb435b8739f401015f65116f0677846d1bb6afe6",
+      "png" : "iPod6-White.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod7-Black.icns",
+      "originalSHA256" : "2c5935f876c81cacd9b1e6b79d4f77936f5b8e53d03b8920a26f8c1a135de84c",
+      "png" : "iPod7-Black.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod7-White.icns",
+      "originalSHA256" : "489558084f869740b9fb7cd9f075a5f6e21365ec2baf463a86841afc9b949f85",
+      "png" : "iPod7-White.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod9-Black.icns",
+      "originalSHA256" : "21dddeea0d990656fbe43b1c5cf02eafcda61325c695ea00996676c0cb8077bc",
+      "png" : "iPod9-Black.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod9-Blue.icns",
+      "originalSHA256" : "6e3485077c9e53be6d8b2a92b2d5e2c84c6c44878c681f7dfbbed4bbad3f5c38",
+      "png" : "iPod9-Blue.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod9-Green.icns",
+      "originalSHA256" : "4a8b669e5ea4167e16b743d46275a721d0154590e284c3f9c7fd8cc102432340",
+      "png" : "iPod9-Green.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod9-Pink.icns",
+      "originalSHA256" : "3cc8d0b9b915e2efa050fca352bf3534253dc5ff3ac73cbd9ccec1e2b05c77c6",
+      "png" : "iPod9-Pink.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod9-Red.icns",
+      "originalSHA256" : "4baf10c93973144e5fa7db6ae3e22ecc5b75d8f5b10ffc6ee87a341205c69f82",
+      "png" : "iPod9-Red.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPod9-Silver.icns",
+      "originalSHA256" : "0d54239db1186ff421b56464ef66eae87fdb35f13b7b88a33ebf480fffa17b3f",
+      "png" : "iPod9-Silver.png",
+      "width" : 128
+    },
+    {
+      "height" : 128,
+      "original" : "iPodGeneric.icns",
+      "originalSHA256" : "0b49d20d5e822192c7916310f3deb6ea36c1db5c5ec512e418ea00f15481f868",
+      "png" : "iPodGeneric.png",
+      "width" : 128
+    }
+  ],
+  "osVersion" : "Version 15.7.1 (Build 24G231)",
+  "source" : "\/System\/Library\/PrivateFrameworks\/AMPDevices.framework\/Versions\/A\/Resources"
+}

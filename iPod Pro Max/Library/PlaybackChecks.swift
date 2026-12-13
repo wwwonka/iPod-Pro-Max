@@ -199,6 +199,16 @@ import AppKit
         if let destination = ProcessInfo.processInfo.environment["IPPM_QUEUE_SNAPSHOT"] { PlayerQueueViewController(playback: .shared).snapshot(to: destination) }
     }
     #if canImport(AppKitBackend)
+    if mode == "qa-waveform" {
+        func findContent(_ view: NSView) -> PlayerLCDContent? {
+            if let content = view as? PlayerLCDContent { return content }
+            for child in view.subviews { if let content = findContent(child) { return content } }
+            return nil
+        }
+        let content = NSApp.windows.compactMap { $0.contentView }.compactMap(findContent).first
+        let passed = await content?.checkReactiveWaveformPlayback() ?? false
+        flushLog(); exit(passed ? 0 : 1)
+    }
     if mode == "qa-final" {
         let passed = await checkFinalPlayerMac()
         flushLog(); exit(passed ? 0 : 1)

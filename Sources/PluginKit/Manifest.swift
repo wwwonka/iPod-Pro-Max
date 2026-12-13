@@ -146,7 +146,136 @@ public struct PluginSettingDefinition: Codable, Sendable, Equatable {
     public var isDisplayOnly: Bool { type == .note || type == .action || type == .account }
 }
 
+public enum AppSection: String, Codable, Sendable, CaseIterable, Hashable {
+    case music
+    case podcasts
+    case audiobooks
+    case videos
+    case photos
+    case contacts
+    case calendar
+
+    public var displayName: String {
+        switch self {
+        case .music: "Music"
+        case .podcasts: "Podcasts"
+        case .audiobooks: "Audiobooks"
+        case .videos: "Videos"
+        case .photos: "Photos"
+        case .contacts: "Contacts"
+        case .calendar: "Calendar"
+        }
+    }
+
+    public static func from(capability: String) -> AppSection? {
+        let lower = capability.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower == "music" || lower.hasPrefix("music.") { return .music }
+        if lower == "podcasts" || lower.hasPrefix("podcasts.") { return .podcasts }
+        if lower == "audiobooks" || lower.hasPrefix("audiobooks.") { return .audiobooks }
+        if lower == "videos" || lower.hasPrefix("videos.") { return .videos }
+        if lower == "photos" || lower.hasPrefix("photos.") { return .photos }
+        if lower == "contacts" || lower.hasPrefix("contacts.") { return .contacts }
+        if lower == "calendar" || lower.hasPrefix("calendar.") { return .calendar }
+        return nil
+    }
+}
+
+public enum PluginAccountMethod: String, Codable, Sendable, Equatable, Hashable {
+    case browser
+    case cookie
+    case apiKey
+    case credentials
+    case none
+}
+
+public struct PluginAccountManifest: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String?
+    public var method: PluginAccountMethod?
+    public var label: String?
+    public var help: String?
+    public var oauth: Bool?
+    public var autoIdentity: Bool?
+    public var fields: [PluginAccountField]?
+
+    public init(
+        id: String,
+        name: String? = nil,
+        method: PluginAccountMethod? = nil,
+        label: String? = nil,
+        help: String? = nil,
+        oauth: Bool? = nil,
+        autoIdentity: Bool? = nil,
+        fields: [PluginAccountField]? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.method = method
+        self.label = label
+        self.help = help
+        self.oauth = oauth
+        self.autoIdentity = autoIdentity
+        self.fields = fields
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, method, label, help, oauth, autoIdentity, fields
+    }
+
+    public init(from decoder: Decoder) throws {
+        if let single = try? decoder.singleValueContainer(),
+           let rawID = try? single.decode(String.self) {
+            self.id = rawID
+            return
+        }
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.name = try c.decodeIfPresent(String.self, forKey: .name)
+        self.method = try c.decodeIfPresent(PluginAccountMethod.self, forKey: .method)
+        self.label = try c.decodeIfPresent(String.self, forKey: .label)
+        self.help = try c.decodeIfPresent(String.self, forKey: .help)
+        self.oauth = try c.decodeIfPresent(Bool.self, forKey: .oauth)
+        self.autoIdentity = try c.decodeIfPresent(Bool.self, forKey: .autoIdentity)
+        self.fields = try c.decodeIfPresent([PluginAccountField].self, forKey: .fields)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        if name == nil && method == nil && label == nil && help == nil && oauth == nil && autoIdentity == nil && fields == nil {
+            var single = encoder.singleValueContainer()
+            try single.encode(id)
+            return
+        }
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encodeIfPresent(name, forKey: .name)
+        try c.encodeIfPresent(method, forKey: .method)
+        try c.encodeIfPresent(label, forKey: .label)
+        try c.encodeIfPresent(help, forKey: .help)
+        try c.encodeIfPresent(oauth, forKey: .oauth)
+        try c.encodeIfPresent(autoIdentity, forKey: .autoIdentity)
+        try c.encodeIfPresent(fields, forKey: .fields)
+    }
+
+    public func toSettingDefinition() -> PluginSettingDefinition {
+        PluginSettingDefinition(
+            key: "account",
+            type: .account,
+            label: label ?? name,
+            help: help,
+            fields: fields,
+            oauth: oauth ?? (method == .browser ? true : nil),
+            autoIdentity: autoIdentity
+        )
+    }
+}
+
 public struct PluginManifest: Codable, Sendable, Equatable {
+    public static let builtInIDs: Set<String> = ["spotify", "youtube-music", "soulseek", "yt-dlp"]
+
+    public static func isBuiltIn(_ id: String) -> Bool {
+        builtInIDs.contains(id)
+    }
+
     public var id: String
     public var name: String
     public var version: String
@@ -160,6 +289,9 @@ public struct PluginManifest: Codable, Sendable, Equatable {
     public var urlPatterns: [String]?
     public var badge: String?
     public var requiresConsent: PluginConsentType?
+    public var account: PluginAccountManifest?
+    public var provides: [String]?
+    public var hosts: [String]?
     public var settings: [PluginSettingDefinition]?
     public var config: [String: JSONValue]?
 
@@ -177,6 +309,9 @@ public struct PluginManifest: Codable, Sendable, Equatable {
         urlPatterns: [String]? = nil,
         badge: String? = nil,
         requiresConsent: PluginConsentType? = nil,
+        account: PluginAccountManifest? = nil,
+        provides: [String]? = nil,
+        hosts: [String]? = nil,
         settings: [PluginSettingDefinition]? = nil,
         config: [String: JSONValue]? = nil
     ) {
@@ -193,8 +328,28 @@ public struct PluginManifest: Codable, Sendable, Equatable {
         self.urlPatterns = urlPatterns
         self.badge = badge
         self.requiresConsent = requiresConsent
+        self.account = account
+        self.provides = provides
+        self.hosts = hosts
         self.settings = settings
         self.config = config
+    }
+
+    public var accountSettingDefinition: PluginSettingDefinition? {
+        if let account, account.method != PluginAccountMethod.none {
+            return account.toSettingDefinition()
+        }
+        return settings?.first(where: { $0.type == .account })
+    }
+
+    public var providesSections: [AppSection] {
+        let matched = Set((provides ?? []).compactMap { AppSection.from(capability: $0) })
+        return AppSection.allCases.filter { matched.contains($0) }
+    }
+
+    public var enrichmentCapabilities: [String] {
+        let enrichmentSet: Set<String> = ["lyrics", "artwork", "metadata"]
+        return (provides ?? []).filter { enrichmentSet.contains($0.lowercased()) }
     }
 
     /// Supported roles parsed from `roles` (unknown roles are ignored with warnings).
@@ -383,6 +538,26 @@ public enum ManifestValidator {
                 _ = try NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
             } catch {
                 throw ManifestValidationError.invalidField("urlPatterns", "invalid regex '\(pattern)'")
+            }
+        }
+
+        // Validate ADR-008 fields if present
+        if let account = manifest.account {
+            guard isValidID(account.id) else {
+                throw ManifestValidationError.invalidField("account", "account id must contain only lowercase letters, digits and hyphens")
+            }
+        }
+        if let provides = manifest.provides {
+            for cap in provides where cap.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw ManifestValidationError.invalidField("provides", "capabilities must not be empty")
+            }
+        }
+        if let hosts = manifest.hosts {
+            for host in hosts {
+                let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty || trimmed.contains(where: \.isWhitespace) {
+                    throw ManifestValidationError.invalidField("hosts", "invalid host '\(host)'")
+                }
             }
         }
 

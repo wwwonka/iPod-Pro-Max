@@ -71,4 +71,12 @@ import Testing
         #expect(shown.elapsedText == "--:-- · 1.5×" && shown.remainingText == "--:--")
         #expect(input { $0.showsRemaining = false }.remainingText == "3:20")
     }
+
+    @Test func activitiesShareThePlaybackNavigationRing() {
+        let ids = ["rename", "tags"]
+        #expect(PlayerLCDSection.next(from: .playback(.waveform), direction: 1, hasLyrics: false, activityIDs: ids) == .activity("rename"))
+        #expect(PlayerLCDSection.next(from: .activity("tags"), direction: 1, hasLyrics: false, activityIDs: ids) == .playback(.title))
+        #expect(PlayerLCDSection.next(from: .playback(.title), direction: -1, hasLyrics: true, activityIDs: ids) == .activity("tags"))
+        #expect(PlayerLCDSection.next(from: .playback(.lyrics), direction: 1, hasLyrics: true, activityIDs: ids) == .activity("rename"))
+    }
 }

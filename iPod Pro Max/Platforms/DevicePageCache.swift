@@ -1,6 +1,7 @@
 import Foundation
 import iPodKit
 import MediaKit
+import DeviceKit
 
 /// Connection-scoped page data and pending preferences survive navigation without disk work.
 @MainActor
@@ -12,6 +13,7 @@ final class DevicePageCache {
     struct Snapshot: Sendable {
         var contents: DeviceContentsSummary
         var options: DeviceOptions
+        var nameInputRules: DeviceNameInputRules = .general
     }
     private var lastKnown: [IPodDevice: Snapshot] = [:]
     private let snapshots = DeviceSnapshotCache<Snapshot>()
@@ -25,8 +27,12 @@ final class DevicePageCache {
     func cached(for device: IPodDevice) -> Snapshot? { snapshots.cached(for: device) ?? lastKnown[device] }
     func load(_ device: IPodDevice) async -> Snapshot? {
         guard var value = await snapshots.load(for: device, using: { dev in
-            Snapshot(contents: DeviceContentsSummary.read(from: dev), options:
+            var snapshot = Snapshot(contents: DeviceContentsSummary.read(from: dev), options:
                 DeviceDataFolder(mountPoint: dev.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName) ?? DeviceOptions())
+            #if os(macOS)
+            snapshot.nameInputRules = MacVolumeRename.inputRules(for: dev)
+            #endif
+            return snapshot
         }) else { return nil }
         if let options = pending[device] {
             value.options = options

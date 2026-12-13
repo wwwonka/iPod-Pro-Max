@@ -23,24 +23,34 @@
   ],
   "badge": "badge.svg",
   "requiresConsent": "scraping",
-  "settings": [
-    {
-      "key": "account",
-      "type": "account",
-      "label": "Spotify Web Account",
-      "help": "Sign in to reorder playlists that you own back to Spotify (Free or Premium) and read private playlists. If Spotify blocks the embedded login, paste your sp_dc cookie from open.spotify.com in Safari/Chrome.",
-      "oauth": true,
-      "fields": [
-        {
-          "key": "sp_dc",
-          "label": "Session Cookie (sp_dc)",
-          "type": "secret",
-          "placeholder": "Optional manual sp_dc",
-          "required": false
-        }
-      ]
-    }
+  "account": {
+    "id": "spotify",
+    "name": "Spotify",
+    "method": "browser",
+    "label": "Spotify Web Account",
+    "help": "Sign in to reorder playlists that you own back to Spotify (Free or Premium) and read private playlists. If Spotify blocks the embedded login, paste your sp_dc cookie from open.spotify.com in Safari/Chrome.",
+    "oauth": true,
+    "fields": [
+      {
+        "key": "sp_dc",
+        "label": "Session Cookie (sp_dc)",
+        "type": "secret",
+        "placeholder": "Optional manual sp_dc",
+        "required": false
+      }
+    ]
+  },
+  "provides": ["music.playlists"],
+  "hosts": [
+    "open.spotify.com",
+    "accounts.spotify.com",
+    "api.spotify.com",
+    "api-partner.spotify.com",
+    "spclient.wg.spotify.com",
+    "clienttoken.spotify.com",
+    "image-upload.spotify.com"
   ],
+  "settings": [],
   "config": {
     "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     "pathfinder": {

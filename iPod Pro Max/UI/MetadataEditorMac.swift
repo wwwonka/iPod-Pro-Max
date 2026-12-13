@@ -885,11 +885,6 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         leftBottomStack.spacing = 4
         leftBottomStack.translatesAutoresizingMaskIntoConstraints = false
 
-        errorLabel.font = .systemFont(ofSize: 11)
-        errorLabel.textColor = .systemRed
-        errorLabel.lineBreakMode = .byTruncatingTail
-        errorLabel.translatesAutoresizingMaskIntoConstraints = false
-        errorLabel.isHidden = true
 
         cancelButton.bezelStyle = .rounded
         cancelButton.keyEquivalent = "\u{1b}"
@@ -1625,8 +1620,6 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         let sameArt = keys.allSatisfy { $0 == sharedArtKey }
         let cachedImage = sameArt ? cachedArtworkImage(for: sharedArtKey) : nil
         draft = MetadataDraft(track: first, artworkImage: cachedImage)
-        errorLabel.isHidden = true
-        errorLabel.stringValue = ""
 
         populateGenres()
         populateMultiEditFields(tracks: tracks)
@@ -2392,10 +2385,15 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         }
 
         isSaving = true
-        errorLabel.isHidden = true
         updateNavButtons()
 
+        let activityID = "metadata-save-" + UUID().uuidString
+        PlayerActivityController.shared.begin(activityID, kind: .importing, title: "Saving song information")
         onSaveTracks(tracksToSave, primaryArtworkData, extraArtworkData, perTrackArtworkData) { [weak self] result in
+            switch result {
+            case .success: PlayerActivityController.shared.finish(activityID)
+            case .failure(let error): PlayerActivityController.shared.finish(activityID, error: error.localizedDescription)
+            }
             guard let self else { return }
             self.isSaving = false
             self.updateNavButtons()
@@ -2405,9 +2403,7 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
                 self.lookupTask?.cancel()
                 self.lyricsTask?.cancel()
                 self.window?.close()
-            case .failure(let error):
-                self.errorLabel.stringValue = error.localizedDescription
-                self.errorLabel.isHidden = false
+            case .failure: break
             }
         }
     }
@@ -2507,7 +2503,6 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         }
         guard let track = draft?.track else { return }
         lookupTask?.cancel()
-        errorLabel.isHidden = true
         lookupButton.isEnabled = false
 
         let query = MetadataQuery(
@@ -2528,6 +2523,7 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
                 self.errorLabel.textColor = .secondaryLabelColor
                 self.errorLabel.stringValue = "No metadata matches found."
                 self.errorLabel.isHidden = false
+                PlayerActivityController.shared.notice("No metadata matches found.")
                 return
             }
 
@@ -2858,6 +2854,7 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
                 self.errorLabel.textColor = .secondaryLabelColor
                 self.errorLabel.stringValue = "Instrumental track — no lyrics tag will be written."
                 self.errorLabel.isHidden = false
+                PlayerActivityController.shared.notice("Instrumental track — no lyrics tag will be written.")
                 self.lyricsTextView.string = ""
                 self.customLyricsCheckbox.state = .off
                 self.lyricsTextView.isEditable = false
@@ -2871,6 +2868,7 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
                 self.errorLabel.textColor = .secondaryLabelColor
                 self.errorLabel.stringValue = "No valid lyrics found."
                 self.errorLabel.isHidden = false
+                PlayerActivityController.shared.notice("No lyrics found.")
             }
         }
     }

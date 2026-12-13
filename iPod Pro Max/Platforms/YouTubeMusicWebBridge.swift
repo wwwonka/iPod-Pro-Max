@@ -21,6 +21,7 @@ final class YouTubeMusicWebBridge: NSObject {
 
     private var activeLoginSession: YTInteractiveLoginSession?
     private var activeSilentRefreshTask: Task<YouTubeMusicWebAuthSession?, Never>?
+    private(set) var lastSilentRefreshDetectedExpiry = false
 
     var isSupportedOnPlatform: Bool { true }
 
@@ -49,9 +50,12 @@ final class YouTubeMusicWebBridge: NSObject {
         if let existing = activeSilentRefreshTask {
             return await existing.value
         }
+        lastSilentRefreshDetectedExpiry = false
         let task = Task<YouTubeMusicWebAuthSession?, Never> { @MainActor in
             let runner = YTSilentRefreshSession()
-            return await runner.run(timeoutSeconds: 15)
+            let session = await runner.run(timeoutSeconds: 15)
+            self.lastSilentRefreshDetectedExpiry = runner.detectedExpiry
+            return session
         }
         activeSilentRefreshTask = task
         let result = await task.value
@@ -302,6 +306,7 @@ private final class YTSilentRefreshSession: NSObject, WKNavigationDelegate {
     private var continuation: CheckedContinuation<YouTubeMusicWebAuthSession?, Never>?
     private var timeoutTask: Task<Void, Never>?
     private var isFinishing = false
+    private(set) var detectedExpiry = false
 
     func run(timeoutSeconds: Double) async -> YouTubeMusicWebAuthSession? {
         let current = await YouTubeMusicWebBridge.readCookieSessionFromStore()
@@ -337,7 +342,13 @@ private final class YTSilentRefreshSession: NSObject, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard let host = webView.url?.host?.lowercased(), host.hasSuffix("music.youtube.com") else { return }
+        guard let host = webView.url?.host?.lowercased() else { return }
+        if host.contains("accounts.google.com") {
+            detectedExpiry = true
+            finish(with: nil)
+            return
+        }
+        guard host.hasSuffix("music.youtube.com") else { return }
         Task { @MainActor [weak self] in
             for delayNs: UInt64 in [0, 350_000_000, 800_000_000] {
                 if delayNs > 0 { try? await Task.sleep(nanoseconds: delayNs) }
@@ -345,6 +356,7 @@ private final class YTSilentRefreshSession: NSObject, WKNavigationDelegate {
                 let probe = await YouTubeMusicWebBridge.probePage(webView)
                 let storeCookies = await YouTubeMusicWebBridge.readCookieSessionFromStore()
                 guard storeCookies.hasAuth else {
+                    self.detectedExpiry = true
                     self.finish(with: nil)
                     return
                 }
@@ -357,6 +369,7 @@ private final class YTSilentRefreshSession: NSObject, WKNavigationDelegate {
                 ))
                 return
             }
+            self?.detectedExpiry = true
             self?.finish(with: nil)
         }
     }
@@ -393,6 +406,7 @@ private final class YTSilentRefreshSession: NSObject, WKNavigationDelegate {
 final class YouTubeMusicWebBridge {
     static let shared = YouTubeMusicWebBridge()
     var isSupportedOnPlatform: Bool { false }
+    private(set) var lastSilentRefreshDetectedExpiry = false
     func signInInteractively() async throws -> YouTubeMusicWebAuthSession {
         throw NSError(domain: "YouTubeMusicWebBridge", code: 1, userInfo: [
             NSLocalizedDescriptionKey: "Paste your YouTube Music Cookie header or sign in on macOS."
