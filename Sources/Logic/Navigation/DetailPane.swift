@@ -1,3 +1,4 @@
+import AppLogic
 import Foundation
 import iPodKit
 
@@ -149,14 +150,11 @@ import iPodKit
             return EmptyState(icon: "film.stack", title: "Empty Video Playlist",
                               message: "Add videos from Movies, TV Shows, Web Videos or Music Videos.")
         case .playlist(let id) where library.playlists.first(where: { $0.id == id })?.isFolder == true && !library.playlists.contains(where: { $0.parentID == id }):
-            return EmptyState(icon: "folder", title: "Empty Playlist Folder",
-                              message: "Drag playlists onto this folder in the sidebar to organize them.")
+            return EmptyState(PlaylistKind.folder.emptyState)
         case .playlist(let id) where library.playlists.first(where: { $0.id == id })?.isFolder != true && !isSubscribed(id) && library.rowsByPlaylist[id, default: []].isEmpty:
-            return EmptyState(icon: "music.note.list", title: "Empty Playlist",
-                              message: "Drag songs onto this playlist or use Add to Playlist to add music.")
+            return EmptyState(PlaylistKind.standard.emptyState)
         case .playlist(let id) where subscriptionIsEmpty(id):
-            return EmptyState(icon: "music.note.list", title: "Empty Subscribed Playlist",
-                              message: "This subscribed playlist currently has no tracks.")
+            return EmptyState(PlaylistKind.subscribed.emptyState)
         case .favorites where library.favoriteRows.isEmpty:
             return EmptyState(icon: favoriteIcon, title: "No Favorites Yet",
                               message: "Click the \(favoriteIcon) next to a song to keep it here.")

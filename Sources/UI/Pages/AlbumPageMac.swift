@@ -1,5 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
+import AppLogic
 import iPodKit
 import SwiftCrossUI
 import MediaKit
@@ -971,7 +972,7 @@ func updateTrackLeadingIndicator(
     }
     /// Shown instead of the list, the column header and the count when a playlist has no songs.
     /// The section empty state (symbol, title, message), as the other sections show it.
-    var emptyState: (icon: String, title: String, message: String) = ("music.note.list", "Empty Playlist", "") {
+    var emptyState = PlaylistKind.standard.emptyState {
         didSet {
             emptyIcon.image = systemSymbol(emptyState.icon, pointSize: 44)
             emptyIcon.image?.isTemplate = true

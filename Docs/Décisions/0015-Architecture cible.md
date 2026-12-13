@@ -59,7 +59,9 @@ Les étapes 1 à 3 sont faites pour tous les dossiers. Placements retenus pendan
 - `Tools/Assets/` : import des icônes d'iPod, dossier à décider par le propriétaire.
 - Sur l'iPod, le dossier installé reste `iPod Pro Max/Plug-ins/` : seul le dossier du dépôt devient `Plugins/`.
 
-Restent : `Plugins/Template/`, la génération des `.VolumeIcon.*` depuis `Resources/`, les modules `AppLogic` et `AppUI`, et les extractions.
+Restent : `Plugins/Template/`, la génération des `.VolumeIcon.*` depuis `Resources/`, le module `AppUI` et la suite des extractions vers `AppLogic`.
+
+Première extraction faite : `PlaylistKind` donne l'état vide d'une playlist, d'un dossier ou d'un abonnement, pour la page Mac et pour `DetailPane`. Deux écarts de comportement existaient déjà et sont conservés : une recherche sans résultat dans une playlist affiche « Empty Playlist », et un dossier dont les playlists sont toutes vides affiche « Empty Playlist Folder ».
 
 La sélection Installed ou Portable est indépendante de la plateforme. Les modalités d'intégration des racines et des données existantes doivent préserver le comportement pendant les déplacements.
 

@@ -37,7 +37,7 @@ let package = Package(
         .executableTarget(
             name: "iPodProMaxApp",
             dependencies: [
-                "iPodKit", "PluginKit", "DeviceKit", "MediaKit",
+                "AppLogic", "iPodKit", "PluginKit", "DeviceKit", "MediaKit",
                 .target(name: "CGStreamerPlayback", condition: .when(platforms: [.linux])),
                 .product(name: "SwiftCrossUI", package: "swift-cross-ui"),
                 .product(name: "DefaultBackend", package: "swift-cross-ui"),
@@ -47,9 +47,13 @@ let package = Package(
                 "Kits", "CLibraries", "Helpers", "CLI", "Launcher",
                 "Platforms/Mac/CMacAuth", "Platforms/Windows/CWinDevices",
                 "Platforms/Linux/CGStreamerPlayback", "Platforms/Linux/GStreamer",
+                "Logic/Navigation/CollectionEmptyState.swift",  // in AppLogic
             ],
             sources: ["App", "Logic", "UI", "Platforms"]
         ),
+        // What the app decides, without any UI framework, and tested. Files of Sources/Logic join this
+        // list (and the app target's `exclude`) one extraction at a time.
+        .target(name: "AppLogic", path: "Sources/Logic", sources: ["Navigation/CollectionEmptyState.swift"]),
         .systemLibrary(name: "GStreamer", path: "Sources/Platforms/Linux/GStreamer", pkgConfig: "gstreamer-1.0", providers: [.apt(["libgstreamer1.0-dev"])]),
         .target(name: "CGStreamerPlayback", dependencies: ["GStreamer"], path: "Sources/Platforms/Linux/CGStreamerPlayback"),
         .target(name: "iPodKit", path: "Sources/Kits/iPodKit", resources: [.copy("Resources/DeviceIcons")]),
@@ -116,6 +120,7 @@ let package = Package(
             dependencies: ["PluginKit"],
             path: "Plugins/yt-dlp/Sources/YtDlpPlugin"
         ),
+        .testTarget(name: "AppLogicTests", dependencies: ["AppLogic"], path: "Tests/LogicTests"),
         .testTarget(name: "iPodKitTests", dependencies: ["iPodKit"]),
         .testTarget(name: "PluginKitTests", dependencies: ["PluginKit", "SpotifyPlugin", "YouTubeMusicPlugin", "SoulseekPlugin", "YtDlpPlugin"]),
         .testTarget(name: "MediaKitTests", dependencies: ["MediaKit", "PluginKit", "iPodKit"]),

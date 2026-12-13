@@ -23,11 +23,11 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | `Sources/Launcher/`, `CLI/`, `Helpers/`, `CLibraries/` | Lanceur portable, `ipodpromax`, helper FAT32, bibliothèques C partagées |
 | `Plugins/` | Sources des plug-ins livrés (sur l'iPod, ils s'installent dans `iPod Pro Max/Plug-ins/`) |
 | `Resources/` | Icône et symboles |
-| `Tests/` | Un dossier de tests par Kit |
+| `Tests/` | `LogicTests/` et un dossier par Kit |
 | `Tools/` | Build, Packaging (ce qui va à la racine de l'iPod), Checks, Benchmarks, Vendor (ffmpeg, yt-dlp), Site, Assets |
 | `Docs/` | Documentation de l'app (vault Obsidian) ; le Journal reste hors du dépôt |
 
-**Ce qui reste en transition.** Logic, UI, Platforms et App sont encore compilés ensemble dans le module `iPodProMaxApp`. Des fichiers de Logic importent encore SwiftCrossUI ou AppKit, et des vues contiennent encore des décisions et des valeurs visuelles. Les modules `AppLogic` et `AppUI` viendront avec les extractions, qui ajouteront `Tests/LogicTests/`. SwiftCrossUI reste utilisé mais ne fait pas partie de la cible à long terme.
+**Ce qui reste en transition.** Un premier module testé, `AppLogic`, reçoit les décisions extraites de Logic une par une (premier extrait : l'état vide des playlists). Le reste de Logic, UI, Platforms et App est encore compilé ensemble dans `iPodProMaxApp`. Des fichiers de Logic importent encore SwiftCrossUI ou AppKit, et des vues contiennent encore des décisions et des valeurs visuelles. Le module `AppUI` viendra plus tard. SwiftCrossUI reste utilisé mais ne fait pas partie de la cible à long terme.
 
 Un seul `Package.swift` à la racine décrit l’application, les bibliothèques et la CLI. Les dossiers utilisent une majuscule initiale ; les noms techniques existants comme `iPodKit`, `ipodpromax` et les dossiers cachés des outils gardent leur orthographe. Aucun dossier vide n’est ajouté pour les fonctionnalités futures.
 

@@ -1,5 +1,6 @@
 import DefaultBackend
 import DeviceKit
+import AppLogic
 import Foundation
 import SwiftCrossUI
 import iPodKit
@@ -2641,6 +2642,16 @@ struct EmptyState: View {
     var icon: String
     var title: String
     var message: String
+
+    init(icon: String, title: String, message: String) {
+        self.icon = icon
+        self.title = title
+        self.message = message
+    }
+
+    init(_ content: EmptyStateContent) {
+        self.init(icon: content.icon, title: content.title, message: content.message)
+    }
 
     var body: some View {
         VStack(spacing: 10) {

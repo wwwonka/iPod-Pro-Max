@@ -1,6 +1,7 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppKitBackend
+import AppLogic
 import SwiftCrossUI
 import iPodKit
 
@@ -57,11 +58,7 @@ struct PlaylistPage: NSViewRepresentable {
             ?? (isFolder ? nil : rows.first(where: { $0.artworkKey != nil })?.artworkKey.flatMap { artworkFolder?.appendingPathComponent($0 + ".jpg") })
         c.isFolder = isFolder; c.artworkFolder = artworkFolder
         // The same empty state as the other sections, drawn inside the page under its header.
-        view.emptyState = isFolder
-            ? ("folder", "Empty Playlist Folder", "Drag playlists onto this folder in the sidebar to organize them.")
-            : subscription != nil
-                ? ("music.note.list", "Empty Subscribed Playlist", "This subscribed playlist currently has no tracks.")
-                : ("music.note.list", "Empty Playlist", "Drag songs onto this playlist or use Add to Playlist to add music.")
+        view.emptyState = PlaylistKind(isFolder: isFolder, isSubscribed: subscription != nil).emptyState
         // Subscribed playlists this page refreshes: itself, or a folder's subscribed children.
         let subscribedIDs = isFolder
             ? playlists.filter { $0.parentID == playlist.id && $0.subscriptionID != nil }.map(\.id)
