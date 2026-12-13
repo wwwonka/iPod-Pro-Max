@@ -45,8 +45,8 @@ let package = Package(
             path: "iPod Pro Max",
             exclude: ["Resources"]
         ),
-        .systemLibrary(name: "GStreamer", pkgConfig: "gstreamer-1.0", providers: [.apt(["libgstreamer1.0-dev"])]),
-        .target(name: "CGStreamerPlayback", dependencies: ["GStreamer"]),
+        .systemLibrary(name: "GStreamer", path: "Sources/Platforms/Linux/GStreamer", pkgConfig: "gstreamer-1.0", providers: [.apt(["libgstreamer1.0-dev"])]),
+        .target(name: "CGStreamerPlayback", dependencies: ["GStreamer"], path: "Sources/Platforms/Linux/CGStreamerPlayback"),
         .target(name: "iPodKit", path: "Sources/Kits/iPodKit", resources: [.copy("Resources/DeviceIcons")]),
         .target(name: "PluginKit", path: "Sources/Kits/PluginKit"),
         .target(
@@ -60,9 +60,9 @@ let package = Package(
             path: "Sources/Kits/MediaKit"
         ),
         // Plug and Play (cfgmgr32) helpers in C for DeviceKit on Windows. Empty elsewhere.
-        .target(name: "CWinDevices"),
+        .target(name: "CWinDevices", path: "Sources/Platforms/Windows/CWinDevices"),
         // Native macOS AuthorizationExecuteWithPrivileges bridge for DeviceKit. Empty elsewhere.
-        .target(name: "CMacAuth", linkerSettings: [
+        .target(name: "CMacAuth", path: "Sources/Platforms/Mac/CMacAuth", linkerSettings: [
             .linkedFramework("Security", .when(platforms: [.macOS])),
         ]),
         .target(
