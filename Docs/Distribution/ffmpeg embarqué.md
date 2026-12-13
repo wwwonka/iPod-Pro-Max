@@ -1,5 +1,9 @@
 # ffmpeg embarqué
 
+## Décision du 13 décembre 2026
+
+On conserve ffmpeg et ses usages actuels pendant la réarchitecture. Plus tard, on pourra étudier un remplacement progressif sur Mac par du Swift et les API Apple compatibles avec les versions de macOS visées, puis mesurer la taille et vérifier la parité des formats, métadonnées, livres audio, téléchargements et conversions avant toute suppression. Les ports Windows et Linux restent à considérer séparément. Ce travail n'est pas une condition du déménagement des fichiers.
+
 **Règle : l'utilisateur n'installe jamais rien.** Ce dont l'app a besoin voyage avec elle. ffmpeg en fait partie : il est compilé par nous et posé à côté de l'exécutable. MediaKit ne cherche plus jamais un ffmpeg du système (ni le `PATH`, ni Homebrew), pour que tout le monde ait la même version.
 
 ## Un ffmpeg minimal, à nous

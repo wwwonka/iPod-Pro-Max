@@ -4,6 +4,11 @@ Une application Swift pour gérer une bibliothèque et synchroniser des iPods cl
 
 Le projet est issu du [projet de Stephen Robles](https://github.com/stephenrobles/iPod-Pro-Max), conservé comme origine et référence. L’interface SwiftCrossUI, auparavant expérimentale, est désormais l’application principale. Les fonctionnalités de l’ancienne application sont reprises progressivement.
 
+## Plateformes visées
+
+- **V1 : macOS**, avec synchronisation complète. Le build produit une app universelle pour Mac Intel (`x86_64`) et Apple Silicon (`arm64`). `Package.swift` et le build ciblent actuellement macOS 10.15.4 ; ce minimum de compilation reste à valider sur une machine correspondante avant de le promettre comme compatibilité effective.
+- **Après la V1 : Windows et Linux**, avec rendu natif WinUI et GTK 4 respectivement. Les versions minimales et environnements pris en charge restent à définir et à vérifier ; ils ne sont pas construits ni testés pendant le chantier V1 Mac.
+
 ## Organisation
 
 Le dépôt est en transition : la carte suivante décrit **la cible**, décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cible.md). Les chemins actuels figurent juste après ; aucun dossier cible vide n'est créé à l'avance.
