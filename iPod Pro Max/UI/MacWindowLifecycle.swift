@@ -28,6 +28,7 @@ final class MacWindowLifecycle: NSObject, NSApplicationDelegate {
     }
 
     func install(on window: NSWindow) {
+        AppIconAppearance.shared.start()
         if NSApplication.shared.delegate !== self {
             originalApplicationDelegate = NSApplication.shared.delegate
             NSApplication.shared.delegate = self
