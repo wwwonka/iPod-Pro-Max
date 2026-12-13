@@ -20,6 +20,14 @@ public protocol PlaylistEditable: PlaylistSource {
     func renamePlaylist(request: PlaylistRenameRequest) async throws
     func createPlaylist(request: PlaylistCreateRequest) async throws -> PlaylistCreateResult
     func setPlaylistArtwork(request: PlaylistArtworkRequest) async throws
+    func setPlaylistDescription(request: PlaylistDescriptionRequest) async throws
+}
+
+public extension PlaylistEditable {
+    /// Services without playlist descriptions keep this default.
+    func setPlaylistDescription(request: PlaylistDescriptionRequest) async throws {
+        throw PluginError(code: .unsupported, message: "This service has no playlist descriptions.")
+    }
 }
 
 /// Optional capability on a `PlaylistSource` plug-in that can list playlists from the signed-in account.

@@ -12,6 +12,19 @@ public enum SpotifyParsers {
         public var totalCount: Int
         public var nextOffset: Int?
         public var warnings: [String]
+        public var description: String? = nil
+        public var ownerURL: URL? = nil
+    }
+
+    /// Spotify stores descriptions HTML-escaped, with links as `<a>` tags: plain text here.
+    public static func plainDescription(_ raw: String?) -> String? {
+        guard var text = raw, !text.isEmpty else { return nil }
+        text = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        for (entity, char) in [("&quot;", "\""), ("&#x27;", "'"), ("&#39;", "'"), ("&#x2F;", "/"), ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")] {
+            text = text.replacingOccurrences(of: entity, with: char)
+        }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
     }
 
     public struct ParsedTracksPage: Sendable {
@@ -281,7 +294,10 @@ public enum SpotifyParsers {
             tracks: page.tracks,
             totalCount: page.totalCount,
             nextOffset: page.nextOffset,
-            warnings: page.warnings
+            warnings: page.warnings,
+            description: plainDescription(payload["description"] as? String),
+            ownerURL: ((ownerData?["uri"] as? String).map(SpotifyURL.idFromURI)?.nonEmpty ?? (ownerObj?["id"] as? String)?.nonEmpty)
+                .flatMap { URL(string: "https://open.spotify.com/user/\($0)") }
         )
     }
 

@@ -76,6 +76,7 @@ struct ArtistTrackList: NSViewRepresentable {
             coordinator?.reloadVisibleSongs()
         }
         table.headerView = nil
+        if #available(macOS 11, *) { table.style = .plain }
         table.backgroundColor = .clear
         table.usesAlternatingRowBackgroundColors = false
         table.intercellSpacing = .zero
@@ -84,13 +85,15 @@ struct ArtistTrackList: NSViewRepresentable {
         table.setDraggingSourceOperationMask(.copy, forLocal: true)
         let column = NSTableColumn(identifier: .init("song"))
         column.resizingMask = .autoresizingMask
+        column.minWidth = 0
+        column.maxWidth = .greatestFiniteMagnitude
         table.addTableColumn(column)
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
         table.target = context.coordinator
         table.doubleAction = #selector(Coordinator.playSelected(_:))
-        table.registerForDraggedTypes([.string])
+        table.registerForDraggedTypes([.string, .fileURL])
 
         let scroll = ArtistScrollView()
         scroll.documentView = table
@@ -176,6 +179,7 @@ struct ArtistTrackList: NSViewRepresentable {
             onSend: { [weak c] device in c?.onSend(allIDs, device) }
         )
         host.header.contentWidth = scroll.contentView.bounds.width
+        host.header.needsLayout = true
 
         if let table {
             if changedRows { table.resetAlbumPanels() }
@@ -276,6 +280,19 @@ struct ArtistTrackList: NSViewRepresentable {
     }
 
     private final class ArtistQueueTable: NSTableView {
+        let imageDrop = ImageDropRouter()
+        override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+            imageDrop.update(sender, in: self) ?? super.draggingEntered(sender)
+        }
+        override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+            imageDrop.update(sender, in: self) ?? super.draggingUpdated(sender)
+        }
+        override func draggingExited(_ sender: NSDraggingInfo?) { imageDrop.clear(); super.draggingExited(sender) }
+        override func draggingEnded(_ sender: NSDraggingInfo) { imageDrop.clear(); super.draggingEnded(sender) }
+        override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+            imageDrop.perform(sender) || super.performDragOperation(sender)
+        }
+
         override var isOpaque: Bool { false }
         override func drawBackground(inClipRect clipRect: NSRect) {}
         weak var artistCoordinator: Coordinator?
@@ -1118,6 +1135,7 @@ struct ArtistTrackList: NSViewRepresentable {
     override var isFlipped: Bool { true }
     var contentWidth: CGFloat = 0 { didSet { if abs(contentWidth - oldValue) >= 0.5 { needsLayout = true } } }
     private let title = NSTextField(labelWithString: "")
+    private var headingCapTop: CGFloat = 18
     private let divider = NSBox()
     private let summary = NSTextField(labelWithString: "")
     private let play = CircleButton(symbolName: "play.fill", size: 11, tint: .controlAccentColor)
@@ -1151,6 +1169,13 @@ struct ArtistTrackList: NSViewRepresentable {
         for view: NSView in [title, divider, summary, play, shuffle, more] { addSubview(view) }
     }
     required init?(coder: NSCoder) { fatalError() }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            // The source-list's first heading may receive its Auto Layout frame later in this pass.
+            DispatchQueue.main.async { [weak self] in self?.needsLayout = true }
+        }
+    }
 
     func configure(title artistName: String, summary summaryText: String, hasPlayableTracks: Bool,
                    allowsPhotoSelection: Bool, devices: [String], busy: Set<String>,
@@ -1188,13 +1213,18 @@ struct ArtistTrackList: NSViewRepresentable {
         let controlsX = max(left, right - controlsWidth)
         let titleH = ceil(title.intrinsicContentSize.height)
         title.frame = NSRect(x: left, y: 12, width: max(0, controlsX - left - 16), height: titleH)
-        let buttonY: CGFloat = 14
+        if let capTop = MacChrome.shared.sectionHeadingCapTop(in: self) { headingCapTop = capTop }
+        let capOffset = title.firstBaselineOffsetFromTop - (title.font?.capHeight ?? 0)
+        // A few points below the sidebar heading, so the block breathes under the toolbar.
+        let drop: CGFloat = 6
+        title.frame.origin.y = headingCapTop - capOffset + drop
+        let buttonY = title.frame.midY - buttonSize / 2
         play.frame = NSRect(x: controlsX, y: buttonY, width: buttonSize, height: buttonSize)
         shuffle.frame = NSRect(x: controlsX + buttonSize + gap, y: buttonY, width: buttonSize, height: buttonSize)
         more.frame = NSRect(x: controlsX + (buttonSize + gap) * 2, y: buttonY, width: buttonSize, height: buttonSize)
-        divider.frame = NSRect(x: left, y: 54, width: max(0, right - left), height: 1)
+        divider.frame = NSRect(x: left, y: 54 + drop, width: max(0, right - left), height: 1)
         let sumH = ceil(summary.intrinsicContentSize.height)
-        summary.frame = NSRect(x: left, y: 64, width: max(0, right - left), height: sumH)
+        summary.frame = NSRect(x: left, y: 64 + drop, width: max(0, right - left), height: sumH)
     }
 
     @objc private func playClicked() { onPlay() }
@@ -1239,7 +1269,7 @@ struct ArtistTrackList: NSViewRepresentable {
     override var isFlipped: Bool { true }
     private let coverShadow = NSView()
     private let coverLayer = CALayer()
-    private let coverView = NSView()
+    private let coverView = ImageDropView()
     private let playButton = AlbumPlayButton()
     private let footer = NSTextField(wrappingLabelWithString: "")
     private(set) var configuredKey = ""
@@ -1304,10 +1334,19 @@ struct ArtistTrackList: NSViewRepresentable {
     }
 
     func configure(key: String, album: AlbumInfo, folder: URL?, trackID: String?, playing: Bool, onPlay: @escaping () -> Void) {
+        let previousURL = (configuredKey == key && !isShowingPlaceholder) ? artworkURL : nil
         configuredKey = key
         albumInfo = album
         self.onPlay = onPlay
         albumTrackIDs = Set(album.rows.map(\.id))
+        let rows = album.rows
+        coverView.onImageDrop = { [weak self] file in
+            ImageDrop.setAlbumCover(file, rows: rows) { image in
+                guard let self, self.configuredKey == key else { return }
+                ImageDrop.crossfade(self.coverLayer)
+                self.setCoverImage(image, isPlaceholder: false)
+            }
+        }
         canPlay = album.rows.contains { $0.path != nil }
         refreshPlayback(trackID: trackID, playing: playing, animated: false)
         updatePlayButtonVisibility(animated: false)
@@ -1315,15 +1354,18 @@ struct ArtistTrackList: NSViewRepresentable {
         let newURL = (album.artworkKey != nil && folder != nil) ? folder!.appendingPathComponent(album.artworkKey! + ".jpg", isDirectory: false) : nil
         artworkURL = newURL
         artworkTask?.cancel()
+        let replacing = previousURL != nil && newURL != nil && previousURL != newURL
         if let newURL, let cached = ThumbnailStore.shared.cached(newURL, pixels: 520) {
+            if replacing { ImageDrop.crossfade(coverLayer) }
             setCoverImage(cached, isPlaceholder: false)
             return
         }
-        setCoverImage(AlbumArtwork.placeholder(for: self), isPlaceholder: true)
+        if !replacing { setCoverImage(AlbumArtwork.placeholder(for: self), isPlaceholder: true) }
         guard let newURL else { return }
         artworkTask = Task { [weak self] in
             let loaded = await ThumbnailStore.shared.image(newURL, pixels: 520)
             guard !Task.isCancelled, let self, self.configuredKey == key, self.artworkURL == newURL, let loaded else { return }
+            if replacing { ImageDrop.crossfade(self.coverLayer) }
             self.setCoverImage(loaded, isPlaceholder: false)
         }
     }
@@ -1347,6 +1389,9 @@ struct ArtistTrackList: NSViewRepresentable {
         coverLayer.contents = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
         CATransaction.commit()
         AlbumArtwork.styleShadow(coverShadow.layer, expanded: false, isPlaceholder: isPlaceholder)
+        // Slightly higher above the page than in the grid: a wider, lower shadow.
+        coverShadow.layer?.shadowRadius = CGFloat(AlbumArtworkStyle.gridShadowRadius) * 1.35
+        coverShadow.layer?.shadowOffset = CGSize(width: 0, height: AlbumArtworkStyle.gridShadowOffset * 1.4)
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -1372,15 +1417,15 @@ struct ArtistTrackList: NSViewRepresentable {
         AlbumArtwork.styleShadow(coverShadow.layer, expanded: false, isPlaceholder: isShowingPlaceholder)
 
         let btnSize = min(64, max(46, (side * 0.28).rounded()))
-        if let btnLayer = playButton.layer, btnLayer.anchorPoint != .zero {
-            btnLayer.anchorPoint = .zero
+        let playRect = NSRect(x: ((side - btnSize) / 2).rounded(), y: ((side - btnSize) / 2).rounded(),
+                              width: btnSize, height: btnSize)
+        playButton.frame = playRect
+        // The press animation scales around the centre (anchor 0.5). Place the layer from whatever
+        // anchor it has: resetting only the anchor left it shifted by half its size, up and right.
+        if let layer = playButton.layer {
+            layer.position = CGPoint(x: playRect.minX + layer.anchorPoint.x * playRect.width,
+                                     y: playRect.minY + layer.anchorPoint.y * playRect.height)
         }
-        playButton.frame = NSRect(
-            x: ((side - btnSize) / 2).rounded(),
-            y: ((side - btnSize) / 2).rounded(),
-            width: btnSize,
-            height: btnSize
-        )
         footer.frame = NSRect(x: 0, y: side + ArtistLayoutMetrics.coverFooterGap, width: side, height: ArtistLayoutMetrics.footerHeight)
         refreshTrackingAreas(side: side)
     }
@@ -1605,7 +1650,7 @@ private final class FlippedHeaderContentView: NSView {
     required init?(coder: NSCoder) { fatalError() }
     private var cardRect: NSRect {
         let left = ArtistLayoutMetrics.trackColumnLeft(for: bounds.width) - 8
-        let right = bounds.width - ArtistLayoutMetrics.rightMargin + 4
+        let right = bounds.width - ArtistLayoutMetrics.rightMargin
         return right > left ? NSRect(x: left, y: 0, width: right - left, height: bounds.height) : .zero
     }
     override func layout() {
@@ -1762,11 +1807,12 @@ private final class FlippedHeaderContentView: NSView {
 }
 
 /// Shared bottom-to-top reveal matching `AlbumPageTransition.enter` (`ViewTransitionTiming`).
-@MainActor func addBottomToTopScrollReveal(to view: NSView, flipped: Bool, textLayer: CALayer? = nil) {
+@MainActor func addBottomToTopScrollReveal(to view: NSView, flipped: Bool, textLayer: CALayer? = nil,
+                                           rise: CGFloat = CGFloat(ViewTransitionTiming.rowRise), duration: Double = ViewTransitionTiming.rowFade) {
     view.wantsLayer = true
     guard let layer = view.layer else { return }
     let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    let duration = reduceMotion ? ViewTransitionTiming.reducedFade : ViewTransitionTiming.rowFade
+    let duration = reduceMotion ? ViewTransitionTiming.reducedFade : duration
     let timing = CAMediaTimingFunction(name: .easeOut)
     let opacity = CABasicAnimation(keyPath: "opacity")
     opacity.fromValue = 0
@@ -1774,7 +1820,7 @@ private final class FlippedHeaderContentView: NSView {
     var animations: [CAAnimation] = [opacity]
     if !reduceMotion {
         let move = CABasicAnimation(keyPath: "transform.translation.y")
-        move.fromValue = flipped ? CGFloat(ViewTransitionTiming.rowRise) : -CGFloat(ViewTransitionTiming.rowRise)
+        move.fromValue = flipped ? rise : -rise
         move.toValue = 0
         animations.append(move)
     }

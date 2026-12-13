@@ -74,6 +74,12 @@ public struct SubscriptionEntry: Identifiable, Codable, Hashable, Sendable {
     public var sourcePlaylistID: String
     public var title: String
     public var owner: String?
+    /// The playlist's description on its service.
+    public var description: String?
+    /// The owner's profile page on the service.
+    public var ownerURL: URL?
+    /// Services whose playlists have a description that can be edited.
+    public var hasDescription: Bool { ["spotify", "youtube-music"].contains(sourcePluginID) }
     public var artworkURL: URL?
     public var artworkKey: String?
     public var revision: String?
@@ -92,6 +98,7 @@ public struct SubscriptionEntry: Identifiable, Codable, Hashable, Sendable {
         sourcePlaylistID: String = "",
         title: String,
         owner: String? = nil,
+        description: String? = nil,
         artworkURL: URL? = nil,
         artworkKey: String? = nil,
         revision: String? = nil,
@@ -109,6 +116,7 @@ public struct SubscriptionEntry: Identifiable, Codable, Hashable, Sendable {
         self.sourcePlaylistID = sourcePlaylistID
         self.title = title
         self.owner = owner
+        self.description = description
         self.artworkURL = artworkURL
         self.artworkKey = artworkKey
         self.revision = revision

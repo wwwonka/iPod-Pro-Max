@@ -1,0 +1,186 @@
+#if canImport(AppKitBackend)
+import AppKit
+import AppKitBackend
+import SwiftCrossUI
+import iPodKit
+
+/// Uses the album page itself, with the existing playlist action/reorder coordinator.
+struct PlaylistPage: NSViewRepresentable {
+    var playlist: Playlist
+    var rows: [TrackRow]
+    var artworkFolder: URL?
+    var playlists: [Playlist]
+    var revision: Int
+    var onPlay: (TrackRow, [TrackRow]) -> Void
+    var onToggleFavorite: ([String], Bool) -> Void
+    var onAddToPlaylist: ([String], String) -> Void
+    var onRemoveFromPlaylist: ([String], String) -> Void
+    var onReorder: ([String], Int) -> Void
+    var onSelection: ([String]) -> Void
+    var onChangeCover: () -> Void
+    var onRename: (String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> AlbumPageView {
+        let view = AlbumPageView()
+        view.configurePlaylist(context.coordinator.actions)
+        return view
+    }
+    func updateNSView(_ view: AlbumPageView, context: Context) {
+        let c = context.coordinator, actions = c.actions
+        let subscription = SubscriptionController.shared.subscription(forPlaylistID: playlist.id)
+        actions.rows = rows; actions.sourceRows = rows
+        actions.currentPlaylistID = playlist.id
+        actions.playlists = playlists
+        actions.onPlay = onPlay; actions.artworkFolder = artworkFolder
+        actions.onToggleFavorite = onToggleFavorite
+        actions.onAddToPlaylist = onAddToPlaylist
+        actions.onRemoveFromPlaylist = onRemoveFromPlaylist
+        actions.onReorderPlaylist = onReorder
+        actions.onSelectionChange = onSelection
+        actions.subscriptionPlaylistID = subscription == nil ? nil : playlist.id
+        actions.subscriptionStates = SubscriptionController.shared.statusStates(forPlaylistID: playlist.id)
+        actions.onRetrySubscribedTrack = { SubscriptionController.shared.retryTrack(playlistID: $0, trackKey: $1) }
+        let changed = c.playlistID != playlist.id || !c.rows.sameStorage(as: rows) && c.rows != rows
+        if changed {
+            c.duration = rows.reduce(0) { total, row in
+                total + row.duration.split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) } * 1000
+            }
+            c.rows = rows
+        }
+        c.playlistID = playlist.id; c.onChangeCover = onChangeCover
+        // A folder shows its own cover or the folder symbol; a playlist falls back to its first song.
+        let isFolder = playlist.isFolder
+        let ownCover = PlaylistCovers.shared.url(for: playlist.id, artworkFolder: artworkFolder)
+        let coverURL = subscription.flatMap { SubscriptionController.shared.artworkURL(for: $0) } ?? ownCover
+            ?? (isFolder ? nil : rows.first(where: { $0.artworkKey != nil })?.artworkKey.flatMap { artworkFolder?.appendingPathComponent($0 + ".jpg") })
+        c.isFolder = isFolder; c.artworkFolder = artworkFolder
+        // The same empty state as the other sections, drawn inside the page under its header.
+        view.emptyState = isFolder
+            ? ("folder", "Empty Playlist Folder", "Drag playlists onto this folder in the sidebar to organize them.")
+            : subscription != nil
+                ? ("music.note.list", "Empty Subscribed Playlist", "This subscribed playlist currently has no tracks.")
+                : ("music.note.list", "Empty Playlist", "Drag songs onto this playlist or use Add to Playlist to add music.")
+        // Subscribed playlists this page refreshes: itself, or a folder's subscribed children.
+        let subscribedIDs = isFolder
+            ? playlists.filter { $0.parentID == playlist.id && $0.subscriptionID != nil }.map(\.id)
+            : (subscription == nil ? [] : [playlist.id])
+        c.subscribedIDs = subscribedIDs
+        let album = AlbumInfo(id: "playlist:" + playlist.id, title: playlist.name, year: "",
+                              genre: nil,
+                              artworkKey: coverURL?.deletingPathExtension().lastPathComponent,
+                              rows: rows, durationMs: c.duration,
+                              artist: subscription.map { _ in "Playlist" } ?? (isFolder ? "Playlist Folder" : "Playlist"),
+                              sourcePluginID: subscription?.sourcePluginID, notes: subscription?.description,
+                              link: subscription.flatMap { URL(string: $0.sourceURL) },
+                              ownerName: subscription?.owner, ownerLink: subscription?.ownerURL)
+        c.album = album; c.onPlay = onPlay; c.folder = artworkFolder
+        view.configurePlaylist(actions)
+        view.show(album, image: c.coverURL == coverURL ? c.image : nil, folder: artworkFolder,
+                  onPlay: onPlay, onToggleFavorite: onToggleFavorite)
+        if c.revision != revision {
+            c.revision = revision
+            view.refreshPlaylistStatuses()
+        }
+        view.onCollectionMenu = { [weak c] menu in c?.appendActions(to: menu) }
+        c.onRename = onRename
+        c.playlistName = playlist.name
+        view.onRefresh = subscribedIDs.isEmpty ? nil : { [weak c] in c?.refresh() }
+        view.setRefreshing(c.isRefreshing)
+        view.onEdit = { [weak c, weak view] in
+            guard let c, let view, let window = view.window else { return }
+            c.edit(on: window, cover: view.cover.image, view: view)
+        }
+        guard c.coverURL != coverURL || c.needsInitialCover
+            || (coverURL == nil && view.cover.image !== c.placeholder(for: view)) else { return }
+        c.needsInitialCover = false; c.coverURL = coverURL; c.load?.cancel(); c.image = nil
+        c.loadCover(coverURL, into: view)
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: AlbumPageView, context: Context) -> ViewSize {
+        ViewSize(proposal.width ?? 800, proposal.height ?? 600)
+    }
+    @MainActor final class Coordinator: NSObject {
+        let actions = TrackTable.Coordinator()
+        var playlistID = ""
+        var rows: [TrackRow] = []
+        var duration = 0
+        var revision = -1
+        var album: AlbumInfo?
+        var folder: URL?
+        var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
+        var onChangeCover: () -> Void = {}
+        var onRename: (String) -> Void = { _ in }
+        var playlistName = ""
+        var isFolder = false
+        var artworkFolder: URL?
+        var subscribedIDs: [String] = []
+        var isRefreshing: Bool {
+            subscribedIDs.contains { id in
+                SubscriptionController.shared.subscription(forPlaylistID: id)
+                    .map { SubscriptionController.shared.syncingSubIDs.contains($0.id) } ?? false
+            }
+        }
+        func placeholder(for view: NSView) -> NSImage {
+            isFolder ? AlbumArtwork.folderPlaceholder(for: view) : AlbumArtwork.placeholder(for: view)
+        }
+        func loadCover(_ coverURL: URL?, into view: AlbumPageView) {
+            load?.cancel(); image = nil; self.coverURL = coverURL
+            view.cover.image = placeholder(for: view)
+            guard let coverURL else { return }
+            load = Task { [weak self, weak view] in
+                let image = await ThumbnailStore.shared.image(coverURL, pixels: 700)
+                guard !Task.isCancelled, let self, let view, self.coverURL == coverURL, let album = self.album else { return }
+                self.image = image
+                view.cover.image = image ?? self.placeholder(for: view)
+                view.show(album, image: image, folder: self.folder, onPlay: self.onPlay,
+                          onToggleFavorite: self.actions.onToggleFavorite)
+            }
+        }
+        func edit(on window: NSWindow, cover: NSImage?, view: AlbumPageView) {
+            let id = playlistID, original = playlistName
+            let subscription = SubscriptionController.shared.subscription(forPlaylistID: id)
+            let subscribed = subscription != nil
+            let originalDescription = subscription.flatMap { $0.hasDescription ? ($0.description ?? "") : nil }
+            PlaylistEditSheet.present(on: window, name: original, cover: cover, canChangeCover: true,
+                                      description: originalDescription) { [weak self, weak view] name, image, description in
+                if name != original { self?.onRename(name) }
+                if let description, description != originalDescription {
+                    SubscriptionController.shared.setPlaylistDescription(playlistID: id, to: description)
+                }
+                guard let image else { return }
+                if subscribed { SubscriptionController.shared.setPlaylistArtwork(playlistID: id, imageURL: image); return }
+                guard let folder = self?.artworkFolder else { return }
+                Task { @MainActor [weak self, weak view] in
+                    guard let url = await PlaylistCovers.shared.set(id, from: image, artworkFolder: folder),
+                          let self, let view, self.playlistID == id else { return }
+                    self.loadCover(url, into: view)
+                }
+            }
+        }
+        var needsInitialCover = true
+        var coverURL: URL?
+        var image: NSImage?
+        var load: Task<Void, Never>?
+        deinit { load?.cancel() }
+        func appendActions(to menu: NSMenu) {
+            guard let sub = SubscriptionController.shared.subscription(forPlaylistID: playlistID) else { return }
+            menu.addItem(.separator())
+            let syncing = SubscriptionController.shared.syncingSubIDs.contains(sub.id)
+            for (title, selector) in [(syncing ? "Stop Refresh" : "Refresh Playlist", #selector(refresh)),
+                                      ("Change Artwork…", #selector(changeCover))] {
+                let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
+                item.target = self; menu.addItem(item)
+            }
+        }
+        @objc func refresh() {
+            // One button for the playlist, or for every subscribed playlist in the folder.
+            let stop = isRefreshing
+            for id in subscribedIDs {
+                if stop { SubscriptionController.shared.stop(playlistID: id) }
+                else { SubscriptionController.shared.refresh(playlistID: id) }
+            }
+        }
+        @objc private func changeCover() { onChangeCover() }
+    }
+}
+#endif

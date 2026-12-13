@@ -8,6 +8,19 @@ public enum DeviceTrackRemoval {
         db.tracks.filter { isMusic($0) }
     }
 
+    /// The kinds of tracks the iPod page lists in its own tab.
+    public enum Kind: Sendable { case music, podcasts, audiobooks, videos }
+
+    public static func tracks(in db: ITunesDatabase, kind: Kind) -> [IPodTrack] {
+        let video = IPodMediaType.movie | IPodMediaType.musicVideo | IPodMediaType.tvShow
+        switch kind {
+        case .music: return db.tracks.filter { isMusic($0) }
+        case .podcasts: return db.tracks.filter { $0.isPodcast }
+        case .audiobooks: return db.tracks.filter { !$0.isPodcast && $0.mediaType & IPodMediaType.audiobook != 0 }
+        case .videos: return db.tracks.filter { !$0.isPodcast && $0.mediaType & video != 0 }
+        }
+    }
+
     public static func isMusic(_ t: IPodTrack) -> Bool {
         let video = IPodMediaType.movie | IPodMediaType.musicVideo | IPodMediaType.tvShow
         return !t.isPodcast && t.mediaType & video == 0 && t.mediaType & IPodMediaType.audiobook == 0

@@ -38,6 +38,16 @@ final class MetadataEditorController {
         self.onSaveTracks = onSaveTracks
     }
 
+    /// Saves a new cover on these songs without opening the editor (a picture dropped on an album).
+    func setArtwork(_ data: Data, for rows: [TrackRow]) {
+        guard let trackLookup, let onSaveTracks else { return }
+        let tracks = rows.compactMap { UUID(uuidString: $0.id).flatMap(trackLookup) }
+        guard !tracks.isEmpty else { return }
+        onSaveTracks(tracks, data) { result in
+            if case .failure(let error) = result { NSLog("[imagedrop] cover not saved: %@", String(describing: error)) }
+        }
+    }
+
     func open(rows: [TrackRow], index: Int) {
         open(rows: rows, indices: [index])
     }

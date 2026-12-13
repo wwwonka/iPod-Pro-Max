@@ -18,6 +18,8 @@
         @Binding var library: Library?
         @Binding var selection: SidebarItem
         @Binding var busyDevices: Set<String>
+        /// The page a section opens on (the one it was left on), for a swipe's peek.
+        var rememberedPage: (SidebarItem) -> SidebarItem = { $0 }
         var sidebarOrder: [String: [String]] = [:]
         var hiddenSidebarEntries: [String]? = nil
         var editingPlaylistID: String? = nil
@@ -50,13 +52,10 @@
 
         func makeCoordinator() -> Coordinator { Coordinator() }
 
-        func makeNSView(context: Context) -> NSView {
+        /// The list itself: the sidebar's, or the one a swipe peeks at (a section beside it).
+        static func makeList(coordinator: Coordinator) -> PinnedScrollView {
             let outline = MusicDropOutlineView()
-            outline.coordinator = context.coordinator
-            context.coordinator.outline = outline
-            ListAppearance.shared.observe(context.coordinator) { [weak coordinator = context.coordinator] in
-                coordinator?.refreshFavoriteIcon()
-            }
+            outline.coordinator = coordinator
             if #available(macOS 11, *) { outline.style = .sourceList }
             outline.headerView = nil
             // The outline view's own drop frame (a rounded rectangle around the whole row, larger than
@@ -73,12 +72,11 @@
             column.resizingMask = .autoresizingMask
             outline.addTableColumn(column)
             outline.outlineTableColumn = column
-            outline.dataSource = context.coordinator
-            outline.delegate = context.coordinator
+            outline.dataSource = coordinator
+            outline.delegate = coordinator
             outline.registerForDraggedTypes([.string])
 
             let scroll = PinnedScrollView()
-            ContentReflectionView.register(scroll)
             scroll.documentView = outline
             scroll.drawsBackground = false
             // Nothing opaque or light between the list and the dark glass behind it.
@@ -90,6 +88,16 @@
             // Reaches up behind the toolbar with a matching inset (set as it is laid out), so rows
             // scrolled past the top pass under the bar's blur.
             scroll.automaticallyAdjustsContentInsets = false
+            return scroll
+        }
+
+        func makeNSView(context: Context) -> NSView {
+            let scroll = Self.makeList(coordinator: context.coordinator)
+            context.coordinator.outline = scroll.documentView as? NSOutlineView
+            ContentReflectionView.register(scroll)
+            ListAppearance.shared.observe(context.coordinator) { [weak coordinator = context.coordinator] in
+                coordinator?.refreshFavoriteIcon()
+            }
             let container = SlidingContainer()
             container.addSubview(scroll)
             return container
@@ -140,7 +148,26 @@
                     coordinator.sections = Self.sections(devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: coordinator.media, sidebarOrder: sidebarOrder, hiddenEntries: hiddenSidebarEntries)
                     outline.reloadData()
                     outline.expandItem(nil, expandChildren: true)
+                    (scroll as? PinnedScrollView)?.sectionDidReload()
                 }
+            }
+            // A swipe peeks at a neighbouring section: a second list built from the same data.
+            PageFocusMemory.shared.show(selection, in: outline.window)
+            (scroll as? PinnedScrollView)?.makePeek = { [devices, playlists, videoPlaylists, sidebarOrder, hiddenSidebarEntries, rememberedPage] media in
+                let peek = Coordinator()
+                peek.media = media
+                peek.hiddenEntries = hiddenSidebarEntries
+                peek.sections = Self.sections(devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: media, sidebarOrder: sidebarOrder, hiddenEntries: hiddenSidebarEntries)
+                let list = Self.makeList(coordinator: peek)
+                list.peekCoordinator = peek
+                if let outline = list.documentView as? NSOutlineView {
+                    peek.outline = outline
+                    outline.reloadData()
+                    outline.expandItem(nil, expandChildren: true)
+                    // The page the section was left on, as it will be once selected (Artists is Music's "by artist" page).
+                    peek.select(rememberedPage(media), in: outline)
+                }
+                return list
             }
             coordinator.select(selection, in: outline)
             coordinator.updateActivity(busyDevices, in: outline)
@@ -193,6 +220,23 @@
         /// `NSSplitViewResizingDelegate.carry` cannot stretch it when the pane nears full width.
         final class PinnedScrollView: NSScrollView {
             var allowsFrameWidthMutation = false
+            /// Builds the list of another section, for a swipe to show beside this one.
+            var makePeek: ((SidebarItem) -> PinnedScrollView?)?
+            /// A peek list owns its coordinator (the outline only holds it weakly).
+            var peekCoordinator: Sidebar.Coordinator?
+            private let sectionSwipe = SidebarSectionSwipe()
+
+            /// The list now shows the section a swipe switched to.
+            func sectionDidReload() { sectionSwipe.listDidReload(self) }
+
+            /// A peek list sends its scrolling to the sidebar's list, whose swipe moves both.
+            weak var scrollOwner: PinnedScrollView?
+
+            override func scrollWheel(with event: NSEvent) {
+                if let scrollOwner { scrollOwner.scrollWheel(with: event); return }
+                if sectionSwipe.handle(event, in: self) { return }
+                super.scrollWheel(with: event)
+            }
 
             override func setFrameSize(_ newSize: NSSize) {
                 guard allowsFrameWidthMutation || !MacChrome.shared.isAnimatingSidebar else {
@@ -237,6 +281,9 @@
 
             override func resizeSubviews(withOldSize oldSize: NSSize) {
                 defer { ContentReflectionView.refreshToolbarMask() }
+                for dots in subviews where dots is SidebarPageDots {
+                    dots.setFrameOrigin(NSPoint(x: ((bounds.width - dots.frame.width) / 2).rounded(), y: dots.frame.minY))
+                }
                 let width = max(bounds.width, MacChrome.shared.pinnedSidebarContentWidth ?? 0)
                 guard let scroll = subviews.first else { return }
                 let reach = toolbarReach(of: self)
@@ -824,7 +871,7 @@
                 outline.needsDisplay = true
             }
 
-            func commitReorder(group: Node, in outline: NSOutlineView) {
+            @MainActor func commitReorder(group: Node, in outline: NSOutlineView) {
                 let items = group.children.compactMap(\.item)
                 let selected = outline.selectedRow >= 0 ? (outline.item(atRow: outline.selectedRow) as? Node)?.item : nil
                 outline.reloadData()
@@ -996,10 +1043,18 @@
                     let badge = node.sourcePluginID.flatMap { pid in
                         PluginController.shared.plugins.first(where: { $0.id == pid })?.badgeSVG
                     }
+                    // The row style's symbol size, like "clock" for Recently Added (11/13/15 pt).
+                    let rowSymbolSize: Double
+                    switch outlineView.effectiveRowSizeStyle {
+                    case .small: rowSymbolSize = 11
+                    case .large: rowSymbolSize = 15
+                    default: rowSymbolSize = 13
+                    }
                     let composite = subscriptionSidebarSymbol(
                         pluginID: node.sourcePluginID,
                         parsedBadge: badge,
-                        description: node.title
+                        description: node.title,
+                        pointSize: rowSymbolSize
                     )
                     (cell as? SidebarCell)?.customIcon = composite
                     cell.imageView?.image = composite
@@ -1219,6 +1274,21 @@
     /// NSTableRowView.isTargetForDropOperation when custom rows draw a neutral selection.
     final class MusicDropOutlineView: NSOutlineView {
         weak var coordinator: Sidebar.Coordinator?
+
+        /// Where a section's rows start. A source list makes room for disclosure triangles only once
+        /// some row can expand (Music's playlist folders) and keeps that room across reloads, so the
+        /// same section sat 9 pt further left or right depending on what was shown first: every
+        /// section now starts its rows here, triangles or not.
+        static let firstRowX: CGFloat = 25
+        override func frameOfCell(atColumn column: Int, row: Int) -> NSRect {
+            var frame = super.frameOfCell(atColumn: column, row: row)
+            let level = self.level(forRow: row)
+            guard level >= 1 else { return frame }
+            let x = Self.firstRowX + indentationPerLevel * CGFloat(level - 1)
+            frame.size.width = max(0, frame.maxX - x)
+            frame.origin.x = x
+            return frame
+        }
         private var dropRow: Int?
         private var contextTargetID: String?
         private var contextTargetRow: Int?

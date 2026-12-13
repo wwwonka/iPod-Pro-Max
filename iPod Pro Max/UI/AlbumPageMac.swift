@@ -58,6 +58,59 @@ private enum PageMetrics {
     static let favoriteCenter: CGFloat = 26
     static let rowFontSize: CGFloat = 13
     static let bottomPadding: CGFloat = 40
+    /// Playlists, as in Apple Music: a cover thumbnail instead of the number, then Song, Artist,
+    /// Album and Time columns under a quiet heading row.
+    static let thumbX: CGFloat = 8
+    static let thumbSize: CGFloat = 36
+    static let thumbRadius: CGFloat = 4
+    static let headerHeight: CGFloat = 30
+    static let headerFontSize: CGFloat = 11
+}
+
+/// Column starts inside a playlist song's card; the heading row and the cells share them.
+private struct PlaylistColumns {
+    let thumb: CGFloat, song: CGFloat, artist: CGFloat, album: CGFloat, timeRight: CGFloat
+    init(card: NSRect) {
+        thumb = card.minX + PageMetrics.thumbX
+        song = thumb + PageMetrics.thumbSize + 12
+        timeRight = card.maxX - PageMetrics.timeTrailing
+        // Song, Artist and Album share what the time leaves, as Apple Music weighs them.
+        let span = max(0, timeRight - 64 - song)
+        artist = (song + span * 0.44).rounded()
+        album = (song + span * 0.72).rounded()
+    }
+}
+
+/// "Song  Artist  Album  Time" above a playlist's songs, aligned on the cells' columns.
+@MainActor private final class PlaylistColumnHeader: NSView {
+    private let labels = ["Song", "Artist", "Album", "Time"].map { title -> NSTextField in
+        let field = NSTextField(labelWithString: title)
+        field.font = .systemFont(ofSize: PageMetrics.headerFontSize, weight: .medium)
+        field.textColor = .secondaryLabelColor
+        return field
+    }
+    private let rule = NSBox()
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        labels[3].alignment = .right
+        rule.boxType = .custom; rule.borderWidth = 0
+        rule.fillColor = NSColor.labelColor.withAlphaComponent(0.08)
+        labels.forEach(addSubview); addSubview(rule)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    override func layout() {
+        super.layout()
+        let card = NSRect(x: PageMetrics.margin, y: 0, width: max(0, bounds.width - PageMetrics.margin - PageMetrics.rightMargin), height: bounds.height)
+        let c = PlaylistColumns(card: card)
+        let h = ceil(labels[0].intrinsicContentSize.height)
+        let y = (bounds.height - h) / 2 - 2
+        labels[0].frame = NSRect(x: c.thumb, y: y, width: c.artist - c.thumb - 12, height: h)
+        labels[1].frame = NSRect(x: c.artist, y: y, width: c.album - c.artist - 12, height: h)
+        labels[2].frame = NSRect(x: c.album, y: y, width: c.timeRight - 64 - c.album, height: h)
+        labels[3].frame = NSRect(x: c.timeRight - 60, y: y, width: 60, height: h)
+        rule.frame = NSRect(x: card.minX, y: bounds.height - 0.5, width: card.width, height: 0.5)
+    }
 }
 
 /// The album's own colour (its cover's average, made calm and readable), as Apple Music tints the
@@ -115,6 +168,14 @@ private enum PageMetrics {
 
 /// A round, quiet button ("…", ▶, 🔀), shared across album and artist headers.
 @MainActor final class CircleButton: NSButton {
+    /// When set, a filled disc in this colour with a white glyph, like the Play and Shuffle pills.
+    var fill: NSColor? {
+        didSet {
+            contentTintColor = fill == nil ? baseTint : .white
+            needsDisplay = true
+        }
+    }
+    private var baseTint: NSColor = .secondaryLabelColor
     private var hovered = false
     private var area: NSTrackingArea?
     init(symbolName: String, size: CGFloat = 13, tint: NSColor = .secondaryLabelColor) {
@@ -123,13 +184,46 @@ private enum PageMetrics {
         wantsLayer = true
         image = albumSymbol(symbolName, size: size, weight: .bold)
         contentTintColor = tint
+        baseTint = tint
         imagePosition = .imageOnly
+    }
+    /// The radius follows the size: a button laid out while hidden would otherwise stay square.
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsDisplay = true
     }
     required init?(coder: NSCoder) { fatalError() }
     override var wantsUpdateLayer: Bool { true }
+    /// Raised like the album covers; pressing sinks the button (shadow fades), release lifts it.
+    private static let restingShadow: Float = 0.30
+    private var pressed = false
+    override func highlight(_ flag: Bool) {
+        super.highlight(flag)
+        guard flag != pressed, let layer else { return }
+        pressed = flag
+        let target: Float = flag ? 0.06 : Self.restingShadow
+        let fade = CABasicAnimation(keyPath: "shadowOpacity")
+        fade.fromValue = layer.presentation()?.shadowOpacity ?? layer.shadowOpacity
+        fade.toValue = target
+        fade.duration = flag ? 0.08 : 0.22
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.shadowOpacity = target
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { layer.add(fade, forKey: "press") }
+    }
     override func updateLayer() {
+        layer?.masksToBounds = false
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowRadius = 4
+        layer?.shadowOffset = CGSize(width: 0, height: -2)
+        if !pressed { layer?.shadowOpacity = Self.restingShadow }
+        layer?.shadowPath = CGPath(ellipseIn: bounds, transform: nil)
         layer?.cornerRadius = bounds.height / 2
-        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.16 : hovered ? 0.12 : 0.07).cgColor
+        if let fill {
+            let base = fill.withAlphaComponent(isHighlighted ? 0.7 : 1)
+            layer?.backgroundColor = (hovered && !isHighlighted ? base.blended(withFraction: 0.12, of: .white) ?? base : base).cgColor
+        } else {
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.16 : hovered ? 0.12 : 0.07).cgColor
+        }
     }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -300,7 +394,8 @@ func updateTrackLeadingIndicator(
     animated: Bool
 ) {
     let showBars = !unavailable && isCurrent && isPlaying && !hovered
-    let showSpeaker = !unavailable && isCurrent && !isPlaying && !hovered
+    // Apple Music shows no speaker on a paused current track: the number comes back.
+    let showSpeaker = false
     let showIcon = !unavailable && (hovered || showSpeaker)
     let showNumber = !showIcon && !showBars
     let symbolName = showSpeaker ? "speaker.fill" : (isCurrent && isPlaying ? "pause.fill" : "play.fill")
@@ -351,6 +446,13 @@ func updateTrackLeadingIndicator(
     var isPlaying = false { didSet { if isPlaying != oldValue { refresh(animated: window != nil) } } }
     let name = NSTextField(labelWithString: "")
     let time = NSTextField(labelWithString: "")
+    let artistField = NSTextField(labelWithString: "")
+    let albumField = NSTextField(labelWithString: "")
+    let thumb = NSImageView()
+    private let thumbShade = CALayer()
+    private var thumbURL: URL?
+    private var thumbTask: Task<Void, Never>?
+    var playlistMode = false { didSet { if playlistMode != oldValue { needsLayout = true; refresh(animated: false) } } }
     let favorite = NSButton()
     let more = NSButton()
     var isFavorite = false { didSet { refresh(animated: false) } }
@@ -368,6 +470,18 @@ func updateTrackLeadingIndicator(
         bars.wantsLayer = true
         name.font = .systemFont(ofSize: PageMetrics.rowFontSize)
         name.lineBreakMode = .byTruncatingTail
+        for field in [artistField, albumField] {
+            field.font = .systemFont(ofSize: PageMetrics.rowFontSize)
+            field.lineBreakMode = .byTruncatingTail
+        }
+        thumb.wantsLayer = true
+        thumb.imageScaling = .scaleProportionallyUpOrDown
+        thumb.layer?.cornerRadius = PageMetrics.thumbRadius
+        thumb.layer?.cornerCurve = .continuous
+        thumb.layer?.masksToBounds = true
+        thumbShade.backgroundColor = NSColor.black.withAlphaComponent(0.22).cgColor
+        thumbShade.opacity = 0
+        thumb.layer?.addSublayer(thumbShade)
         time.font = NSFont.monospacedDigitSystemFont(ofSize: PageMetrics.rowFontSize, weight: .regular)
         time.alignment = .right
         play.image = symbol("play.fill", size: 12, weight: .bold)
@@ -379,20 +493,38 @@ func updateTrackLeadingIndicator(
         more.toolTip = "More"
         entranceContent.wantsLayer = true
         addSubview(entranceContent)
-        for view in [number, play, bars, name, time, favorite, more] as [NSView] { entranceContent.text.addSubview(view) }
+        for view in [thumb, number, play, bars, name, artistField, albumField, time, favorite, more] as [NSView] { entranceContent.text.addSubview(view) }
         refresh(animated: false)
     }
     required init?(coder: NSCoder) { fatalError() }
+    deinit { thumbTask?.cancel() }
 
-    func show(_ row: TrackRow, favorite: Bool) {
+    func show(_ row: TrackRow, favorite: Bool, folder: URL? = nil) {
         number.stringValue = row.number
         name.stringValue = row.title
         time.stringValue = row.duration
+        artistField.stringValue = row.artist
+        albumField.stringValue = row.album
+        if playlistMode { loadThumb(row.artworkKey.flatMap { folder?.appendingPathComponent($0 + ".jpg") }) }
         isFavorite = favorite
         refresh(animated: false)
     }
 
     func refreshEmphasis() { refresh(animated: false) }
+
+    /// Cached, downscaled cover; a reused cell drops the previous song's request.
+    private func loadThumb(_ url: URL?) {
+        guard url != thumbURL || thumb.image == nil else { return }
+        thumbTask?.cancel(); thumbURL = url
+        thumb.image = AlbumArtwork.placeholder(for: self)
+        guard let url else { return }
+        let pixels = Int(PageMetrics.thumbSize * 2)
+        thumbTask = Task { [weak self] in
+            let image = await ThumbnailStore.shared.image(url, pixels: pixels)
+            guard !Task.isCancelled, let self, self.thumbURL == url, let image else { return }
+            self.thumb.image = image
+        }
+    }
 
     private func refresh(animated: Bool = false) {
         entranceContent.hovered = hovered
@@ -409,10 +541,29 @@ func updateTrackLeadingIndicator(
             hovered: hovered,
             symbolSize: 12,
             soft: soft,
-            playTint: emphasized ? strong : .controlAccentColor,
-            barsAccent: emphasized ? strong : .controlAccentColor,
+            playTint: playlistMode ? .white : emphasized ? strong : .controlAccentColor,
+            barsAccent: playlistMode ? .white : emphasized ? strong : .controlAccentColor,
             animated: animated
         )
+        // Over a cover, the ▶ and the bars sit on a darkened thumbnail; there is no number.
+        thumb.isHidden = !playlistMode
+        artistField.isHidden = !playlistMode
+        albumField.isHidden = !playlistMode
+        if playlistMode {
+            number.isHidden = true
+            // The dark veil always fades in and out, even on a plain hover toggle.
+            let veil: Float = (!play.isHidden || !bars.isHidden) ? 1 : 0
+            if thumbShade.opacity != veil {
+                CATransaction.begin()
+                CATransaction.setDisableActions(window == nil || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                CATransaction.setAnimationDuration(0.2)
+                CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
+                thumbShade.opacity = veil
+                CATransaction.commit()
+            }
+        }
+        artistField.textColor = soft
+        albumField.textColor = soft
         name.textColor = strong
         time.textColor = soft
         more.contentTintColor = emphasized ? strong : .controlAccentColor
@@ -438,7 +589,19 @@ func updateTrackLeadingIndicator(
         bars.frame = NSRect(x: card.minX + PageMetrics.numberCenter - 7, y: mid - 7, width: 14, height: 14)
         let timeRight = card.maxX - PageMetrics.timeTrailing
         line(time, x: timeRight - 60, width: 60)
-        line(name, x: card.minX + PageMetrics.titleX, width: timeRight - 70 - (card.minX + PageMetrics.titleX))
+        if playlistMode {
+            let c = PlaylistColumns(card: card)
+            let side = PageMetrics.thumbSize
+            thumb.frame = NSRect(x: c.thumb, y: (mid - side / 2).rounded(), width: side, height: side)
+            thumbShade.frame = thumb.bounds
+            play.frame = NSRect(x: thumb.frame.midX - 8, y: mid - 8, width: 16, height: 16)
+            bars.frame = NSRect(x: thumb.frame.midX - 7, y: mid - 7, width: 14, height: 14)
+            line(name, x: c.song, width: c.artist - 12 - c.song)
+            line(artistField, x: c.artist, width: c.album - 12 - c.artist)
+            line(albumField, x: c.album, width: c.timeRight - 64 - c.album)
+        } else {
+            line(name, x: card.minX + PageMetrics.titleX, width: timeRight - 70 - (card.minX + PageMetrics.titleX))
+        }
         more.frame = NSRect(x: card.maxX - PageMetrics.moreCenterTrailing - 11, y: mid - 11, width: 22, height: 22)
         favorite.frame = NSRect(x: PageMetrics.favoriteCenter - 10, y: mid - 10, width: 20, height: 20)
     }
@@ -448,9 +611,10 @@ func updateTrackLeadingIndicator(
 }
 
 /// The page's song list: hover, double-click to play, drag, ⌘I and the context menu.
-@MainActor private final class SongTable: NSTableView, NSTableViewDataSource, NSTableViewDelegate {
+@MainActor private final class SongTable: MusicTrackTable, NSTableViewDataSource, NSTableViewDelegate {
     var rows: [TrackRow] = []
     var folder: URL?
+    var playlistMode = false
     var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
     var onToggleFavorite: (([String], Bool) -> Void)?
     var onRowAdded: (NSTableRowView, Int) -> Void = { _, _ in }
@@ -527,7 +691,12 @@ func updateTrackLeadingIndicator(
         cell.bars.levels = songAudioBarLevels(at: PlaybackController.shared.exactPosition)
     }
 
-    func show(_ rows: [TrackRow]) { self.rows = rows; reloadData() }
+    func show(_ rows: [TrackRow]) {
+        guard !self.rows.sameStorage(as: rows) && self.rows != rows else { return }
+        let selection = selectedRowIndexes
+        self.rows = rows; reloadData()
+        selectRowIndexes(IndexSet(selection.filter { rows.indices.contains($0) }), byExtendingSelection: false)
+    }
     func refreshFavorites() {
         enumerateAvailableRowViews { view, row in
             guard self.rows.indices.contains(row) else { return }
@@ -547,7 +716,13 @@ func updateTrackLeadingIndicator(
         cell.entranceContent.text.layer?.removeAnimation(forKey: "enterText")
         cell.entranceContent.alphaValue = 1
         cell.entranceContent.text.alphaValue = 1
-        cell.show(song, favorite: ListAppearance.shared.isFavorite(song))
+        cell.playlistMode = playlistMode
+        cell.show(song, favorite: ListAppearance.shared.isFavorite(song), folder: folder)
+        if let key = song.subscriptionKey, let state = coordinator?.subscriptionStates[key], song.path == nil {
+            let status = subscriptionStatusPresentation(for: state)
+            cell.time.stringValue = status.text
+            cell.toolTip = status.tooltip
+        } else { cell.toolTip = nil }
         cell.entranceContent.isCard = row % 2 == 0
         cell.hovered = row == hoveredRow
         cell.isCurrent = song.id == PlaybackController.shared.track?.id
@@ -566,6 +741,9 @@ func updateTrackLeadingIndicator(
             guard let self, let cell else { return }
             let index = self.row(for: cell)
             guard index >= 0 else { return }
+            if self.coordinator != nil, !self.selectedRowIndexes.contains(index) {
+                self.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+            }
             let songs = self.selectedRowIndexes.contains(index) ? self.selectedSongs() : [self.rows[index]]
             self.songMenu(songs: songs).popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.maxY + 4), in: anchor)
         }
@@ -632,6 +810,7 @@ func updateTrackLeadingIndicator(
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
+        coordinator?.tableViewSelectionDidChange(notification)
         enumerateAvailableRowViews { view, row in
             guard let cell = view.view(atColumn: 0) as? SongCell else { return }
             cell.selected = self.selectedRowIndexes.contains(row)
@@ -660,6 +839,7 @@ func updateTrackLeadingIndicator(
         super.keyDown(with: event)
     }
     override func menu(for event: NSEvent) -> NSMenu? {
+        if coordinator != nil { return super.menu(for: event) }
         let clicked = row(at: convert(event.locationInWindow, from: nil))
         guard clicked >= 0 else { return nil }
         if !selectedRowIndexes.contains(clicked) { selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false) }
@@ -667,16 +847,20 @@ func updateTrackLeadingIndicator(
     }
     func songMenu(songs: [TrackRow]? = nil) -> NSMenu {
         let targets = songs ?? selectedSongs()
+        if coordinator != nil, !rows.isEmpty {
+            if songs?.count == rows.count { selectAll(nil) }
+            return menuForRow(selectedRowIndexes.first ?? 0) ?? NSMenu()
+        }
         menuSongs = targets
         let menu = NSMenu()
-        for (title, action) in [("Play Next", #selector(playNext)), ("Add to Queue", #selector(addToQueue))] {
+        for (title, action) in [("Play Next", #selector(albumPagePlayNext)), ("Add to Queue", #selector(albumPageAddToQueue))] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item)
         }
         if let info = TrackInfoCommand.menuItem(for: targets) { menu.addItem(.separator()); menu.addItem(info) }
         return menu
     }
-    @objc private func playNext() { enqueue(next: true) }
-    @objc private func addToQueue() { enqueue(next: false) }
+    @objc private func albumPagePlayNext() { enqueue(next: true) }
+    @objc private func albumPageAddToQueue() { enqueue(next: false) }
     private func enqueue(next: Bool) {
         PlayerArtwork.folder = folder
         PlaybackController.shared.enqueue(menuSongs ?? selectedSongs(), next: next)
@@ -684,6 +868,7 @@ func updateTrackLeadingIndicator(
 
     // Drag
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+        if let coordinator { return coordinator.tableView(tableView, pasteboardWriterForRow: row) }
         guard rows.indices.contains(row) else { return nil }
         if dragPayload == nil {
             let indexes = selectedRowIndexes.contains(row) ? selectedRowIndexes : IndexSet(integer: row)
@@ -695,8 +880,15 @@ func updateTrackLeadingIndicator(
         return item
     }
     func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        coordinator?.tableView(tableView, draggingSession: session, endedAt: screenPoint, operation: operation)
         dragPayload = nil
         TrackDrag.end()
+    }
+    func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation operation: NSTableView.DropOperation) -> NSDragOperation {
+        coordinator?.tableView(tableView, validateDrop: info, proposedRow: row, proposedDropOperation: operation) ?? []
+    }
+    func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int, dropOperation operation: NSTableView.DropOperation) -> Bool {
+        coordinator?.tableView(tableView, acceptDrop: info, row: row, dropOperation: operation) ?? false
     }
 }
 
@@ -732,6 +924,39 @@ func updateTrackLeadingIndicator(
 @MainActor final class AlbumPageView: NSView {
     var onBack: () -> Void = {}
     var onCancel: () -> Void = {}
+    var onCollectionMenu: ((NSMenu) -> Void)?
+    func refreshPlaylistStatuses() { table.reloadData() }
+    func configurePlaylist(_ context: TrackTable.Coordinator) {
+        table.coordinator = context
+        context.table = table
+        table.registerForDraggedTypes([.string])
+        if !table.playlistMode {
+            table.playlistMode = true
+            content.addSubview(columnHeader)
+            needsLayout = true
+        }
+        backButton.isHidden = true
+        gridBlur.isHidden = true
+        backdrop.alphaValue = 1
+        // No grid underneath to hide: the page sits on the content glass itself, like Artists.
+        veil.isHidden = true
+        backgroundArtwork.alphaValue = artworkOpacity
+    }
+    /// Shown instead of the list, the column header and the count when a playlist has no songs.
+    /// The section empty state (symbol, title, message), as the other sections show it.
+    var emptyState: (icon: String, title: String, message: String) = ("music.note.list", "Empty Playlist", "") {
+        didSet {
+            emptyIcon.image = systemSymbol(emptyState.icon, pointSize: 44)
+            emptyIcon.image?.isTemplate = true
+            emptyTitle.stringValue = emptyState.title
+            emptyText.stringValue = emptyState.message
+        }
+    }
+    private let emptyLabel = NSView()
+    private let emptyIcon = NSImageView()
+    private let emptyTitle = NSTextField(labelWithString: "")
+    private let emptyText = NSTextField(wrappingLabelWithString: "")
+    private var isEmptyPlaylist: Bool { table.playlistMode && (album?.rows.isEmpty ?? false) }
     fileprivate weak var animationClock: CALayer?
     fileprivate var transitionGeneration = 0
     fileprivate var transitionMarkers: [CALayer] = []
@@ -744,16 +969,28 @@ func updateTrackLeadingIndicator(
     let cover = NSImageView()
     fileprivate let coverShadow = NSView()
     let backButton = ToolbarPlaybackButton()
-    private let title = NSTextField(labelWithString: "")
-    private let artist = NSTextField(labelWithString: "")
+    private let title = LinkLabel(labelWithString: "")
+    private let artist = LinkLabel(labelWithString: "")
     private let details = NSTextField(labelWithString: "")
+    /// A playlist's description, up to three lines between the details and the buttons.
+    private let notes = NSTextField(wrappingLabelWithString: "")
     private let play = PillButton(title: "Play", symbolName: "play.fill")
     private let shuffle = PillButton(title: "Shuffle", symbolName: "shuffle")
     private let more = CircleButton(symbolName: "ellipsis")
+    /// Playlists only, left of "…": reload from the service, then edit name and cover.
+    private let refreshButton = CircleButton(symbolName: "arrow.clockwise")
+    private let editButton = CircleButton(symbolName: "pencil")
+    var onRefresh: (() -> Void)? { didSet { refreshButton.isHidden = onRefresh == nil; needsLayout = true } }
+    var onEdit: (() -> Void)? { didSet { editButton.isHidden = onEdit == nil; needsLayout = true } }
+    func setRefreshing(_ refreshing: Bool) {
+        refreshButton.toolTip = refreshing ? "Stop Refresh" : "Refresh Playlist"
+        refreshButton.setAccessibilityLabel(refreshButton.toolTip)
+    }
     let scroll = NSScrollView()
     private let content = PageContent()
     fileprivate let table = SongTable()
     fileprivate let footer = NSTextField(labelWithString: "")
+    private let columnHeader = PlaylistColumnHeader()
     /// The song list, for the transitions.
     var songList: NSView { table }
     /// What covers the grid: a blur of it (faintly readable), a veil, then the cover's colours, all
@@ -777,11 +1014,11 @@ func updateTrackLeadingIndicator(
     private var revealScheduled = false
 
     /// Everything of the header that fades in once the cover is on its way.
-    var headingViews: [NSView] { [backButton, title, artist, details] }
+    var headingViews: [NSView] { [backButton, title, artist, details, notes] }
     var transportViews: [NSView] { [play, shuffle] }
     var overflowView: NSView { more }
     var headerViews: [NSView] { headingViews + transportViews + [more] }
-    var maskedHeaderViews: [NSView] { [title, artist, details] + transportViews + [more] }
+    var maskedHeaderViews: [NSView] { [title, artist, details, notes] + transportViews + [more] }
     static var coverRadius: CGFloat { PageMetrics.coverRadius }
 
     override var isFlipped: Bool { true }
@@ -791,8 +1028,10 @@ func updateTrackLeadingIndicator(
         super.init(frame: frame)
         wantsLayer = true
         backdrop.wantsLayer = true
+        // The desktop shows through, blurred, as on the window's other glass: the page isn't an
+        // opaque sheet over it. The cover's blurred colours lie on top of that glass.
         gridBlur.material = .underWindowBackground
-        gridBlur.blendingMode = .withinWindow
+        gridBlur.blendingMode = .behindWindow
         gridBlur.state = .active
         gridBlur.autoresizingMask = [.width, .height]
         backdrop.addSubview(gridBlur)
@@ -827,6 +1066,12 @@ func updateTrackLeadingIndicator(
         details.font = .systemFont(ofSize: PageMetrics.detailsSize, weight: .semibold)
         details.textColor = .secondaryLabelColor
         details.lineBreakMode = .byTruncatingTail
+        notes.font = .systemFont(ofSize: 14)
+        notes.textColor = .secondaryLabelColor
+        notes.maximumNumberOfLines = 3
+        notes.lineBreakMode = .byTruncatingTail
+        notes.isSelectable = false
+        notes.cell?.truncatesLastVisibleLine = true
         play.target = self; play.action = #selector(playAlbum)
         shuffle.target = self; shuffle.action = #selector(shuffleAlbum)
         more.target = self; more.action = #selector(showAlbumMenu)
@@ -834,7 +1079,12 @@ func updateTrackLeadingIndicator(
         footer.font = .systemFont(ofSize: 11, weight: .semibold)
         footer.textColor = .secondaryLabelColor
         footer.lineBreakMode = .byTruncatingTail
-        for view in [coverShadow, title, artist, details, play, shuffle, more, table, footer] as [NSView] { content.addSubview(view) }
+        refreshButton.target = self; refreshButton.action = #selector(refreshClicked)
+        editButton.target = self; editButton.action = #selector(editClicked)
+        refreshButton.toolTip = "Refresh Playlist"; editButton.toolTip = "Edit Playlist"
+        editButton.setAccessibilityLabel("Edit Playlist")
+        refreshButton.isHidden = true; editButton.isHidden = true
+        for view in [coverShadow, title, artist, details, notes, play, shuffle, more, refreshButton, editButton, table, footer] as [NSView] { content.addSubview(view) }
         table.onRowAdded = { [weak self] view, row in self?.rowAdded(view, row) }
         table.onCancel = { [weak self] in self?.onCancel() }
         scroll.documentView = content
@@ -864,22 +1114,79 @@ func updateTrackLeadingIndicator(
         blurTask?.cancel()
     }
 
+    /// A source list's gap between a row's icon and its title.
+    static let iconTextGap: CGFloat = 6
+
+    /// A template symbol drawn in one colour (text attachments don't tint templates).
+    static func tinted(_ image: NSImage, _ color: NSColor) -> NSImage {
+        NSImage(size: image.size, flipped: false) { rect in
+            image.draw(in: rect)
+            color.set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+    }
+
     func show(_ album: AlbumInfo, image: NSImage?, folder: URL?, onPlay: @escaping (TrackRow, [TrackRow]) -> Void,
               onToggleFavorite: (([String], Bool) -> Void)? = nil) {
         let sameAlbum = self.album?.id == album.id
         self.album = album; self.onPlay = onPlay
         table.folder = folder; table.onPlay = onPlay; table.onToggleFavorite = onToggleFavorite
-        title.stringValue = album.title
+        title.setText(NSAttributedString(string: album.title, attributes: [.font: title.font ?? .systemFont(ofSize: PageMetrics.titleSize), .foregroundColor: NSColor.labelColor]))
+        // A service playlist's title opens it on the web.
+        title.links = album.link.map { [(NSRange(location: 0, length: (album.title as NSString).length), $0)] } ?? []
         artist.stringValue = album.artist
         var parts: [String] = []
         if let genre = album.genre, !genre.isEmpty { parts.append(genre) }
         if !album.year.isEmpty { parts.append(album.year) }
         details.stringValue = parts.joined(separator: " · ")
+        notes.stringValue = album.notes ?? ""
+        notes.isHidden = (album.notes ?? "").isEmpty
         if !sameAlbum || cover.image == nil { cover.image = image ?? AlbumArtwork.placeholder(for: self) }
         let tint = albumTint(image ?? cover.image)
-        artist.textColor = tint.blended(withFraction: 0.25, of: .white) ?? tint
+        let artistColor = tint.blended(withFraction: 0.25, of: .white) ?? tint
+        artist.textColor = artistColor
+        artist.links = []
+        if let plugin = album.sourcePluginID, let font = artist.font {
+            // "[logo] Playlist by wwwonka": only the owner's name is a link, to their profile.
+            let badge = PluginController.shared.plugins.first(where: { $0.id == plugin })?.badgeSVG
+            let symbol = serviceLogo(pluginID: plugin, side: ceil(font.capHeight * 1.15)) {
+                subscriptionSidebarSymbol(pluginID: plugin, parsedBadge: badge, description: nil, pointSize: Double(font.capHeight))
+            }
+            let attachment = NSTextAttachment()
+            attachment.image = Self.tinted(symbol, artistColor)
+            let side = symbol.size.height
+            attachment.bounds = NSRect(x: 0, y: ((font.capHeight - side) / 2).rounded(), width: symbol.size.width, height: side)
+            let plain: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: artistColor]
+            let text = NSMutableAttributedString(attachment: attachment)
+            // A clear gap between the logo and the word, as in the sidebar.
+            // A real space between the logo and the word.
+            text.append(NSAttributedString(string: " ", attributes: plain))
+            text.append(NSAttributedString(string: album.artist, attributes: plain))
+            if let owner = album.ownerName, !owner.isEmpty {
+                text.append(NSAttributedString(string: " by ", attributes: plain))
+                let start = text.length
+                text.append(NSAttributedString(string: owner, attributes: plain))
+                if let link = album.ownerLink { artist.links.append((NSRange(location: start, length: owner.utf16.count), link)) }
+            }
+            artist.setText(text)
+        }
         play.tint = tint; shuffle.tint = tint
+        if table.playlistMode { for button in [more, refreshButton, editButton] { button.fill = tint } }
         table.show(album.rows)
+        let empty = isEmptyPlaylist
+        for view: NSView in [columnHeader, footer, play, shuffle, table] { view.isHidden = empty }
+        emptyLabel.isHidden = !empty
+        if empty, emptyLabel.superview == nil {
+            emptyIcon.contentTintColor = .secondaryLabelColor
+            emptyTitle.font = .systemFont(ofSize: 17, weight: .bold)
+            emptyTitle.alignment = .center
+            emptyText.font = .systemFont(ofSize: 13)
+            emptyText.textColor = .secondaryLabelColor
+            emptyText.alignment = .center
+            for view in [emptyIcon, emptyTitle, emptyText] as [NSView] { emptyLabel.addSubview(view) }
+            content.addSubview(emptyLabel)
+        }
         let songs = songCount(album.rows.count)
         if let durationText = formattedAlbumDuration(durationMs: album.durationMs, fullUnits: true) {
             footer.stringValue = "\(songs), \(durationText)".uppercased()
@@ -970,22 +1277,59 @@ func updateTrackLeadingIndicator(
         place(title, baseline: PageMetrics.titleBaseline)
         place(artist, baseline: PageMetrics.artistBaseline)
         place(details, baseline: PageMetrics.detailsBaseline)
+        if !notes.isHidden {
+            // Right under the last line shown (no empty details line in between).
+            let above = (details.stringValue.isEmpty ? artist : details).frame.maxY
+            let top = above + 9
+            let bottom = c.maxY - PageMetrics.buttonSize.height - 8
+            notes.preferredMaxLayoutWidth = textWidth
+            let fitted = min(max(0, bottom - top), ceil(notes.sizeThatFits(NSSize(width: textWidth, height: .greatestFiniteMagnitude)).height))
+            notes.frame = NSRect(x: x - 2, y: top, width: textWidth, height: fitted)
+        }
         let b = PageMetrics.buttonSize
         play.frame = NSRect(x: x, y: c.maxY - b.height, width: b.width, height: b.height)
         shuffle.frame = NSRect(x: play.frame.maxX + PageMetrics.buttonGap, y: c.maxY - b.height, width: b.width, height: b.height)
         let circle = PageMetrics.circleSize
         more.frame = NSRect(x: width - PageMetrics.rightMargin - circle, y: play.frame.midY - circle / 2, width: circle, height: circle)
-        let listTop = c.maxY + PageMetrics.listGap
+        // Right to left from "…": edit (pencil), then refresh, as Apple Music lines them up.
+        var nextX = more.frame.minX
+        for button in [editButton, refreshButton] where !button.isHidden {
+            nextX -= circle + PageMetrics.buttonGap
+            button.frame = NSRect(x: nextX, y: more.frame.minY, width: circle, height: circle)
+        }
+        var listTop = c.maxY + PageMetrics.listGap
+        if table.playlistMode {
+            columnHeader.frame = NSRect(x: 0, y: listTop, width: width, height: PageMetrics.headerHeight)
+            listTop += PageMetrics.headerHeight + 4
+        }
         let listHeight = CGFloat(table.numberOfRows) * PageMetrics.rowHeight
         table.tableColumns.first?.width = width
         table.frame = NSRect(x: 0, y: listTop, width: width, height: listHeight)
-        let footerTop = listTop + listHeight + 16
+        // A little more room after the last song in playlists before "45 SONGS, 3 HOURS".
+        let footerTop = listTop + listHeight + (table.playlistMode ? 28 : 16)
         let footerHeight = ceil(footer.intrinsicContentSize.height)
         footer.frame = NSRect(x: PageMetrics.margin, y: footerTop, width: max(0, width - PageMetrics.margin - PageMetrics.rightMargin), height: footerHeight)
-        let height = max(footerTop + footerHeight + PageMetrics.bottomPadding, scroll.contentView.bounds.height - topInset)
+        // An empty playlist is just its header, with the page's margin below it.
+        let contentBottom = isEmptyPlaylist ? emptyLabel.frame.maxY + PageMetrics.bottomPadding : footerTop + footerHeight + PageMetrics.bottomPadding
+        if isEmptyPlaylist {
+            // Always under the header, centred, a symbol's height below it.
+            // Symbol, title and message stacked (10 pt apart), centred, never over the header.
+            let textWidth = min(400, width - 40)
+            let titleH = ceil(emptyTitle.intrinsicContentSize.height)
+            let textH = ceil(emptyText.sizeThatFits(NSSize(width: textWidth, height: .greatestFiniteMagnitude)).height)
+            let total = 56 + 10 + titleH + 10 + textH
+            emptyLabel.frame = NSRect(x: 0, y: c.maxY + 44, width: width, height: total)
+            emptyIcon.frame = NSRect(x: (width - 56) / 2, y: total - 56, width: 56, height: 56)
+            emptyTitle.frame = NSRect(x: 0, y: textH + 10, width: width, height: titleH)
+            emptyText.frame = NSRect(x: (width - textWidth) / 2, y: 0, width: textWidth, height: textH)
+        }
+        let height = max(contentBottom, scroll.contentView.bounds.height - topInset)
         let size = NSSize(width: width, height: height)
         if content.frame.size != size { content.setFrameSize(size) }
     }
+
+    @objc private func refreshClicked() { onRefresh?() }
+    @objc private func editClicked() { onEdit?() }
 
     @discardableResult func revealTrack(_ id: String) -> Bool {
         guard let index = table.rows.firstIndex(where: { $0.id == id }) else { return false }
@@ -1102,7 +1446,9 @@ func updateTrackLeadingIndicator(
         shuffleTracks(album.rows, artworkFolder: table.folder, onPlay: onPlay)
     }
     @objc private func showAlbumMenu() {
-        table.songMenu(songs: album?.rows ?? []).popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.maxY + 4), in: more)
+        let menu = table.songMenu(songs: album?.rows ?? [])
+        onCollectionMenu?(menu)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.maxY + 4), in: more)
     }
 }
 
@@ -1334,6 +1680,10 @@ func updateTrackLeadingIndicator(
     }
 
     /// Grid → page. `from` is the tile's cover in `host` coordinates; `grid` fades out behind.
+    /// The album page simply fades in over the grid, and out again; the cover's flight from its tile
+    /// (below) is kept for when that comes back.
+    static let simpleFade = true
+
     static func open(_ page: AlbumPageView, in host: NSView, grid: NSView, from: NSRect, image: NSImage?,
                      tileLabels: [NSView] = [], hideTileCover: @escaping (Bool) -> Void, done: @escaping () -> Void) {
         AlbumTransitionClock.attach(to: host)
@@ -1343,7 +1693,7 @@ func updateTrackLeadingIndicator(
         page.sourceLabels = tileLabels
         let rows = page.visibleSongRows()
         let headers = page.headerViews
-        if reduceMotion || from.isEmpty {
+        if reduceMotion || (from.isEmpty && !simpleFade) {
             hideTileCover(true)
             for row in rows { row.alphaValue = 1 }
             fade(page, from: 0, to: 1, duration: ViewTransitionTiming.reducedFade)
@@ -1353,40 +1703,49 @@ func updateTrackLeadingIndicator(
             after(ViewTransitionTiming.reducedFade, in: host, page: page) { done() }
             return
         }
-        let target = page.convert(page.coverFrame, to: host)
-        let duration = ViewTransitionTiming.flightDuration(distance: Double(hypot(target.midX - from.midX, target.midY - from.midY)), opening: true)
-        // The layer has the page cover's size and starts scaled down to the tile's.
-        let layer = flyingLayer(image ?? page.cover.image, at: target, in: host)
-        page.flyingCover = layer
-        page.flightStartRect = from
-        let startScale = target.width > 0 ? from.width / target.width : 1
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        layer.position = CGPoint(x: from.midX, y: from.midY)
-        layer.transform = CATransform3DMakeScale(startScale, startScale, 1)
-        layer.shadowOpacity = AlbumArtworkStyle.gridShadowOpacity
-        layer.shadowRadius = AlbumArtworkStyle.gridShadowRadius / max(startScale, 0.001)
-        layer.shadowOffset = CGSize(width: 0, height: AlbumArtworkStyle.gridShadowOffset / max(startScale, 0.001))
-        if let placeholderShadow = layer.sublayers?.first(where: { $0.name == "albumPlaceholderShadow" && !$0.isHidden }) {
-            placeholderShadow.shadowOpacity = layer.shadowOpacity
-            placeholderShadow.shadowRadius = layer.shadowRadius
-            placeholderShadow.shadowOffset = layer.shadowOffset
-        }
-        CATransaction.commit()
-        page.coverShadow.alphaValue = 0
-        page.cover.alphaValue = 0
-        hideTileCover(true)
-        for label in tileLabels { fade(label, from: label.alphaValue, to: 0, duration: duration * 0.65) }
-        for view in headers { view.alphaValue = 0 }
-        maskText(page.maskedHeaderViews, from: from, to: target, in: host, duration: duration, imageSize: (image ?? page.cover.image)?.size)
-        // The album stays "in hand": its tile's cover remains hidden until the page closes.
-        fly(layer, to: target, duration: duration, expanding: true) { [weak page] in
-            guard let page, page.transitionGeneration == generation else { return }
-            page.flyingCover = nil
-            page.flightStartRect = nil
-            page.cover.alphaValue = 1
-            page.coverShadow.alphaValue = 1
-            for view in page.headerViews { view.layer?.mask = nil }
-            layer.removeFromSuperlayer()
+        // Sober: the page's cover rises in place where the tile's would fly to it; everything else
+        // arrives in the same sequence either way.
+        var duration = 0.4
+        if simpleFade {
+            hideTileCover(true)
+            for label in tileLabels { fade(label, from: label.alphaValue, to: 0, duration: 0.2) }
+            arrive(page.coverShadow, delay: 0.06, duration: 0.38, rise: 8)
+        } else {
+            let target = page.convert(page.coverFrame, to: host)
+            duration = ViewTransitionTiming.flightDuration(distance: Double(hypot(target.midX - from.midX, target.midY - from.midY)), opening: true)
+            // The layer has the page cover's size and starts scaled down to the tile's.
+            let layer = flyingLayer(image ?? page.cover.image, at: target, in: host)
+            page.flyingCover = layer
+            page.flightStartRect = from
+            let startScale = target.width > 0 ? from.width / target.width : 1
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            layer.position = CGPoint(x: from.midX, y: from.midY)
+            layer.transform = CATransform3DMakeScale(startScale, startScale, 1)
+            layer.shadowOpacity = AlbumArtworkStyle.gridShadowOpacity
+            layer.shadowRadius = AlbumArtworkStyle.gridShadowRadius / max(startScale, 0.001)
+            layer.shadowOffset = CGSize(width: 0, height: AlbumArtworkStyle.gridShadowOffset / max(startScale, 0.001))
+            if let placeholderShadow = layer.sublayers?.first(where: { $0.name == "albumPlaceholderShadow" && !$0.isHidden }) {
+                placeholderShadow.shadowOpacity = layer.shadowOpacity
+                placeholderShadow.shadowRadius = layer.shadowRadius
+                placeholderShadow.shadowOffset = layer.shadowOffset
+            }
+            CATransaction.commit()
+            page.coverShadow.alphaValue = 0
+            page.cover.alphaValue = 0
+            hideTileCover(true)
+            for label in tileLabels { fade(label, from: label.alphaValue, to: 0, duration: duration * 0.65) }
+            for view in headers { view.alphaValue = 0 }
+            maskText(page.maskedHeaderViews, from: from, to: target, in: host, duration: duration, imageSize: (image ?? page.cover.image)?.size)
+            // The album stays "in hand": its tile's cover remains hidden until the page closes.
+            fly(layer, to: target, duration: duration, expanding: true) { [weak page] in
+                guard let page, page.transitionGeneration == generation else { return }
+                page.flyingCover = nil
+                page.flightStartRect = nil
+                page.cover.alphaValue = 1
+                page.coverShadow.alphaValue = 1
+                for view in page.headerViews { view.layer?.mask = nil }
+                layer.removeFromSuperlayer()
+            }
         }
         // The background: the grid blurs away under a veil, then the cover's colours arrive.
         fade(page.veil, from: 0, to: 1, duration: ViewTransitionTiming.backgroundFade)
@@ -1395,7 +1754,7 @@ func updateTrackLeadingIndicator(
              delay: ViewTransitionTiming.artworkDelay, timing: CAMediaTimingFunction(name: .easeOut))
         fade(grid, from: grid.alphaValue, to: CGFloat(ViewTransitionTiming.backgroundOpacity), duration: ViewTransitionTiming.backgroundFade, delay: ViewTransitionTiming.gridFadeDelay)
         for view in page.headingViews { arrive(view, delay: duration * 0.24, duration: ViewTransitionTiming.headerFade, rise: 3) }
-        for view in page.transportViews { arrive(view, delay: ViewTransitionTiming.transportDelay(flightDuration: duration), duration: 0.28) }
+        for view in page.transportViews { arrive(view, delay: ViewTransitionTiming.transportDelay(flightDuration: duration), duration: 0.26) }
         arrive(page.overflowView, delay: ViewTransitionTiming.overflowDelay(flightDuration: duration), duration: 0.26, rise: 3)
         // One quiet entrance for the entire visible batch, with the card just ahead of text.
         for (index, row) in rows.enumerated() { enter(row, delay: ViewTransitionTiming.rowDelay(index, flightDuration: duration), clock: page.animationClock) }
@@ -1431,7 +1790,7 @@ func updateTrackLeadingIndicator(
         cancel(page, grid: grid, restoreGrid: false)
         let generation = page.transitionGeneration
         page.animatesNewRows = false
-        guard !reduceMotion, let to, !to.isEmpty else {
+        guard !reduceMotion, !simpleFade, let to, !to.isEmpty else {
             fade(page, from: 1, to: 0, duration: ViewTransitionTiming.reducedFade)
             fade(grid, from: grid.alphaValue, to: 1, duration: ViewTransitionTiming.reducedFade)
             after(ViewTransitionTiming.reducedFade, in: host, page: page) { done() }
@@ -1669,4 +2028,55 @@ func updateTrackLeadingIndicator(
     log("PASS: detached song card/text entries use the album clock after accumulated slow motion")
 }
 
+/// A label whose parts can be links: each underlines under the pointer and opens on click
+/// (a service playlist's name and its owner). Without links it is a plain label.
+final class LinkLabel: NSTextField {
+    var links: [(range: NSRange, url: URL)] = [] { didSet { window?.invalidateCursorRects(for: self); hovered = nil } }
+    private var base = NSAttributedString()
+    private var hovered: Int? { didSet { if hovered != oldValue { restyle() } } }
+    private var tracking: NSTrackingArea?
+
+    func setText(_ text: NSAttributedString) { base = text; hovered = nil; attributedStringValue = text }
+
+    /// The link under a point, laid out as the field draws its single line.
+    private func linkIndex(at point: NSPoint) -> Int? {
+        guard !links.isEmpty, let cell else { return nil }
+        let rect = cell.drawingRect(forBounds: bounds)
+        let storage = NSTextStorage(attributedString: attributedStringValue)
+        let layout = NSLayoutManager(); storage.addLayoutManager(layout)
+        let container = NSTextContainer(size: NSSize(width: rect.width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 2; container.maximumNumberOfLines = 1
+        layout.addTextContainer(container)
+        let local = NSPoint(x: point.x - rect.minX, y: isFlipped ? point.y - rect.minY : rect.maxY - point.y)
+        var fraction: CGFloat = 0
+        let glyph = layout.glyphIndex(for: local, in: container, fractionOfDistanceThroughGlyph: &fraction)
+        guard layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).contains(local) else { return nil }
+        let char = layout.characterIndexForGlyph(at: glyph)
+        return links.firstIndex { NSLocationInRange(char, $0.range) }
+    }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(area); tracking = area
+    }
+    override func mouseMoved(with event: NSEvent) {
+        hovered = linkIndex(at: convert(event.locationInWindow, from: nil))
+        (hovered == nil ? NSCursor.arrow : NSCursor.pointingHand).set()
+    }
+    override func mouseExited(with event: NSEvent) { hovered = nil; NSCursor.arrow.set() }
+    override func mouseDown(with event: NSEvent) {
+        guard let index = linkIndex(at: convert(event.locationInWindow, from: nil)) else { super.mouseDown(with: event); return }
+        NSWorkspace.shared.open(links[index].url)
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? { links.isEmpty ? nil : super.hitTest(point) }
+    private func restyle() {
+        guard base.length > 0 else { return }
+        let text = NSMutableAttributedString(attributedString: base)
+        if let hovered, links.indices.contains(hovered) {
+            text.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: links[hovered].range)
+        }
+        attributedStringValue = text
+    }
+}
 #endif

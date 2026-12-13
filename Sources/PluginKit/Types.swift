@@ -86,6 +86,10 @@ public struct Playlist: Codable, Sendable, Equatable, Hashable {
     public var owner: String?
     public var artworkURL: URL?
     public var revision: String
+    /// The playlist's description as the service shows it, in plain text (nil when it has none).
+    public var description: String?
+    /// The owner's profile page on the service, when known.
+    public var ownerURL: URL?
 
     public init(
         source: String,
@@ -93,7 +97,9 @@ public struct Playlist: Codable, Sendable, Equatable, Hashable {
         title: String,
         owner: String? = nil,
         artworkURL: URL? = nil,
-        revision: String
+        revision: String,
+        description: String? = nil,
+        ownerURL: URL? = nil
     ) {
         self.source = source
         self.sourceID = sourceID
@@ -101,6 +107,8 @@ public struct Playlist: Codable, Sendable, Equatable, Hashable {
         self.owner = owner
         self.artworkURL = artworkURL
         self.revision = revision
+        self.description = description
+        self.ownerURL = ownerURL
     }
 }
 
@@ -164,6 +172,17 @@ public struct PlaylistRenameRequest: Codable, Sendable, Equatable {
     public init(playlistID: String, name: String) {
         self.playlistID = playlistID
         self.name = name
+    }
+}
+
+/// Replaces a playlist's description upstream; an empty text clears it.
+public struct PlaylistDescriptionRequest: Codable, Sendable, Equatable {
+    public var playlistID: String
+    public var description: String
+
+    public init(playlistID: String, description: String) {
+        self.playlistID = playlistID
+        self.description = description
     }
 }
 

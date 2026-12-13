@@ -38,7 +38,7 @@ fetch() { # url file sha256
 DEMUXERS=mp3,aac,mov,flac,ogg,wav,aiff,w64,caf,asf,matroska,avi,mpegts,mpegps,flv,ac3,eac3,amr,ape,concat,ffmetadata,image2,mjpeg
 DECODERS=mp1,mp1float,mp2,mp2float,mp3,mp3float,aac,aac_fixed,alac,flac,vorbis,opus,wmav1,wmav2,wmapro,wmalossless,ac3,eac3,amrnb,amrwb,ape,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_f32be,pcm_f64le,pcm_u8,pcm_alaw,pcm_mulaw,h264,hevc,mpeg4,mpeg2video,mpeg1video,msmpeg4v1,msmpeg4v2,msmpeg4v3,wmv1,wmv2,wmv3,vc1,vp8,vp9,theora,mjpeg,png,h263
 ENCODERS=aac,mjpeg,pcm_s16le
-MUXERS=mp4,ipod,mov,image2,null
+MUXERS=mp4,ipod,mov,flac,image2,null
 PARSERS=aac,aac_latm,flac,mpegaudio,ac3,vorbis,opus,h264,hevc,mpeg4video,mpegvideo,vp8,vp9,vc1,mjpeg,png,h263
 FILTERS=scale,format,aformat,aresample,setsar,fps,null,anull,copy,acopy
 BSFS=aac_adtstoasc,extract_extradata,vp9_superframe_split

@@ -174,8 +174,21 @@ private final class PackageDropOverlayView: NSView {
         return urls?.first { $0.pathExtension.lowercased() == "ippmplugin" }
     }
 
+    // This overlay covers the window and takes every file drag, so it passes a picture dropped on an
+    // artist photo or an album cover on to that view.
+    private let imageDrop = ImageDropRouter()
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if packageURL(from: sender) != nil { return .copy }
+        return window?.contentView.flatMap { imageDrop.update(sender, in: $0) } ?? []
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) { imageDrop.clear() }
+
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard packageURL(from: sender) != nil else { return [] }
+        guard packageURL(from: sender) != nil else {
+            return window?.contentView.flatMap { imageDrop.update(sender, in: $0) } ?? []
+        }
         updateBadgeAppearance(hovering: true)
         PluginController.shared.dragHoveringPackage = true
         PluginController.shared.refreshObservers()
@@ -183,6 +196,7 @@ private final class PackageDropOverlayView: NSView {
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
+        imageDrop.clear()
         updateBadgeAppearance(hovering: false)
         PluginController.shared.dragHoveringPackage = false
         PluginController.shared.refreshObservers()
@@ -193,7 +207,7 @@ private final class PackageDropOverlayView: NSView {
         PluginController.shared.dragHoveringPackage = false
         guard let url = packageURL(from: sender) else {
             PluginController.shared.refreshObservers()
-            return false
+            return imageDrop.perform(sender)
         }
         PluginController.shared.inspectPackageForInstall(at: url)
         return true

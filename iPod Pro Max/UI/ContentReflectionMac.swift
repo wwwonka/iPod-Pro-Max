@@ -22,7 +22,12 @@ final class ContentReflectionView: NSView {
         var image: CGImage?
         var frame = NSRect.zero
         var includesToolbar = false
+        /// Points below the toolbar that still belong to the bar for this scroll view (the iPod
+        /// page's tab strip): its content is clipped and reflected there as under the toolbar.
+        var extraBand: CGFloat = 0
         var progress: Float = 1
+        /// The scroll view's opacity last reflected: a grid faded behind an album page fades here too.
+        var alpha: Float = 1
         init(_ scroll: NSScrollView) { self.scroll = scroll }
     }
     private final class Tile {
@@ -36,15 +41,24 @@ final class ContentReflectionView: NSView {
     private static let lenses = NSHashTable<ContentReflectionView>.weakObjects()
     private let isLens: Bool
     private let band = CAGradientLayer()
+    /// The band's mask: the gradient, and the toolbar's height over the scroller column, where the
+    /// band below the toolbar leaves the page's scroller in view.
+    private let bandMask = CALayer()
+    private let toolbarOverScroller = CALayer()
+    /// Where the scroller of a page with an extra band starts, in this view (nil: no cut).
+    private var scrollerCut: CGFloat?
     private let reflections = NSMapTable<NSScrollView, CALayer>(keyOptions: .weakMemory, valueOptions: .strongMemory)
     private var observer: NSObjectProtocol?
     private var rendering = false
+    /// The bar's height: the toolbar, plus the deepest extra band of a scroll view on screen.
+    private var bandHeight = CGFloat(titleBarHeight)
     private var refreshQueued = false
     private let pendingScrolls = NSHashTable<NSScrollView>.weakObjects()
 
-    static func register(_ scroll: NSScrollView, includesToolbar: Bool = false) {
+    static func register(_ scroll: NSScrollView, includesToolbar: Bool = false, extraBand: CGFloat = 0) {
         if sources.object(forKey: scroll) == nil { sources.setObject(Source(scroll), forKey: scroll) }
         if includesToolbar { sources.object(forKey: scroll)?.includesToolbar = true }
+        sources.object(forKey: scroll)?.extraBand = extraBand
         scroll.contentView.postsBoundsChangedNotifications = true
     }
 
@@ -63,7 +77,10 @@ final class ContentReflectionView: NSView {
             band.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
             band.startPoint = CGPoint(x: 0.5, y: 0)
             band.endPoint = CGPoint(x: 0.5, y: 1)
-            layer?.mask = band
+            toolbarOverScroller.backgroundColor = NSColor.black.cgColor
+            bandMask.addSublayer(band)
+            bandMask.addSublayer(toolbarOverScroller)
+            layer?.mask = bandMask
             observer = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: nil, queue: .main) { [weak self] notification in
                 MainActor.assumeIsolated {
                     guard let self, let clip = notification.object as? NSClipView,
@@ -83,12 +100,20 @@ final class ContentReflectionView: NSView {
         if isLens {
             apply(Self.sources.objectEnumerator()?.allObjects.compactMap { $0 as? Source } ?? [])
         } else {
-            band.frame = CGRect(x: 0, y: bounds.maxY - CGFloat(titleBarHeight),
-                                width: bounds.width, height: CGFloat(titleBarHeight))
-            band.locations = [0, NSNumber(value: 6 / titleBarHeight), 1]
+            placeBand()
         }
         CATransaction.commit()
         if !isLens { refresh() }
+    }
+
+    private func placeBand() {
+        bandMask.frame = bounds
+        let width = scrollerCut.map { min(bounds.width, max(0, $0)) } ?? bounds.width
+        band.frame = CGRect(x: 0, y: bounds.maxY - bandHeight, width: width, height: bandHeight)
+        toolbarOverScroller.isHidden = scrollerCut == nil
+        toolbarOverScroller.frame = CGRect(x: width, y: bounds.maxY - CGFloat(titleBarHeight),
+                                           width: bounds.width - width, height: CGFloat(titleBarHeight))
+        band.locations = [0, NSNumber(value: Double(6 / bandHeight)), 1]
     }
 
     override func viewDidMoveToWindow() {
@@ -124,9 +149,22 @@ final class ContentReflectionView: NSView {
         let bottom = windowRect.maxY - CGFloat(titleBarHeight)
         let active = Self.sources.objectEnumerator()?.allObjects.compactMap { $0 as? Source } ?? []
         CATransaction.begin(); CATransaction.setDisableActions(true)
+        var deepest: CGFloat = 0
+        var cut: CGFloat?
         for source in active {
             guard let scroll = source.scroll, scroll.window === window else { continue }
-            if changed == nil || changed!.contains(where: { $0 === scroll }) { capture(source, bottom: bottom, windowRect: windowRect) }
+            if !scroll.isHiddenOrHasHiddenAncestor {
+                deepest = max(deepest, source.extraBand)
+                if source.extraBand > 0, let scroller = scroll.verticalScroller, scroll.hasVerticalScroller {
+                    cut = convert(scroller.bounds, from: scroller).minX
+                }
+            }
+            if changed == nil || changed!.contains(where: { $0 === scroll }) { capture(source, bottom: bottom - source.extraBand, windowRect: windowRect) }
+        }
+        if bandHeight != CGFloat(titleBarHeight) + deepest || scrollerCut != cut {
+            bandHeight = CGFloat(titleBarHeight) + deepest
+            scrollerCut = cut
+            placeBand()
         }
         apply(active)
         for lens in Self.lenses.allObjects where lens.window === window { lens.apply(active) }
@@ -135,6 +173,12 @@ final class ContentReflectionView: NSView {
 
     private func capture(_ source: Source, bottom: CGFloat, windowRect: NSRect) {
         guard let scroll = source.scroll else { return }
+        // Not laid out yet: a clip measured now would hide the whole view until the next scroll.
+        guard !scroll.bounds.isEmpty, scroll.window != nil else {
+            if scroll.layer?.mask === source.clip { scroll.layer?.mask = nil }
+            source.image = nil
+            return
+        }
         guard scroll.contentInsets.top > 0 || source.includesToolbar else {
             if scroll.layer?.mask === source.clip { scroll.layer?.mask = nil }
             source.image = nil
@@ -146,7 +190,16 @@ final class ContentReflectionView: NSView {
         let belowBar = NSRect(x: windowRect.minX, y: windowRect.minY,
                               width: windowRect.width, height: max(0, bottom - windowRect.minY))
         source.clip.frame = scroll.bounds
-        source.clip.path = CGPath(rect: scroll.convert(belowBar, from: nil).intersection(scroll.bounds), transform: nil)
+        let clipPath = CGMutablePath()
+        clipPath.addRect(scroll.convert(belowBar, from: nil).intersection(scroll.bounds))
+        if source.extraBand > 0, let scroller = scroll.verticalScroller, scroll.hasVerticalScroller {
+            // The scroller column stays visible beside the tabs, up to the toolbar.
+            let belowToolbar = NSRect(x: windowRect.minX, y: windowRect.minY, width: windowRect.width,
+                                      height: max(0, bottom + source.extraBand - windowRect.minY))
+            let column = NSRect(x: scroller.frame.minX, y: scroll.bounds.minY, width: scroll.bounds.maxX - scroller.frame.minX, height: scroll.bounds.height)
+            clipPath.addRect(scroll.convert(belowToolbar, from: nil).intersection(column))
+        }
+        source.clip.path = clipPath
         if scroll.layer?.mask !== source.clip { scroll.layer?.mask = source.clip }
         guard !scroll.isHiddenOrHasHiddenAncestor, let document = scroll.documentView,
               document.convert(document.bounds, to: nil).maxY > bottom + 0.5 else {
@@ -156,7 +209,7 @@ final class ContentReflectionView: NSView {
         let rect = scroll.convert(scroll.bounds, to: nil)
         let padding: CGFloat = 32
         let sample = NSRect(x: rect.minX - padding, y: bottom - padding,
-                            width: rect.width + padding * 2, height: CGFloat(titleBarHeight) + padding * 2)
+                            width: rect.width + padding * 2, height: windowRect.maxY - bottom + padding * 2)
         let views = Self.foreground(in: document, intersecting: sample)
         guard !views.isEmpty else { source.image = nil; return }
         if source.includesToolbar {
@@ -302,7 +355,18 @@ final class ContentReflectionView: NSView {
             let frame = convert(source.frame, from: nil)
             reflection.bounds = CGRect(origin: .zero, size: frame.size)
             reflection.position = CGPoint(x: frame.midX, y: frame.midY)
-            reflection.opacity = (isLens ? 0.10 : 0.20) * source.progress
+            let alpha = Float(scroll.alphaValue)
+            let opacity = (isLens ? 0.10 : 0.20) * source.progress * alpha
+            if abs(alpha - source.alpha) > 0.01 {
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = reflection.presentation()?.opacity ?? reflection.opacity
+                fade.toValue = opacity
+                fade.duration = 0.25
+                fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                reflection.add(fade, forKey: "alpha")
+                source.alpha = alpha
+            }
+            reflection.opacity = opacity
             layers.append(reflection)
         }
         if layer?.sublayers?.elementsEqual(layers, by: { $0 === $1 }) != true { layer?.sublayers = layers }

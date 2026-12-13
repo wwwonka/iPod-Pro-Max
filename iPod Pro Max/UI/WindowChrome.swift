@@ -46,8 +46,14 @@ let mediaRailWidth = titleBarHeight
 /// The main view floats over the window's glass as a rounded panel all round, with a thin margin of glass at its right and bottom.
 /// The margin of glass left at the window's right and bottom edges.
 let floatingPanelMargin = 3
+#if canImport(AppKitBackend)
+/// This app's SDK-linked native frame retains the 16 pt continuous window corners.
+/// Its geometry must not be inferred from the running OS version.
+let windowCornerRadius = 16
+#else
 /// The system's window corner radius: 16 pt up to macOS 15, much larger from macOS 26.
 let windowCornerRadius = ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 0)) ? 26 : 16
+#endif
 /// Concentric with the window's corner: the same distance (the margin) from it all the way round.
 let floatingPanelRadius = windowCornerRadius - floatingPanelMargin
 

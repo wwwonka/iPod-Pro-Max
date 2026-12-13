@@ -9,11 +9,11 @@ import Foundation
 
     init() {
         let slowmo = ProcessInfo.processInfo.environment["IPPM_QA_SLOWMO"].flatMap(Double.init)
-        rate = slowmo.map { Self.clamp(1 / $0) } ?? 0.02
+        rate = slowmo.map { Self.clamp(1 / $0) } ?? 1
     }
 
     private static func clamp(_ rate: Double) -> Double {
-        rate.isFinite ? min(1, max(0.01, rate)) : 0.02
+        rate.isFinite ? min(1, max(0.01, rate)) : 1
     }
     /// Logarithmic travel gives equal room to 0.01×–0.1× and 0.1×–1×.
     var sliderValue: Double { (log10(rate) + 2) / 2 }

@@ -260,7 +260,8 @@ public actor YouTubeMusicSource: PlaylistReorderable, PlaylistEditable, Playlist
             title: firstPage.title,
             owner: firstPage.owner,
             artworkURL: firstPage.artworkURL,
-            revision: revision
+            revision: revision,
+            description: firstPage.description
         )
 
         if apiChangedReported {
@@ -506,6 +507,24 @@ public actor YouTubeMusicSource: PlaylistReorderable, PlaylistEditable, Playlist
             clientConfig: &clientCfg,
             session: session,
             failureMessage: "Only playlists that you own can be renamed on YouTube Music."
+        )
+    }
+
+    public func setPlaylistDescription(request: PlaylistDescriptionRequest) async throws {
+        try Task.checkCancellation()
+        let cleanID = YouTubeMusicURL.stripVLPrefix(request.playlistID)
+        guard !cleanID.isEmpty else { throw PluginError(code: .unsupported, message: "Unknown playlist.") }
+        let session = try await tokenManager.requireUserSession()
+        var clientCfg = try await tokenManager.getClientConfig()
+        try await sendEditPlaylist(
+            playlistID: cleanID,
+            actions: [[
+                "action": "ACTION_SET_PLAYLIST_DESCRIPTION",
+                "playlistDescription": request.description.trimmingCharacters(in: .whitespacesAndNewlines),
+            ]],
+            clientConfig: &clientCfg,
+            session: session,
+            failureMessage: "Only playlists that you own can be edited on YouTube Music."
         )
     }
 

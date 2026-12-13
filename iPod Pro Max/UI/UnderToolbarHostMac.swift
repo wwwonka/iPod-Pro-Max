@@ -29,6 +29,8 @@
     final class UnderToolbarHost: NSView {
         let scroll: NSScrollView
         private var extra: CGFloat = -1
+        /// Resting breathing room for master lists, while retaining the toolbar overscroll reach.
+        var restingTopPadding: CGFloat = 0
         /// A page shown over the list (an Album page): it gets the list's frame and toolbar inset.
         var overlay: NSView? { didSet { place() } }
         var onPlaceOverlay: ((NSView, CGFloat) -> Void)?
@@ -81,11 +83,12 @@
                 }
                 ContentReflectionView.refreshToolbarMask()
             }
-            guard reach.inset != extra else { return }
+            let contentTop = reach.inset + restingTopPadding
+            guard contentTop != extra else { return }
             let initialPlacement = extra < 0
-            extra = reach.inset
+            extra = contentTop
             let wasAtTop = initialPlacement || scroll.contentView.bounds.minY <= -scroll.contentView.contentInsets.top + 0.5
-            scroll.contentInsets = NSEdgeInsets(top: reach.inset, left: 0, bottom: 0, right: 0)
+            scroll.contentInsets = NSEdgeInsets(top: contentTop, left: 0, bottom: 0, right: 0)
             scroll.scrollerInsets = .init() // contentInsets already offsets the scroller below the toolbar.
             // Keep a list that was at its top at its top, now below the bar (and any table header).
             if wasAtTop, scroll.documentView?.isFlipped ?? true {

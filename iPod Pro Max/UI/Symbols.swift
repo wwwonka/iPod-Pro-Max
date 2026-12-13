@@ -206,20 +206,63 @@ func symbolRGB(_ tint: SymbolTint, dark: Bool) -> (r: UInt8, g: UInt8, b: UInt8)
     @MainActor
     private var compositeSubscriptionSymbolCache: [String: NSImage] = [:]
 
+    /// The canvas side and outer ring diameter of SF Symbol "clock" at a point size (13 pt: 15 and 13).
+    @MainActor
+    private func clockRing(pointSize: Double) -> (side: CGFloat, diameter: CGFloat) {
+        guard #available(macOS 11, *), let clock = NSImage(systemSymbolName: "clock", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: pointSize, weight: .regular)) else {
+            return (CGFloat(pointSize) + 2, CGFloat(pointSize))
+        }
+        let side = clock.size.width
+        // The clock's ink is 2 pt inside its canvas; its thin ring reads a little smaller than a
+        // circle of that size, so the Spotify ring sits 0.75 pt inside it to look the same.
+        return (side, min(clock.size.width, clock.size.height) - 2.75)
+    }
+
+    /// The service's own monochrome logo, as a template image `side` points tall, where one is
+    /// known (Spotify's: a filled disc with its three waves cut out); otherwise the sidebar symbol.
+    @MainActor
+    func serviceLogo(pluginID: String, side: CGFloat, fallback: () -> NSImage) -> NSImage {
+        guard pluginID == "spotify" else { return fallback() }
+        // The logo's disc in its artwork (y down): centre (218.9, 500), radius 114.1.
+        let steps: [SVGPathStep] = [.move(218.9, 385.9), .curve(155.9, 385.9, 104.8, 437.0, 104.8, 500.0), .curve(104.8, 563.0, 155.9, 614.1, 218.9, 614.1), .curve(281.9, 614.1, 333.0, 563.0, 333.0, 500.0), .curve(333.0, 437.0, 281.9, 385.9, 218.9, 385.9), .move(271.2, 550.5), .curve(269.1, 553.9, 264.8, 554.9, 261.4, 552.9), .curve(234.6, 536.5, 200.9, 532.8, 161.1, 541.9), .curve(157.3, 542.8, 153.5, 540.4, 152.6, 536.5), .curve(151.7, 532.7, 154.1, 528.9, 158.0, 528.0), .curve(201.5, 518.1, 238.8, 522.3, 268.9, 540.7), .curve(272.2, 542.7, 273.3, 547.1, 271.2, 550.5), .move(285.2, 519.4), .curve(282.6, 523.6, 277.1, 524.9, 273.0, 522.3), .curve(242.3, 503.4, 195.6, 498.0, 159.3, 509.0), .curve(154.6, 510.4, 149.6, 507.8, 148.2, 503.1), .curve(146.8, 498.4, 149.4, 493.4, 154.1, 492.0), .curve(195.6, 479.4, 247.1, 485.5, 282.3, 507.2), .curve(286.5, 509.8, 287.8, 515.2, 285.2, 519.4), .move(286.4, 487.0), .curve(249.6, 465.2, 188.9, 463.1, 153.8, 473.8), .curve(148.2, 475.5, 142.2, 472.3, 140.5, 466.7), .curve(138.8, 461.1, 142.0, 455.1, 147.6, 453.4), .curve(187.9, 441.2, 254.9, 443.5, 297.3, 468.7), .curve(302.4, 471.7, 304.0, 478.3, 301.0, 483.3), .curve(298.0, 488.4, 291.5, 490.1, 286.4, 487.0)]
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
+            let scale = side / 228.2
+            let path = NSBezierPath()
+            func pt(_ x: Double, _ y: Double) -> NSPoint { NSPoint(x: (x - 104.8) * scale, y: (y - 385.9) * scale) }
+            for step in steps {
+                switch step {
+                case let .move(x, y): path.move(to: pt(x, y))
+                case let .line(x, y): path.line(to: pt(x, y))
+                case let .curve(x1, y1, x2, y2, x, y): path.curve(to: pt(x, y), controlPoint1: pt(x1, y1), controlPoint2: pt(x2, y2))
+                case .close: path.close()
+                }
+            }
+            path.windingRule = .evenOdd
+            NSColor.black.setFill()
+            path.fill()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
     @MainActor
     func subscriptionSidebarSymbol(pluginID: String?, parsedBadge: ParsedSVGBadge?, description: String?, pointSize: Double = 14) -> NSImage {
-        let key = "v5:\(pluginID ?? "generic"):\(parsedBadge?.steps.count ?? 0):\(Int(pointSize))"
+        let key = "v7:\(pluginID ?? "generic"):\(parsedBadge?.steps.count ?? 0):\(Int(pointSize))"
         if let cached = compositeSubscriptionSymbolCache[key] {
             return cached
         }
 
         if pluginID == "spotify" {
-            let s = CGFloat(pointSize / 14.0)
-            let side = 16.0 * s
+            // The same canvas and ring diameter as the "clock" symbol of Recently Added at this size.
+            let ring = clockRing(pointSize: pointSize)
+            let side = ring.side
+            let s = side / 16
             let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
                 // Hollow outer ring matching SF Symbol "clock" ("Recently Added") circumference and stroke weight.
-                let r = 6.15 * s
-                let center = 8.0 * s
+                let center = side / 2
+                let r = ring.diameter / 2 - 1.15 * s / 2
                 let circle = NSBezierPath(ovalIn: NSRect(x: center - r, y: center - r, width: r * 2, height: r * 2))
                 circle.lineWidth = 1.15 * s
                 NSColor.black.setStroke()
@@ -250,12 +293,14 @@ func symbolRGB(_ tint: SymbolTint, dark: Bool) -> (r: UInt8, g: UInt8, b: UInt8)
         }
 
         if pluginID == "youtube-music" {
-            let s = CGFloat(pointSize / 14.0)
-            let side = 16.0 * s
+            // The same canvas and ring diameter as the "clock" symbol of Recently Added at this size.
+            let ring = clockRing(pointSize: pointSize)
+            let side = ring.side
+            let s = side / 16
             let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
                 // Hollow outer ring matching SF Symbol "clock" ("Recently Added") circumference and stroke weight.
-                let r = 6.15 * s
-                let center = 8.0 * s
+                let center = side / 2
+                let r = ring.diameter / 2 - 1.15 * s / 2
                 let outer = NSBezierPath(ovalIn: NSRect(x: center - r, y: center - r, width: r * 2, height: r * 2))
                 outer.lineWidth = 1.15 * s
                 NSColor.black.setStroke()

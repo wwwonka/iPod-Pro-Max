@@ -10,6 +10,7 @@ public struct ParsedBrowsePage: Sendable {
     public var albumArtist: String?
     public var tracks: [TrackRef]
     public var continuationToken: String?
+    public var description: String? = nil
 }
 
 /// Parsed page of playlists from `browseId: "FEmusic_liked_playlists"`.
@@ -113,8 +114,29 @@ public enum YTMusicParsers {
             releaseDate: headerInfo.releaseDate,
             albumArtist: headerInfo.albumArtist,
             tracks: tracks,
-            continuationToken: nextToken
+            continuationToken: nextToken,
+            description: target.kind == .album ? nil : playlistDescription(in: root)
         )
+    }
+
+    /// The header's description shelf (`musicDescriptionShelfRenderer`), wherever the layout puts it.
+    static func playlistDescription(in root: Any) -> String? {
+        func find(_ node: Any, depth: Int) -> [String: Any]? {
+            guard depth < 14 else { return nil }
+            if let dict = node as? [String: Any] {
+                if let shelf = dict["musicDescriptionShelfRenderer"] as? [String: Any] { return shelf }
+                for (key, value) in dict where key != "musicPlaylistShelfRenderer" && key != "musicShelfRenderer" {
+                    if let found = find(value, depth: depth + 1) { return found }
+                }
+            } else if let array = node as? [Any] {
+                for value in array { if let found = find(value, depth: depth + 1) { return found } }
+            }
+            return nil
+        }
+        guard let shelf = find(root, depth: 0),
+              let runs = (shelf["description"] as? [String: Any])?["runs"] as? [[String: Any]] else { return nil }
+        let text = runs.compactMap { $0["text"] as? String }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
     }
 
     public static func parseBrowseContinuation(

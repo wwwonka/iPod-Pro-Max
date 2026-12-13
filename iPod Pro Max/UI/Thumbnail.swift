@@ -25,7 +25,8 @@ import ImageIO
         queue.maxConcurrentOperationCount = max(1, ProcessInfo.processInfo.activeProcessorCount / 2)
         return queue
     }()
-    init() { cache.totalCostLimit = 32 * 1024 * 1024 }
+    // Room for a large window of grid covers plus those prefetched around it (~200 at 344 px).
+    init() { cache.totalCostLimit = 96 * 1024 * 1024 }
     private func key(_ url: URL, _ pixels: Int) -> String { "\(pixels):\(url.absoluteString)" }
     func cached(_ url: URL, pixels: Int) -> NSImage? { cache.object(forKey: key(url, pixels) as NSString) }
     func image(_ url: URL, pixels: Int) async -> NSImage? {

@@ -6,6 +6,8 @@ import iPodKit
 /// Exercises the real AppKit backend without touching a real iPod or its preferences.
 @MainActor
 func checkNativeSidebarPersistence() async {
+    checkColumnResizeTarget()
+    checkGlassFrameAlignment()
     let backend = AppKitBackend()
     func makeSplit() -> NSCustomSplitView {
         let split = backend.createSplitView(leadingChild: NSView(), trailingChild: NSView()) as! NSCustomSplitView
@@ -246,5 +248,107 @@ func checkNativeSidebarPersistence() async {
         log("PASS: toolbar close persists before debounce and restores through iPod on relaunch")
     }
     log("PASS: sidebar first layout, iPod-to-Music restoration and resize retain saved width")
+}
+/// The target must remain reachable outside the one-point representable wrappers.
+@MainActor
+private func checkColumnResizeTarget() {
+    let host = NSView(frame: NSRect(x: 0, y: 0, width: 900, height: 500))
+    let wrapper = NSView(frame: NSRect(x: 250, y: 0, width: 1, height: 500))
+    let line = ColumnResizeLine(frame: wrapper.bounds)
+    wrapper.addSubview(line)
+    host.addSubview(wrapper)
+    let window = NSWindow(contentRect: host.bounds, styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    defer { window.close() }
+    line.layoutSubtreeIfNeeded()
+    func verify(_ x: CGFloat) {
+        for offset: CGFloat in [-3, 0, 3] {
+            precondition(host.hitTest(NSPoint(x: x + offset, y: 200)) === line.grabber,
+                         "list edge must receive input across the same 9 pt target as the sidebar")
+        }
+    }
+    verify(250.5)
+    wrapper.setFrameOrigin(NSPoint(x: 320, y: 0))
+    verify(320.5)
+    wrapper.isHidden = true
+    precondition(host.hitTest(NSPoint(x: 320.5, y: 200)) !== line.grabber, "hidden lists must not retain a floating target")
+    wrapper.isHidden = false
+    verify(320.5)
+    var resized = 0.0, saved = 0.0
+    line.grabber.width = 250
+    line.grabber.onResize = { resized = $0 }
+    line.grabber.onResizeEnd = { saved = $0 }
+    func event(_ type: NSEvent.EventType, _ x: CGFloat) -> NSEvent {
+        NSEvent.mouseEvent(with: type, location: host.convert(NSPoint(x: x, y: 200), to: nil),
+                          modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                          context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    }
+    line.grabber.mouseDown(with: event(.leftMouseDown, 323))
+    line.grabber.mouseDragged(with: event(.leftMouseDragged, 363))
+    line.grabber.mouseUp(with: event(.leftMouseUp, 363))
+    precondition(resized == 290 && saved == 290, "wide edge must preserve live resize and saved width")
+    // An unlaid-out detail pane must not cause the overlay to become a third split pane.
+    let split = NSSplitView(frame: NSRect(x: 0, y: 0, width: 900, height: 500))
+    split.isVertical = true
+    let left = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 500))
+    let detail = NSView(frame: NSRect(x: 201, y: 0, width: 699, height: 500))
+    split.addSubview(left); split.addSubview(detail)
+    let delayedWindow = NSWindow(contentRect: split.bounds, styleMask: [.titled], backing: .buffered, defer: false)
+    delayedWindow.isReleasedWhenClosed = false
+    delayedWindow.contentView = split
+    defer { delayedWindow.close() }
+    detail.setFrameSize(NSSize(width: 0, height: 500))
+    let row = NSView(frame: NSRect(x: 0, y: 0, width: 0, height: 500))
+    let narrow = NSView(frame: NSRect(x: 250, y: 0, width: 1, height: 500))
+    let delayedLine = ColumnResizeLine(frame: narrow.bounds)
+    detail.addSubview(row); row.addSubview(narrow); narrow.addSubview(delayedLine)
+    precondition(split.subviews.count == 2 && delayedLine.grabber.superview == nil,
+                 "an unlaid-out list must never insert a target among the native split panes")
+    row.setFrameSize(NSSize(width: 699, height: 500))
+    precondition(split.subviews.count == 2 && delayedLine.grabber.superview === row,
+                 "target must attach inside the detail row when the first layout arrives")
+    log("PASS: secondary-list edge is reachable through narrow wrappers, follows geometry/hiding and saves drags")
+}
+/// Frame illumination must use the exact panel cut, including when AppKit flips coordinates.
+@MainActor
+private final class GlassGeometryCheckView: NSView {
+    var usesFlippedCoordinates = false
+    override var isFlipped: Bool { usesFlippedCoordinates }
+}
+
+@MainActor
+private func checkGlassFrameAlignment() {
+    for flipped in [false, true] {
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 1000, height: 650))
+        let frame = GlassFrameRelief(frame: root.bounds)
+        root.addSubview(frame)
+        let split = GlassGeometryCheckView(frame: NSRect(x: CGFloat(mediaRailWidth), y: 0,
+                                                        width: 1000 - CGFloat(mediaRailWidth), height: 650))
+        split.usesFlippedCoordinates = flipped
+        split.autoresizingMask = [.width, .height]
+        root.addSubview(split)
+        let window = NSWindow(contentRect: root.bounds, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = root
+        let mask = ContainerMask(split, frameRelief: frame)
+        func verify() {
+            guard let panel = frame.panelRect else { preconditionFailure("frame must share the native panel geometry") }
+            precondition(abs(panel.minX - CGFloat(mediaRailWidth)) < 0.01)
+            precondition(abs(panel.minY - CGFloat(titleBarHeight)) < 0.01)
+            precondition(abs(frame.bounds.width - panel.maxX - CGFloat(floatingPanelMargin)) < 0.01)
+            precondition(abs(frame.bounds.height - panel.maxY - CGFloat(floatingPanelMargin)) < 0.01,
+                         "bottom return must be exactly the panel margin, not a flipped top band")
+            precondition(frame.layer?.borderWidth == 0 && frame.layer?.mask == nil,
+                         "only AppKit may draw the native outer outline")
+        }
+        verify()
+        window.setContentSize(NSSize(width: 1200, height: 750))
+        window.layoutIfNeeded()
+        verify()
+        withExtendedLifetime(mask) {}
+        window.close()
+    }
+    log("PASS: frame and panel share exact top/right/bottom geometry in both coordinate orientations and after resize")
 }
 #endif

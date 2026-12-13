@@ -107,6 +107,7 @@ struct ContentView: View {
         #if canImport(AppKitBackend)
         // Before the layout of this pass, so the sidebar and the page change in the same frame.
         let _: Void = MacChrome.shared.setSidebarAvailable(!isDevicePage)
+        let _: Void = ipods.forEach { MacVolumeIconLoader.shared.prewarm($0.mountPoint) }
         let _: Void = PlayerDisplayController.shared.setIdleDevices(ipods, selectedID: { if case .device(let id) = selection { return id }; return nil }())
         let _: Void = MacChrome.shared.setPlaybackSelection(rows: currentTableRows ?? [], selectedIDs: selectedSongIDs, onStart: { row, rows in if let library { startPlayback(row, displayed: rows, library: library) } })
         #endif
@@ -563,14 +564,19 @@ struct ContentView: View {
         return item
     }
 
+    /// The page a section opens on: the one the user left it on.
+    private func rememberedPage(of section: SidebarItem) -> SidebarItem {
+        guard let key = section.persistentName else { return section }
+        let saved = sectionTabs[key].flatMap { SidebarItem(persistentName: $0) }
+        return saved?.media == section ? validPage(saved!) : section
+    }
+
     private var railSelection: Binding<SidebarItem> {
         Binding(get: { navigationSelection.wrappedValue }, set: { item in
-            guard let section = item.media, let key = section.persistentName else {
+            guard let section = item.media, section.persistentName != nil else {
                 navigationSelection.wrappedValue = item; return
             }
-            let saved = sectionTabs[key].flatMap { SidebarItem(persistentName: $0) }
-            let page = saved?.media == section ? validPage(saved!) : section
-            navigationSelection.wrappedValue = page
+            navigationSelection.wrappedValue = rememberedPage(of: section)
         })
     }
 
@@ -1048,6 +1054,17 @@ struct ContentView: View {
         )
     }
 
+    /// Asks for a picture file and makes it this artist's photo.
+    private func chooseArtistPhoto(_ name: String) {
+        Task {
+            guard let file = await chooseFile(title: "Choose a Photo of \(name)", defaultButtonLabel: "Use Photo",
+                allowSelectingFiles: true, allowSelectingDirectories: false) else { return }
+            if !(await ArtistPhotoController.shared.setCustomPhoto(file, for: name)) {
+                transferStatus = "That picture couldn't be used."
+            }
+        }
+    }
+
     private func saveTracksMetadata(
         _ updatedTracks: [LibraryTrack],
         customArtworkData: Data?,
@@ -1374,7 +1391,7 @@ struct ContentView: View {
     private var sidebarColumn: some View {
         VStack(spacing: 0) {
             #if canImport(AppKitBackend)
-            Sidebar(devices: $devices, library: Binding(get: { session.library }, set: { session.library = $0 }), selection: navigationSelection, busyDevices: $busyDevices, sidebarOrder: sidebarOrder, hiddenSidebarEntries: hiddenSidebarEntries, editingPlaylistID: editingPlaylistID, subscriptionRevision: subscriptionRevision, onEject: eject,
+            Sidebar(devices: $devices, library: Binding(get: { session.library }, set: { session.library = $0 }), selection: navigationSelection, busyDevices: $busyDevices, rememberedPage: rememberedPage(of:), sidebarOrder: sidebarOrder, hiddenSidebarEntries: hiddenSidebarEntries, editingPlaylistID: editingPlaylistID, subscriptionRevision: subscriptionRevision, onEject: eject,
                 onAdd: { media in
                     switch media {
                     case .music: Task { await configureMusic() }
@@ -1455,6 +1472,9 @@ struct ContentView: View {
                         ArtistList(artists: browse.groups, tracksByArtist: browse.rowsByGroup,
                                    showsAllArtists: selection == .music && mode == .byArtist,
                                    artworkFolder: library.artworkFolder,
+                                   playlists: library.playlists,
+                                   onAddToPlaylist: addTracksToPlaylist,
+                                   onChoosePhoto: selection == .music && mode == .byArtist ? { chooseArtistPhoto($0) } : nil,
                                    onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: library) },
                                    selection: browseSelection)
                             .frame(width: Int(listWidth(listWidthKey, default: 250)))
@@ -1484,6 +1504,7 @@ struct ContentView: View {
                             onUnsubscribe: { PodcastController.shared.unsubscribe(showID: show.id); selectedShowID = nil })
                         Divider()
                     }
+                    #if !canImport(AppKitBackend)
                     if let subPlaylistID = selectedPlaylistID,
                        SubscriptionController.shared.subscription(forPlaylistID: subPlaylistID) != nil {
                         SubscriptionHeaderView(
@@ -1493,31 +1514,29 @@ struct ContentView: View {
                         )
                         Divider()
                     }
+                    #endif
                     let pane = detailPane(library)
                     // The cover only hides the table: over the artist list, it would swallow the
                     // clicks that pick an artist.
                     ZStack {
-                        TrackTable(rows: cachedTableRows, isActive: pane.tableActive,
-                                   onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: library) },
-                                   artworkFolder: library.artworkFolder,
-                                   playlists: selection.media == .videos ? library.videoPlaylists : library.playlists,
-                                   onAddToPlaylist: selection.media == .videos ? addVideosToPlaylist : addTracksToPlaylist,
-                                   currentPlaylistID: selection.media == .videos ? selectedVideoPlaylistID : selectedPlaylistID,
-                                   onRemoveFromPlaylist: selection.media == .videos ? removeVideosFromPlaylist : removeTracksFromPlaylist,
-                                   onReorderPlaylist: selection.media == .videos ? nil : { ids, row in reorderPlaylistTracks(ids, to: row) },
-                                   onSelectionChange: { ids in
-                                       guard selection == .favorites || selection == .music || selection == .recentMusic || selectedPlaylistID != nil else { return }
-                                       if ids != selectedSongIDs { selectedSongIDs = ids }
-                                   },
-                                   viewKey: "\(selection)", sortScope: selection == .recentMusic ? "recent" : "",
-                                   listKind: pane.listKind,
-                                   onToggleFavorite: showsFavoriteIcon ? { ids, favorite in setFavorite(favorite, ids: ids) } : nil,
-                                   subscriptionPlaylistID: selectedPlaylistID.flatMap { SubscriptionController.shared.subscription(forPlaylistID: $0) != nil ? $0 : nil },
-                                   subscriptionStates: selectedPlaylistID.map { SubscriptionController.shared.statusStates(forPlaylistID: $0) } ?? [:],
-                                   subscriptionRevision: subscriptionRevision,
-                                   onRetrySubscribedTrack: { playlistID, trackKey in
-                                       SubscriptionController.shared.retryTrack(playlistID: playlistID, trackKey: trackKey)
-                                   })
+                        #if canImport(AppKitBackend)
+                        if let id = selectedPlaylistID, let playlist = library.playlists.first(where: { $0.id == id }) {
+                            PlaylistPage(playlist: playlist, rows: cachedTableRows ?? [], artworkFolder: library.artworkFolder,
+                                playlists: library.playlists, revision: subscriptionRevision,
+                                onPlay: { startPlayback($0, displayed: $1, library: library) },
+                                onToggleFavorite: { ids, favorite in setFavorite(favorite, ids: ids) },
+                                onAddToPlaylist: addTracksToPlaylist, onRemoveFromPlaylist: removeTracksFromPlaylist,
+                                onReorder: { reorderPlaylistTracks($0, to: $1) },
+                                onSelection: { if selectedSongIDs != $0 { selectedSongIDs = $0 } },
+                                onChangeCover: { pickCoverImage(forPlaylistID: id) },
+                                onRename: { renamePlaylist(id, to: $0) })
+                        } else {
+                            standardTrackTable(library, rows: cachedTableRows, pane: pane)
+                        }
+                        #else
+                        standardTrackTable(library, rows: cachedTableRows, pane: pane)
+                        #endif
+
                         if selection.isAlbumGrid && selectedAlbumID == nil {
                             GridPage(section: .albums, items: gridAlbums(library), artworkFolder: library.artworkFolder, query: search,
                                      artworkSizes: gridArtworkSizes, store: portableLibrary?.store,
@@ -1551,14 +1570,7 @@ struct ContentView: View {
                                 onSend: { ids, device in _ = MusicTransfer.shared.onDrop(ids, device) },
                                 onAddToPlaylist: addTracksToPlaylist,
                                 onChoosePhoto: {
-                                    Task {
-                                        guard let name = group.photoArtist else { return }
-                                        guard let file = await chooseFile(title: "Choose a Photo of \(name)", defaultButtonLabel: "Use Photo",
-                                            allowSelectingFiles: true, allowSelectingDirectories: false) else { return }
-                                        if !(await ArtistPhotoController.shared.setCustomPhoto(file, for: name)) {
-                                            transferStatus = "That picture couldn't be used."
-                                        }
-                                    }
+                                    if let name = group.photoArtist { chooseArtistPhoto(name) }
                                 }, query: search.trimmingCharacters(in: .whitespaces), allowsPhotoSelection: group.photoArtist != nil,
                                 onPlay: { row, displayed in
                                     startPlayback(row, displayed: displayed, library: library)
@@ -1587,7 +1599,7 @@ struct ContentView: View {
                             if case .device(let id) = selection, ipod(named: id) == nil, let cover = pane.cover {
                                 cover
                             }
-                        } else if let cover = pane.cover {
+                        } else if let cover = pane.cover, !Self.pageDrawsOwnEmptyState(selection) {
                             cover
                         }
                     }
@@ -1627,6 +1639,30 @@ struct ContentView: View {
         } else {
             WindowBackground()
         }
+    }
+
+    private func standardTrackTable(_ library: Library, rows: [TrackRow]?, pane: DetailPane) -> some View {
+        TrackTable(rows: rows, isActive: pane.tableActive,
+onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: library) },
+                                   artworkFolder: library.artworkFolder,
+                                   playlists: selection.media == .videos ? library.videoPlaylists : library.playlists,
+                                   onAddToPlaylist: selection.media == .videos ? addVideosToPlaylist : addTracksToPlaylist,
+                                   currentPlaylistID: selection.media == .videos ? selectedVideoPlaylistID : selectedPlaylistID,
+                                   onRemoveFromPlaylist: selection.media == .videos ? removeVideosFromPlaylist : removeTracksFromPlaylist,
+                                   onReorderPlaylist: selection.media == .videos ? nil : { ids, row in reorderPlaylistTracks(ids, to: row) },
+                                   onSelectionChange: { ids in
+                                       guard selection == .favorites || selection == .music || selection == .recentMusic || selectedPlaylistID != nil else { return }
+                                       if ids != selectedSongIDs { selectedSongIDs = ids }
+                                   },
+                                   viewKey: "\(selection)", sortScope: selection == .recentMusic ? "recent" : "",
+                                   listKind: pane.listKind,
+                                   onToggleFavorite: showsFavoriteIcon ? { ids, favorite in setFavorite(favorite, ids: ids) } : nil,
+                                   subscriptionPlaylistID: selectedPlaylistID.flatMap { SubscriptionController.shared.subscription(forPlaylistID: $0) != nil ? $0 : nil },
+                                   subscriptionStates: selectedPlaylistID.map { SubscriptionController.shared.statusStates(forPlaylistID: $0) } ?? [:],
+                                   subscriptionRevision: subscriptionRevision,
+                                   onRetrySubscribedTrack: { playlistID, trackKey in
+                                       SubscriptionController.shared.retryTrack(playlistID: playlistID, trackKey: trackKey)
+                                   })
     }
 
     /// Always the same view type, with only its strings and controls changing: swapping the
@@ -1732,6 +1768,14 @@ struct ContentView: View {
     }
     private func trackTableActive(_ library: Library) -> Bool { detailPane(library).tableActive }
     private func tableRows(_ library: Library) -> [TrackRow]? { detailPane(library).rows.map(filtered) }
+    /// On the Mac, a playlist's page draws its empty state itself, under its header.
+    static func pageDrawsOwnEmptyState(_ selection: SidebarItem) -> Bool {
+        #if canImport(AppKitBackend)
+        if case .playlist = selection { return true }
+        #endif
+        return false
+    }
+
     private func cover(_ library: Library) -> EmptyState? { detailPane(library).cover }
 
     @State private var searchCache = SearchCache()

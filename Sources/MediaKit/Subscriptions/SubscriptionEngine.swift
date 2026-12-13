@@ -196,6 +196,9 @@ public actor SubscriptionEngine {
                 fetched = result
                 entry.title = result.playlist.title.isEmpty ? entry.title : result.playlist.title
                 entry.owner = result.playlist.owner ?? entry.owner
+                // The service is the source of truth: a description changed or cleared there follows.
+                entry.description = entry.hasDescription ? result.playlist.description : (result.playlist.description ?? entry.description)
+                entry.ownerURL = result.playlist.ownerURL ?? entry.ownerURL
                 if !result.playlist.sourceID.isEmpty {
                     entry.sourcePlaylistID = result.playlist.sourceID
                 }

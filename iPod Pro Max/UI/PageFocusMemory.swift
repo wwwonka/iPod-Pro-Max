@@ -1,0 +1,73 @@
+#if canImport(AppKitBackend)
+    import AppKit
+
+    /// Each page keeps the list the user last worked in, like an app of its own: back on a page (from
+    /// another section, a swipe or the sidebar), that list gets the keyboard focus again, so its
+    /// selection shows in the accent color instead of the gray of an inactive list.
+    @MainActor
+    final class PageFocusMemory {
+        static let shared = PageFocusMemory()
+
+        /// A list, found again by its kind and its place among the lists of that kind in the window.
+        private struct ListRef { let kind: String; let index: Int }
+        private var lists: [SidebarItem: ListRef] = [:]
+        private var page: SidebarItem?
+        private weak var window: NSWindow?
+        private var observation: NSKeyValueObservation?
+
+        /// Called with every sidebar update; acts when the page changes.
+        func show(_ page: SidebarItem, in window: NSWindow?) {
+            guard let window else { return }
+            if window !== self.window {
+                self.window = window
+                observation = window.observe(\.firstResponder, options: [.new]) { [weak self] window, _ in
+                    MainActor.assumeIsolated { self?.responderChanged(in: window) }
+                }
+            }
+            guard page != self.page else { return }
+            self.page = page
+            // The new page's lists are built in this same update; focus once they're in the window.
+            DispatchQueue.main.async { [weak self] in self?.restoreFocus(for: page) }
+        }
+
+        private func contentLists(in window: NSWindow) -> [NSTableView] {
+            var found: [NSTableView] = []
+            func walk(_ view: NSView) {
+                if let table = view as? NSTableView {
+                    // Not the sidebar (nor a swipe's peek of it).
+                    if !(table is MusicDropOutlineView), !table.isHiddenOrHasHiddenAncestor, table.window != nil { found.append(table) }
+                    return
+                }
+                view.subviews.forEach(walk)
+            }
+            if let content = window.contentView { walk(content) }
+            return found
+        }
+
+        private func responderChanged(in window: NSWindow) {
+            guard let page, let view = window.firstResponder as? NSView else { return }
+            var table: NSView? = view
+            while let candidate = table, !(candidate is NSTableView) { table = candidate.superview }
+            guard let table = table as? NSTableView, !(table is MusicDropOutlineView) else { return }
+            let kind = NSStringFromClass(type(of: table))
+            let index = contentLists(in: window).filter { NSStringFromClass(type(of: $0)) == kind }.firstIndex { $0 === table } ?? 0
+            lists[page] = ListRef(kind: kind, index: index)
+        }
+
+        private func restoreFocus(for page: SidebarItem) {
+            guard page == self.page, let window else { return }
+            // Never take the focus from a field being typed in (search, rename…).
+            if window.firstResponder is NSTextView || window.firstResponder is NSTextField { return }
+            let all = contentLists(in: window)
+            var target: NSTableView?
+            if let ref = lists[page] {
+                let sameKind = all.filter { NSStringFromClass(type(of: $0)) == ref.kind }
+                target = sameKind.indices.contains(ref.index) ? sameKind[ref.index] : sameKind.first
+            }
+            // Never visited: the list that shows a selection, else none.
+            if target == nil { target = all.first { $0.selectedRow >= 0 } }
+            guard let target, window.firstResponder !== target else { return }
+            window.makeFirstResponder(target)
+        }
+    }
+#endif

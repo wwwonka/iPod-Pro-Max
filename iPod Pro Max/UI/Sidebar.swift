@@ -256,7 +256,7 @@ func sidebarSections(devices: [String], playlists: [Playlist], videoPlaylists: [
             item: .playlist(p.id),
             isFolder: p.isFolder,
             subscriptionID: p.subscriptionID,
-            sourcePluginID: sub?.sourcePluginID,
+            sourcePluginID: sub?.sourcePluginID ?? (isSub ? SubscriptionController.rememberedPluginID(forPlaylistID: p.id) : nil),
             isSyncing: isSyncing,
             hasError: !(err ?? "").isEmpty,
             errorTooltip: err

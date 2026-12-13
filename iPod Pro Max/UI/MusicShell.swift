@@ -55,6 +55,8 @@ enum MediaRailMetrics {
 /// button gets its own tint. The effects are drawn here (the system's toolbar bezel didn't follow
 /// the icons' shape), and nothing runs while the pointer is still.
 final class RailButton: NSButton {
+    /// While a sidebar swipe moves the rail's own floating plate, the buttons draw none.
+    var plateHidden = false { didSet { if plateHidden != oldValue { refresh() } } }
     var isCurrent = false {
         didSet {
             guard isCurrent != oldValue else { return }
@@ -338,6 +340,7 @@ final class RailButton: NSButton {
         let tint: NSColor
         if isDropTarget { plate = .controlAccentColor; tint = .white }
         else if (pressed || menuOpen) && active { plate = Self.overlay(0.13); tint = .white }
+        else if plateHidden && isCurrent { plate = .clear; tint = .white }
         else if (isCurrent || activated) && active { plate = Self.overlay(0.065); tint = .white }
         else if isCurrent { plate = NSColor.white.withAlphaComponent(0.08); tint = NSColor.labelColor.withAlphaComponent(0.35) }
         else if hovering && active { plate = Self.overlay(0.065); tint = .secondaryLabelColor }
@@ -972,8 +975,116 @@ final class MediaRailView: NSView {
         rebuildButtons()
     }
 
+    /// The section on screen: the one just chosen by a swipe or the page dots, before the selection catches up.
+    private var pendingSection: SidebarItem?
+    private var currentSection: SidebarItem? { pendingSection ?? lastSelection.media }
+
+    /// The rail section `step` places after (or before) the current one, in the rail's order; nil at either end.
+    func section(steppedBy step: Int) -> SidebarItem? {
+        let all = sections
+        guard let current = currentSection, let index = all.firstIndex(of: current) else { return nil }
+        let next = index + step
+        return all.indices.contains(next) ? all[next] : nil
+    }
+    /// A swipe is landing on `item`: the rail treats it as current already.
+    func expectSection(_ item: SidebarItem) { pendingSection = item }
+    func selectSection(_ item: SidebarItem) {
+        pendingSection = item
+        onSelect(item)
+    }
+    /// The current section's place among the rail's sections, for the sidebar's page dots.
+    var sectionPosition: (index: Int, count: Int)? {
+        let all = sections
+        guard let current = currentSection, let index = all.firstIndex(of: current) else { return nil }
+        return (index, all.count)
+    }
+    /// The pages a swipe turns through: the rail's sections.
+    var sections: [SidebarItem] {
+        let device = (Self.swipesToDevice && !devices.isEmpty) ? [SidebarItem.device(devices.first!)] : []
+        return device + railItems
+    }
+    /// Off for now: the swipe from the sidebar to the iPod page (frame fill, sink, page picture in
+    /// SidebarSectionSwipeMac/WindowChromeMac) is kept intact; set to true to bring it back.
+    static let swipesToDevice = false
+
+    // MARK: Swipe plate
+    // During a swipe one plate, the rail's own, travels between the buttons; theirs stay hidden until
+    // it has landed and the selection has caught up, so there's never more than one on screen.
+    private var swipePlate: CALayer?
+    private var plateLanded = false
+    private var plateGeneration = 0
+    private func button(for item: SidebarItem?) -> RailButton? {
+        if case .device = item { return buttons.first }
+        return item.flatMap { item in buttons.first { $0.item == item } }
+    }
+
+    private func makePlate() -> CALayer? {
+        if let swipePlate { return swipePlate }
+        guard let layer, let home = button(for: currentSection) else { return nil }
+        let plate = CALayer()
+        plate.cornerRadius = MediaRailMetrics.cornerRadius
+        let saved = NSAppearance.current; NSAppearance.current = effectiveAppearance
+        plate.backgroundColor = RailButton.overlay(0.065).cgColor
+        NSAppearance.current = saved
+        plate.actions = ["position": NSNull(), "bounds": NSNull()]
+        plate.frame = home.frame
+        layer.insertSublayer(plate, at: 0)
+        buttons.forEach { $0.plateHidden = true }
+        swipePlate = plate
+        return plate
+    }
+
+    /// `progress` from 0 (on the current section) to 1 (on `target`); with no target, a small nudge `step`-ward.
+    func previewSwipe(toward target: SidebarItem?, step: Int, progress: CGFloat) {
+        guard let plate = makePlate(), let home = button(for: currentSection) else { return }
+        plateLanded = false
+        plateGeneration += 1
+        plate.removeAnimation(forKey: "glide")
+        var frame = home.frame
+        if let to = button(for: target) {
+            frame.origin.y += (to.frame.minY - home.frame.minY) * progress
+        } else {
+            frame.origin.y += (isFlipped ? 1 : -1) * CGFloat(step) * 6 * progress
+        }
+        plate.frame = frame
+    }
+
+    /// The plate glides onto `item`'s button (or back home).
+    func endSwipePreview(landingOn item: SidebarItem?) {
+        guard let plate = makePlate() else { return }
+        let target = button(for: item ?? currentSection)?.frame ?? plate.frame
+        let spring = CASpringAnimation(keyPath: "position")
+        spring.damping = 22; spring.stiffness = 320
+        spring.fromValue = plate.presentation()?.position ?? plate.position
+        spring.toValue = CGPoint(x: target.midX, y: target.midY)
+        spring.duration = min(spring.settlingDuration, 0.5)
+        plateLanded = false
+        CATransaction.begin()
+        plateGeneration += 1
+        let generation = plateGeneration
+        CATransaction.setCompletionBlock { [weak self] in
+            // A newer swipe took the plate over: not landed.
+            guard let self, generation == self.plateGeneration else { return }
+            self.plateLanded = true
+            self.handBackPlate()
+        }
+        plate.position = CGPoint(x: target.midX, y: target.midY)
+        plate.add(spring, forKey: "glide")
+        CATransaction.commit()
+    }
+
+    /// Once landed on the selected section, the buttons draw their plates again.
+    private func handBackPlate() {
+        guard plateLanded, pendingSection == nil, let plate = swipePlate else { return }
+        swipePlate = nil
+        buttons.forEach { $0.plateHidden = false }
+        plate.removeFromSuperlayer()
+    }
+
     func show(_ selection: SidebarItem) {
         lastSelection = selection
+        if pendingSection == selection.media { pendingSection = nil }
+        defer { handBackPlate() }
         buttons[0].isEnabled = !devices.isEmpty
         // The iPod button is named after the iPod itself.
         let current: String? = { if case .device(let id) = selection, devices.contains(id) { return id }; return devices.first }()

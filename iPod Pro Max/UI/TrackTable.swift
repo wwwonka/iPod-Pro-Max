@@ -38,7 +38,7 @@ private let favoriteColumn = 0
 private let titleColumn = 2
 private let statusColumn = 8
 
-private func subscriptionStatusPresentation(for state: SubscribedTrackState) -> (text: String, tooltip: String, isError: Bool) {
+func subscriptionStatusPresentation(for state: SubscribedTrackState) -> (text: String, tooltip: String, isError: Bool) {
     switch state {
     case .available(false):
         return ("✓", "In Library", false)
@@ -629,7 +629,7 @@ extension Array {
         }
     }
 
-    final class MusicTrackTable: NSTableView {
+    class MusicTrackTable: NSTableView {
         override var isOpaque: Bool { false }
         override func drawBackground(inClipRect clipRect: NSRect) {}
         weak var coordinator: TrackTable.Coordinator?
@@ -651,7 +651,9 @@ extension Array {
         }
 
         override func menu(for event: NSEvent) -> NSMenu? {
-            let clicked = row(at: convert(event.locationInWindow, from: nil))
+            menuForRow(row(at: convert(event.locationInWindow, from: nil)))
+        }
+        func menuForRow(_ clicked: Int) -> NSMenu? {
             guard let coordinator, coordinator.isActive, coordinator.rows.indices.contains(clicked) else { return nil }
             let clickedRow = coordinator.rows[clicked]
             if clickedRow.path == nil {
@@ -851,13 +853,16 @@ extension Array {
                         NSRect(x: rect.maxX - 0.5, y: 6, width: 1, height: max(0, bounds.height - 12)).fill()
                     }
                 }
+                NSColor.white.withAlphaComponent(isDark ? 0.16 : 0.30).setFill()
+                NSRect(x: 0, y: 0, width: bounds.width, height: 0.5).fill()
                 dividerColor.setFill()
-                NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
+                NSRect(x: 0, y: bounds.height - 0.5, width: bounds.width, height: 0.5).fill()
             }
         }
         private let glass = PassThroughGlass()
         private let tint = PassThroughTint()
         private let labels = HeaderLabelsView()
+        private let contactShadow = GlassHeaderShadow()
         override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
             glass.material = .underWindowBackground
@@ -873,6 +878,34 @@ extension Array {
         required init?(coder: NSCoder) { fatalError() }
         override var isOpaque: Bool { false }
         override func draw(_ dirtyRect: NSRect) {}
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            placeContactShadow()
+        }
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview()
+            placeContactShadow()
+        }
+        override func viewDidHide() { super.viewDidHide(); contactShadow.isHidden = true }
+        override func viewDidUnhide() { super.viewDidUnhide(); placeContactShadow() }
+        private func placeContactShadow() {
+            guard window != nil, let scroll = enclosingScrollView else {
+                contactShadow.removeFromSuperview()
+                return
+            }
+            if contactShadow.superview !== scroll {
+                contactShadow.removeFromSuperview()
+                contactShadow.wantsLayer = true
+                scroll.addSubview(contactShadow, positioned: .above, relativeTo: nil)
+            }
+            let headerRect = convert(bounds, to: scroll)
+            let content = scroll.contentView.frame
+            let height: CGFloat = 8
+            let y = scroll.isFlipped ? headerRect.maxY : headerRect.minY - height
+            let rect = NSRect(x: content.minX, y: y, width: content.width, height: height)
+            if contactShadow.frame != rect { contactShadow.frame = rect }
+            contactShadow.isHidden = isHiddenOrHasHiddenAncestor || bounds.height <= 0
+        }
         override func setNeedsDisplay(_ invalidRect: NSRect) {
             super.setNeedsDisplay(invalidRect)
             labels.needsDisplay = true
@@ -883,6 +916,7 @@ extension Array {
             tint.frame = bounds
             labels.frame = bounds
             labels.needsDisplay = true
+            placeContactShadow()
         }
     }
 
@@ -1147,9 +1181,9 @@ extension Array {
             switch (tier, dark) {
             case (.sidebar, true): return 0.18
             case (.sidebar, false): return 0.06
-            case (.elevatedContent, true): return 0.26
-            case (.elevatedContent, false): return 0.09
-            case (.content, true): return 0.38
+            // Halfway between sidebar and content, so the three planes step down like a staircase.
+            case (.elevatedContent, _): return (tintAlpha(for: .sidebar, dark: dark) + tintAlpha(for: .content, dark: dark)) / 2
+            case (.content, true): return 0.46
             case (.content, false): return 0.15
             }
         }

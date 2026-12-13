@@ -436,6 +436,15 @@ private actor PluginServer {
                 try Task.checkCancellation()
                 writer.sendResponse(id: id, result: .object([:]))
 
+            case "source/setDescription":
+                guard let playlistEditable else {
+                    throw PluginError(code: .unsupported, message: "Plug-in does not support playlist descriptions.")
+                }
+                let req = try JsonRpcCodec.decodeValue(PlaylistDescriptionRequest.self, from: params)
+                try await playlistEditable.setPlaylistDescription(request: req)
+                try Task.checkCancellation()
+                writer.sendResponse(id: id, result: .object([:]))
+
             case "source/removeTracks":
                 guard let playlistEditable else {
                     throw PluginError(code: .unsupported, message: "Plug-in does not support removing tracks from playlists.")

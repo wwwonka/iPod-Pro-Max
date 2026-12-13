@@ -20,7 +20,34 @@ struct DeviceView: View {
     var onContentsChanged: () -> Void = {}
 
     /// The page's tabs, as in iTunes: Summary, then one per kind of content on the iPod.
-    enum Tab: String, CaseIterable { case summary = "Summary", music = "Music" }
+    enum Tab: String, CaseIterable {
+        case summary = "Summary", music = "Music", podcasts = "Podcasts", audiobooks = "Audiobooks"
+        case videos = "Videos", photos = "Photos"
+
+        /// The tracks a list tab shows; nil for Summary and Photos.
+        var kind: DeviceTrackRemoval.Kind? {
+            switch self {
+            case .music: return .music
+            case .podcasts: return .podcasts
+            case .audiobooks: return .audiobooks
+            case .videos: return .videos
+            case .summary, .photos: return nil
+            }
+        }
+
+        /// "3 songs on this iPod".
+        func count(_ n: Int) -> String {
+            let noun: String
+            switch self {
+            case .podcasts: noun = n == 1 ? "episode" : "episodes"
+            case .audiobooks: noun = n == 1 ? "audiobook" : "audiobooks"
+            case .videos: noun = n == 1 ? "video" : "videos"
+            case .photos: noun = n == 1 ? "photo" : "photos"
+            default: noun = n == 1 ? "song" : "songs"
+            }
+            return "\(n) \(noun) on this iPod"
+        }
+    }
     @State var tab: Tab = .summary
     /// The iPod's songs, read when the Music tab opens; nil until then.
     @State var songs: [TrackRow]?
@@ -76,18 +103,41 @@ struct DeviceView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            tabBar
+        Group {
+            #if canImport(AppKitBackend)
             switch tab {
-            case .summary: devicePage
-            case .music: musicTab
+            case .summary:
+                // The page scrolls under its tabs, which read as part of the toolbar. It's described
+                // once (`summarySpec`) and drawn with native controls.
+                NativePage(spec: summarySpec, topInset: titleBarHeight + Double(Self.tabStrip) + Double(Self.contentGap) + 12,
+                           reflectionBand: Double(Self.tabStrip), onEvent: handle)
+                    .overlay(alignment: .top) { tabBar }
+            case .photos:
+                VStack(spacing: 0) { tabBar; DevicePhotoGrid(device: device, revision: revision).padding(.top, Self.contentGap) }
+            default:
+                VStack(spacing: 0) { tabBar; musicTab.padding(.top, Self.contentGap) }
             }
+            #else
+            VStack(spacing: 0) {
+                tabBar
+                switch tab {
+                case .summary: devicePage
+                default: musicTab
+                }
+            }
+            #endif
         }
         .task(id: device.id + "-\(revision)") { await loadContents() }
-        .task(id: device.id + "-\(revision)-\(tab.rawValue)") { if tab == .music { await loadSongs() } }
+        .task(id: device.id + "-\(revision)-\(tab.rawValue)") { if let kind = tab.kind { await loadSongs(kind) } }
     }
 
     private var tabBar: some View {
+        #if canImport(AppKitBackend)
+        DeviceTabStrip(titles: Tab.allCases.map(\.rawValue), selected: Tab.allCases.firstIndex(of: tab) ?? 0,
+                       onSelect: { tab = Tab.allCases[$0] })
+            .frame(height: Self.tabStrip)
+            .padding(.top, Int(titleBarHeight))
+        #else
         HStack(spacing: 4) {
             Spacer()
             ForEach(Tab.allCases, id: \.self) { item in
@@ -99,11 +149,14 @@ struct DeviceView: View {
             }
             Spacer()
         }
-        #if canImport(AppKitBackend)
-        .padding(.top, Int(MediaRailMetrics.deviceDividerTop))
-        #endif
         .padding(.vertical, 6)
+        #endif
     }
+
+    /// The height of the tab strip under the toolbar.
+    static let tabStrip = 44
+    /// Room between the tabs and the tab's content.
+    static let contentGap = 15
 
     /// Every song on the iPod in one list. Delete (or the row menu) removes the selection
     /// from the iPod at once, after a confirmation.
@@ -111,12 +164,12 @@ struct DeviceView: View {
     private var musicTab: some View {
         if let songs {
             VStack(alignment: .leading, spacing: 0) {
-                Text("\(songs.count) song\(songs.count == 1 ? "" : "s") on this iPod")
+                Text(tab.count(songs.count))
                     .font(.system(size: 11))
                     .foregroundColor(MacColor.secondaryText)
                     .padding(.horizontal, 24)
                     .padding(.bottom, 6)
-                TrackTable(rows: songs, isActive: tab == .music,
+                TrackTable(rows: songs, isActive: tab.kind != nil,
                            currentPlaylistID: isBusy || isDeleting ? nil : Self.musicListID,
                            onRemoveFromPlaylist: { ids, _ in deleteSongs(ids) },
                            viewKey: songsKey, sortScope: songsKey, listKind: .ipod,
@@ -132,6 +185,10 @@ struct DeviceView: View {
 
     @ViewBuilder
     private var devicePage: some View {
+        devicePageScroll(minHeight: nil)
+    }
+
+    private func devicePageScroll(minHeight: Double?) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
@@ -145,18 +202,10 @@ struct DeviceView: View {
                 optionsPanel.disabled(page.savedOptions == nil)
                 actionsPanel
             }
-            #if canImport(AppKitBackend)
-            .padding(.horizontal, 24)
-            .padding(.top, 8)
-            .padding(.bottom, 24)
-            #else
             .padding(24)
-            #endif
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
-            #if canImport(AppKitBackend)
-            .background(DeviceScrollReflectionAnchor())
-            #endif
+            .frame(minHeight: minHeight, alignment: .top)
         }
     }
 
@@ -212,31 +261,16 @@ struct DeviceView: View {
             #endif
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .center, spacing: 3) {
-                    #if canImport(AppKitBackend)
-                    let textWidth = nameFieldWidth(page.isRenaming ? page.newName : displayName)
-                    MacInlineNameEditor(text: $page.newName, displayText: displayName,
-                                        textWidth: textWidth, editing: page.isRenaming,
-                                        onEdit: {
-                                            page.newName = displayName
-                                            page.isRenaming = true
-                                        }, onSubmit: { rename() }, onCancel: { page.isRenaming = false })
-                        .frame(width: textWidth + (page.isRenaming ? 59 : 27), height: 34)
-                    #else
                     if page.isRenaming {
                         TextField("Name", text: $page.newName)
                             // Match the rendered title instead of opening a full-width editor.
                             .frame(width: nameFieldWidth(page.newName), height: 34)
                             .font(.system(size: 26, weight: .bold))
                             .onSubmit { rename() }
-                    } else {
-                        Text(displayName).font(.system(size: 26, weight: .bold))
-                    }
-                    #endif
-                    #if !canImport(AppKitBackend)
-                    if page.isRenaming {
                         Button("Rename") { rename() }
                         Button("Cancel") { page.isRenaming = false }
                     } else {
+                        Text(displayName).font(.system(size: 26, weight: .bold))
                         Button {
                             page.newName = displayName
                             page.isRenaming = true
@@ -247,7 +281,6 @@ struct DeviceView: View {
                         .buttonStyle(.borderless)
                         .help("Rename")
                     }
-                    #endif
                 }
                 Text([device.displayModelName, device.capacityLabel].compactMap { $0 }.joined(separator: " · "))
                     .foregroundColor(MacColor.secondaryText)
@@ -307,10 +340,6 @@ struct DeviceView: View {
             (MacColor.pink, audiobooks), (MacColor.green, photos), (MacColor.gray.opacity(0.6), other),
         ]
         return VStack(alignment: .leading, spacing: 8) {
-            #if canImport(AppKitBackend)
-            MacStorageBar(total: stats.total, values: segments.map(\.1))
-                .frame(height: 18)
-            #else
             GeometryReader { geo in
                 HStack(spacing: 1) {
                     if stats.total > 0 {
@@ -323,7 +352,6 @@ struct DeviceView: View {
             }
             .frame(height: 18)
             .cornerRadius(6)
-            #endif
             HStack(spacing: 18) {
                 legend(MacColor.blue, "Music", bytes(music), detail: page.contents.map { "\($0.songs) songs" })
                 legend(MacColor.purple, "Podcasts", bytes(podcasts), detail: page.contents.map { "\($0.podcasts) episodes" })
@@ -376,6 +404,138 @@ struct DeviceView: View {
         let playlists = page.musicChoice == .selectedPlaylists ? page.selectedPlaylists.count : library.playlists.count
         if playlists > 0 { parts.append("\(playlists) playlist\(playlists == 1 ? "" : "s")") }
         return parts.joined(separator: ", ")
+    }
+
+    // MARK: The summary page, described once
+
+    /// Everything the summary tab shows, for every platform's renderer.
+    var summarySpec: PageSpec {
+        var blocks: [PageBlock] = [.header(PageHeader(
+            volumePath: device.mountPoint.path, name: displayName, renamable: true,
+            subtitle: [device.displayModelName, device.capacityLabel].compactMap { $0 }.joined(separator: " · "),
+            details: [device.serialNumber.map { PageDetail(text: "Serial \($0)") },
+                      device.isSimulated ? PageDetail(icon: "folder", text: "Simulated iPod folder") : nil,
+                      PageDetail(text: "Never synced with iPod Pro Max")].compactMap { $0 }))]
+        if device.supportLevel == .unsupported {
+            blocks.append(.banner(id: "unsupported", tone: .red, icon: "xmark.octagon.fill", title: unsupportedTitle, text: unsupportedText))
+        } else if device.supportLevel == .experimental {
+            blocks.append(.banner(id: "experimental", tone: .orange, icon: "flask.fill", title: "Experimental support", text: experimentalText))
+        }
+        blocks.append(.storage(storageSpec))
+        blocks.append(.status(id: "sync", title: "Ready to sync", text: planSummary,
+                              button: PageButton(id: "sync", title: "Sync", icon: "arrow.triangle.2.circlepath", enabled: false, prominent: true,
+                                                 help: "Full sync will be available with song checkboxes. Drag songs onto the iPod to add them.")))
+        blocks.append(.card(id: "options", title: "Sync Options", rows: optionRows, enabled: page.savedOptions != nil))
+        blocks.append(.buttons(id: "actions", leading: [
+            PageButton(id: "eject", title: device.isSimulated ? "Detach Folder" : "Eject", icon: "eject", enabled: !isBusy),
+            PageButton(id: "import", title: "Import Songs from iPod…", icon: "square.and.arrow.down", enabled: false, help: "Importing isn't available yet"),
+            PageButton(id: "reveal", title: "Show in \(fileManagerName)", icon: "folder"),
+        ], trailing: [PageButton(id: "forget", title: "Forget iPod", enabled: false)]))
+        return PageSpec(blocks: blocks)
+    }
+
+    private var unsupportedTitle: String { "This iPod isn't supported yet" }
+    private var unsupportedText: String {
+        "\(device.displayModelName) needs a database signature that iPod Pro Max 1.0 can't produce. iPod Video, iPod nano (1st & 2nd gen), iPod photo, iPod mini, iPod classic and the original click-wheel iPods are fully supported."
+    }
+    private var experimentalText: String {
+        device.generation == .unknown
+            ? "iPod Pro Max couldn't identify this model from its SysInfo file. Syncing should work for classic click-wheel iPods, but album art may not display."
+            : "\(device.displayModelName) uses a signed database. iPod Pro Max signs it, but this model hasn't been verified yet. Keep a backup of anything important on the iPod."
+    }
+
+    private var storageSpec: PageStorage {
+        let stats = page.contents?.stats ?? IPodDevice.VolumeStats(total: 0, free: 0)
+        let c = page.contents
+        let music = c?.musicBytes ?? 0, podcasts = c?.podcastBytes ?? 0, videos = c?.videoBytes ?? 0
+        let audiobooks = c?.audiobookBytes ?? 0, photos = c?.photoBytes ?? 0
+        let used = max(stats.used, music + podcasts + videos + audiobooks + photos)
+        let other = max(used - music - podcasts - videos - audiobooks - photos, 0)
+        typealias L = PageStorage.Legend
+        var legend = [L(tone: .accent, name: "Music", value: bytes(music), detail: c.map { "\($0.songs) songs" }),
+                      L(tone: .purple, name: "Podcasts", value: bytes(podcasts), detail: c.map { "\($0.podcasts) episodes" })]
+        if videos > 0 { legend.append(L(tone: .orange, name: "Videos", value: bytes(videos), detail: c.map { "\($0.videos)" })) }
+        if audiobooks > 0 { legend.append(L(tone: .pink, name: "Audiobooks", value: bytes(audiobooks), detail: c.map { "\($0.audiobooks)" })) }
+        if photos > 0 { legend.append(L(tone: .green, name: "Photos", value: bytes(photos), detail: c.map { "\($0.photos)" })) }
+        legend += [L(tone: .gray, name: "Other", value: bytes(other)), L(tone: .free, name: "Free", value: bytes(stats.free))]
+        return PageStorage(total: stats.total,
+                           segments: [.init(tone: .accent, bytes: music), .init(tone: .purple, bytes: podcasts), .init(tone: .orange, bytes: videos),
+                                      .init(tone: .pink, bytes: audiobooks), .init(tone: .green, bytes: photos), .init(tone: .gray, bytes: other)],
+                           legend: legend, totalLabel: stats.total > 0 ? "\(bytes(stats.total)) total" : nil,
+                           warning: c?.readError)
+    }
+
+    private var optionRows: [PageRow] {
+        var rows: [PageRow] = [.choice(id: "music", label: "Music:", options: MusicChoice.allCases.map(\.rawValue),
+                                       selected: MusicChoice.allCases.firstIndex(of: page.musicChoice ?? .entireLibrary) ?? 0, style: .radio)]
+        if page.musicChoice == .selectedPlaylists {
+            if library.playlists.isEmpty {
+                rows.append(.caption(id: "no-playlists", text: "No playlists yet. Create one from the Music view.", indent: true))
+            } else {
+                rows += library.playlists.map { .toggle(id: "playlist:" + $0.id, title: $0.name, isOn: page.selectedPlaylists.contains($0.id), indent: true) }
+            }
+        }
+        rows.append(.divider(id: "d1"))
+        rows.append(.toggle(id: "syncPodcasts", title: "Sync podcasts", isOn: page.syncPodcasts, enabled: device.supportsPodcasts))
+        if !device.supportsPodcasts { rows.append(.caption(id: "no-podcasts", text: "This iPod's firmware has no Podcasts menu.")) }
+        rows.append(.toggle(id: "syncVideos", title: "Sync videos", isOn: page.syncVideos))
+        rows.append(.toggle(id: "syncAudiobooks", title: "Sync audiobooks", isOn: page.syncAudiobooks))
+        rows.append(.toggle(id: "syncPhotos", title: "Sync photos", isOn: page.syncPhotos, enabled: device.generation.supportsPhotos))
+        if !device.generation.supportsPhotos { rows.append(.caption(id: "no-photos", text: "This iPod has no color screen for photos.")) }
+        rows.append(.toggle(id: "removeUnknownTracks", title: "Remove songs that aren't in this library", isOn: page.removeUnknownTracks))
+        rows.append(.caption(id: "remove-caption", text: "When on, songs that were put on the iPod by iTunes or another Mac are deleted during sync so the iPod mirrors this library. Turn it off to keep them."))
+        rows.append(.divider(id: "d2"))
+        rows.append(.toggle(id: "albumArtistGrouping", title: "Use Album Artist for Grouping", isOn: page.albumArtistGrouping))
+        rows.append(.caption(id: "grouping-caption", text: "Replaces the Artist tag with Album Artist on this iPod so albums stay grouped in the Artists view. Your library files are not modified."))
+        rows.append(.divider(id: "d3"))
+        rows.append(.choice(id: "firmware", label: "", options: DeviceTagRules.Firmware.allCases.map(\.title),
+                            selected: DeviceTagRules.Firmware.allCases.firstIndex(of: page.tagRules.firmware) ?? 0, style: .menu))
+        rows += DeviceTagRules.Option.allCases.map { option in
+            .toggle(id: "rule:" + option.rawValue, title: option.title, isOn: page.tagRules[keyPath: option.keyPath], enabled: option.isEnabled(in: page.tagRules))
+        }
+        rows.append(.caption(id: "firmware-caption", text: DeviceTagRules.firmwareCaption))
+        return rows
+    }
+
+    /// What the user did on the summary page, whichever platform drew it.
+    func handle(_ event: PageEvent) {
+        switch event {
+        case let .renamed(name):
+            rename(name)
+        case let .pressed(id):
+            switch id {
+            case "eject": onEject()
+            case "reveal": showInFileManager(device.mountPoint)
+            default: break
+            }
+        case let .chose(id, index):
+            if id == "music", MusicChoice.allCases.indices.contains(index) {
+                page.musicChoice = MusicChoice.allCases[index]
+            } else if id == "firmware", DeviceTagRules.Firmware.allCases.indices.contains(index) {
+                let firmware = DeviceTagRules.Firmware.allCases[index]
+                guard firmware != page.tagRules.firmware else { return }
+                page.tagRules = .preset(firmware)
+            } else { return }
+            saveOptions()
+        case let .toggled(id, on):
+            if id.hasPrefix("playlist:") {
+                let playlist = String(id.dropFirst("playlist:".count))
+                if on { page.selectedPlaylists.insert(playlist) } else { page.selectedPlaylists.remove(playlist) }
+            } else if id.hasPrefix("rule:"), let option = DeviceTagRules.Option(rawValue: String(id.dropFirst("rule:".count))) {
+                page.tagRules[keyPath: option.keyPath] = on
+            } else {
+                switch id {
+                case "syncPodcasts": page.syncPodcasts = on
+                case "syncVideos": page.syncVideos = on
+                case "syncAudiobooks": page.syncAudiobooks = on
+                case "syncPhotos": page.syncPhotos = on
+                case "removeUnknownTracks": page.removeUnknownTracks = on
+                case "albumArtistGrouping": page.albumArtistGrouping = on
+                default: return
+                }
+            }
+            saveOptions()
+        }
     }
 
     private var optionsPanel: some View {
@@ -450,20 +610,22 @@ struct DeviceView: View {
 
     // MARK: Actions
 
-    private func loadSongs() async {
+    private func loadSongs(_ kind: DeviceTrackRemoval.Kind) async {
         let dev = device
+        let shown = tab
+        if songsKey.hasSuffix("-" + shown.rawValue) == false { songs = nil }
         let rows = await Task.detached(priority: .userInitiated) { () -> [TrackRow]? in
             guard let db = try? dev.readDatabase() else { return nil }
-            return DeviceTrackRemoval.musicTracks(in: db).map { t in
+            return DeviceTrackRemoval.tracks(in: db, kind: kind).map { t in
                 TrackRow(id: String(t.dbid), title: t.title ?? "", artist: t.artist ?? "", album: t.album ?? "",
                          number: t.trackNumber > 0 ? "\(t.trackNumber)" : "", year: t.year > 0 ? "\(t.year)" : "",
                          duration: formatDuration(Int(t.durationMs)), path: t.fileURL(mountPoint: dev.mountPoint)?.path,
                          dateAdded: t.timeAdded)
             }
         }.value
-        guard !Task.isCancelled, device == dev else { return }
+        guard !Task.isCancelled, device == dev, tab == shown else { return }
         songs = rows ?? []
-        songsKey = dev.id + "-\(revision)"
+        songsKey = dev.id + "-\(revision)-" + shown.rawValue
     }
 
     private func deleteSongs(_ ids: [String]) {

@@ -147,6 +147,15 @@ struct AlbumInfo: Identifiable {
     var rows: [TrackRow]
     var durationMs: Int
     var artist: String = ""
+    /// A service playlist's plug-in, whose symbol leads the details line.
+    var sourcePluginID: String? = nil
+    /// A playlist's description, under the details.
+    var notes: String? = nil
+    /// Where the details line leads on click (a service playlist's page on the web).
+    var link: URL? = nil
+    /// A service playlist's owner, and their profile on the web.
+    var ownerName: String? = nil
+    var ownerLink: URL? = nil
 }
 
 /// Fast UTF-8 folded substring matching shared by track, album, and artist search caches.

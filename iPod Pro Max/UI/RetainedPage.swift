@@ -24,6 +24,12 @@ struct RetainedPage<Content: View>: View {
         let children = children as! Children<Content>
         children.active = active
         guard active else {
+            // Built ahead, detached: the first visit only lays out and attaches widgets that
+            // already exist. (Laid out on its first visit, at the page's real size.)
+            if children.node == nil {
+                let view = content()
+                children.node = AnyViewGraphNode(for: view, backend: backend, environment: environment)
+            }
             return ViewLayoutResult(size: .zero, childResults: [], participateInStackLayoutsWhenEmpty: false)
         }
         let view = content()
@@ -31,9 +37,9 @@ struct RetainedPage<Content: View>: View {
             children.node = AnyViewGraphNode(for: view, backend: backend, environment: environment)
         }
         #if canImport(AppKitBackend)
-        // A native resize only changes the retained viewport. Re-measuring the entire control-heavy
-        // device tree on every pointer event is wasted work; one final layout follows live resize.
-        if (MacChrome.shared.isSliding || MacChrome.shared.isLiveResizing), var cached = children.lastLayout {
+        // A sidebar slide only changes the retained viewport. A window resize lays the page out at
+        // once, so content the larger window reveals shows while the pointer is still down.
+        if MacChrome.shared.isSliding, var cached = children.lastLayout {
             children.frozen = true
             cached.size = ViewSize(proposedSize.width ?? cached.size.width, proposedSize.height ?? cached.size.height)
             return cached

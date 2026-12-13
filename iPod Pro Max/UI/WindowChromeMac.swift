@@ -356,6 +356,7 @@
         /// The first of the two glass panels: the whole window, under everything. The sidebar's own
         /// panel sits over it and the (opaque) main view over both.
         private let windowGlass = NSVisualEffectView()
+        private let chromeRelief = GlassFrameRelief(frame: .zero)
         private var opaqueExitBackdrop: OpaqueExitBackdropView?
         private var opaqueExitGeneration = 0
         private func installWindowGlass(on window: NSWindow) {
@@ -364,6 +365,8 @@
             windowGlass.state = .active
             windowGlass.identifier = NSUserInterfaceItemIdentifier("windowGlass")
             windowGlass.autoresizingMask = [.width, .height]
+            chromeRelief.frame = windowGlass.bounds
+            windowGlass.addSubview(chromeRelief)
             attachWindowGlass()
         }
         private func attachWindowGlass() {
@@ -752,8 +755,6 @@
         private var headerContentObservation: NSKeyValueObservation?
         private let searchField = PlayerSearchField()
         private let searchButton = ToolbarPlaybackButton()
-        private let albumSpeedSlider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
-        private let albumSpeedLabel = NSTextField(labelWithString: "")
         /// Which page owns the search, and its narrow-window expansion (shared rules).
         private var search = PlayerHeaderRules.Search()
         private var onSearchChange: (String) -> Void = { _ in }
@@ -1136,21 +1137,11 @@
                     })
                 }
             }
-            albumSpeedSlider.isContinuous = true
-            albumSpeedSlider.controlSize = .small
-            albumSpeedSlider.target = self
-            albumSpeedSlider.action = #selector(changeAlbumSpeed(_:))
-            albumSpeedSlider.setAccessibilityLabel("Album animation speed")
-            albumSpeedLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .medium)
-            albumSpeedLabel.textColor = .secondaryLabelColor
-            albumSpeedLabel.alignment = .right
-            AlbumTransitionPlayback.shared.observe(self) { [weak self] in self?.refreshAlbumSpeed() }
-            refreshAlbumSpeed()
             searchButton.setSymbol("magnifyingglass", size: 15)
             searchButton.isBordered = false; searchButton.target = self; searchButton.action = #selector(expandSearch(_:))
             searchButton.setAccessibilityLabel("Search"); searchButton.toolTip = "Search"
             searchField.isHidden = !search.hasOwner; searchButton.isHidden = true
-            for view in [player.transport, player.volumeView, player.route, player.lcd, queueButton, searchField, searchButton, albumSpeedSlider, albumSpeedLabel] { header.addSubview(view) }
+            for view in [player.transport, player.volumeView, player.route, player.lcd, queueButton, searchField, searchButton] { header.addSubview(view) }
             content.addSubview(header, positioned: .above, relativeTo: nil)
             attachFrameBackdrop(to: content, below: header)
             // inspectWindow runs before the backend installs its final content root.
@@ -1186,37 +1177,29 @@
 
         }
 
-        @objc private func changeAlbumSpeed(_ sender: NSSlider) {
-            AlbumTransitionPlayback.shared.setSliderValue(sender.doubleValue)
-        }
-
-        private func refreshAlbumSpeed() {
-            let playback = AlbumTransitionPlayback.shared
-            albumSpeedSlider.doubleValue = playback.sliderValue
-            albumSpeedLabel.stringValue = playback.label
-            let help = "Album transition: \(Int((playback.rate * 100).rounded()))% of normal speed. Adjust during the animation."
-            albumSpeedSlider.toolTip = help
-            albumSpeedLabel.toolTip = help
-        }
-
         private func layoutPlayerHeader() {
             guard let header = playerHeader else { return }
-            let hasSearch = !searchField.isHidden || !searchButton.isHidden
-            let sliderWidth: CGFloat = header.bounds.width < 900 ? 64 : 84
-            let speedWidth = hasSearch ? sliderWidth + 58 : 0
-            albumSpeedSlider.isHidden = !hasSearch
-            albumSpeedLabel.isHidden = !hasSearch
-            player.trailingControlsWidth = (!searchField.isHidden ? 194 : !searchButton.isHidden ? 63 : 12) + speedWidth
+            player.trailingControlsWidth = !searchField.isHidden ? 194 : !searchButton.isHidden ? 63 : 12
             player.layout(in: header)
             queueButton.frame = NSRect(x: player.lcd.frame.maxX + 8, y: 9, width: 39, height: 26)
             searchField.frame = NSRect(x: floor(header.bounds.width - 182), y: 10, width: 170, height: 24)
             searchButton.frame = NSRect(x: floor(header.bounds.width - 51), y: 9, width: 39, height: 26)
-            let anchor = searchField.isHidden ? searchButton.frame.minX : searchField.frame.minX
-            albumSpeedSlider.frame = NSRect(x: anchor - speedWidth, y: 13, width: sliderWidth, height: 18)
-            albumSpeedLabel.frame = NSRect(x: albumSpeedSlider.frame.maxX + 4, y: 15, width: 42, height: 14)
+
         }
 
         // MARK: Sidebar
+
+        /// Top of the section heading's capital glyphs in another view's coordinates.
+        /// Read the existing native label; aligning the detail must never move the sidebar.
+        func sectionHeadingCapTop(in view: NSView) -> CGFloat? {
+            guard sidebarShown, let anchor = sidebarAnchor,
+                  let outline = findSidebarOutlineView(in: anchor),
+                  let cell = outline.view(atColumn: 0, row: 0, makeIfNecessary: false) as? Sidebar.SidebarCell,
+                  let label = cell.headerLabel, let font = label.font else { return nil }
+            let offset = label.firstBaselineOffsetFromTop - font.capHeight
+            let y = label.isFlipped ? label.bounds.minY + offset : label.bounds.maxY - offset
+            return view.convert(NSPoint(x: 0, y: y), from: label).y
+        }
 
         /// The sidebar's whole column: the highest ancestor of its list still as narrow as the sidebar.
         private func sidebarColumn() -> NSView? {
@@ -1493,10 +1476,13 @@
         /// rounded rectangle (the area below the title bar, inside the margins), and the title bar stays
         /// whole. The pages inside are square: opening or closing the sidebar never changes a corner.
         private var containerMask: ContainerMask?
+        /// A page whose scroller runs to the panel's bottom asks for square corners (iPod Summary).
+        func setSquarePanelCorners(_ on: Bool) { containerMask?.squareCorners = on }
         func installContainerMask(attempt: Int = 0) {
             guard Self.nativeSplitMode, containerMask == nil else { return }
             if let split = nativeSplit(), split.frame.width > 500 {
-                containerMask = ContainerMask(split)
+                containerMask = ContainerMask(split, frameRelief: chromeRelief)
+                containerMask?.setFill(frameFilled ? 1 : 0, animated: false)
             } else if attempt < 40 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
                     MainActor.assumeIsolated { self?.installContainerMask(attempt: attempt + 1) }
@@ -1664,7 +1650,121 @@
             onSidebarChange?(false)
         }
 
+        /// The panel filled in with the frame's glass while the iPod page is shown, or (interactively)
+        /// part of the way while a swipe heads there. The sidebar fades out by the same amount.
+        private var frameFilled = false
+        /// The page beside the sidebar.
+        private func contentColumns() -> [NSView] {
+            guard let split = nativeSplit() else { return [] }
+            return Array(split.subviews.dropFirst())
+        }
+        /// The fill rises from behind the page: the content sinks a little and fades out faster
+        /// than the fill itself, gone by `sinkShare` of the way; the rest fades evenly.
+        private let sinkShare: CGFloat = 0.55
+        private func sink(_ view: NSView, _ depth: CGFloat) {
+            view.wantsLayer = true
+            guard let layer = view.layer else { return }
+            let scale = 1 - 0.035 * depth
+            let c = CGPoint(x: layer.bounds.midX, y: layer.bounds.midY)
+            var t = CATransform3DMakeTranslation(c.x, c.y, 0)
+            t = CATransform3DScale(t, scale, scale, 1)
+            t = CATransform3DTranslate(t, -c.x, -c.y, 0)
+            layer.sublayerTransform = t
+        }
+        private var previewing = false
+        func previewFrameFill(_ amount: CGFloat) {
+            if !previewing, amount > 0 {
+                previewing = true
+                containerMask?.handOffDivider(true)
+                chromeRelief.pagePicture.isHidden = chromeRelief.pagePicture.contents == nil
+            }
+            containerMask?.setFill(amount, animated: false)
+            if let column = sidebarColumn() { column.alphaValue = 1 - amount }
+            let depth = min(1, amount / sinkShare)
+            containerMask?.fadeDivider(1 - depth)
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            for view in contentColumns() {
+                view.layer?.removeAnimation(forKey: "sink")
+                sink(view, depth)
+                view.alphaValue = 1 - depth
+            }
+            CATransaction.commit()
+        }
+        func settleFrameFill(_ filled: Bool) {
+            if !filled { captureDevicePage() }
+            frameFilled = filled
+            containerMask?.setFill(filled ? 1 : 0, animated: true)
+            let content = contentColumns()
+            let wasPreviewing = previewing
+            previewing = false
+            // The page settles where it is going: gone (then swapped), or back in place.
+            if wasPreviewing {
+                for view in content {
+                    guard let layer = view.layer else { continue }
+                    let from = (layer.presentation() ?? layer).sublayerTransform
+                    sink(view, filled ? 1 : 0)
+                    let settle = CABasicAnimation(keyPath: "sublayerTransform")
+                    settle.fromValue = from; settle.toValue = layer.sublayerTransform
+                    settle.duration = 0.25
+                    settle.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    layer.add(settle, forKey: "sink")
+                }
+            }
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.25
+                if let column = sidebarColumn() {
+                    if filled { if !column.isHidden { column.animator().alphaValue = 0 } }
+                    else { column.animator().alphaValue = 1 }
+                }
+                if wasPreviewing { for view in content { view.animator().alphaValue = filled ? 0 : 1 } }
+            }, completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.frameFilled == filled, !self.previewing else { return }
+                    if wasPreviewing {
+                        // The page swaps while hidden, then shows through opacity, in place.
+                        for view in self.contentColumns() {
+                            view.layer?.removeAnimation(forKey: "sink")
+                            view.layer?.sublayerTransform = CATransform3DIdentity
+                            if filled { view.alphaValue = 0 }
+                        }
+                    }
+                    self.containerMask?.handOffDivider(false)
+                    if !filled { self.chromeRelief.pagePicture.isHidden = true }
+                }
+            })
+            DispatchQueue.main.async { ContentReflectionView.refreshToolbarMask() }
+            // Shown by a click or at launch: its picture is taken once it has settled.
+            if filled, !wasPreviewing {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.captureDevicePage() }
+            }
+        }
+        /// The iPod page is in place under the filled frame: it fades in over its picture.
+        func revealFilledPage() {
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.2
+                for view in contentColumns() { view.animator().alphaValue = 1 }
+            }, completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.chromeRelief.pagePicture.isHidden = true
+                    self?.captureDevicePage()
+                }
+            })
+        }
+        /// Keeps a picture of the iPod page as it is now, for the next swipe toward it.
+        func captureDevicePage() {
+            guard frameFilled, let split = nativeSplit(), let column = contentColumns().first,
+                  !column.isHidden, column.alphaValue == 1 else { return }
+            let rect = column.frame
+            guard rect.width > 0, rect.height > 0, let rep = split.bitmapImageRepForCachingDisplay(in: rect) else { return }
+            split.cacheDisplay(in: rect, to: rep)
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            chromeRelief.pagePicture.contents = rep.cgImage
+            chromeRelief.pagePicture.contentsScale = split.window?.backingScaleFactor ?? 2
+            chromeRelief.pagePicture.frame = chromeRelief.convert(rect, from: split)
+            CATransaction.commit()
+        }
         func setSidebarAvailable(_ available: Bool, attempt: Int = 0) {
+            if attempt == 0, frameFilled == available { settleFrameFill(!available) }
             if Self.nativeSplitMode {
                 wantsSidebar = available
                 sidebarAvailable = available
@@ -1986,12 +2086,24 @@ final class SidebarResizeHandle: NSView {
 final class ContainerMask {
     private weak var split: NSView?
     private let shape = CAShapeLayer()
+    private let edges = GlassPlaneEdges()
+    private weak var frameRelief: GlassFrameRelief?
     private var observer: NSObjectProtocol?
-    init(_ split: NSView) {
+    private var dividerObserver: NSObjectProtocol?
+    private var shapeKey: (CGRect, Bool)?
+    /// The panel without its rounded corners, so nothing along its edges is cut.
+    var squareCorners = false { didSet { if squareCorners != oldValue { update() } } }
+    init(_ split: NSView, frameRelief: GlassFrameRelief? = nil) {
         self.split = split
+        self.frameRelief = frameRelief
         split.wantsLayer = true
         split.postsFrameChangedNotifications = true
         split.layer?.mask = shape
+        edges.wantsLayer = true
+        split.superview?.addSubview(edges, positioned: .above, relativeTo: split)
+        dividerObserver = NotificationCenter.default.addObserver(forName: NSSplitView.didResizeSubviewsNotification, object: split, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.update() }
+        }
         observer = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: split, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.update() }
         }
@@ -2005,13 +2117,75 @@ final class ContainerMask {
         let flipped = split.isFlipped
         let panel = CGRect(x: 0, y: flipped ? top : margin, width: bounds.width - margin, height: bounds.height - top - margin)
         let strip = CGRect(x: 0, y: flipped ? 0 : bounds.height - top, width: bounds.width, height: top)
-        let path = CGMutablePath()
-        path.addRoundedRect(in: panel, cornerWidth: r, cornerHeight: r)
-        path.addRect(strip)
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        shape.frame = bounds
-        shape.path = path
+        if shapeKey?.0 != bounds || shapeKey?.1 != squareCorners {
+            shapeKey = (bounds, squareCorners)
+            let path = CGMutablePath()
+            if squareCorners { path.addRect(panel) } else { path.addRoundedRect(in: panel, cornerWidth: r, cornerHeight: r) }
+            path.addRect(strip)
+            shape.frame = bounds
+            shape.path = path
+        }
+        if edges.frame != split.frame {
+            edges.frame = split.frame
+            edges.needsDisplay = true
+        }
+        edges.panelRect = edges.convert(panel, from: split)
+        if let frameRelief { frameRelief.panelRect = frameRelief.convert(panel, from: split) }
+        if let native = split as? NSCustomSplitView, native.isSidebarOpen, let sidebar = native.subviews.first, !sidebar.isHidden {
+            edges.dividerX = sidebar.frame.maxX
+        } else {
+            edges.dividerX = nil
+        }
         CATransaction.commit()
+    }
+    /// While the frame fills in, the split view's divider line is drawn by the edges, which fade.
+    func handOffDivider(_ on: Bool) {
+        guard let split = split as? NSCustomSplitView else { return }
+        split.dividerTopInset = on ? split.bounds.height + 1 : CGFloat(titleBarHeight)
+        split.needsDisplay = true
+        let line = edges.dividerLayer
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        if on, let sidebar = split.subviews.first, let panel = edges.panelRect {
+            if line.superlayer == nil { edges.layer?.addSublayer(line) }
+            line.backgroundColor = NSColor.black.cgColor
+            let x = edges.convert(NSPoint(x: sidebar.frame.maxX, y: 0), from: split).x
+            line.frame = CGRect(x: x, y: panel.minY, width: split.dividerThickness, height: panel.height)
+            line.opacity = 1
+            line.isHidden = false
+        } else {
+            line.isHidden = true
+        }
+        CATransaction.commit()
+    }
+    func fadeDivider(_ opacity: CGFloat) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        edges.dividerLayer.opacity = Float(opacity)
+        CATransaction.commit()
+    }
+    /// How far the recessed panel is filled in with the frame's glass: 0 recessed, 1 flush with
+    /// the toolbar and rail (the iPod page). `animated` springs there from wherever it is now.
+    func setFill(_ amount: CGFloat, animated: Bool) {
+        let layers: [(CALayer?, Float)] = [(frameRelief?.fillLayer, Float(amount)), (edges.layer, Float(1 - amount))]
+        for (layer, value) in layers {
+            guard let layer else { continue }
+            let from = (layer.presentation() ?? layer).opacity
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            layer.removeAnimation(forKey: "fill")
+            layer.opacity = value
+            CATransaction.commit()
+            if animated, from != value {
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = from; fade.toValue = value
+                fade.duration = 0.32
+                fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                layer.add(fade, forKey: "fill")
+            }
+        }
+    }
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        if let dividerObserver { NotificationCenter.default.removeObserver(dividerObserver) }
     }
 }
 
@@ -2050,6 +2224,18 @@ private final class SidebarSplitDelegateProxy: NSObject, NSSplitViewDelegate {
     /// Only a drag collapses the pane: AppKit does it at half the minimum width (64 pt).
     func splitView(_ splitView: NSSplitView, canCollapseSubview subview: NSView) -> Bool {
         subview === splitView.subviews.first && !boundsLifted(in: splitView)
+    }
+
+    func splitView(_ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect,
+                   forDrawnRect drawnRect: NSRect, ofDividerAt dividerIndex: Int) -> NSRect {
+        guard dividerIndex == 0, let split = splitView as? NSCustomSplitView,
+              split.dividerDragEnabled, split.isSidebarOpen else { return .zero }
+        let top = CGFloat(titleBarHeight)
+        let area = NSRect(x: 0, y: split.isFlipped ? top : 0,
+                          width: split.bounds.width, height: max(0, split.bounds.height - top))
+        let target = NSRect(x: drawnRect.midX - MacSplitEdgeMetrics.hitWidth / 2,
+                            y: drawnRect.minY, width: MacSplitEdgeMetrics.hitWidth, height: drawnRect.height)
+        return target.intersection(area)
     }
 
     func splitView(_ splitView: NSSplitView, shouldAdjustSizeOfSubview view: NSView) -> Bool {

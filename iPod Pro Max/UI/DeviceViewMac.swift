@@ -4,276 +4,6 @@
     import SwiftCrossUI
     import iPodKit
 
-    /// Connects the SwiftCrossUI device page's own scroll view without replacing its content.
-    struct DeviceScrollReflectionAnchor: NSViewRepresentable {
-        func makeNSView(context: Context) -> Anchor { Anchor() }
-        func updateNSView(_ view: Anchor, context: Context) { view.connect() }
-
-        final class Anchor: NSView {
-            private weak var connectedScroll: NSScrollView?
-            func connect() {
-                guard let scroll = enclosingScrollView else { return }
-                if connectedScroll !== scroll {
-                    connectedScroll = scroll
-                    ContentReflectionView.register(scroll, includesToolbar: true)
-                }
-                ContentReflectionView.refreshToolbarMask()
-            }
-            override func viewDidMoveToWindow() {
-                super.viewDidMoveToWindow()
-                connect()
-            }
-            override func viewDidMoveToSuperview() {
-                super.viewDidMoveToSuperview()
-                DispatchQueue.main.async { [weak self] in self?.connect() }
-            }
-        }
-    }
-
-    /// The device page is control-heavy.  Keeping it as a native AppKit hierarchy means a sidebar
-    /// slide only resizes one scroll view; SwiftCrossUI no longer measures every checkbox, caption
-    /// and group box on each divider frame.
-    struct MacDevicePage: NSViewRepresentable {
-        var device: IPodDevice
-        var library: Library
-        @Binding var page: DeviceView.PageState
-        var isBusy: Bool
-        var onEject: () -> Void
-        var onRename: (String) -> Void
-
-        func makeCoordinator() -> Coordinator { Coordinator() }
-
-        func makeNSView(context: Context) -> NSScrollView {
-            let scroll = NSScrollView()
-            scroll.drawsBackground = false
-            scroll.hasVerticalScroller = true
-            scroll.autohidesScrollers = true
-            scroll.documentView = context.coordinator.content
-            return scroll
-        }
-
-        func updateNSView(_ scroll: NSScrollView, context: Context) {
-            let coordinator = context.coordinator
-            coordinator.update(device: device, library: library, page: page, isBusy: isBusy,
-                               setPage: { updated in
-                                   var updated = updated
-                                   let options = DeviceOptions(syncAllMusic: updated.musicChoice != .selectedPlaylists,
-                                       selectedPlaylistIDs: updated.selectedPlaylists.sorted(), syncPodcasts: updated.syncPodcasts,
-                                       syncVideos: updated.syncVideos, syncAudiobooks: updated.syncAudiobooks, syncPhotos: updated.syncPhotos,
-                                       removeUnknownTracks: updated.removeUnknownTracks, useAlbumArtistForGrouping: updated.albumArtistGrouping,
-                                       tagRules: updated.tagRules)
-                                   if updated.device == device, let saved = updated.savedOptions, saved != options {
-                                       DevicePageCache.shared.stage(options, for: device)
-                                       updated.savedOptions = options
-                                   }
-                                   page = updated
-                               }, onEject: onEject, onRename: onRename)
-        }
-
-        func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> ViewSize {
-            ViewSize(proposal.width ?? 760, proposal.height ?? 500)
-        }
-
-        @MainActor
-        final class Coordinator: NSObject {
-            fileprivate let content = DeviceContentView()
-            private var renderKey = ""
-
-            func update(device: IPodDevice, library: Library, page: DeviceView.PageState, isBusy: Bool,
-                        setPage: @escaping (DeviceView.PageState) -> Void,
-                        onEject: @escaping () -> Void, onRename: @escaping (String) -> Void)
-            {
-                let key = Self.renderKey(device: device, library: library, page: page, isBusy: isBusy)
-                guard key != renderKey else { return }
-                renderKey = key
-                content.render(device: device, library: library, page: page, isBusy: isBusy,
-                               setPage: setPage, onEject: onEject, onRename: onRename)
-            }
-
-            private static func renderKey(device: IPodDevice, library: Library, page: DeviceView.PageState, isBusy: Bool) -> String {
-                let c = page.contents
-                var parts = [device.id, "\(library.playlists.count)", c?.name ?? "", "\(c?.stats.total ?? 0)",
-                             "\(c?.stats.free ?? 0)", "\(c?.songs ?? 0)", "\(c?.podcasts ?? 0)",
-                             "\(page.isRenaming)", page.newName, page.renamed ?? "", page.musicChoice?.rawValue ?? ""]
-                parts.append(page.selectedPlaylists.sorted().joined(separator: ","))
-                parts += ["\(page.syncPodcasts)", "\(page.syncVideos)", "\(page.syncAudiobooks)", "\(page.syncPhotos)",
-                          "\(page.removeUnknownTracks)", "\(page.albumArtistGrouping)", "\(page.tagRules)", "\(isBusy)"]
-                return parts.joined(separator: "|")
-            }
-        }
-    }
-
-    @MainActor
-    fileprivate final class DeviceContentView: NSView {
-        private let stack = NSStackView()
-        private var setPage: ((DeviceView.PageState) -> Void)?
-        private var page: DeviceView.PageState!
-        private var library: Library?
-        private var device: IPodDevice?
-        private var onEject: (() -> Void)?
-        private var onRename: ((String) -> Void)?
-
-        override init(frame frameRect: NSRect) {
-            super.init(frame: frameRect)
-            translatesAutoresizingMaskIntoConstraints = false
-            stack.orientation = .vertical
-            stack.alignment = .leading
-            stack.spacing = 20
-            stack.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(stack)
-            NSLayoutConstraint.activate([
-                stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
-                stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -24),
-                stack.topAnchor.constraint(equalTo: topAnchor, constant: 24),
-                stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -24),
-                stack.widthAnchor.constraint(lessThanOrEqualToConstant: 760),
-                widthAnchor.constraint(greaterThanOrEqualToConstant: 1),
-            ])
-        }
-
-        required init?(coder: NSCoder) { fatalError() }
-
-        func render(device: IPodDevice, library: Library, page: DeviceView.PageState, isBusy: Bool,
-                    setPage: @escaping (DeviceView.PageState) -> Void, onEject: @escaping () -> Void,
-                    onRename: @escaping (String) -> Void)
-        {
-            self.device = device; self.library = library; self.page = page; self.setPage = setPage; self.onEject = onEject; self.onRename = onRename
-            stack.arrangedSubviews.forEach { stack.removeArrangedSubview($0); $0.removeFromSuperview() }
-            stack.addArrangedSubview(header(device: device, page: page, onRename: onRename))
-            stack.addArrangedSubview(capacity(page: page))
-            stack.addArrangedSubview(syncPanel(library: library, page: page))
-            stack.addArrangedSubview(options(library: library, device: device, page: page))
-            stack.addArrangedSubview(actions(device: device, busy: isBusy, onEject: onEject))
-        }
-
-        private func header(device: IPodDevice, page: DeviceView.PageState, onRename: @escaping (String) -> Void) -> NSView {
-            let box = NSStackView(); box.orientation = .horizontal; box.spacing = 16; box.alignment = .centerY
-            let icon = MacVolumeIconImageView(frame: .zero)
-            icon.configure(volumeRoot: device.mountPoint)
-            box.addArrangedSubview(icon)
-            let labels = NSStackView(); labels.orientation = .vertical; labels.alignment = .leading; labels.spacing = 4
-            let name = page.renamed ?? page.contents?.name ?? device.displayName
-            if page.isRenaming {
-                let row = NSStackView(); row.orientation = .horizontal; row.spacing = 8
-                let field = NSTextField(string: page.newName); field.widthAnchor.constraint(equalToConstant: 260).isActive = true
-                let rename = NSButton(title: "Rename", target: nil, action: nil)
-                rename.action = #selector(commitRename(_:)); rename.target = self
-                let cancel = NSButton(title: "Cancel", target: nil, action: nil); cancel.target = self; cancel.action = #selector(cancelRename)
-                row.addArrangedSubview(field); row.addArrangedSubview(rename); row.addArrangedSubview(cancel); labels.addArrangedSubview(row)
-            } else {
-                let row = NSStackView(); row.orientation = .horizontal; row.spacing = 8
-                let title = label(name, size: 26, weight: .bold); let rename = NSButton(title: "Rename", target: self, action: #selector(beginRename))
-                rename.isBordered = false; row.addArrangedSubview(title); row.addArrangedSubview(rename); labels.addArrangedSubview(row)
-            }
-            labels.addArrangedSubview(secondary([device.displayModelName, device.capacityLabel].compactMap { $0 }.joined(separator: " · ")))
-            labels.addArrangedSubview(secondary(device.isSimulated ? "Simulated iPod folder · Never synced with iPod Pro Max" : "Never synced with iPod Pro Max", size: 10))
-            box.addArrangedSubview(labels); return box
-        }
-
-        private func capacity(page: DeviceView.PageState) -> NSView {
-            let stats = page.contents?.stats ?? IPodDevice.VolumeStats(total: 0, free: 0)
-            let progress = NSProgressIndicator(); progress.isIndeterminate = false; progress.minValue = 0; progress.maxValue = Double(max(stats.total, 1)); progress.doubleValue = Double(stats.used); progress.controlTint = .blueControlTint
-            progress.heightAnchor.constraint(equalToConstant: 18).isActive = true; progress.widthAnchor.constraint(equalToConstant: 680).isActive = true
-            let songs = page.contents?.songs ?? 0; let episodes = page.contents?.podcasts ?? 0
-            return vertical([progress, secondary("\(bytes(stats.used)) used · \(bytes(stats.free)) free · \(songs) songs · \(episodes) episodes", size: 11)], spacing: 7)
-        }
-
-        private func syncPanel(library: Library, page: DeviceView.PageState) -> NSView {
-            let playlists = page.musicChoice == .selectedPlaylists ? page.selectedPlaylists.count : library.playlists.count
-            let summary = "\(library.allRows.count) songs\(playlists > 0 ? ", \(playlists) playlists" : "")"
-            return group(title: nil, views: [label("Ready to sync", size: 13, weight: .bold), secondary(summary, size: 12), secondary("Full sync will be available with song checkboxes. Drag songs onto the iPod to add them.", size: 11)])
-        }
-
-        private func options(library: Library, device: IPodDevice, page: DeviceView.PageState) -> NSView {
-            var rows: [NSView] = []
-            let music = NSPopUpButton(); music.addItems(withTitles: DeviceView.MusicChoice.allCases.map(\.rawValue)); music.selectItem(withTitle: page.musicChoice?.rawValue ?? DeviceView.MusicChoice.entireLibrary.rawValue)
-            music.target = self; music.action = #selector(musicChoiceChanged(_:)); rows += [row("Music:", music)]
-            if page.musicChoice == .selectedPlaylists {
-                rows += library.playlists.map { playlist in check(playlist.name, on: page.selectedPlaylists.contains(playlist.id), action: #selector(playlistChanged(_:)), object: playlist.id) }
-            }
-            rows.append(separator())
-            rows += [check("Sync podcasts", on: page.syncPodcasts, action: #selector(toggleOption(_:)), object: "syncPodcasts", enabled: device.supportsPodcasts),
-                     check("Sync videos", on: page.syncVideos, action: #selector(toggleOption(_:)), object: "syncVideos"),
-                     check("Sync audiobooks", on: page.syncAudiobooks, action: #selector(toggleOption(_:)), object: "syncAudiobooks"),
-                     check("Sync photos", on: page.syncPhotos, action: #selector(toggleOption(_:)), object: "syncPhotos", enabled: device.generation.supportsPhotos),
-                     check("Remove songs that aren't in this library", on: page.removeUnknownTracks, action: #selector(toggleOption(_:)), object: "removeUnknownTracks"),
-                     secondary("When on, songs added by another Mac are removed during a full sync.", size: 10), separator(),
-                     check("Use Album Artist for Grouping", on: page.albumArtistGrouping, action: #selector(toggleOption(_:)), object: "albumArtistGrouping"),
-                     secondary("Your library files are not modified.", size: 10)]
-            return vertical([group(title: "Sync Options", views: rows), firmwareOptions(page: page)], spacing: 18)
-        }
-
-        /// The firmware preset and the naming rules it fills in; the rules themselves live in iPodKit.
-        private func firmwareOptions(page: DeviceView.PageState) -> NSView {
-            let rules = page.tagRules
-            let firmware = NSPopUpButton()
-            firmware.addItems(withTitles: DeviceTagRules.Firmware.allCases.map(\.title))
-            firmware.selectItem(withTitle: rules.firmware.title)
-            firmware.target = self; firmware.action = #selector(firmwareChanged(_:))
-            var rows: [NSView] = [row("Firmware:", firmware)]
-            rows += DeviceTagRules.Option.allCases.map { option in
-                check(option.title, on: rules[keyPath: option.keyPath], action: #selector(tagRuleChanged(_:)), object: option.rawValue,
-                      enabled: option.isEnabled(in: rules))
-            }
-            let caption = secondary(DeviceTagRules.firmwareCaption, size: 10)
-            caption.lineBreakMode = .byWordWrapping; caption.maximumNumberOfLines = 0; caption.preferredMaxLayoutWidth = 660
-            rows.append(caption)
-            return group(title: "iPod Firmware", views: rows)
-        }
-
-        @objc private func firmwareChanged(_ sender: NSPopUpButton) {
-            guard let f = DeviceTagRules.Firmware.allCases.first(where: { $0.title == sender.titleOfSelectedItem }) else { return }
-            mutate { if $0.tagRules.firmware != f { $0.tagRules = .preset(f) } }
-        }
-        @objc private func tagRuleChanged(_ sender: NSButton) {
-            guard let option = DeviceTagRules.Option(rawValue: sender.identifier?.rawValue ?? "") else { return }
-            mutate { $0.tagRules[keyPath: option.keyPath] = sender.state == .on }
-        }
-
-        private func actions(device: IPodDevice, busy: Bool, onEject: @escaping () -> Void) -> NSView {
-            let row = NSStackView(); row.orientation = .horizontal; row.spacing = 12
-            let eject = NSButton(title: device.isSimulated ? "Detach Folder" : "Eject", target: self, action: #selector(ejectPressed)); eject.isEnabled = !busy
-            row.addArrangedSubview(eject)
-            let importButton = NSButton(title: "Import Songs from iPod…", target: nil, action: nil); importButton.isEnabled = false; row.addArrangedSubview(importButton)
-            let reveal = NSButton(title: "Show in \(fileManagerName)", target: self, action: #selector(showDevice)); row.addArrangedSubview(reveal)
-            row.addArrangedSubview(NSView())
-            let forget = NSButton(title: "Forget iPod", target: nil, action: nil); forget.isEnabled = false; row.addArrangedSubview(forget)
-            return row
-        }
-
-        @objc private func beginRename() { mutate { $0.newName = $0.renamed ?? $0.contents?.name ?? $0.device.displayName; $0.isRenaming = true } }
-        @objc private func cancelRename() { mutate { $0.isRenaming = false } }
-        @objc private func commitRename(_ sender: NSButton) {
-            guard let row = sender.superview as? NSStackView, let field = row.arrangedSubviews.first as? NSTextField else { return }
-            let name = field.stringValue.trimmingCharacters(in: .whitespaces); guard !name.isEmpty else { cancelRename(); return }
-            mutate { $0.isRenaming = false; $0.renamed = name }; onRename?(name)
-        }
-        @objc private func musicChoiceChanged(_ sender: NSPopUpButton) { mutate { $0.musicChoice = DeviceView.MusicChoice(rawValue: sender.titleOfSelectedItem ?? "") } }
-        @objc private func playlistChanged(_ sender: NSButton) { mutate { if sender.state == .on { $0.selectedPlaylists.insert(sender.identifier!.rawValue) } else { $0.selectedPlaylists.remove(sender.identifier!.rawValue) } } }
-        @objc private func toggleOption(_ sender: NSButton) { mutate { page in switch sender.identifier!.rawValue { case "syncPodcasts": page.syncPodcasts = sender.state == .on; case "syncVideos": page.syncVideos = sender.state == .on; case "syncAudiobooks": page.syncAudiobooks = sender.state == .on; case "syncPhotos": page.syncPhotos = sender.state == .on; case "removeUnknownTracks": page.removeUnknownTracks = sender.state == .on; default: page.albumArtistGrouping = sender.state == .on } } }
-        @objc private func showDevice() { if let device { showInFileManager(device.mountPoint) } }
-        @objc private func ejectPressed() { onEject?() }
-        private func mutate(_ change: (inout DeviceView.PageState) -> Void) { var next = page!; change(&next); page = next; setPage?(next) }
-
-        private func group(title: String?, views: [NSView]) -> NSView { let body = vertical(views, spacing: 7); let box = NSBox(); box.boxType = .custom; box.borderType = .lineBorder; box.cornerRadius = 6; box.contentViewMargins = NSSize(width: 12, height: 12); box.contentView = body; body.translatesAutoresizingMaskIntoConstraints = false; if let title { let outer = vertical([label(title, size: 13, weight: .bold), box], spacing: 6); return outer }; return box }
-        private func vertical(_ views: [NSView], spacing: CGFloat) -> NSStackView { let stack = NSStackView(views: views); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = spacing; return stack }
-        private func row(_ title: String, _ view: NSView) -> NSStackView { let r = NSStackView(views: [label(title, size: 12), view]); r.orientation = .horizontal; r.alignment = .centerY; r.spacing = 8; return r }
-        private func label(_ text: String, size: CGFloat, weight: NSFont.Weight = .regular) -> NSTextField { let field = NSTextField(labelWithString: text); field.font = .systemFont(ofSize: size, weight: weight); field.lineBreakMode = .byTruncatingTail; return field }
-        private func secondary(_ text: String, size: CGFloat = 12) -> NSTextField { let field = label(text, size: size); field.textColor = .secondaryLabelColor; return field }
-        private func check(_ title: String, on: Bool, action: Selector, object: String, enabled: Bool = true) -> NSButton { let b = NSButton(checkboxWithTitle: title, target: self, action: action); b.state = on ? .on : .off; b.identifier = NSUserInterfaceItemIdentifier(object); b.isEnabled = enabled; return b }
-        private func separator() -> NSBox { let box = NSBox(); box.boxType = .separator; return box }
-    }
-
-    struct MacStorageBar: NSViewRepresentable {
-        var total: Int64
-        var values: [Int64]
-        func makeNSView(context: Context) -> StorageBarView { StorageBarView(total: total, values: values) }
-        func updateNSView(_ view: StorageBarView, context: Context) { view.update(total: total, values: values) }
-        func sizeThatFits(_ proposal: ProposedViewSize, nsView: StorageBarView, context: Context) -> ViewSize {
-            ViewSize(proposal.width ?? 680, 18)
-        }
-    }
-
     /// Inline rename actions with the same native hover language as the rail: quiet outline at
     /// rest, then a white filled symbol under the pointer. AppKit tracking avoids view rebuilds.
     struct MacRenameControls: NSViewRepresentable {
@@ -315,6 +45,8 @@
                                              label: "Cancel rename", action: #selector(cancelName(_:)))
         private var currentEditing: Bool?
         private var transitionRevision = 0
+        /// The top of the name's lowercase letters (its x-height), from this view's top.
+        var xHeightTop: CGFloat? { didSet { if xHeightTop != oldValue { needsLayout = true } } }
 
         override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
@@ -352,7 +84,15 @@
             super.layout()
             // The pencil glyph is optically top-heavy inside NSButton; lower it slightly so its
             // visual centre matches the 26-point title rather than its bounding box.
-            edit.frame = NSRect(x: 0, y: 2, width: 24, height: 24)
+            // The pencil's top lines up with the top of the name's lowercase letters.
+            if let xHeightTop, #available(macOS 11, *),
+               let glyph = NSImage(systemSymbolName: "pencil", accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 15, weight: .regular)) {
+                let boxTop = xHeightTop - (24 - glyph.size.height) / 2
+                edit.frame = NSRect(x: 0, y: (bounds.height - boxTop - 24).rounded(), width: 24, height: 24)
+            } else {
+                edit.frame = NSRect(x: 0, y: 2, width: 24, height: 24)
+            }
             confirm.frame = NSRect(x: 0, y: (bounds.height - 24) / 2, width: 24, height: 24)
             cancel.frame = NSRect(x: 32, y: confirm.frame.minY, width: 24, height: 24)
         }
@@ -373,69 +113,6 @@
 
     /// One native text control for both display and editing. Switching modes therefore cannot
     /// change the glyph origin, baseline or height; only editability and first responder change.
-    struct MacInlineNameEditor: NSViewRepresentable {
-        @Binding var text: String
-        var displayText: String
-        var textWidth: Int
-        var editing: Bool
-        var onEdit: () -> Void
-        var onSubmit: () -> Void
-        var onCancel: () -> Void
-
-        func makeCoordinator() -> Coordinator { Coordinator() }
-        func makeNSView(context: Context) -> InlineNameEditorView {
-            let view = InlineNameEditorView()
-            let field = view.field
-            field.delegate = context.coordinator
-            field.target = context.coordinator
-            field.action = #selector(Coordinator.submit)
-            context.coordinator.field = field
-            view.controls.coordinator = context.coordinator.controls
-            return view
-        }
-        func updateNSView(_ view: InlineNameEditorView, context: Context) {
-            let field = view.field
-            let coordinator = context.coordinator
-            coordinator.setText = { text = $0 }
-            coordinator.onSubmit = onSubmit
-            coordinator.controls.onEdit = onEdit
-            coordinator.controls.onConfirm = onSubmit
-            coordinator.controls.onCancel = onCancel
-            view.update(textWidth: CGFloat(textWidth), editing: editing)
-            let wanted = editing ? text : displayText
-            if field.stringValue != wanted { field.stringValue = wanted }
-            field.isEditable = editing
-            field.isSelectable = editing
-            if editing != coordinator.editing {
-                coordinator.editing = editing
-                if editing {
-                    DispatchQueue.main.async { [weak field] in
-                        guard let field, field.window != nil else { return }
-                        field.window?.makeFirstResponder(field)
-                        field.currentEditor()?.selectedRange = NSRange(location: 0, length: field.stringValue.utf16.count)
-                    }
-                } else if field.currentEditor() != nil {
-                    field.window?.makeFirstResponder(nil)
-                }
-            }
-        }
-        func sizeThatFits(_ proposal: ProposedViewSize, nsView: InlineNameEditorView, context: Context) -> ViewSize {
-            ViewSize(Double(textWidth + (editing ? 59 : 27)), 34)
-        }
-
-        final class Coordinator: NSObject, NSTextFieldDelegate {
-            weak var field: NSTextField?
-            var editing = false
-            let controls = MacRenameControls.Coordinator()
-            var setText: (String) -> Void = { _ in }
-            var onSubmit: () -> Void = {}
-            func controlTextDidChange(_ notification: Notification) {
-                if let field = notification.object as? NSTextField { setText(field.stringValue) }
-            }
-            @objc func submit() { onSubmit() }
-        }
-    }
-
     final class InlineNameEditorView: NSView {
         let field = NSTextField(frame: .zero)
         let controls = RenameControlsView(frame: .zero)
@@ -466,6 +143,11 @@
             super.layout()
             field.frame = NSRect(x: 0, y: 0, width: textWidth, height: bounds.height)
             controls.frame = NSRect(x: textWidth + 3, y: 0, width: editing ? 56 : 24, height: bounds.height)
+            if let font = field.font {
+                // Where the field draws its baseline, measured from the top of both views.
+                let baseline = field.cell?.drawingRect(forBounds: field.bounds).minY ?? 0
+                controls.xHeightTop = (field.isFlipped ? baseline : 0) + ceil(font.ascender) - font.xHeight - 0.5
+            }
         }
     }
 
@@ -535,7 +217,7 @@
         var contentReflectionRevision: Int {
             var hash = Hasher(); hash.combine(total); hash.combine(values); return hash.finalize()
         }
-        private let colors: [NSColor] = [.systemBlue, .systemPurple, .systemOrange, .systemPink,
+        private var colors: [NSColor] = [.systemBlue, .systemPurple, .systemOrange, .systemPink,
                                          .systemGreen, .systemGray]
 
         init(total: Int64, values: [Int64]) {
@@ -547,9 +229,9 @@
             layer?.masksToBounds = true
         }
         required init?(coder: NSCoder) { fatalError() }
-        func update(total: Int64, values: [Int64]) {
-            guard self.total != total || self.values != values else { return }
-            self.total = total; self.values = values; needsDisplay = true
+        func update(total: Int64, values: [Int64], colors: [NSColor]) {
+            guard self.total != total || self.values != values || self.colors != colors else { return }
+            self.total = total; self.values = values; self.colors = colors; needsDisplay = true
         }
         override var isFlipped: Bool { true }
         override func draw(_ dirtyRect: NSRect) {
@@ -570,4 +252,206 @@
         }
     }
 
+#endif
+
+#if canImport(AppKitBackend)
+    /// The iPod page's tabs, in the strip under the toolbar: centred on the window itself (not on the
+    /// page beside the rail), and each as wide as its bold title so selecting one moves nothing.
+    struct DeviceTabStrip: NSViewRepresentable {
+        var titles: [String]
+        var selected: Int
+        var onSelect: (Int) -> Void
+
+        func makeNSView(context: Context) -> Strip { Strip() }
+        func updateNSView(_ strip: Strip, context: Context) {
+            strip.onSelect = onSelect
+            strip.show(titles, selected: selected)
+        }
+        func sizeThatFits(_ proposal: ProposedViewSize, nsView: Strip, context: Context) -> ViewSize {
+            ViewSize(proposal.width ?? 400, Double(DeviceView.tabStrip))
+        }
+
+        final class Strip: NSView {
+            var onSelect: (Int) -> Void = { _ in }
+            private var buttons: [NSButton] = []
+            private var widths: [CGFloat] = []
+            private var selected = -1
+            private static let gap: CGFloat = 8
+            private static let inset: CGFloat = 10
+
+            override var isFlipped: Bool { true }
+            /// Only the titles take clicks; the page scrolling under the strip keeps the rest.
+            override func hitTest(_ point: NSPoint) -> NSView? {
+                let hit = super.hitTest(point)
+                return hit === self ? nil : hit
+            }
+
+            func show(_ titles: [String], selected: Int) {
+                if buttons.map(\.title) != titles {
+                    buttons.forEach { $0.removeFromSuperview() }
+                    buttons = titles.enumerated().map { index, title in
+                        let button = NSButton(title: title, target: self, action: #selector(pick(_:)))
+                        button.isBordered = false
+                        button.tag = index
+                        button.setButtonType(.momentaryChange)
+                        addSubview(button)
+                        return button
+                    }
+                    let bold = NSFont.systemFont(ofSize: 13, weight: .bold)
+                    widths = titles.map { ceil(($0 as NSString).size(withAttributes: [.font: bold]).width) + Self.inset * 2 }
+                    self.selected = -1
+                }
+                guard selected != self.selected else { return }
+                self.selected = selected
+                for (index, button) in buttons.enumerated() {
+                    let on = index == selected
+                    let style = NSMutableParagraphStyle(); style.alignment = .center
+                    button.attributedTitle = NSAttributedString(string: button.title, attributes: [
+                        .font: NSFont.systemFont(ofSize: 13, weight: on ? .bold : .regular),
+                        .foregroundColor: on ? NSColor.controlAccentColor : NSColor.secondaryLabelColor,
+                        .paragraphStyle: style,
+                    ])
+                    button.setAccessibilityValue(on ? "selected" : nil)
+                }
+                needsLayout = true
+            }
+
+            @objc private func pick(_ sender: NSButton) { onSelect(sender.tag) }
+
+            override func viewDidMoveToWindow() {
+                super.viewDidMoveToWindow()
+                needsLayout = true
+            }
+
+            override func layout() {
+                super.layout()
+                guard !buttons.isEmpty else { return }
+                // The window's middle, in this strip's coordinates.
+                let windowMid = window?.contentView.map { convert(NSPoint(x: $0.bounds.midX, y: 0), from: $0).x } ?? bounds.midX
+                let total = widths.reduce(0, +) + Self.gap * CGFloat(widths.count - 1)
+                var x = (windowMid - total / 2).rounded()
+                for (button, width) in zip(buttons, widths) {
+                    let height = button.intrinsicContentSize.height
+                    button.frame = NSRect(x: x, y: ((bounds.height - height) / 2).rounded(), width: width, height: height)
+                    x += width + Self.gap
+                }
+            }
+        }
+    }
+#endif
+
+#if canImport(AppKitBackend)
+    /// The Photos tab: the iPod's own thumbnails, in a grid. Read and decoded off the main thread,
+    /// drawn as layers (no view per photo).
+    struct DevicePhotoGrid: NSViewRepresentable {
+        var device: IPodDevice
+        var revision: Int
+
+        func makeNSView(context: Context) -> NSScrollView {
+            let scroll = NSScrollView()
+            scroll.drawsBackground = false
+            scroll.hasVerticalScroller = true
+            // Clear of the panel's rounded bottom corner.
+            scroll.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: CGFloat(floatingPanelRadius), right: 0)
+            scroll.autohidesScrollers = true
+            scroll.documentView = Grid()
+            return scroll
+        }
+        func updateNSView(_ scroll: NSScrollView, context: Context) {
+            (scroll.documentView as? Grid)?.load(device: device, key: device.id + "-\(revision)")
+        }
+        func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> ViewSize {
+            ViewSize(proposal.width ?? 600, proposal.height ?? 400)
+        }
+
+        final class Grid: NSView {
+            private var key = ""
+            private var images: [CGImage] = []
+            private var tiles: [CALayer] = []
+            private let caption = NSTextField(labelWithString: "Reading the iPod…")
+            private static let gap: CGFloat = 10
+            private static let inset: CGFloat = 24
+
+            override var isFlipped: Bool { true }
+            override init(frame: NSRect) {
+                super.init(frame: frame)
+                wantsLayer = true
+                caption.font = .systemFont(ofSize: 11)
+                caption.textColor = .secondaryLabelColor
+                addSubview(caption)
+            }
+            required init?(coder: NSCoder) { fatalError() }
+
+            func load(device: IPodDevice, key: String) {
+                guard key != self.key else { return }
+                self.key = key
+                let mount = device.mountPoint, generation = device.generation
+                Task { [weak self] in
+                    let images = await Task.detached(priority: .userInitiated) { () -> [CGImage] in
+                        IPodPhotoThumbnails.read(mountPoint: mount, generation: generation).compactMap(Self.image)
+                    }.value
+                    guard let self, self.key == key else { return }
+                    self.show(images)
+                }
+            }
+
+            private static func image(_ thumb: IPodPhotoThumbnails.Thumbnail) -> CGImage? {
+                guard let provider = CGDataProvider(data: Data(thumb.rgba) as CFData) else { return nil }
+                return CGImage(width: thumb.width, height: thumb.height, bitsPerComponent: 8, bitsPerPixel: 32,
+                               bytesPerRow: thumb.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                               bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                               provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+            }
+
+            private func show(_ images: [CGImage]) {
+                self.images = images
+                tiles.forEach { $0.removeFromSuperlayer() }
+                tiles = images.map { image in
+                    let tile = CALayer()
+                    tile.contents = image
+                    tile.contentsGravity = .resizeAspectFill
+                    tile.masksToBounds = true
+                    tile.cornerRadius = 4
+                    if #available(macOS 10.15, *) { tile.cornerCurve = .continuous }
+                    layer?.addSublayer(tile)
+                    return tile
+                }
+                caption.stringValue = images.isEmpty ? "No photos on this iPod" : DeviceView.Tab.photos.count(images.count)
+                needsLayout = true
+                relayout()
+                scroll(NSPoint(x: 0, y: 0))
+            }
+
+            override func viewDidMoveToSuperview() {
+                super.viewDidMoveToSuperview()
+                superview?.postsFrameChangedNotifications = true
+                NotificationCenter.default.addObserver(self, selector: #selector(clipResized), name: NSView.frameDidChangeNotification, object: superview)
+            }
+            deinit { NotificationCenter.default.removeObserver(self) }
+            @objc private func clipResized() { relayout() }
+
+            private func relayout() {
+                guard let clip = superview else { return }
+                let width = clip.bounds.width
+                caption.sizeToFit()
+                caption.frame.origin = NSPoint(x: Self.inset, y: 0)
+                let aspect: CGFloat = images.first.map { CGFloat($0.height) / CGFloat($0.width) } ?? 0.68
+                let available = max(1, width - Self.inset * 2)
+                let columns = max(1, Int((available + Self.gap) / (150 + Self.gap)))
+                let side = floor((available - Self.gap * CGFloat(columns - 1)) / CGFloat(columns))
+                let tileHeight = (side * aspect).rounded()
+                let top = caption.frame.maxY + 8
+                CATransaction.begin(); CATransaction.setDisableActions(true)
+                for (index, tile) in tiles.enumerated() {
+                    let row = index / columns, column = index % columns
+                    tile.frame = CGRect(x: Self.inset + CGFloat(column) * (side + Self.gap),
+                                        y: top + CGFloat(row) * (tileHeight + Self.gap), width: side, height: tileHeight)
+                }
+                CATransaction.commit()
+                let rows = (tiles.count + columns - 1) / columns
+                let height = max(clip.bounds.height, top + CGFloat(rows) * (tileHeight + Self.gap) + Self.inset)
+                if frame.size != NSSize(width: width, height: height) { setFrameSize(NSSize(width: width, height: height)) }
+            }
+        }
+    }
 #endif

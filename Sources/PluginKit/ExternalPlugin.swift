@@ -173,6 +173,13 @@ public final class ExternalPlugin: @unchecked Sendable, PlaylistSource, Resolver
         }
     }
 
+    public func setPlaylistDescription(request: PlaylistDescriptionRequest) async throws {
+        try await session.withLease {
+            let params = try JsonRpcCodec.encodeValue(request)
+            _ = try await session.call(method: "source/setDescription", params: params)
+        }
+    }
+
     public func removeTracksFromPlaylist(request: PlaylistRemoveTracksRequest) async throws {
         try await session.withLease {
             let params = try JsonRpcCodec.encodeValue(request)

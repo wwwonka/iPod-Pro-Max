@@ -582,6 +582,43 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
         )
     }
 
+    public func setPlaylistDescription(request: PlaylistDescriptionRequest) async throws {
+        try Task.checkCancellation()
+        let text = request.description.trimmingCharacters(in: .whitespacesAndNewlines)
+        let creds = try await tokenManager.getUserWriteCredentials()
+        try await sendSpClientPlaylistChanges(
+            playlistID: request.playlistID,
+            requestBuilder: {
+                Pathfinder.makeSpClientChangesRequest(
+                    playlistID: request.playlistID,
+                    ops: [text.isEmpty
+                        ? Pathfinder.updateListAttributesOp(values: [:], cleared: ["DESCRIPTION"])
+                        : Pathfinder.updateListAttributesOp(values: ["description": text])],
+                    token: creds.accessToken,
+                    clientToken: creds.clientToken,
+                    userAgent: config.userAgent
+                )
+            },
+            operation: "editing playlist descriptions",
+            fallback: {
+                guard let req = Pathfinder.makeWebAPIUpdatePlaylistRequest(
+                    playlistID: request.playlistID,
+                    fields: ["description": text],
+                    token: creds.accessToken,
+                    clientToken: creds.clientToken,
+                    userAgent: self.config.userAgent
+                ) else {
+                    throw PluginError(code: .internal, message: "Failed to construct Spotify description request.")
+                }
+                let resp = try await self.transport.send(req)
+                try await self.handleCommonWriteErrors(response: resp, operation: "editing playlist descriptions")
+                guard (200..<300).contains(resp.statusCode) else {
+                    throw PluginError(code: .network, message: "Spotify playlist description returned HTTP \(resp.statusCode).")
+                }
+            }
+        )
+    }
+
     /// Creates a new Spotify playlist and registers it at the top of the user's library rootlist.
     /// Resolves the canonical username beforehand so any expired token fails before creating an upstream playlist.
     public func createPlaylist(request: PlaylistCreateRequest) async throws -> PlaylistCreateResult {
@@ -1775,7 +1812,9 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
             title: parsedInitial.title,
             owner: parsedInitial.owner,
             artworkURL: parsedInitial.artworkURL,
-            revision: revision
+            revision: revision,
+            description: parsedInitial.description,
+            ownerURL: parsedInitial.ownerURL
         )
         return PlaylistFetchResult(playlist: playlist, tracks: allTracks)
     }
@@ -1847,7 +1886,9 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
             title: parsedInitial.title,
             owner: parsedInitial.owner,
             artworkURL: parsedInitial.artworkURL,
-            revision: revision
+            revision: revision,
+            description: parsedInitial.description,
+            ownerURL: parsedInitial.ownerURL
         )
         return PlaylistFetchResult(playlist: playlist, tracks: allTracks)
     }

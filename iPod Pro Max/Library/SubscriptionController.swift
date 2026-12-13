@@ -515,7 +515,7 @@ final class SubscriptionController {
             )
         }
         let title = fetched.playlist.title.isEmpty ? "Subscribed Playlist" : fetched.playlist.title
-        let sub = SubscriptionEntry(
+        var sub = SubscriptionEntry(
             id: subID,
             playlistID: playlistID,
             sourcePluginID: plugin.id,
@@ -524,6 +524,7 @@ final class SubscriptionController {
             sourcePlaylistID: fetched.playlist.sourceID,
             title: title,
             owner: fetched.playlist.owner,
+            description: fetched.playlist.description,
             artworkURL: fetched.playlist.artworkURL,
             revision: fetched.playlist.revision,
             lastSyncedAt: Date(),
@@ -532,6 +533,7 @@ final class SubscriptionController {
             syncFavorites: syncFavorites ? true : nil,
             tracks: entries
         )
+        sub.ownerURL = fetched.playlist.ownerURL
 
         // Match against both in-memory tracks and any already-downloaded files on disk (`SUB-10`).
         let downloadInfo = Self.resolveDownloadFolder(for: store)
@@ -1136,6 +1138,37 @@ final class SubscriptionController {
         }
     }
 
+    // MARK: - Playlist Description Upstream
+
+    /// Shown at once, then sent to the service (only playlists the user owns accept it).
+    func setPlaylistDescription(playlistID: String, to rawText: String) {
+        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let subIdx = subscriptions.firstIndex(where: { $0.playlistID.uuidString == playlistID }),
+              (subscriptions[subIdx].description ?? "") != text else { return }
+        subscriptions[subIdx].description = text.isEmpty ? nil : text
+        saveSubscriptionsAsync()
+        notify()
+        let subID = subscriptions[subIdx].id
+        let pluginID = subscriptions[subIdx].sourcePluginID
+        let sourcePlaylistID = subscriptions[subIdx].sourcePlaylistID
+        beginActivity(subID)
+        Task(priority: .utility) { [weak self] in
+            guard let self else { return }
+            let request = PlaylistDescriptionRequest(playlistID: sourcePlaylistID, description: text)
+            await self.runSubscriptionMutation(
+                subscriptionID: subID,
+                pluginID: pluginID,
+                preferredPlaylistID: sourcePlaylistID,
+                failurePrefix: "Description changed locally",
+                unauthAction: "edit playlist descriptions",
+                skipPlaylistRefetch: true,
+                operation: { runtime in
+                    try await runtime.setPlaylistDescription(request: request)
+                }
+            )
+        }
+    }
+
     // MARK: - Update Playlist Cover Upstream
 
     func setPlaylistArtwork(playlistID: String, imageURL: URL) {
@@ -1331,6 +1364,8 @@ final class SubscriptionController {
             if let owner = fetched.playlist.owner, !owner.isEmpty {
                 subscriptions[freshIdx].owner = owner
             }
+            if subscriptions[freshIdx].hasDescription { subscriptions[freshIdx].description = fetched.playlist.description }
+            if let ownerURL = fetched.playlist.ownerURL { subscriptions[freshIdx].ownerURL = ownerURL }
             if let expectedTitle, !expectedTitle.isEmpty {
                 subscriptions[freshIdx].title = expectedTitle
             } else if !fetched.playlist.title.isEmpty {
@@ -1816,7 +1851,21 @@ final class SubscriptionController {
         return map
     }
 
+    private static let rememberedPluginsKey = "SubscriptionPluginByPlaylist"
+    /// Each subscribed playlist's service from the last run, so the sidebar shows its icon before the
+    /// subscriptions are read.
+    private static var rememberedPlugins: [String: String] =
+        UserDefaults.standard.dictionary(forKey: rememberedPluginsKey) as? [String: String] ?? [:]
+    static func rememberedPluginID(forPlaylistID id: String) -> String? { rememberedPlugins[id.uppercased()] }
+
     private func notify() {
+        if !subscriptions.isEmpty {
+            let current = Dictionary(subscriptions.map { ($0.playlistID.uuidString.uppercased(), $0.sourcePluginID) }, uniquingKeysWith: { a, _ in a })
+            if current != Self.rememberedPlugins {
+                Self.rememberedPlugins = current
+                UserDefaults.standard.set(current, forKey: Self.rememberedPluginsKey)
+            }
+        }
         revision += 1
         for handler in observers.values { handler() }
     }

@@ -16,8 +16,8 @@ import iPodKit
              : NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.32)
     }
 
-    static func drawPlaceholderGlyph(in rect: NSRect, dark: Bool, fraction: CGFloat = 0.56) {
-        let glyph = systemSymbol(SidebarItem.music.icon, pointSize: 210)
+    static func drawPlaceholderGlyph(in rect: NSRect, dark: Bool, fraction: CGFloat = 0.56, symbol: String? = nil) {
+        let glyph = systemSymbol(symbol ?? SidebarItem.music.icon, pointSize: 210)
         let glyphColor = placeholderGlyphColor(dark: dark)
         let tinted = NSImage(size: glyph?.size ?? NSSize(width: 240, height: 240), flipped: false) { r in
             glyph?.draw(in: r)
@@ -30,7 +30,8 @@ import iPodKit
         let scale = min(maxSide / max(size.width, 1), maxSide / max(size.height, 1))
         let w = size.width * scale
         let h = size.height * scale
-        let opticalOffset = -rect.width * 0.022
+        // The note leans right and needs a nudge; other symbols (the folder) sit truly centred.
+        let opticalOffset = symbol == nil ? -rect.width * 0.022 : 0
         tinted.draw(in: NSRect(x: rect.midX - w / 2 + opticalOffset, y: rect.midY - h / 2, width: w, height: h))
     }
 
@@ -47,7 +48,25 @@ import iPodKit
         placeholders[dark] = image
         return image
     }
-    static func isPlaceholder(_ image: NSImage?) -> Bool { placeholders.values.contains { $0 === image } }
+    static func isPlaceholder(_ image: NSImage?) -> Bool {
+        placeholders.values.contains { $0 === image } || folderPlaceholders.values.contains { $0 === image }
+    }
+    /// A playlist folder without its own cover, as in Apple Music: the folder symbol.
+    private static var folderPlaceholders: [Bool: NSImage] = [:]
+    static func folderPlaceholder(for view: NSView) -> NSImage {
+        let dark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        if let image = folderPlaceholders[dark] { return image }
+        let background = placeholderBackgroundColor(dark: dark)
+        let image = NSImage(size: NSSize(width: 512, height: 512), flipped: false) { rect in
+            background.setFill()
+            rect.fill()
+            drawPlaceholderGlyph(in: rect, dark: dark, fraction: 0.5, symbol: "folder")
+            return true
+        }
+        image.accessibilityDescription = "Playlist folder"
+        folderPlaceholders[dark] = image
+        return image
+    }
     static func placeholder(for view: NSView) -> NSImage {
         placeholder(dark: view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
     }

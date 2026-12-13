@@ -30,6 +30,7 @@ struct AlbumBrowser: NSViewRepresentable {
     }
     static func makeScroll(coordinator: Coordinator) -> NSScrollView {
         let collection = AlbumCollectionView()
+        collection.registerForDraggedTypes([.fileURL])
         collection.coordinator = coordinator
         collection.backgroundColors = [.clear]
         collection.isSelectable = true
@@ -44,6 +45,16 @@ struct AlbumBrowser: NSViewRepresentable {
         collection.register(AlbumTile.self, forItemWithIdentifier: .init("album"))
         let scroll = AlbumScrollView(); scroll.documentView = collection
         scroll.hasVerticalScroller = true; scroll.drawsBackground = false
+        scroll.contentView.postsBoundsChangedNotifications = true
+        coordinator.scrollObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: nil
+        ) { [weak coordinator, weak collection] _ in
+            MainActor.assumeIsolated {
+                guard let coordinator, let collection else { return }
+                coordinator.revealEntering(in: collection)
+                coordinator.prefetchCovers(around: collection)
+            }
+        }
         return scroll
     }
     func updateNSView(_ host: UnderToolbarHost, context: Context) {
@@ -237,6 +248,9 @@ struct AlbumBrowser: NSViewRepresentable {
             guard abs(clamped - artworkSize) >= 0.1 else { return }
             artworkSize = clamped
             reflow(collection)
+            // Covers that a smaller size brings in are decoded before they show (no grey flash).
+            retainVisibleArtwork(in: collection)
+            prefetchCovers(around: collection)
             onArtworkSize(clamped)
         }
         @MainActor func finishZoom() {
@@ -256,7 +270,9 @@ struct AlbumBrowser: NSViewRepresentable {
                             : max(1, Int((max(0, width - margin * 2) + gap) / (max(1, artworkSize) + gap)))
             let columnChanged = !reload && columns != 0 && n != columns
             if let layout = collection.collectionViewLayout as? NSCollectionViewFlowLayout {
-                if !reload && isBatchAnimating {
+                // During a pinch the grid follows the fingers directly: nothing is held back
+                // behind an animation, so the size never stalls.
+                if !reload && isBatchAnimating && !zoomActive {
                     pendingReflowAfterBatch = true
                     return
                 }
@@ -268,7 +284,18 @@ struct AlbumBrowser: NSViewRepresentable {
                 layout.itemSize = NSSize(width: side, height: (side * artworkAspect).rounded() + (compact ? AlbumArtworkStyle.gridCaption : 50))
                 layout.minimumInteritemSpacing = spacing
                 layout.minimumLineSpacing = gap
-                if columnChanged, collection.window != nil {
+                if columnChanged, collection.window != nil, zoomActive,
+                   !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                    // Mid-pinch, covers hop to their new row as in Launchpad: quick, and never
+                    // holding the size back (the next step of the pinch simply retargets them).
+                    retainVisibleArtwork(in: collection)
+                    NSAnimationContext.runAnimationGroup { context in
+                        context.duration = 0.16
+                        context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+                        context.allowsImplicitAnimation = true
+                        collection.animator().performBatchUpdates(nil)
+                    }
+                } else if columnChanged, collection.window != nil, !zoomActive {
                     retainVisibleArtwork(in: collection)
                     isBatchAnimating = true
                     pendingReflowAfterBatch = false
@@ -313,6 +340,7 @@ struct AlbumBrowser: NSViewRepresentable {
                     }
                     self.scrollRevealArmed = true
                     if !self.zoomActive { self.refreshHoverFromCursor(in: collection) }
+                    self.prefetchCovers(around: collection)
                 }
             }
         }
@@ -324,8 +352,42 @@ struct AlbumBrowser: NSViewRepresentable {
                 return
             }
             guard !revealedAlbumIDs.contains(id) else { return }
+            // AppKit prepares tiles ahead of the visible area: those rise when they come into view.
+            guard item.view.frame.intersects(collectionView.visibleRect) else { return }
             revealedAlbumIDs.insert(id)
             (item as? AlbumTile)?.animateScrollReveal()
+        }
+
+        var scrollObserver: NSObjectProtocol?
+        private var prefetched: Set<URL> = []
+
+        /// Tiles coming into view as the user scrolls rise into place.
+        @MainActor func revealEntering(in collection: NSCollectionView) {
+            guard scrollRevealArmed, !zoomActive, collection.window?.inLiveResize != true else { return }
+            let visible = collection.visibleRect
+            for item in collection.visibleItems() {
+                guard let path = collection.indexPath(for: item), let id = albumID(at: path),
+                      !revealedAlbumIDs.contains(id), item.view.frame.intersects(visible) else { continue }
+                revealedAlbumIDs.insert(id)
+                (item as? AlbumTile)?.animateScrollReveal()
+            }
+        }
+
+        /// Decodes the covers about a screen and a half above and below the visible ones, so they're
+        /// ready before they scroll in.
+        @MainActor func prefetchCovers(around collection: NSCollectionView) {
+            guard let folder, let layout = collection.collectionViewLayout else { return }
+            let visible = collection.visibleRect
+            let area = visible.insetBy(dx: 0, dy: -visible.height * 1.5)
+            for attributes in layout.layoutAttributesForElements(in: area) {
+                guard let index = attributes.indexPath?.item, albums.indices.contains(index),
+                      let key = albums[index].artworkKey else { continue }
+                let url = folder.appendingPathComponent(key + ".jpg")
+                guard !prefetched.contains(url), ThumbnailStore.shared.cached(url, pixels: 344) == nil else { continue }
+                prefetched.insert(url)
+                Task { _ = await ThumbnailStore.shared.image(url, pixels: 344) }
+            }
+            if prefetched.count > 2000 { prefetched.removeAll() }
         }
         func numberOfSections(in collectionView: NSCollectionView) -> Int { 1 }
         func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
@@ -422,6 +484,7 @@ struct AlbumBrowser: NSViewRepresentable {
             guard animated else {
                 source?.tile.setCoverHidden(true)
                 scroll.alphaValue = CGFloat(ViewTransitionTiming.backgroundOpacity)
+                ContentReflectionView.refreshToolbarMask()
                 _ = page.visibleSongRows()
                 page.animatesNewRows = true
                 return
@@ -431,6 +494,8 @@ struct AlbumBrowser: NSViewRepresentable {
                                      tileLabels: source?.tile.transitionLabels ?? [],
                                      hideTileCover: { source?.tile.setCoverHidden($0) },
                                      done: { [weak self] in self?.transitioning = false })
+            // The covers reflected under the toolbar fade with the grid.
+            ContentReflectionView.refreshToolbarMask()
         }
 
         @MainActor func closePage(in collection: NSCollectionView) {
@@ -459,6 +524,14 @@ struct AlbumBrowser: NSViewRepresentable {
                                           self?.closingPage = false
                                           if let collection { collection.window?.makeFirstResponder(collection) }
                                       })
+            ContentReflectionView.refreshToolbarMask()
+            if AlbumPageTransition.simpleFade {
+                // The album settles back into its tile: a short rise as the page fades.
+                hiddenTile?.setCoverHidden(false)
+                hiddenTile = nil
+                target?.tile.setCoverHidden(false)
+                target?.tile.animateScrollReveal()
+            }
         }
 
         @MainActor func cancelPage(in collection: NSCollectionView) {
@@ -725,6 +798,19 @@ private final class AlbumScrollView: NSScrollView {
 }
 
 private final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
+        let imageDrop = ImageDropRouter()
+        override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+            imageDrop.update(sender, in: self) ?? super.draggingEntered(sender)
+        }
+        override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+            imageDrop.update(sender, in: self) ?? super.draggingUpdated(sender)
+        }
+        override func draggingExited(_ sender: NSDraggingInfo?) { imageDrop.clear(); super.draggingExited(sender) }
+        override func draggingEnded(_ sender: NSDraggingInfo) { imageDrop.clear(); super.draggingEnded(sender) }
+        override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+            imageDrop.perform(sender) || super.performDragOperation(sender)
+        }
+
     weak var coordinator: AlbumBrowser.Coordinator?
     private var menuTrackingObserver: NSObjectProtocol?
     private var menuDismissMonitor: Any?
@@ -1272,6 +1358,7 @@ private final class AlbumTile: NSCollectionViewItem {
     var transitionArtwork: NSImage? { cover.image }
     private var fallbackArtwork: NSImage? { compact ? AlbumArtwork.placeholder(for: view) : systemSymbol("square.stack", pointSize: 55) }
     private let cover = NSImageView()
+    private let coverDrop = ImageDropView()
     private let playButton = AlbumPlayButton()
     private let albumTitle = NSTextField(labelWithString: "")
     private let artist = NSTextField(labelWithString: "")
@@ -1310,6 +1397,7 @@ private final class AlbumTile: NSCollectionViewItem {
         shadow.frame = compact ? slot : slot.insetBy(dx: 3, dy: 3)
         selectionRing.frame = compact ? slot.insetBy(dx: -3, dy: -3) : slot
         cover.frame = shadow.bounds
+        coverDrop.frame = shadow.bounds
         if compact {
             let radius = AlbumArtworkStyle.cornerRadius(width: shadow.bounds.width)
             cover.layer?.cornerRadius = radius
@@ -1324,6 +1412,8 @@ private final class AlbumTile: NSCollectionViewItem {
             selectionRing.layer?.cornerRadius = 6
             shadow.layer?.shadowPath = CGPath(roundedRect: shadow.bounds, cornerWidth: 3, cornerHeight: 3, transform: nil)
         }
+        coverDrop.wantsLayer = true
+        coverDrop.layer?.cornerRadius = cover.layer?.cornerRadius ?? 0
         let btnSize = min(32, max(24, round(shadow.frame.width * 0.165)))
         playButton.frame = NSRect(
             x: shadow.frame.minX + 7,
@@ -1404,7 +1494,7 @@ private final class AlbumTile: NSCollectionViewItem {
     func animateScrollReveal() {
         guard !coverInTransition, !isDraggingHidden else { return }
         for target in [shadow, albumTitle, artist] as [NSView] {
-            addBottomToTopScrollReveal(to: target, flipped: false)
+            addBottomToTopScrollReveal(to: target, flipped: false, rise: 16, duration: 0.42)
         }
     }
     var ringAllowed = true
@@ -1503,6 +1593,9 @@ private final class AlbumTile: NSCollectionViewItem {
         shadow.layer?.shadowRadius = 4; shadow.layer?.shadowOffset = CGSize(width: 0, height: -2)
         cover.wantsLayer = true; cover.layer?.cornerRadius = 3; cover.layer?.masksToBounds = true
         shadow.addSubview(cover)
+        coverDrop.passesClicksThrough = true
+        coverDrop.autoresizingMask = [.width, .height]
+        shadow.addSubview(coverDrop)
         playButton.alphaValue = 0
         albumTitle.frame = NSRect(x: 0, y: 25, width: 172, height: 19)
         artist.frame = NSRect(x: 0, y: 6, width: 172, height: 17)
@@ -1521,7 +1614,18 @@ private final class AlbumTile: NSCollectionViewItem {
         retained: NSImage? = nil
     ) {
         _ = view
+        let previousURL = albumID == album.id && hasRealArtwork ? artworkURL : nil
         albumID = album.id; task?.cancel()
+        let rows = album.rows
+        coverDrop.onImageDrop = rows.isEmpty ? nil : { [weak self] file in
+            let id = album.id
+            ImageDrop.setAlbumCover(file, rows: rows) { image in
+                guard let self, self.albumID == id else { return }
+                ImageDrop.crossfade(self.cover.layer)
+                self.cover.image = image
+                self.hasRealArtwork = true
+            }
+        }
         canPlay = !album.rows.isEmpty
         tileSelected = selected
         self.interactionBlocked = interactionBlocked
@@ -1542,15 +1646,23 @@ private final class AlbumTile: NSCollectionViewItem {
         }
         let url = folder.appendingPathComponent(key + ".jpg")
         artworkURL = url
+        // The same album with a new cover (one was dropped on it): keep the old one until the new one fades in.
+        let replacing = previousURL != nil && previousURL != url
         if let image = retained ?? ThumbnailStore.shared.cached(url, pixels: 344) {
+            if replacing { ImageDrop.crossfade(cover.layer) }
             hasRealArtwork = true; cover.image = image; return
         }
-        hasRealArtwork = false
-        cover.image = fallbackArtwork
+        if !replacing {
+            hasRealArtwork = false
+            cover.image = fallbackArtwork
+        }
         task = Task { [weak self] in
             let image = await ThumbnailStore.shared.image(url, pixels: 344)
-            guard !Task.isCancelled, self?.albumID == album.id else { return }
-            if let image { self?.cover.image = image; self?.hasRealArtwork = true }
+            guard !Task.isCancelled, let self, self.albumID == album.id else { return }
+            if let image {
+                if replacing { ImageDrop.crossfade(self.cover.layer) }
+                self.cover.image = image; self.hasRealArtwork = true
+            }
         }
     }
     override func prepareForReuse() {

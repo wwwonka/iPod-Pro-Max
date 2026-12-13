@@ -28,6 +28,18 @@
         private var loads: [String: Task<Entry, Never>] = [:]
         private(set) var readCount = 0
 
+        /// The icon already read, at once: `.some(nil)` when the volume has none, nil when not read yet.
+        func cached(for volumeRoot: URL) -> CGImage?? {
+            entries[volumeRoot.standardizedFileURL.path].map { $0.image }
+        }
+
+        /// Reads an iPod's icon as soon as it is connected, so its page never shows a placeholder.
+        func prewarm(_ volumeRoot: URL) {
+            let path = volumeRoot.standardizedFileURL.path
+            guard entries[path] == nil, loads[path] == nil else { return }
+            Task { _ = await image(for: volumeRoot) }
+        }
+
         func image(for volumeRoot: URL) async -> CGImage? {
             let path = volumeRoot.standardizedFileURL.path
             if let entry = entries[path] { return entry.image }
@@ -98,18 +110,26 @@
         }
     }
 
-    /// Shared native image view used by both the current SwiftCrossUI page and MacDevicePage.
+    /// The iPod's own volume icon, natively drawn (device page header, launch transition).
     @MainActor
     final class MacVolumeIconImageView: NSImageView {
         private var representedRoot: String?
+        private let side: CGFloat
 
-        override init(frame frameRect: NSRect) {
+        convenience init(side: CGFloat) {
+            self.init(frame: .zero, side: side)
+        }
+        override convenience init(frame frameRect: NSRect) {
+            self.init(frame: frameRect, side: 80)
+        }
+        init(frame frameRect: NSRect, side: CGFloat) {
+            self.side = side
             super.init(frame: frameRect)
             imageScaling = .scaleProportionallyUpOrDown
             imageAlignment = .alignCenter
             translatesAutoresizingMaskIntoConstraints = false
-            widthAnchor.constraint(equalToConstant: 80).isActive = true
-            heightAnchor.constraint(equalToConstant: 80).isActive = true
+            widthAnchor.constraint(equalToConstant: side).isActive = true
+            heightAnchor.constraint(equalToConstant: side).isActive = true
             showFallback()
         }
 
@@ -119,15 +139,23 @@
             let root = volumeRoot.standardizedFileURL.path
             guard representedRoot != root else { return }
             representedRoot = root
+            if let known = MacVolumeIconLoader.shared.cached(for: volumeRoot) {
+                if let known { show(known) } else { showFallback() }
+                return
+            }
             showFallback()
             Task { [weak self] in
                 let cgImage = await MacVolumeIconLoader.shared.image(for: volumeRoot)
                 guard let self, self.representedRoot == root, let cgImage else { return }
-                let image = NSImage(cgImage: cgImage, size: NSSize(width: 80, height: 80))
-                image.isTemplate = false
-                self.contentTintColor = nil
-                self.image = image
+                self.show(cgImage)
             }
+        }
+
+        private func show(_ cgImage: CGImage) {
+            let image = NSImage(cgImage: cgImage, size: NSSize(width: side, height: side))
+            image.isTemplate = false
+            contentTintColor = nil
+            self.image = image
         }
 
         private func showFallback() {
@@ -139,6 +167,8 @@
     }
 
     struct MacVolumeIcon: NSViewRepresentable {
+        /// The iPod's picture in the page header.
+        static let side = 84
         var volumeRoot: URL
 
         func makeNSView(context: Context) -> MacVolumeIconImageView {
@@ -152,7 +182,7 @@
         }
 
         func sizeThatFits(_ proposal: ProposedViewSize, nsView: MacVolumeIconImageView, context: Context) -> ViewSize {
-            ViewSize(80, 80)
+            ViewSize(Double(Self.side), Double(Self.side))
         }
     }
 #endif

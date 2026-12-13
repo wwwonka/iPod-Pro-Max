@@ -255,8 +255,20 @@ public enum Pathfinder {
         clientToken: String?,
         userAgent: String
     ) -> URLRequest? {
+        makeWebAPIUpdatePlaylistRequest(playlistID: playlistID, fields: ["name": name], token: token,
+                                        clientToken: clientToken, userAgent: userAgent)
+    }
+
+    /// `PUT /v1/playlists/{id}` with the given details (name, description).
+    public static func makeWebAPIUpdatePlaylistRequest(
+        playlistID: String,
+        fields: [String: String],
+        token: String,
+        clientToken: String?,
+        userAgent: String
+    ) -> URLRequest? {
         guard let url = URL(string: "https://api.spotify.com/v1/playlists/\(playlistID)") else { return nil }
-        let payload: [String: Any] = ["name": name]
+        let payload: [String: Any] = fields
         guard let body = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) else { return nil }
         var req = makeAuthorizedRequest(url: url, token: token, clientToken: clientToken, userAgent: userAgent)
         req.httpMethod = "PUT"

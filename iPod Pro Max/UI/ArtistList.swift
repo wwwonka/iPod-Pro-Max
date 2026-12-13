@@ -29,6 +29,10 @@ import SwiftCrossUI
         var showsAllArtists = false
         var multipleSelection = true
         var artworkFolder: URL? = nil
+        var playlists: [Playlist] = []
+        var onAddToPlaylist: ([String], String) -> Void = { _, _ in }
+        /// Set when the groups are artists: their photo can be changed (menu, or a picture dropped on it).
+        var onChoosePhoto: ((String) -> Void)? = nil
         var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
         @Binding var selection: Set<String>
 
@@ -50,12 +54,14 @@ import SwiftCrossUI
             table.target = context.coordinator
             table.doubleAction = #selector(Coordinator.doubleClickedRow(_:))
             table.setDraggingSourceOperationMask(.copy, forLocal: true)
+            table.registerForDraggedTypes([.fileURL])
             let scroll = NSScrollView()
             scroll.documentView = table
             scroll.hasVerticalScroller = true
             scroll.drawsBackground = false
             scroll.contentView.drawsBackground = false
             let host = UnderToolbarHost(scroll)
+            host.restingTopPadding = 5
             let backdrop = FrostedSurface(tier: .elevatedContent)
             backdrop.autoresizingMask = [.width, .height]
             backdrop.frame = host.bounds
@@ -72,6 +78,9 @@ import SwiftCrossUI
             coordinator.tracksByArtist = tracksByArtist
             coordinator.artworkFolder = artworkFolder
             coordinator.onPlay = onPlay
+            coordinator.playlists = playlists
+            coordinator.onAddToPlaylist = onAddToPlaylist
+            coordinator.onChoosePhoto = onChoosePhoto
             if !coordinator.sourceArtists.sameStorage(as: artists) || coordinator.showsAllArtists != showsAllArtists {
                 coordinator.sourceArtists = artists
                 coordinator.showsAllArtists = showsAllArtists
@@ -96,6 +105,19 @@ import SwiftCrossUI
 
         /// The group list: Track Info edits every song of the selected groups.
         final class GroupTable: NSTableView {
+        let imageDrop = ImageDropRouter()
+        override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+            imageDrop.update(sender, in: self) ?? super.draggingEntered(sender)
+        }
+        override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+            imageDrop.update(sender, in: self) ?? super.draggingUpdated(sender)
+        }
+        override func draggingExited(_ sender: NSDraggingInfo?) { imageDrop.clear(); super.draggingExited(sender) }
+        override func draggingEnded(_ sender: NSDraggingInfo) { imageDrop.clear(); super.draggingEnded(sender) }
+        override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+            imageDrop.perform(sender) || super.performDragOperation(sender)
+        }
+
             override var isOpaque: Bool { false }
             override func drawBackground(inClipRect clipRect: NSRect) {}
             weak var coordinator: Coordinator?
@@ -116,19 +138,66 @@ import SwiftCrossUI
                 guard row >= 0 else { return nil }
                 if !selectedRowIndexes.contains(row) { selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
                 let tracks = selectedSongs()
-                let title: String?
+                var single: NamedGroup?
                 if selectedRowIndexes.count == 1, let selected = selectedRowIndexes.first, coordinator.artists.indices.contains(selected) {
-                    let group = coordinator.artists[selected]
-                    title = group.isAllEntry ? "All Artists" : (group.displayName ?? group.id)
-                } else {
-                    title = nil
+                    single = coordinator.artists[selected]
                 }
-                return CollectionContextMenu.menu(
-                    title: title,
-                    tracks: tracks,
-                    artworkFolder: coordinator.artworkFolder,
-                    onPlay: coordinator.onPlay
-                )
+                let title = single.map { $0.isAllEntry ? "All Artists" : ($0.displayName ?? $0.id) }
+                menuSongs = tracks
+                // Apple Music's artist menu, with the actions this app has.
+                let menu = NSMenu()
+                let usable = coordinator.playlists.filter { !$0.isFolder }
+                if !usable.isEmpty, !tracks.isEmpty {
+                    let parent = NSMenuItem(title: "Add to Playlist", action: nil, keyEquivalent: "")
+                    let choices = NSMenu()
+                    for playlist in usable {
+                        let item = NSMenuItem(title: playlist.name, action: #selector(addToPlaylist(_:)), keyEquivalent: "")
+                        item.representedObject = playlist.id
+                        item.target = self
+                        choices.addItem(item)
+                    }
+                    parent.submenu = choices
+                    menu.addItem(parent)
+                    menu.addItem(.separator())
+                }
+                if tracks.contains(where: { $0.path != nil }) {
+                    let suffix = title.map { " \"\($0)\"" } ?? ""
+                    for (label, action) in [("Shuffle\(suffix)", #selector(shuffleSongs)), ("Play Next", #selector(playNext)), ("Add to Queue", #selector(addToQueue))] {
+                        let item = NSMenuItem(title: label, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item)
+                    }
+                }
+                let info = TrackInfoCommand.menuItem(for: tracks)
+                let photoArtist = (coordinator.onChoosePhoto != nil && single?.isAllEntry == false) ? single?.id : nil
+                if info != nil || photoArtist != nil {
+                    if !menu.items.isEmpty { menu.addItem(.separator()) }
+                    if let info { menu.addItem(info) }
+                    if let photoArtist {
+                        let item = NSMenuItem(title: "Change Artist Photo…", action: #selector(choosePhoto(_:)), keyEquivalent: "")
+                        item.representedObject = photoArtist
+                        item.target = self
+                        menu.addItem(item)
+                    }
+                }
+                return menu.items.isEmpty ? nil : menu
+            }
+            private var menuSongs: [TrackRow] = []
+            @objc private func addToPlaylist(_ sender: NSMenuItem) {
+                guard let coordinator, let id = sender.representedObject as? String, !menuSongs.isEmpty else { return }
+                coordinator.onAddToPlaylist(menuSongs.map(\.id), id)
+            }
+            @objc private func shuffleSongs() {
+                guard let coordinator else { return }
+                shuffleTracks(menuSongs, artworkFolder: coordinator.artworkFolder, onPlay: coordinator.onPlay)
+            }
+            @objc private func playNext() { enqueue(next: true) }
+            @objc private func addToQueue() { enqueue(next: false) }
+            private func enqueue(next: Bool) {
+                PlayerArtwork.folder = coordinator?.artworkFolder
+                PlaybackController.shared.enqueue(menuSongs.filter { $0.path != nil }, next: next)
+            }
+            @objc private func choosePhoto(_ sender: NSMenuItem) {
+                guard let artist = sender.representedObject as? String else { return }
+                coordinator?.onChoosePhoto?(artist)
             }
         }
 
@@ -139,6 +208,9 @@ import SwiftCrossUI
             var tracksByArtist: [String: [TrackRow]] = [:]
             var artworkFolder: URL?
             var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
+            var playlists: [Playlist] = []
+            var onAddToPlaylist: ([String], String) -> Void = { _, _ in }
+            var onChoosePhoto: ((String) -> Void)?
             var onSelect: (Set<String>) -> Void = { _ in }
             var isSyncing = false
             var lastSelectedIDs: Set<String> = []
@@ -199,10 +271,30 @@ import SwiftCrossUI
                 let id = NSUserInterfaceItemIdentifier("artistCell")
                 let cell = tableView.makeView(withIdentifier: id, owner: nil) as? ArtistCell ?? ArtistCell(id: id)
                 cell.showGroup(artists[row])
+                let group = artists[row]
+                cell.avatar.onImageDrop = (onChoosePhoto == nil || group.isAllEntry) ? nil : { [weak cell] file in
+                    ImageDrop.setArtistPhoto(file, artist: group.id) { image in
+                        guard let cell, cell.showsGroup(group.id) else { return }
+                        cell.avatar.showPhoto(image, fade: true)
+                    }
+                }
+                cell.separatorHidden = Self.separatorHidden(row, in: tableView)
                 return cell
             }
 
+            /// A row's rule is its lower edge: a selected row covers it, and the one above it.
+            static func separatorHidden(_ row: Int, in table: NSTableView) -> Bool {
+                let selected = table.selectedRowIndexes
+                return selected.contains(row) || selected.contains(row + 1)
+            }
+            static func updateSeparators(in table: NSTableView) {
+                table.enumerateAvailableRowViews { rowView, row in
+                    (rowView.view(atColumn: 0) as? ArtistCell)?.separatorHidden = separatorHidden(row, in: table)
+                }
+            }
+
             func tableViewSelectionDidChange(_ notification: Notification) {
+                if let table = notification.object as? NSTableView { Self.updateSeparators(in: table) }
                 guard !isSyncing, let table = notification.object as? NSTableView else { return }
                 var rows = table.selectedRowIndexes
                 if rows.count > 1, artists.first?.isAllEntry == true, rows.contains(0) {
@@ -221,13 +313,45 @@ import SwiftCrossUI
             }
         }
 
+        /// A hairline that fades out at both ends instead of stopping square.
+        final class FadedRule: NSView {
+            private let gradient = CAGradientLayer()
+            override init(frame: NSRect) {
+                super.init(frame: frame)
+                wantsLayer = true
+                gradient.startPoint = CGPoint(x: 0, y: 0.5)
+                gradient.endPoint = CGPoint(x: 1, y: 0.5)
+                gradient.locations = [0, 0.22, 0.78, 1]
+                layer?.addSublayer(gradient)
+                updateColors()
+            }
+            required init?(coder: NSCoder) { fatalError() }
+            override func hitTest(_ point: NSPoint) -> NSView? { nil }
+            override func viewDidChangeEffectiveAppearance() {
+                super.viewDidChangeEffectiveAppearance()
+                updateColors()
+            }
+            private func updateColors() {
+                let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                let color = (dark ? NSColor.white : NSColor.black).withAlphaComponent(dark ? 0.10 : 0.08).cgColor
+                let clear = color.copy(alpha: 0) ?? NSColor.clear.cgColor
+                gradient.colors = [clear, color, color, clear]
+            }
+            override func layout() {
+                super.layout()
+                CATransaction.begin(); CATransaction.setDisableActions(true)
+                gradient.frame = bounds
+                CATransaction.commit()
+            }
+        }
+
         /// True aspect-fill circle avatar: either cropped photo, gray mic disc, or stand mic for "All Artists".
-        final class ArtistAvatarView: NSView {
+        final class ArtistAvatarView: ImageDropView {
             private static let allSymbol: NSImage? = {
                 guard #available(macOS 11, *) else { return nil }
                 return (NSImage(systemSymbolName: "microphone.dynamic.on.stand", accessibilityDescription: "All Artists")
                     ?? NSImage(systemSymbolName: "music.mic", accessibilityDescription: "All Artists"))?
-                    .withSymbolConfiguration(.init(pointSize: 16, weight: .regular))
+                    .withSymbolConfiguration(.init(pointSize: 20, weight: .regular))
             }()
             private static let fallbackSymbol: NSImage? = {
                 guard #available(macOS 11, *) else { return nil }
@@ -290,7 +414,8 @@ import SwiftCrossUI
                 updateAppearance()
             }
 
-            func showPhoto(_ image: NSImage?) {
+            func showPhoto(_ image: NSImage?, fade: Bool = false) {
+                if fade { ImageDrop.crossfade(photoLayer) }
                 isAll = false
                 let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
                 hasImage = (cg != nil)
@@ -334,9 +459,12 @@ import SwiftCrossUI
             let avatar = ArtistAvatarView()
             let name = NSTextField(labelWithString: "")
             let count = NSTextField(labelWithString: "")
-            private let separator = NSBox()
+            private let separator = FadedRule()
+            var separatorHidden = false { didSet { separator.isHidden = separatorHidden } }
             private var photoURL: URL?
             private var hasConfiguredPhoto = false
+            private var groupID: String?
+            func showsGroup(_ id: String) -> Bool { groupID == id }
             private var photoTask: Task<Void, Never>?
             private var nameCenterY: NSLayoutConstraint!
             private var nameAboveSubtitle: NSLayoutConstraint!
@@ -346,6 +474,8 @@ import SwiftCrossUI
             }
 
             func showGroup(_ artist: NamedGroup) {
+                let sameGroup = groupID == artist.id
+                groupID = artist.id
                 name.stringValue = artist.displayName ?? artist.id
                 if let subtitle = artist.subtitle, !subtitle.isEmpty {
                     count.stringValue = subtitle
@@ -364,22 +494,24 @@ import SwiftCrossUI
                     photoTask?.cancel()
                     avatar.showAllArtists()
                 } else {
-                    showPhoto(artist.photo)
+                    showPhoto(artist.photo, fade: sameGroup)
                 }
             }
 
-            func showPhoto(_ url: URL?) {
+            func showPhoto(_ url: URL?, fade: Bool = false) {
                 guard !hasConfiguredPhoto || photoURL != url else { return }
+                // The same artist with a new photo: the old one stays until the new one fades in.
+                let replacing = fade && hasConfiguredPhoto && photoURL != nil && url != nil
                 hasConfiguredPhoto = true
                 photoURL = url
                 photoTask?.cancel()
                 let cached = url.flatMap { ThumbnailStore.shared.cached($0, pixels: 72) }
-                avatar.showPhoto(cached)
+                if cached != nil || !replacing { avatar.showPhoto(cached, fade: replacing) }
                 guard let url, cached == nil else { return }
                 photoTask = Task { [weak self] in
                     let image = await ThumbnailStore.shared.image(url, pixels: 72)
                     guard !Task.isCancelled, self?.photoURL == url else { return }
-                    self?.avatar.showPhoto(image)
+                    self?.avatar.showPhoto(image, fade: replacing)
                 }
             }
 
@@ -398,9 +530,6 @@ import SwiftCrossUI
                     addSubview(field)
                     field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
                 }
-                separator.boxType = .custom
-                separator.borderWidth = 0
-                separator.fillColor = NSColor.labelColor.withAlphaComponent(0.08)
                 separator.translatesAutoresizingMaskIntoConstraints = false
                 addSubview(separator)
                 nameCenterY = name.centerYAnchor.constraint(equalTo: centerYAnchor)
@@ -415,8 +544,8 @@ import SwiftCrossUI
                     count.leadingAnchor.constraint(equalTo: name.leadingAnchor),
                     count.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
                     count.topAnchor.constraint(equalTo: centerYAnchor, constant: 1),
-                    separator.leadingAnchor.constraint(equalTo: name.leadingAnchor),
-                    separator.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+                    separator.leadingAnchor.constraint(equalTo: avatar.leadingAnchor),
+                    separator.trailingAnchor.constraint(equalTo: trailingAnchor, constant: 0),
                     separator.bottomAnchor.constraint(equalTo: bottomAnchor),
                     separator.heightAnchor.constraint(equalToConstant: 1),
                 ])
