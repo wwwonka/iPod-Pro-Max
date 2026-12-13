@@ -1,0 +1,15 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Glossaire d'architecture</title><link rel="stylesheet" href="../assets/course.css"></head><body><main>
+<div class="kicker">Fiche · iPod Pro Max</div><h1>Glossaire d'architecture</h1>
+<table>
+<tr><th>Terme</th><th>Sens ici</th><th>Exemple dans le dépôt</th></tr>
+<tr><td><b>Règle</b> (présentation)</td><td>Le code partagé qui décide <i>quoi</i> afficher et <i>quand</i>, sans aucun framework d'interface. Testé.</td><td><code>PlayerLCDPresentation</code></td></tr>
+<tr><td><b>Rendu</b> (adapter)</td><td>Le code d'une plateforme qui <i>dessine</i> ce que la règle a décidé. Mince, bête, sans décision.</td><td><code>PlayerLCDContentMac.swift</code></td></tr>
+<tr><td><b>Seam</b></td><td>L'endroit où l'on peut brancher un autre rendu sans toucher à la règle. Réelle s'il y a au moins deux rendus.</td><td>LCD : Mac aujourd'hui, WinUI/GTK demain</td></tr>
+<tr><td><b>Module profond</b></td><td>Petite interface, beaucoup de travail caché derrière.</td><td>Une future <i>Cover artwork</i></td></tr>
+<tr><td><b>Module superficiel</b></td><td>Interface presque aussi grosse que ce qu'elle fait ; ne cache rien.</td><td><code>GridPage</code> (75 lignes qui relaient)</td></tr>
+<tr><td><b>Deletion test</b></td><td>Si je supprime ce module, la complexité se concentre-t-elle ailleurs (il était utile) ou se déplace-t-elle juste (il était superficiel) ?</td><td>—</td></tr>
+<tr><td><b>Triple écriture</b></td><td>Le même changement à faire une fois par OS. Le symptôme d'une décision restée dans le rendu.</td><td>—</td></tr>
+<tr><td><b>Jeton de style</b></td><td>Une mesure, une couleur, une durée partagée que tous les rendus lisent.</td><td><code>PageMetrics.thumbVeilOpacity</code> (aujourd'hui Mac seulement)</td></tr>
+</table>
+<nav class="foot"><a href="../lessons/0001-ou-tombe-un-changement.html">Leçon 1</a></nav>
+</main></body></html>

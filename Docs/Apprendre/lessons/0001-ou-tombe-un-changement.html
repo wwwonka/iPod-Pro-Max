@@ -1,0 +1,46 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Leçon 1 · Où tombe un changement</title><link rel="stylesheet" href="../assets/course.css"></head><body><main>
+<div class="kicker">Leçon 1 · ≈ 8 minutes</div>
+<h1>Où tombe un changement ?</h1>
+<p class="win"><b>Ce que tu sauras faire :</b> pour n'importe quelle demande (« le voile plus sombre », « Empty Playlist ici aussi »), dire en une phrase dans quelle couche elle doit tomber, et donc si elle touchera un fichier ou trois.</p>
+
+<h2>Une idée : séparer décider et dessiner</h2>
+<p>Chaque partie de l'interface fait deux choses très différentes :</p>
+<div class="layers">
+  <div class="l1"><b>Décider</b> — quoi afficher, quand, avec quel texte. « Cette chanson joue et est survolée : montre ⏸ sur un voile. » Aucun AppKit, aucun GTK.</div>
+  <div class="l2"><b>Jetons</b> — les chiffres du look : taille de la vignette, opacité du voile (0,4), durée du fondu.</div>
+  <div class="l3"><b>Dessiner</b> — poser des vues natives à l'écran et les animer. Une fois par OS.</div>
+</div>
+<p>La règle d'or : <b>tout ce qui peut être décidé sans savoir sur quel OS on est doit vivre dans le code partagé.</b> Seul le dessin reste natif, et il reste <i>bête</i> : il exécute, il ne décide rien. Martin Fowler appelle ça une <a href="https://martinfowler.com/bliki/HumbleObject.html">Humble Object</a>.</p>
+<p>Tu as déjà un exemple réussi dans le dépôt : le LCD. <code>Sources/MediaKit/PlayerLCDPresentation.swift</code> décide tout (titre, ⓧ visible ou non, activité) et est testé. <code>PlayerLCDContentMac.swift</code> ne fait que dessiner. Quand on a changé le comportement du ⓧ hier, on a modifié une ligne de règle (<code>inlineCancelVisible</code>) : elle vaudra pour Windows et Linux sans y toucher.</p>
+
+<h2>Pourquoi tu vois des triples écritures</h2>
+<p>Une décision qui se cache dans le dessin doit être recopiée dans chaque dessin. C'est ce qu'a montré le rapport : la règle « voile + ▶ sur la pochette » vit dans <code>AlbumPageMac.swift</code> ; elle n'existe donc ni dans Songs, ni sur Windows. Et même sur Mac seul, elle a déjà été recopiée trois fois, différemment.</p>
+<aside class="note">Honnêteté : une couche ne disparaît jamais. Changer la <i>forme</i> d'un élément natif (passer d'un rond à un carré) touchera toujours un fichier de dessin par OS. Le but est que ce soit rare, et que tout le reste (quoi, quand, combien) se change à un seul endroit.</aside>
+
+<h2>Et ton « un fichier par partie de l'interface »</h2>
+<p>Ça marche, avec une nuance : une partie = <b>un fichier de règle partagé</b> + <b>un fichier de dessin par OS</b>, rangés côte à côte sous le même nom. Par exemple <code>SongRow.swift</code>, puis <code>SongRowMac.swift</code>, <code>SongRowGtk.swift</code>, <code>SongRowWinUI.swift</code>. Tu ouvres toujours le premier ; les trois autres, tu ne les ouvres que pour changer une forme.</p>
+
+<h2>À toi : classe ces demandes</h2>
+<div class="quiz" data-answer="1"><p>1. « Le voile sur les pochettes doit passer de 40 % à 30 %. »</p>
+<button>Dans chaque fichier de dessin</button><button>Dans un jeton de style partagé</button><button>Dans la règle de la ligne</button>
+<div class="why">C'est un chiffre du look, identique partout : un jeton partagé. Aujourd'hui <code>PageMetrics.thumbVeilOpacity</code> est dans un fichier Mac, c'est justement un défaut à corriger.</div></div>
+
+<div class="quiz" data-answer="2"><p>2. « Une playlist vide doit afficher Empty Playlist, d'où qu'on vienne. »</p>
+<button>Dans chaque fichier de dessin</button><button>Dans un jeton de style partagé</button><button>Dans la règle de la page</button>
+<div class="why">Quand afficher quel message : c'est une décision. Le bug d'hier venait de ce qu'elle était écrite deux fois, une dans <code>DetailPane</code>, une dans la page Mac.</div></div>
+
+<div class="quiz" data-answer="0"><p>3. « Le bouton ▶ devient un carré arrondi au lieu d'un rond. »</p>
+<button>Dans chaque fichier de dessin</button><button>Dans un jeton de style partagé</button><button>Dans la règle de la ligne</button>
+<div class="why">C'est la forme d'une vue native : chaque OS la dessine. Le cas rare et légitime où on touche plusieurs fichiers.</div></div>
+
+<div class="quiz" data-answer="2"><p>4. « Sur la chanson en cours, montrer les barres même sans survol. »</p>
+<button>Dans un jeton de style partagé</button><button>Dans chaque fichier de dessin</button><button>Dans la règle de la ligne</button>
+<div class="why">Quoi montrer et quand : règle. Aujourd'hui elle est noyée dans <code>updateTrackLeadingIndicator</code> (Mac), mêlée aux fondus — d'où la candidate « Song row ».</div></div>
+
+<h2>À retenir sans relire</h2>
+<p>Avant de valider une proposition de Claude, pose une seule question : <b>« Est-ce qu'une décision se cache dans un fichier <code>…Mac.swift</code> ? »</b> Si oui, c'est une future triple écriture.</p>
+
+<p><b>Source principale à lire :</b> Martin Fowler, <a href="https://martinfowler.com/bliki/HumbleObject.html">Humble Object</a> (5 minutes). Pour aller plus loin : la conférence de John Ousterhout, <a href="https://www.youtube.com/watch?v=bmSAYlu0NcY">A Philosophy of Software Design</a>.</p>
+<p class="note">Une question, un doute, un exemple du dépôt que tu veux voir disséqué ? Demande-le à Claude dans le terminal : c'est ton prof.</p>
+<nav class="foot">Fiche : <a href="../reference/glossaire-architecture.html">Glossaire d'architecture</a> · Leçon suivante : l'arborescence cible du dépôt</nav>
+</main><script src="../assets/quiz.js"></script></body></html>

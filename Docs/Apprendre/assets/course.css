@@ -1,0 +1,22 @@
+:root { --ink:#1f2328; --muted:#6b7280; --accent:#4f46e5; --ok:#15803d; --ko:#b91c1c; --rule:#e5e7eb; --paper:#fffdf8; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--paper); color:var(--ink); font: 17px/1.6 "Iowan Old Style", Palatino, Georgia, serif; }
+main { max-width: 680px; margin: 0 auto; padding: 56px 24px 96px; }
+h1 { font-size: 2rem; line-height:1.2; margin: .2em 0 .4em; }
+h2 { font-size: 1.25rem; margin-top: 2.2em; border-top: 1px solid var(--rule); padding-top: 1em; }
+.kicker { font: 600 12px/1 -apple-system, sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+code, .mono { font: 14px "SF Mono", Menlo, monospace; background:#f3f4f6; padding:1px 5px; border-radius:4px; }
+aside.note { font-size:14px; color:var(--muted); border-left:3px solid var(--rule); padding-left:12px; }
+.win { background:#eef2ff; border-left:4px solid var(--accent); padding:12px 16px; border-radius:4px; }
+.layers { display:grid; gap:6px; font: 14px/1.4 -apple-system, sans-serif; margin:1em 0; }
+.layers div { padding:10px 14px; border-radius:6px; }
+.l1 { background:#dcfce7; } .l2 { background:#e0e7ff; } .l3 { background:#f1f5f9; }
+.quiz { font-family:-apple-system, sans-serif; font-size:15px; margin:1.2em 0; padding:16px; border:1px solid var(--rule); border-radius:8px; background:white; }
+.quiz p { margin:0 0 10px; font-weight:600; }
+.quiz button { display:block; width:100%; text-align:left; margin:6px 0; padding:8px 12px; border:1px solid var(--rule); border-radius:6px; background:#fafafa; cursor:pointer; font:inherit; }
+.quiz button.ok { background:#dcfce7; border-color:var(--ok); } .quiz button.ko { background:#fee2e2; border-color:var(--ko); }
+.quiz .why { display:none; margin-top:8px; color:var(--muted); font-size:14px; } .quiz.done .why { display:block; }
+nav.foot { margin-top:3em; font-size:14px; color:var(--muted); }
+table { border-collapse:collapse; width:100%; font: 14px/1.4 -apple-system, sans-serif; }
+td, th { border-bottom:1px solid var(--rule); padding:6px 8px; text-align:left; vertical-align:top; }
+@media print { .quiz button { border:1px solid #999; } body { background:white; } }
