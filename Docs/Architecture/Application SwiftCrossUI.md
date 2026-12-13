@@ -43,7 +43,7 @@ Comment ça marche :
 
 ## Icônes (à lire)
 - **Mac** : vrais SF Symbols.
-- **Linux et Windows** : glyphes de la police `SF-SYMBOLS4.TTF` (github.com/DrunkSonic/SF-Symbols-for-Windows), associés aux noms des symboles par comparaison de forme (`symbolCodepoints` dans `Symbols.swift`). C'est l'œuvre d'Apple, sans licence pour cet usage : elle se met **à la main** dans `iPod Pro Max/Resources/Local/` (ignoré par Git), le script de build l'installe seulement dans la VM (Linux : `~/.local/share/fonts` ; Windows : polices de l'utilisateur, sans droits administrateur), et elle n'est **jamais commitée ni distribuée**. Sans elle, les icônes sont des cases vides. `film` y est horizontal, comme dans SF Symbols 4.
+- **Linux et Windows** : glyphes de la police `SF-SYMBOLS4.TTF` (github.com/DrunkSonic/SF-Symbols-for-Windows), associés aux noms des symboles par comparaison de forme (`symbolCodepoints` dans `Symbols.swift`). C'est l'œuvre d'Apple, sans licence pour cet usage : elle se met **à la main** dans `Resources/Local/` (ignoré par Git), le script de build l'installe seulement dans la VM (Linux : `~/.local/share/fonts` ; Windows : polices de l'utilisateur, sans droits administrateur), et elle n'est **jamais commitée ni distribuée**. Sans elle, les icônes sont des cases vides. `film` y est horizontal, comme dans SF Symbols 4.
 
 ## Variables d'environnement
 | Variable | Effet |
@@ -55,7 +55,7 @@ Comment ça marche :
 | `IPPM_LOG=<fichier>` | journal dans un fichier ; sous Windows, `%TEMP%\ippm.log` par défaut (une app lancée depuis l'Explorateur n'a pas de console) |
 
 ## Icône de l'app
-`iPod Pro Max/Resources/AppIcon.appiconset` est la seule source. `Tools/Build/make-icons.sh` (lancé par `build.sh`) en tire `.build-work/icons/AppIcon.icns` pour le bundle Mac et `.build-work/icons/AppIcon.ico` pour Windows (ressource de l'exécutable, compilée avec `rc.exe`, et icône de la fenêtre). Sous Linux, `build-linux.sh` installe les PNG dans le thème d'icônes de l'utilisateur, avec un fichier `.desktop` au nom de l'identifiant de l'app (`com.ipodpromax.proto`).
+`Resources/AppIcon.appiconset` est la seule source. `Tools/Build/make-icons.sh` (lancé par `build.sh`) en tire `.build-work/icons/AppIcon.icns` pour le bundle Mac et `.build-work/icons/AppIcon.ico` pour Windows (ressource de l'exécutable, compilée avec `rc.exe`, et icône de la fenêtre). Sous Linux, `build-linux.sh` installe les PNG dans le thème d'icônes de l'utilisateur, avec un fichier `.desktop` au nom de l'identifiant de l'app (`com.ipodpromax.proto`).
 
 ## Fichiers
 | Fichier | Rôle |

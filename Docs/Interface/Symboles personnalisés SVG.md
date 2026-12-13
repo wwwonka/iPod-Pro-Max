@@ -1,6 +1,6 @@
 # Symboles personnalisés (SVG)
 
-Créé le 7 novembre 2026, complété le 27 novembre pour Soundtracks. Code dans `UI/CustomSymbols.swift`, `UI/Symbols.swift` et `UI/SoundtrackSymbolMac.swift` ; la source de l'illustration est `iPod Pro Max/Resources/Symbols/<nom>.svg`.
+Créé le 7 novembre 2026, complété le 27 novembre pour Soundtracks. Code dans `UI/CustomSymbols.swift`, `UI/Symbols.swift` et `UI/SoundtrackSymbolMac.swift` ; la source de l'illustration est `Resources/Symbols/<nom>.svg`.
 
 ## But
 
@@ -25,7 +25,7 @@ Ils dessinent les symboles avec une police de glyphes, sans équivalent pour ces
 
 ## Soundtracks : même taille affichée que Film — 27 novembre 2026
 
-Le dessin retenu est le SVG fourni par le propriétaire depuis `Downloads/soundtrack.svg`, copié sans modification dans `iPod Pro Max/Resources/Symbols/soundtrack.svg`. Il représente un cadre de film et une note double, sans séparation centrale. Il remplace les essais précédents de composition d’une note dans Film ; le SVG livré est la référence finale, plutôt qu’une approximation à partir d’un autre symbole musical.
+Le dessin retenu est le SVG fourni par le propriétaire depuis `Downloads/soundtrack.svg`, copié sans modification dans `Resources/Symbols/soundtrack.svg`. Il représente un cadre de film et une note double, sans séparation centrale. Il remplace les essais précédents de composition d’une note dans Film ; le SVG livré est la référence finale, plutôt qu’une approximation à partir d’un autre symbole musical.
 
 `systemSymbol("film.music", ...)` appelle `filmWithNote` dans `SoundtrackSymbolMac.swift`. Ce cas ne suit pas la règle générale du carré de 1,4 × la taille : il reprend le canevas et le rectangle d’alignement du SF Symbol `film` configuré à la même taille. Les deux tracés du SVG (viewBox `47.3302 × 36.8207`) sont copiés dans ce fichier et remplis en pair/impair à 85 % d’opacité, comme dans la source. Toute nouvelle version du SVG doit donc aussi actualiser ces tracés.
 

@@ -363,7 +363,7 @@ Mesure distincte des filtres plus diffus : 60 rendus Core Image après cinq éch
 
 ### Soundtracks et animation du volume
 
-L’icône Soundtracks utilise désormais les deux tracés du SVG fourni par le propriétaire, conservé dans `iPod Pro Max/Resources/Symbols/soundtrack.svg`. Le dessin remplace la composition précédente ; il n’a plus de séparation centrale. Les tracés sont intégrés dans `SoundtrackSymbolMac.swift`, sans lecture du fichier au lancement. Voir [[Symboles personnalisés SVG]] pour le cadrage et le correctif de taille dans la sidebar.
+L’icône Soundtracks utilise désormais les deux tracés du SVG fourni par le propriétaire, conservé dans `Resources/Symbols/soundtrack.svg`. Le dessin remplace la composition précédente ; il n’a plus de séparation centrale. Les tracés sont intégrés dans `SoundtrackSymbolMac.swift`, sans lecture du fichier au lancement. Voir [[Symboles personnalisés SVG]] pour le cadrage et le correctif de taille dans la sidebar.
 
 La première vérification comparait les canevas et limites des images Film/Soundtracks aux tailles 13 et 25 pt. Elle ne couvrait pas le redimensionnement automatique d’un SF Symbol natif dans une source list. Les captures du propriétaire ont révélé l’écart restant. Soundtracks reçoit maintenant explicitement **11, 13 ou 15 pt** selon le style effectif petit, moyen ou grand des lignes. Le contrôle a été repris dans une vraie `NSOutlineView` de style `.sourceList`, après coloration et mise en page : les limites visibles des deux icônes sont strictement égales pour les trois tailles, et non seulement avant affichage.
 

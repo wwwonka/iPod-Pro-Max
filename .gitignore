@@ -2,6 +2,8 @@
 .DS_Store
 /Build/
 /.build-work/
+/Resources/Local/
+# Former location: private fonts may still be there in existing checkouts.
 /iPod Pro Max/Resources/Local/
 /.scratch/
 /.build/

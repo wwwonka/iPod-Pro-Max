@@ -36,7 +36,7 @@ L'apparence est écrite une fois dans UI, avec les décisions dans Logic et les 
 | `Sources/App/UI/` | Interface et composants natifs par plateforme |
 | `Sources/App/Library/` | Lecture et indexation de la bibliothèque |
 | `Sources/App/Platforms/` | Intégration système et suivi des appareils |
-| `iPod Pro Max/Resources/` | Icônes et ressources |
+| `Resources/` | Icônes et ressources |
 | `Sources/` | Modules partagés : iPodKit, MediaKit, DeviceKit, CWinDevices et CLI |
 | `Tests/` | Tests des modules partagés |
 | `Tools/Build/` | Compilation, lancement et correctifs SwiftCrossUI |
@@ -69,7 +69,7 @@ swift test
 .build/debug/ipodpromax list
 ```
 
-Détails : [application SwiftCrossUI](Docs/Architecture/Application%20SwiftCrossUI.md). Les étapes intermédiaires (ffmpeg, icônes, logs, build de chaque OS) vont dans `.build-work/`, l’iPod dans `Build/`, les ressources privées restent dans `iPod Pro Max/Resources/Local/`. Ces dossiers sont ignorés par Git.
+Détails : [application SwiftCrossUI](Docs/Architecture/Application%20SwiftCrossUI.md). Les étapes intermédiaires (ffmpeg, icônes, logs, build de chaque OS) vont dans `.build-work/`, l’iPod dans `Build/`, les ressources privées restent dans `Resources/Local/`. Ces dossiers sont ignorés par Git.
 
 ## État fonctionnel
 

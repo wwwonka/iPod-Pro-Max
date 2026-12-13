@@ -1,6 +1,6 @@
 // Finds which glyph of the SF-Symbols font looks most like a real SF Symbol, to fill
 // symbolCodepoints in Sources/UI/Components/Symbols.swift (macOS only: it draws the real symbol).
-//   swift Tools/Build/match-glyph.swift "iPod Pro Max/Resources/Local/SF-SYMBOLS4.TTF" <symbol name> [sheet.png]
+//   swift Tools/Build/match-glyph.swift "Resources/Local/SF-SYMBOLS4.TTF" <symbol name> [sheet.png]
 import AppKit
 import CoreText
 

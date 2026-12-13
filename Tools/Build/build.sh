@@ -56,7 +56,7 @@ if [ -x Tools/Build/fetch-ytdlp-vendor.sh ]; then
         esac
     done
 fi
-# The app icon for each platform, from iPod Pro Max/Resources/AppIcon.appiconset (.build-work/icons, read by the VMs too).
+# The app icon for each platform, from Resources/AppIcon.appiconset (.build-work/icons, read by the VMs too).
 Tools/Build/make-icons.sh
 WINDOWS_SRC='\\Mac\Home\'"${REL//\//\\}"
 
@@ -140,7 +140,7 @@ build_mac() {
     codesign --force --sign "$sign_id" -i "com.ipodpromax.fat32helper" "$app/Contents/MacOS/FAT32LabelHelper"
     extras "$app/Contents/MacOS"
     cp "$WORK/icons/AppIcon.icns" "$app/Contents/Resources/"
-    cp "$ROOT/iPod Pro Max/Resources/AppIcon-Dark.icns" "$app/Contents/Resources/"
+    cp "$ROOT/Resources/AppIcon-Dark.icns" "$app/Contents/Resources/"
     cp -R "$ROOT/Sources/Kits/iPodKit/Resources/DeviceIcons" "$app/Contents/Resources/DeviceIcons"
     cat > "$app/Contents/Library/LaunchDaemons/com.ipodpromax.fat32helper.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>

@@ -40,7 +40,7 @@ build)
     for size in 16 32 128 256 512; do
         dir="$HOME/.local/share/icons/hicolor/${size}x${size}/apps"
         mkdir -p "$dir"
-        cp "$SRC/iPod Pro Max/Resources/AppIcon.appiconset/icon_${size}x${size}@1x.png" "$dir/$APP_ID.png"
+        cp "$SRC/Resources/AppIcon.appiconset/icon_${size}x${size}@1x.png" "$dir/$APP_ID.png"
     done
     mkdir -p "$HOME/.local/share/applications"
     cat > "$HOME/.local/share/applications/$APP_ID.desktop" <<DESKTOP
@@ -53,10 +53,10 @@ StartupWMClass=$APP_ID
 DESKTOP
 
     # SF Symbols font for the icons, if downloaded into local/ (never committed: see Symbols.swift).
-    if [ -f "$SRC/iPod Pro Max/Resources/Local/SF-SYMBOLS4.TTF" ]; then
+    if [ -f "$SRC/Resources/Local/SF-SYMBOLS4.TTF" ]; then
         mkdir -p "$HOME/.local/share/fonts"
-        if ! cmp -s "$SRC/iPod Pro Max/Resources/Local/SF-SYMBOLS4.TTF" "$HOME/.local/share/fonts/SF-SYMBOLS4.TTF"; then
-            cp "$SRC/iPod Pro Max/Resources/Local/SF-SYMBOLS4.TTF" "$HOME/.local/share/fonts/" && fc-cache -f "$HOME/.local/share/fonts"
+        if ! cmp -s "$SRC/Resources/Local/SF-SYMBOLS4.TTF" "$HOME/.local/share/fonts/SF-SYMBOLS4.TTF"; then
+            cp "$SRC/Resources/Local/SF-SYMBOLS4.TTF" "$HOME/.local/share/fonts/" && fc-cache -f "$HOME/.local/share/fonts"
         fi
     fi
 
