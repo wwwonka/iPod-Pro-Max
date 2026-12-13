@@ -32,6 +32,10 @@ Package.swift
 - **AppModel ne connaît pas l'interface.** Tri, sélection, regroupement et progression y vivent, pour que les vues restent minces.
 - **L'état partagé entre tâches** passe par `Mutex` ou un acteur, jamais par le main actor.
 
+## État (2026-12-13)
+
+L'organisation actuelle est dans le README, et la cible dans [[0015-Architecture cible]]. `AppLogic` est le premier module issu de l'AppModel prévu ci-dessus : sans interface graphique, testé, il dépend d'iPodKit et de MediaKit. Les contrôleurs qui publient de l'état y entreront quand ils ne dépendront plus de SwiftCrossUI.
+
 ## État (2026-10-30)
 
 L’application principale est désormais la cible `iPodProMaxApp`, avec ses sources dans `iPod Pro Max/` (App, UI, Library, Platforms, Resources). Le package racine réunit cette cible, les trois bibliothèques et la CLI. AppModel et AppUI ci-dessus restent des propositions historiques, pas des cibles existantes. L’ancienne application SwiftUI a été retirée du dépôt (commit `9461a18`).

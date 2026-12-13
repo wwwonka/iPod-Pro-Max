@@ -27,7 +27,26 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | `Tools/` | Build, Packaging (ce qui va à la racine de l'iPod), Checks, Benchmarks, Vendor (ffmpeg, yt-dlp), Site |
 | `Docs/` | Documentation de l'app (vault Obsidian) ; le Journal reste hors du dépôt |
 
-**Ce qui reste en transition.** Un premier module testé, `AppLogic`, reçoit les décisions extraites de Logic une par une (premier extrait : l'état vide des playlists). Le reste de Logic, UI, Platforms et App est encore compilé ensemble dans `iPodProMaxApp`. Des fichiers de Logic importent encore SwiftCrossUI ou AppKit, et des vues contiennent encore des décisions et des valeurs visuelles. Le module `AppUI` viendra plus tard. SwiftCrossUI reste utilisé mais ne fait pas partie de la cible à long terme.
+**S'y retrouver.** Un fichier = une partie. Les conventions de nom :
+
+- `Pages/<Type de page>/` : ListPage (tables de chansons), GridPage (grilles de pochettes), BrowsePage (artistes), CollectionPage (album, playlist), DevicePage (iPod).
+- Suffixe `Mac`, `Gtk` ou `WinUI` : ce fichier dessine pour un seul OS. Sans suffixe, il vaut pour tous.
+- `Type+Sujet.swift` : un gros type réparti par sujet. Exemple : `App/ContentView+Playlists.swift`, `AppShell/WindowChrome+SearchMac.swift`, `MetadataEditor/MetadataEditor+UndoMac.swift`.
+- `App/Checks/` : contrôles et mesures intégrés ; aucune fonctionnalité.
+
+**Où se prennent les décisions.** `AppLogic` est le module testé, sans interface graphique. Chaque question y a une seule réponse, la même pour tous les OS :
+
+| Question | Réponse |
+|---|---|
+| Que montre cette page (chansons, message si vide, table active) ? | `DetailPane` |
+| Que montre la barre latérale, et dans quel ordre ? | `sidebarSections`, `SidebarItem`, `RailOrder` |
+| Que contient la bibliothèque, déjà triée et regroupée ? | `Library`, `BrowseIndex`, `ArtistSelectionCache` |
+| Qu'est-ce qui correspond à la recherche ? | `SearchCache` |
+| Que dit une page vide ? | `PlaylistKind`, `EmptyStateContent` |
+
+Les fichiers déjà dans ce module sont listés en haut de `Package.swift` (`appLogic`).
+
+**Ce qui reste en transition.** Le reste de Logic, UI, Platforms et App est encore compilé ensemble dans `iPodProMaxApp`. Les contrôleurs de Logic (lecture, abonnements, plug-ins, sync) importent encore SwiftCrossUI ou s'appellent entre eux, et des vues contiennent encore des décisions et des valeurs visuelles. Le module `AppUI` viendra plus tard. SwiftCrossUI reste utilisé mais ne fait pas partie de la cible à long terme.
 
 Un seul `Package.swift` à la racine décrit l’application, les bibliothèques et la CLI. Les dossiers utilisent une majuscule initiale ; les noms techniques existants comme `iPodKit`, `ipodpromax` et les dossiers cachés des outils gardent leur orthographe. Aucun dossier vide n’est ajouté pour les fonctionnalités futures.
 

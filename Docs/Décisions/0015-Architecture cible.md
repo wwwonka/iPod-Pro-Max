@@ -61,6 +61,16 @@ Les étapes 1 à 3 sont faites pour tous les dossiers. Placements retenus pendan
 
 Restent : `Plugins/Template/`, le module `AppUI` et la suite des extractions vers `AppLogic`.
 
+**Découpage des fichiers fourre-tout.** Les pages, la coque, les panneaux et `App.swift` sont découpés, sans changer le code, avec une partie par fichier. Le dessin GTK et WinUI est dans `Platforms/`, les contrôles intégrés dans `App/Checks/`. `SubscriptionController` et `PluginController` restent chacun dans un seul fichier : les répartir obligerait à rendre leur état modifiable de partout. Ils seront allégés en leur retirant des modules, pas en les coupant.
+
+**Extractions vers `AppLogic`.** Le module contient la bibliothèque indexée, la recherche, le contenu des pages (`DetailPane`), la barre latérale et le rail, la sélection d'artistes et les livres audio. Règles suivies :
+
+- l'interface du module est petite : `DetailPane` cache ses ingrédients et ne donne que ses réponses ;
+- un module ne va pas chercher un singleton : on lui passe ce dont il a besoin (`sidebarSections(… subscription:)`), ce qui permet de le tester ;
+- les vérifications qui vivaient dans l'app deviennent des tests de `Tests/LogicTests/`.
+
+Le type `Playlist` de l'app s'appelle `PlaylistInfo`, comme `AlbumInfo` : PluginKit a déjà un `Playlist` (playlist en ligne), et iPodKit un `LibraryPlaylist` (playlist enregistrée).
+
 Première extraction faite : `PlaylistKind` donne l'état vide d'une playlist, d'un dossier ou d'un abonnement, pour la page Mac et pour `DetailPane`. Une recherche qui masque toutes les chansons affiche « No Results » (demande du propriétaire). Un dossier dont les playlists sont toutes vides affiche encore « Empty Playlist Folder ».
 
 La sélection Installed ou Portable est indépendante de la plateforme. Les modalités d'intégration des racines et des données existantes doivent préserver le comportement pendant les déplacements.
