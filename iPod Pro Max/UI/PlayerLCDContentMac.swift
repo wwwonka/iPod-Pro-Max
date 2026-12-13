@@ -47,7 +47,7 @@ import MediaKit
             (reveal, "arrow.uturn.left", "Show in library", #selector(revealTrack)),
             (more, "ellipsis", "Track actions", #selector(showTrackMenu)),
             (cancel, "xmark", "Cancel or dismiss activity", #selector(cancelActivity)),
-            (stopSync, PlayerLCDPresentation.inlineCancelSymbol, "Stop synchronizing", #selector(stopSynchronizing))] {
+            (stopSync, PlayerLCDPresentation.inlineCancelSymbol, "Cancel", #selector(cancelActivity))] {
             button.setSymbol(symbol, size: 10); button.isBordered = false
             button.target = self; button.action = action; button.toolTip = label; button.setAccessibilityLabel(label)
         }
@@ -291,7 +291,7 @@ import MediaKit
         // A little room past the measured text, and whole-point positions: the last glyph is never clipped.
         let titleWidth = min(max(0, availableWidth - 40), ceil(title.naturalWidth) + 4)
         // The stop button sits right of the title: center the pair, not the title alone.
-        let stopWidth: CGFloat = stopSync.isEnabled ? 17 : 0
+        let stopWidth: CGFloat = stopSync.isEnabled ? 14 : 0
         let start = (left + (availableWidth - titleWidth - stopWidth) / 2).rounded()
         title.frame = NSRect(x: start, y: height - 19.5, width: titleWidth, height: 15)
         // Long secondary metadata shares the lower row with the clocks: keep
@@ -306,7 +306,8 @@ import MediaKit
         // The dots sit at the middle of the title's lowercase letters, on the same line.
         let dotsY = title.frame.minY + title.baselineFromBottom + title.xHeight / 2
         more.frame = NSRect(x: title.frame.maxX, y: (dotsY * 2).rounded() / 2 - 8, width: 18, height: 16)
-        stopSync.frame = NSRect(x: title.frame.maxX + 3, y: height - 19.5, width: 14, height: 14)
+        // The ⓧ hangs on the end of the title, centred on its lowercase letters like the dots.
+        stopSync.frame = NSRect(x: title.frame.maxX, y: (dotsY * 2).rounded() / 2 - 7, width: 14, height: 14)
         cancel.frame = NSRect(x: width - 52, y: 3, width: 16, height: 16)
         indicator.frame = NSRect(x: width - 72, y: 7, width: 26, height: 9)
         let expanded = display.resolvedMode == .waveform || display.resolvedMode == .spectrum
@@ -520,10 +521,6 @@ import MediaKit
     @objc private func cycleMode() { display.cycle() }
     @objc private func toggleTime() { display.toggleTime() }
     @objc private func revealTrack() { if let id = playback.track?.id, display.canReveal(id) { display.onReveal?(id) } }
-    @objc private func stopSynchronizing() {
-        guard let activity = activities.list.selected, activity.kind == .sync, activity.state == .running else { return }
-        activities.cancel(activity.id)
-    }
     @objc private func cancelActivity() {
         guard let activity = activities.list.selected else { return }
         if activity.state != .running { activities.dismiss(activity.id); return }

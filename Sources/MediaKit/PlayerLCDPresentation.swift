@@ -66,8 +66,9 @@ public struct PlayerLCDPresentation: Equatable, Sendable {
     public var cancelEnabled: Bool
     public var cancelSymbol: String
     public var spinning: Bool
-    /// A running iPod sync shows only its title, its progress and one stop button beside the
-    /// title; the activity arrows, dots and corner button go away.
+    /// Every activity (a sync, an import, a lookup, an error…) shows one ⓧ button attached to the
+    /// end of its centered title: it cancels what is running, or dismisses what has finished.
+    /// No dots and no corner button.
     public var inlineCancelVisible: Bool
     public static let inlineCancelSymbol = "xmark.circle.fill"
     /// One dot per pending activity, up to five.
@@ -91,7 +92,7 @@ public struct PlayerLCDPresentation: Equatable, Sendable {
         let available = track != nil && input.error.isEmpty && activity == nil
         self.available = available
         let syncing = activity?.kind == .sync && activity?.state == .running
-        inlineCancelVisible = syncing && activity?.cancellable == true
+        inlineCancelVisible = activity.map { $0.cancellable || $0.state != .running } ?? false
         canChangeView = !syncing && (track != nil || activity != nil || input.activityCount > 0)
         coverHidden = !available
         moreHidden = !available || !showTitle
@@ -99,11 +100,11 @@ public struct PlayerLCDPresentation: Equatable, Sendable {
         timeHidden = !available || effective == .spectrum || effective == .lyrics
 
         activityControlsHidden = syncing || (activity == nil && input.activityCount == 0)
-        cancelHidden = syncing || activity == nil
+        cancelHidden = true
         cancelEnabled = activity.map { $0.cancellable || $0.state != .running } ?? false
         cancelSymbol = activity?.state == .completed ? "checkmark" : "xmark"
         spinning = activity?.state == .running && activity?.fraction == nil
-        indicator = String(repeating: "•", count: min(5, input.activityCount))
+        indicator = ""
 
         if let activity {
             titleText = activity.title

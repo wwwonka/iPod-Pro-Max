@@ -30,11 +30,12 @@ import Testing
         var activity = PlayerActivity(id: "a", kind: .importing, title: "Syncing", detail: "12 of 40")
         let running = input { $0.activity = activity; $0.activityCount = 2 }
         #expect(!running.available && running.coverHidden && running.titleText == "Syncing")
-        #expect(running.spinning && running.indicator == "••" && !running.cancelHidden && running.cancelSymbol == "xmark")
-        activity.state = .completed
-        let done = input { $0.activity = activity; $0.activityCount = 1 }
-        #expect(!done.spinning && done.cancelSymbol == "checkmark" && done.cancelEnabled)
-        #expect(input { $0.activityCount = 9 }.indicator == "•••••")
+        // No dots, no corner button: the ⓧ beside the title cancels or dismisses.
+        #expect(running.spinning && running.indicator.isEmpty && running.cancelHidden && running.inlineCancelVisible == activity.cancellable)
+        activity.state = .failed
+        let failed = input { $0.activity = activity; $0.activityCount = 1 }
+        #expect(!failed.spinning && failed.inlineCancelVisible && failed.cancelHidden)
+        #expect(input { $0.activityCount = 9 }.indicator.isEmpty)
     }
 
     @Test func runningSyncShowsOnlyItsStopButton() {
@@ -44,7 +45,7 @@ import Testing
         #expect(running.titleText == "Synchronizing iPod" && running.subtitleText == "Copying 3 of 12")
         sync.state = .completed
         let done = input { $0.activity = sync; $0.activityCount = 1 }
-        #expect(!done.inlineCancelVisible && !done.cancelHidden)
+        #expect(done.inlineCancelVisible && done.cancelHidden)
     }
 
     @Test func errorAndIdle() {
