@@ -15,16 +15,13 @@ Un worktree permet de mener un chantier (la section Music, la vague du LCD…) d
 
 ## Lancer l'app d'un worktree avec la bibliothèque de test
 
-Compiler dans le worktree, puis lancer ce binaire sur le `Build/` du checkout principal :
+Depuis le worktree, lancer le build debug sur le `Build/` du checkout principal :
 
 ```sh
-Tools/Build/build.sh mac
-pkill -x iPodProMaxApp
-"Build/iPod Pro Max/Applications/macOS/iPod Pro Max.app/Contents/MacOS/iPodProMaxApp" \
-    --portable-root /Users/julien/Desktop/Coding/iPod-Pro-Max/Build
+IPPM_PORTABLE_ROOT='/Users/julien/Desktop/Coding/iPod-Pro-Max/Build' Tools/Build/run-mac.sh
 ```
 
-`build.sh mac --run`, lancé dans un worktree, ouvre au contraire l'app sur le `Build/` vide du worktree.
+Le script compile dans le worktree en debug pour l'architecture du Mac et utilise la bibliothèque et l'iPod simulé de cette racine. Une racine explicitement fournie doit être un dossier contenant `iPod_Control` ; sinon le script s'arrête avant de compiler. Mettre le chemin entre guillemets s'il contient des espaces. Sans `IPPM_PORTABLE_ROOT` (ou si elle est vide), le script utilise le `Build/` du worktree. `build.sh mac --run` utilise également le `Build/` du worktree ; c'est un build de distribution distinct du lancement debug.
 
 ## Ramener le travail sur main
 
