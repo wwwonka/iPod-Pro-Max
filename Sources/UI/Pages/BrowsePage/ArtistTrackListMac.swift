@@ -1,12 +1,11 @@
-import Foundation
-import SwiftCrossUI
-
 #if canImport(AppKitBackend)
 import AppKit
 import AppKitBackend
+import Foundation
 import iPodKit
+import SwiftCrossUI
 
-private enum ArtistLayoutMetrics {
+enum ArtistLayoutMetrics {
     static let leftMargin: CGFloat = 36
     static let minCoverSide: CGFloat = 160
     static let maxCoverSide: CGFloat = 260
@@ -38,7 +37,7 @@ private enum ArtistLayoutMetrics {
     }
 }
 
-@MainActor private func uppercaseAlbumSummary(_ count: Int, durationMs: Int) -> String {
+@MainActor func uppercaseAlbumSummary(_ count: Int, durationMs: Int) -> String {
     let songs = songCount(count).uppercased()
     guard let time = formattedAlbumDuration(durationMs: durationMs, fullUnits: false)?.uppercased() else {
         return songs
@@ -394,7 +393,7 @@ struct ArtistTrackList: NSViewRepresentable {
                     }
                 }
                 enumerateAvailableRowViews { view, _ in
-                    if let cell = view.view(atColumn: 0) as? SongCell {
+                    if let cell = view.view(atColumn: 0) as? ArtistSongCell {
                         cell.needsLayout = true
                         cell.contentCard.needsDisplay = true
                     } else if let cell = view.view(atColumn: 0) as? AlbumHeaderCell {
@@ -474,7 +473,7 @@ struct ArtistTrackList: NSViewRepresentable {
                     case .spacer:
                         revealedRows.insert(row)
                     case .song:
-                        guard let cell = view(atColumn: 0, row: row, makeIfNecessary: true) as? SongCell else { continue }
+                        guard let cell = view(atColumn: 0, row: row, makeIfNecessary: true) as? ArtistSongCell else { continue }
                         revealedRows.insert(row)
                         cell.animateScrollReveal()
                     case .album:
@@ -617,7 +616,7 @@ struct ArtistTrackList: NSViewRepresentable {
             enumerateAvailableRowViews { view, row in
                 guard let c = self.artistCoordinator, c.entries.indices.contains(row),
                       case .song(let song) = c.entries[row],
-                      let cell = view.view(atColumn: 0) as? SongCell else { return }
+                      let cell = view.view(atColumn: 0) as? ArtistSongCell else { return }
                 cell.isCurrent = (currentID == song.id)
                 cell.isPlaying = playing && cell.isCurrent
             }
@@ -646,7 +645,7 @@ struct ArtistTrackList: NSViewRepresentable {
                     self.enumerateAvailableRowViews { view, row in
                         guard let c = self.artistCoordinator, c.entries.indices.contains(row),
                               case .song(let song) = c.entries[row], song.id == id,
-                              let cell = view.view(atColumn: 0) as? SongCell else { return }
+                              let cell = view.view(atColumn: 0) as? ArtistSongCell else { return }
                         cell.bars.levels = levels
                     }
                 }
@@ -687,7 +686,7 @@ struct ArtistTrackList: NSViewRepresentable {
                 return
             }
             let clicked = row(at: point)
-            if clicked >= 0, let cell = view(atColumn: 0, row: clicked, makeIfNecessary: false) as? SongCell {
+            if clicked >= 0, let cell = view(atColumn: 0, row: clicked, makeIfNecessary: false) as? ArtistSongCell {
                 if !cell.favorite.isHidden, cell.favorite.bounds.insetBy(dx: -4, dy: -6).contains(cell.favorite.convert(point, from: self)) {
                     cell.favorite.performClick(nil); return
                 }
@@ -997,12 +996,12 @@ struct ArtistTrackList: NSViewRepresentable {
             let visible = table.rows(in: table.visibleRect)
             for index in visible.location..<NSMaxRange(visible) where entries.indices.contains(index) {
                 guard case .song(let song) = entries[index],
-                      let cell = table.view(atColumn: 0, row: index, makeIfNecessary: false) as? SongCell else { continue }
+                      let cell = table.view(atColumn: 0, row: index, makeIfNecessary: false) as? ArtistSongCell else { continue }
                 showFavorite(song, in: cell)
             }
         }
 
-        private func showFavorite(_ song: TrackRow, in cell: SongCell) {
+        private func showFavorite(_ song: TrackRow, in cell: ArtistSongCell) {
             cell.favorite.isHidden = onToggleFavorite == nil || song.path == nil
             guard !cell.favorite.isHidden else { return }
             cell.favorite.show(ListAppearance.shared.isFavorite(song)) { [weak self, weak cell] in
@@ -1024,7 +1023,7 @@ struct ArtistTrackList: NSViewRepresentable {
         func syncSelectionCards() {
             guard let table else { return }
             table.enumerateAvailableRowViews { view, row in
-                guard let cell = view.view(atColumn: 0) as? SongCell else { return }
+                guard let cell = view.view(atColumn: 0) as? ArtistSongCell else { return }
                 let selected = table.selectedRowIndexes.contains(row)
                 let joinsAbove = (row > 0 && table.selectedRowIndexes.contains(row - 1) && isSongRow(row - 1))
                 let joinsBelow = (table.selectedRowIndexes.contains(row + 1) && isSongRow(row + 1))
@@ -1125,7 +1124,7 @@ struct ArtistTrackList: NSViewRepresentable {
                 return cell
             case .song(let song):
                 let id = NSUserInterfaceItemIdentifier("song")
-                let cell = (tableView.makeView(withIdentifier: id, owner: nil) as? SongCell) ?? SongCell()
+                let cell = (tableView.makeView(withIdentifier: id, owner: nil) as? ArtistSongCell) ?? ArtistSongCell()
                 cell.identifier = id
                 let songIdx = entrySongIndexInAlbum.indices.contains(row) ? max(0, entrySongIndexInAlbum[row]) : row
                 cell.contentCard.isCard = songIdx % 2 == 0
@@ -1159,7 +1158,7 @@ struct ArtistTrackList: NSViewRepresentable {
         }
 
         func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
-            if let cell = rowView.view(atColumn: 0) as? SongCell {
+            if let cell = rowView.view(atColumn: 0) as? ArtistSongCell {
                 cell.contentCard.layer?.removeAnimation(forKey: "scrollReveal")
                 cell.contentCard.text.layer?.removeAnimation(forKey: "scrollRevealText")
                 cell.selected = rowView.isSelected
@@ -1170,737 +1169,6 @@ struct ArtistTrackList: NSViewRepresentable {
             }
             (tableView as? ArtistQueueTable)?.scheduleVisibleReveal()
         }
-    }
-}
-
-// MARK: - Sticky Top Artist Heading
-
-@MainActor final class ArtistTitleView: NSView {
-    override var isFlipped: Bool { true }
-    var contentWidth: CGFloat = 0 { didSet { if abs(contentWidth - oldValue) >= 0.5 { needsLayout = true } } }
-    private let title = NSTextField(labelWithString: "")
-    private var headingCapTop: CGFloat = 18
-    private let divider = NSBox()
-    private let summary = NSTextField(labelWithString: "")
-    private let play = CircleButton(symbolName: "play.fill", size: 11, tint: .controlAccentColor)
-    private let shuffle = CircleButton(symbolName: "shuffle", size: 11, tint: .controlAccentColor)
-    private let more = CircleButton(symbolName: "ellipsis", size: 13, tint: .controlAccentColor)
-    private var allowsPhotoSelection = false
-    private var devices: [String] = []
-    private var busy: Set<String> = []
-    private var onPlay: () -> Void = {}
-    private var onShuffle: () -> Void = {}
-    private var onEnqueue: () -> Void = {}
-    private var onChoosePhoto: () -> Void = {}
-    private var onSend: (String) -> Void = { _ in }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        title.font = .systemFont(ofSize: 28, weight: .bold)
-        title.lineBreakMode = .byTruncatingTail
-        divider.boxType = .custom
-        divider.borderWidth = 0
-        divider.fillColor = NSColor.labelColor.withAlphaComponent(0.10)
-        summary.font = .systemFont(ofSize: 11, weight: .semibold)
-        summary.textColor = .secondaryLabelColor
-        summary.lineBreakMode = .byTruncatingTail
-        play.toolTip = "Play"
-        shuffle.toolTip = "Shuffle"
-        more.toolTip = "More"
-        play.target = self; play.action = #selector(playClicked)
-        shuffle.target = self; shuffle.action = #selector(shuffleClicked)
-        more.target = self; more.action = #selector(moreClicked)
-        for view: NSView in [title, divider, summary, play, shuffle, more] { addSubview(view) }
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if window != nil {
-            // The source-list's first heading may receive its Auto Layout frame later in this pass.
-            DispatchQueue.main.async { [weak self] in self?.needsLayout = true }
-        }
-    }
-
-    func configure(title artistName: String, summary summaryText: String, hasPlayableTracks: Bool,
-                   allowsPhotoSelection: Bool, devices: [String], busy: Set<String>,
-                   onPlay: @escaping () -> Void, onShuffle: @escaping () -> Void,
-                   onEnqueue: @escaping () -> Void, onChoosePhoto: @escaping () -> Void,
-                   onSend: @escaping (String) -> Void) {
-        title.stringValue = artistName
-        summary.stringValue = summaryText
-        self.allowsPhotoSelection = allowsPhotoSelection
-        self.devices = devices
-        self.busy = busy
-        self.onPlay = onPlay
-        self.onShuffle = onShuffle
-        self.onEnqueue = onEnqueue
-        self.onChoosePhoto = onChoosePhoto
-        self.onSend = onSend
-        play.isEnabled = hasPlayableTracks
-        shuffle.isEnabled = hasPlayableTracks
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        let local = superview.map { convert(point, from: $0) } ?? point
-        guard bounds.contains(local), local.x < bounds.width - 18 else { return nil }
-        return super.hitTest(point)
-    }
-
-    override func layout() {
-        super.layout()
-        let effectiveWidth = contentWidth > 0 ? contentWidth : bounds.width
-        let left = ArtistLayoutMetrics.leftMargin
-        let right = effectiveWidth - ArtistLayoutMetrics.rightMargin
-        let buttonSize: CGFloat = 28
-        let gap: CGFloat = 8
-        let controlsWidth = buttonSize * 3 + gap * 2
-        let controlsX = max(left, right - controlsWidth)
-        let titleH = ceil(title.intrinsicContentSize.height)
-        title.frame = NSRect(x: left, y: 12, width: max(0, controlsX - left - 16), height: titleH)
-        if let capTop = MacChrome.shared.sectionHeadingCapTop(in: self) { headingCapTop = capTop }
-        let capOffset = title.firstBaselineOffsetFromTop - (title.font?.capHeight ?? 0)
-        // A few points below the sidebar heading, so the block breathes under the toolbar.
-        let drop: CGFloat = 6
-        title.frame.origin.y = headingCapTop - capOffset + drop
-        let buttonY = title.frame.midY - buttonSize / 2
-        play.frame = NSRect(x: controlsX, y: buttonY, width: buttonSize, height: buttonSize)
-        shuffle.frame = NSRect(x: controlsX + buttonSize + gap, y: buttonY, width: buttonSize, height: buttonSize)
-        more.frame = NSRect(x: controlsX + (buttonSize + gap) * 2, y: buttonY, width: buttonSize, height: buttonSize)
-        divider.frame = NSRect(x: left, y: 54 + drop, width: max(0, right - left), height: 1)
-        let sumH = ceil(summary.intrinsicContentSize.height)
-        summary.frame = NSRect(x: left, y: 64 + drop, width: max(0, right - left), height: sumH)
-    }
-
-    @objc private func playClicked() { onPlay() }
-    @objc private func shuffleClicked() { onShuffle() }
-    @objc private func enqueueClicked() { onEnqueue() }
-    @objc private func photoClicked() { onChoosePhoto() }
-    @objc private func sendClicked(_ sender: NSMenuItem) {
-        if let device = sender.representedObject as? String { onSend(device) }
-    }
-    @objc private func moreClicked() {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        for (label, sel) in [("Play", #selector(playClicked)), ("Shuffle", #selector(shuffleClicked)), ("Add to Queue", #selector(enqueueClicked))] {
-            let item = NSMenuItem(title: label, action: sel, keyEquivalent: "")
-            item.target = self
-            menu.addItem(item)
-        }
-        if allowsPhotoSelection {
-            menu.addItem(.separator())
-            let photo = NSMenuItem(title: "Choose Artist Photo…", action: #selector(photoClicked), keyEquivalent: "")
-            photo.target = self
-            menu.addItem(photo)
-        }
-        if !devices.isEmpty {
-            menu.addItem(.separator())
-            for device in devices {
-                let label = devices.count > 1 ? "Send to \(device)" : "Send to iPod"
-                let item = NSMenuItem(title: label, action: #selector(sendClicked(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = device
-                item.isEnabled = !busy.contains(device)
-                menu.addItem(item)
-            }
-        }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.maxY + 4), in: more)
-    }
-}
-
-// MARK: - Left Cover Panel (Recycled per visible album)
-
-@MainActor private final class AlbumArtworkPanel: NSView {
-    override var isFlipped: Bool { true }
-    private let coverShadow = NSView()
-    private let coverLayer = CALayer()
-    private let coverView = ImageDropView()
-    private let playButton = AlbumPlayButton()
-    private let footer = NSTextField(wrappingLabelWithString: "")
-    private(set) var configuredKey = ""
-    private(set) var albumInfo: AlbumInfo?
-    private(set) var displayedCoverImage: NSImage?
-    private var artworkURL: URL?
-    private var artworkTask: Task<Void, Never>?
-    private var isShowingPlaceholder = true
-    private var albumTrackIDs: Set<String> = []
-    private var canPlay = false
-    private var isHovered = false
-    private var onPlay: () -> Void = {}
-    private var trackingArea: NSTrackingArea?
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        coverShadow.wantsLayer = true
-        coverShadow.clipsToBounds = false
-        coverView.wantsLayer = true
-        coverView.layer?.masksToBounds = true
-        coverLayer.contentsGravity = .resizeAspectFill
-        coverLayer.masksToBounds = true
-        if #available(macOS 10.15, *) { coverLayer.cornerCurve = .circular }
-        coverView.layer?.addSublayer(coverLayer)
-        coverShadow.addSubview(coverView)
-
-        playButton.alphaValue = 0
-        playButton.toolTip = "Play Album"
-        coverView.addSubview(playButton)
-
-        footer.wantsLayer = true
-        footer.font = .systemFont(ofSize: 11, weight: .semibold)
-        footer.textColor = .secondaryLabelColor
-        footer.maximumNumberOfLines = 2
-        footer.lineBreakMode = .byTruncatingTail
-
-        addSubview(coverShadow)
-        addSubview(footer)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func prepareForReuse() {
-        super.prepareForReuse()
-        configuredKey = ""
-        albumInfo = nil
-        displayedCoverImage = nil
-        artworkTask?.cancel()
-        artworkTask = nil
-        artworkURL = nil
-        albumTrackIDs.removeAll()
-        canPlay = false
-        isHovered = false
-        isShowingPlaceholder = true
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        coverShadow.layer?.removeAnimation(forKey: "scrollReveal")
-        footer.layer?.removeAnimation(forKey: "scrollReveal")
-        coverLayer.contents = nil
-        CATransaction.commit()
-        playButton.alphaValue = 0
-        playButton.reset()
-    }
-
-    func configure(key: String, album: AlbumInfo, folder: URL?, trackID: String?, playing: Bool, onPlay: @escaping () -> Void) {
-        let previousURL = (configuredKey == key && !isShowingPlaceholder) ? artworkURL : nil
-        configuredKey = key
-        albumInfo = album
-        self.onPlay = onPlay
-        albumTrackIDs = Set(album.rows.map(\.id))
-        let rows = album.rows
-        coverView.onImageDrop = { [weak self] file in
-            ImageDrop.setAlbumCover(file, rows: rows) { image in
-                guard let self, self.configuredKey == key else { return }
-                ImageDrop.crossfade(self.coverLayer)
-                self.setCoverImage(image, isPlaceholder: false)
-            }
-        }
-        canPlay = album.rows.contains { $0.path != nil }
-        refreshPlayback(trackID: trackID, playing: playing, animated: false)
-        updatePlayButtonVisibility(animated: false)
-        footer.stringValue = uppercaseAlbumSummary(album.rows.count, durationMs: album.durationMs)
-        let newURL = (album.artworkKey != nil && folder != nil) ? folder!.appendingPathComponent(album.artworkKey! + ".jpg", isDirectory: false) : nil
-        artworkURL = newURL
-        artworkTask?.cancel()
-        let replacing = previousURL != nil && newURL != nil && previousURL != newURL
-        if let newURL, let cached = ThumbnailStore.shared.cached(newURL, pixels: 520) {
-            if replacing { ImageDrop.crossfade(coverLayer) }
-            setCoverImage(cached, isPlaceholder: false)
-            return
-        }
-        if !replacing { setCoverImage(AlbumArtwork.placeholder(for: self), isPlaceholder: true) }
-        guard let newURL else { return }
-        artworkTask = Task { [weak self] in
-            let loaded = await ThumbnailStore.shared.image(newURL, pixels: 520)
-            guard !Task.isCancelled, let self, self.configuredKey == key, self.artworkURL == newURL, let loaded else { return }
-            if replacing { ImageDrop.crossfade(self.coverLayer) }
-            self.setCoverImage(loaded, isPlaceholder: false)
-        }
-    }
-
-    func refreshPlayback(trackID: String?, playing: Bool, animated: Bool) {
-        let isAlbumPlaying = playing && (trackID.map { albumTrackIDs.contains($0) } ?? false)
-        playButton.setPlaying(isAlbumPlaying, animated: animated)
-    }
-
-    func hitCoverImage(at pointInTable: NSPoint, in tableView: NSTableView) -> Bool {
-        let local = convert(pointInTable, from: tableView)
-        return NSRect(x: 0, y: 0, width: bounds.width, height: bounds.width).contains(local)
-    }
-
-    private func setCoverImage(_ image: NSImage, isPlaceholder: Bool) {
-        isShowingPlaceholder = isPlaceholder
-        displayedCoverImage = image
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        coverLayer.contentsScale = window?.backingScaleFactor ?? 2
-        coverLayer.contents = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        CATransaction.commit()
-        AlbumArtwork.styleShadow(coverShadow.layer, expanded: false, isPlaceholder: isPlaceholder)
-        // Slightly higher above the page than in the grid: a wider, lower shadow.
-        coverShadow.layer?.shadowRadius = CGFloat(AlbumArtworkStyle.gridShadowRadius) * 1.35
-        coverShadow.layer?.shadowOffset = CGSize(width: 0, height: AlbumArtworkStyle.gridShadowOffset * 1.4)
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        if isShowingPlaceholder { setCoverImage(AlbumArtwork.placeholder(for: self), isPlaceholder: true) }
-    }
-
-    override func layout() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
-        super.layout()
-        let side = bounds.width
-        let coverRect = NSRect(x: 0, y: 0, width: side, height: side)
-        coverShadow.frame = coverRect
-        coverView.frame = coverShadow.bounds
-        let radius = AlbumArtworkStyle.cornerRadius(width: side)
-        coverView.layer?.cornerRadius = radius
-        if #available(macOS 10.15, *) { coverView.layer?.cornerCurve = .circular }
-        coverLayer.frame = coverView.bounds
-        coverLayer.cornerRadius = radius
-        coverLayer.contentsScale = window?.backingScaleFactor ?? 2
-        AlbumArtwork.styleShadow(coverShadow.layer, expanded: false, isPlaceholder: isShowingPlaceholder)
-
-        let btnSize = min(64, max(46, (side * 0.28).rounded()))
-        let playRect = NSRect(x: ((side - btnSize) / 2).rounded(), y: ((side - btnSize) / 2).rounded(),
-                              width: btnSize, height: btnSize)
-        playButton.frame = playRect
-        // The press animation scales around the centre (anchor 0.5). Place the layer from whatever
-        // anchor it has: resetting only the anchor left it shifted by half its size, up and right.
-        if let layer = playButton.layer {
-            layer.position = CGPoint(x: playRect.minX + layer.anchorPoint.x * playRect.width,
-                                     y: playRect.minY + layer.anchorPoint.y * playRect.height)
-        }
-        footer.frame = NSRect(x: 0, y: side + ArtistLayoutMetrics.coverFooterGap, width: side, height: ArtistLayoutMetrics.footerHeight)
-        refreshTrackingAreas(side: side)
-    }
-
-    func animateScrollReveal() {
-        for target in [coverShadow, footer] as [NSView] {
-            addBottomToTopScrollReveal(to: target, flipped: true)
-        }
-    }
-
-    func handlePlayButtonMouseDown(with event: NSEvent, in tableView: NSTableView) -> Bool {
-        guard canPlay, playButton.alphaValue > 0.05 else { return false }
-        let local = coverView.convert(event.locationInWindow, from: nil)
-        guard playButton.frame.insetBy(dx: -4, dy: -4).contains(local) else { return false }
-        playButton.trackMouseClick(with: event) { onPlay() }
-        return true
-    }
-
-    private func updatePlayButtonVisibility(animated: Bool) {
-        let target: CGFloat = (isHovered && canPlay) ? 1 : 0
-        if animated {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.14
-                playButton.animator().alphaValue = target
-            }
-        } else {
-            playButton.alphaValue = target
-        }
-    }
-
-    private func refreshTrackingAreas(side: CGFloat) {
-        if let trackingArea { removeTrackingArea(trackingArea) }
-        let area = NSTrackingArea(rect: NSRect(x: 0, y: 0, width: side, height: side),
-                                  options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
-        addTrackingArea(area)
-        trackingArea = area
-        if let window, side > 0 {
-            let pt = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-            let inside = NSRect(x: 0, y: 0, width: side, height: side).contains(pt)
-            if inside != isHovered {
-                isHovered = inside
-                if !inside { playButton.resetHover() }
-                updatePlayButtonVisibility(animated: false)
-            }
-        }
-    }
-    override func mouseEntered(with event: NSEvent) {
-        isHovered = true
-        updatePlayButtonVisibility(animated: true)
-    }
-    override func mouseExited(with event: NSEvent) {
-        isHovered = false
-        playButton.resetHover()
-        updatePlayButtonVisibility(animated: true)
-    }
-}
-
-// MARK: - Right-Column Album Header
-
-@MainActor private final class AlbumHeaderCell: NSTableCellView {
-    override var isFlipped: Bool { true }
-    private let contentWrap = FlippedHeaderContentView()
-    private let title = NSTextField(labelWithString: "")
-    private let subtitle = NSTextField(labelWithString: "")
-    private let play = CircleButton(symbolName: "play.fill", size: 11, tint: .controlAccentColor)
-    private let shuffle = CircleButton(symbolName: "shuffle", size: 11, tint: .controlAccentColor)
-    private let more = CircleButton(symbolName: "ellipsis", size: 13, tint: .controlAccentColor)
-    private var albumRows: [TrackRow] = []
-    private var albumTrackIDs: [String] = []
-    private var devices: [String] = []
-    private var busy: Set<String> = []
-    private var onPlay: () -> Void = {}
-    private var onShuffle: () -> Void = {}
-    private var onEnqueue: () -> Void = {}
-    private var onSend: (String) -> Void = { _ in }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        contentWrap.wantsLayer = true
-        addSubview(contentWrap)
-        title.font = .systemFont(ofSize: 20, weight: .bold)
-        title.lineBreakMode = .byTruncatingTail
-        subtitle.font = .systemFont(ofSize: 11, weight: .semibold)
-        subtitle.textColor = .secondaryLabelColor
-        subtitle.lineBreakMode = .byTruncatingTail
-        play.toolTip = "Play Album"
-        shuffle.toolTip = "Shuffle Album"
-        more.toolTip = "More"
-        play.target = self; play.action = #selector(playClicked)
-        shuffle.target = self; shuffle.action = #selector(shuffleClicked)
-        more.target = self; more.action = #selector(moreClicked)
-        for view: NSView in [title, subtitle, play, shuffle, more] { contentWrap.addSubview(view) }
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func prepareForReuse() {
-        super.prepareForReuse()
-        clearScrollReveal()
-    }
-
-    func clearScrollReveal() {
-        contentWrap.layer?.removeAnimation(forKey: "scrollReveal")
-    }
-
-    func animateScrollReveal() {
-        addBottomToTopScrollReveal(to: contentWrap, flipped: true)
-    }
-
-    func configure(album: AlbumInfo, showArtist: Bool = false, devices: [String], busy: Set<String>,
-                   onPlay: @escaping () -> Void, onShuffle: @escaping () -> Void,
-                   onEnqueue: @escaping () -> Void, onSend: @escaping (String) -> Void) {
-        title.stringValue = album.title
-        let subParts: [String] = [
-            (showArtist && !album.artist.isEmpty) ? album.artist.uppercased() : nil,
-            album.genre?.isEmpty == false ? album.genre!.uppercased() : nil,
-            album.year.isEmpty ? nil : album.year,
-        ].compactMap { $0 }
-        subtitle.stringValue = subParts.joined(separator: " · ")
-        subtitle.isHidden = subtitle.stringValue.isEmpty
-        self.devices = devices
-        self.busy = busy
-        self.onPlay = onPlay
-        self.onShuffle = onShuffle
-        self.onEnqueue = onEnqueue
-        self.onSend = onSend
-        let playable = album.rows.contains { $0.path != nil }
-        play.isEnabled = playable
-        shuffle.isEnabled = playable
-        albumRows = album.rows
-        albumTrackIDs = album.rows.map(\.id)
-        refreshSyncState()
-    }
-
-    func refreshSyncState() {}
-
-    override func layout() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
-        super.layout()
-        contentWrap.frame = bounds
-        let left = ArtistLayoutMetrics.trackColumnLeft(for: bounds.width)
-        let right = bounds.width - ArtistLayoutMetrics.rightMargin
-        let buttonSize: CGFloat = 28
-        let buttonGap: CGFloat = 8
-        let controlsWidth = buttonSize * 3 + buttonGap * 2
-        let controlsX = max(left, right - controlsWidth)
-        let titleWidth = max(0, controlsX - left - 12)
-        title.frame = NSRect(x: left, y: 2, width: titleWidth, height: 24)
-        subtitle.frame = NSRect(x: left, y: 28, width: titleWidth, height: 15)
-        let buttonY: CGFloat = 4
-        play.frame = NSRect(x: controlsX, y: buttonY, width: buttonSize, height: buttonSize)
-        shuffle.frame = NSRect(x: controlsX + buttonSize + buttonGap, y: buttonY, width: buttonSize, height: buttonSize)
-        more.frame = NSRect(x: controlsX + (buttonSize + buttonGap) * 2, y: buttonY, width: buttonSize, height: buttonSize)
-    }
-
-    @objc private func playClicked() { onPlay() }
-    @objc private func shuffleClicked() { onShuffle() }
-    @objc private func enqueueClicked() { onEnqueue() }
-    @objc private func sendClicked(_ sender: NSMenuItem) {
-        if let device = sender.representedObject as? String { onSend(device) }
-    }
-    @objc private func moreClicked() {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        for (label, sel) in [("Play Album", #selector(playClicked)), ("Shuffle Album", #selector(shuffleClicked)), ("Add to Queue", #selector(enqueueClicked))] {
-            let item = NSMenuItem(title: label, action: sel, keyEquivalent: "")
-            item.target = self
-            menu.addItem(item)
-        }
-        let info = TrackInfoCommand.menuItem(for: albumRows)
-        let batch = BatchLookupCommand.menuItem(for: albumRows)
-        if info != nil || batch != nil {
-            menu.addItem(.separator())
-            if let batch { menu.addItem(batch) }
-            if let info { menu.addItem(info) }
-        }
-        if !devices.isEmpty {
-            menu.addItem(.separator())
-            for device in devices {
-                let label = devices.count > 1 ? "Send Album to \(device)" : "Send Album to iPod"
-                let item = NSMenuItem(title: label, action: #selector(sendClicked(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = device
-                item.isEnabled = !busy.contains(device)
-                menu.addItem(item)
-            }
-        }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.maxY + 4), in: more)
-    }
-}
-
-private final class FlippedHeaderContentView: NSView {
-    override var isFlipped: Bool { true }
-}
-
-// MARK: - Right-Column Song Row & Card Cell (AlbumPageMac Style)
-
-@MainActor private final class PlainArtistRowView: NSTableRowView {
-    override func drawBackground(in dirtyRect: NSRect) {}
-    override func drawSelection(in dirtyRect: NSRect) {}
-}
-
-@MainActor private final class ArtistSongRowView: NSTableRowView {
-    var hovered = false { didSet { if hovered != oldValue { cell?.hovered = hovered } } }
-    var cell: SongCell? { numberOfColumns > 0 ? view(atColumn: 0) as? SongCell : nil }
-    override var isSelected: Bool { didSet { cell?.selected = isSelected } }
-    override var isEmphasized: Bool {
-        didSet {
-            cell?.contentCard.emphasized = isEmphasized
-            cell?.refreshEmphasis()
-        }
-    }
-    override func drawBackground(in dirtyRect: NSRect) {}
-    override func drawSelection(in dirtyRect: NSRect) {}
-}
-
-@MainActor private final class ArtistSongCard: NSView {
-    let text = NSView()
-    private let hoverLayer = CALayer()
-    var isCard = false { didSet { needsDisplay = true } }
-    var hovered = false { didSet { if hovered != oldValue { syncHover(animated: window != nil) } } }
-    var selected = false { didSet { if selected != oldValue { syncHover(animated: false); needsDisplay = true } } }
-    var emphasized = false { didSet { if emphasized != oldValue { needsDisplay = true } } }
-    var joinsAbove = false { didSet { needsDisplay = true } }
-    var joinsBelow = false { didSet { needsDisplay = true } }
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        hoverLayer.opacity = 0
-        layer?.addSublayer(hoverLayer)
-        text.wantsLayer = true
-        addSubview(text)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    private var cardRect: NSRect {
-        let left = ArtistLayoutMetrics.trackColumnLeft(for: bounds.width) - 8
-        let right = bounds.width - ArtistLayoutMetrics.rightMargin
-        return right > left ? NSRect(x: left, y: 0, width: right - left, height: bounds.height) : .zero
-    }
-    override func layout() {
-        super.layout()
-        text.frame = bounds
-        syncHoverCardLayer(hoverLayer, in: self, rect: cardRect, cornerRadius: ArtistLayoutMetrics.cardRadius,
-                           hovered: hovered, selected: selected, animated: false)
-    }
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
-        syncHoverCardLayer(hoverLayer, in: self, rect: cardRect, cornerRadius: ArtistLayoutMetrics.cardRadius,
-                           hovered: hovered, selected: selected, animated: false)
-    }
-    func syncHover(animated: Bool) {
-        syncHoverCardLayer(hoverLayer, in: self, rect: cardRect, cornerRadius: ArtistLayoutMetrics.cardRadius,
-                           hovered: hovered, selected: selected, animated: animated)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        var rect = cardRect
-        guard rect.width > 0 else { return }
-        let color: NSColor
-        if selected { color = trackSelectionColor(emphasized: emphasized) }
-        else { color = NSColor.labelColor.withAlphaComponent(isCard ? 0.035 : 0) }
-        color.setFill()
-        NSBezierPath(rect: bounds).addClip()
-        if selected {
-            if joinsAbove { rect.size.height += ArtistLayoutMetrics.cardRadius }
-            if joinsBelow { rect.origin.y -= ArtistLayoutMetrics.cardRadius; rect.size.height += ArtistLayoutMetrics.cardRadius }
-        }
-        NSBezierPath(roundedRect: rect, xRadius: ArtistLayoutMetrics.cardRadius, yRadius: ArtistLayoutMetrics.cardRadius).fill()
-    }
-}
-
-@MainActor private final class SongCell: NSTableCellView {
-    let contentCard = ArtistSongCard()
-    let favorite = FavoriteButton()
-    let number = NSTextField(labelWithString: "")
-    let play = NSImageView()
-    let bars = SongAudioBars()
-        let title = NSTextField(labelWithString: "")
-    let duration = NSTextField(labelWithString: "")
-    let more = NSButton()
-    var isCurrent = false { didSet { if isCurrent != oldValue { refresh(animated: window != nil) } } }
-    var isPlaying = false { didSet { if isPlaying != oldValue { refresh(animated: window != nil) } } }
-    var hovered = false { didSet { if hovered != oldValue { refresh(animated: window != nil) } } }
-    var selected = false { didSet { refresh(animated: false) } }
-    var onMore: (NSView) -> Void = { _ in }
-    private var unavailable = false
-
-    override var backgroundStyle: NSView.BackgroundStyle {
-        didSet { refresh(animated: false) }
-    }
-
-    init() {
-        super.init(frame: .zero)
-        number.font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
-        number.alignment = .center
-        number.wantsLayer = true
-        play.wantsLayer = true
-        bars.wantsLayer = true
-        title.font = .systemFont(ofSize: 13)
-        title.lineBreakMode = .byTruncatingTail
-        duration.font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
-        duration.alignment = .right
-        play.image = albumSymbol("play.fill", size: 11, weight: .bold)
-        more.isBordered = false; more.imagePosition = .imageOnly; more.refusesFirstResponder = true
-        more.image = albumSymbol("ellipsis", size: 13, weight: .bold)
-        more.target = self; more.action = #selector(showMore)
-        more.toolTip = "More"
-        contentCard.wantsLayer = true
-        addSubview(contentCard)
-        for view in [favorite, number, play, bars, title, duration, more] as [NSView] {
-            contentCard.text.addSubview(view)
-        }
-        refresh(animated: false)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func prepareForReuse() {
-        super.prepareForReuse()
-        contentCard.layer?.removeAnimation(forKey: "scrollReveal")
-        contentCard.text.layer?.removeAnimation(forKey: "scrollRevealText")
-        number.layer?.removeAnimation(forKey: kCATransition)
-        play.layer?.removeAnimation(forKey: kCATransition)
-        bars.layer?.removeAnimation(forKey: kCATransition)
-    }
-
-    func animateScrollReveal() {
-        addBottomToTopScrollReveal(to: contentCard, flipped: false, textLayer: contentCard.text.layer)
-    }
-
-    func show(_ song: TrackRow) {
-        unavailable = (song.path == nil)
-        number.stringValue = song.number
-        title.stringValue = song.title
-        duration.stringValue = song.duration
-        refresh(animated: false)
-    }
-
-    func refreshEmphasis() { refresh(animated: false) }
-
-    private func refresh(animated: Bool = false) {
-        contentCard.hovered = hovered
-        contentCard.selected = selected
-        let emphasized = selected && contentCard.emphasized
-        favorite.emphasized = emphasized
-        let strong: NSColor = emphasized ? .alternateSelectedControlTextColor : (unavailable ? .secondaryLabelColor : .labelColor)
-        let soft: NSColor = emphasized ? .alternateSelectedControlTextColor : .secondaryLabelColor
-        updateTrackLeadingIndicator(
-            number: number,
-            play: play,
-            bars: bars,
-            isCurrent: isCurrent,
-            isPlaying: isPlaying,
-            hovered: hovered,
-            unavailable: unavailable,
-            symbolSize: 11,
-            soft: soft,
-            playTint: emphasized ? strong : .controlAccentColor,
-            barsAccent: emphasized ? strong : .controlAccentColor,
-            animated: animated
-        )
-        title.textColor = strong
-        duration.textColor = soft
-        more.contentTintColor = emphasized ? strong : (hovered ? .controlAccentColor : .secondaryLabelColor)
-        more.isHidden = false
-    }
-
-    override func layout() {
-        super.layout()
-        contentCard.frame = bounds
-        contentCard.text.frame = contentCard.bounds
-        let left = ArtistLayoutMetrics.trackColumnLeft(for: bounds.width)
-        let right = bounds.width - ArtistLayoutMetrics.rightMargin
-        let mid = bounds.midY
-        favorite.frame = NSRect(x: left - 1, y: (mid - 8).rounded(), width: 16, height: 16)
-        let numH = ceil(number.intrinsicContentSize.height)
-        number.frame = NSRect(x: left + 17, y: (mid - numH / 2).rounded(), width: 24, height: numH)
-        play.frame = NSRect(x: left + 22, y: (mid - 7).rounded(), width: 14, height: 14)
-        bars.frame = NSRect(x: left + 22, y: (mid - 7).rounded(), width: 14, height: 14)
-        let moreX = max(left + 54, right - 25)
-        more.frame = NSRect(x: moreX, y: (mid - 11).rounded(), width: 22, height: 22)
-        let timeRight = max(left + 90, more.frame.minX - 10)
-        let durH = ceil(duration.intrinsicContentSize.height)
-        duration.frame = NSRect(x: timeRight - 56, y: (mid - durH / 2).rounded(), width: 56, height: durH)
-        let titleX = left + 46
-        let titleH = ceil(title.intrinsicContentSize.height)
-        title.frame = NSRect(x: titleX, y: (mid - titleH / 2).rounded(), width: max(0, timeRight - 64 - titleX), height: titleH)
-    }
-
-    @objc private func showMore() { onMore(more) }
-}
-
-/// Shared bottom-to-top reveal matching `AlbumPageTransition.enter` (`ViewTransitionTiming`).
-@MainActor func addBottomToTopScrollReveal(to view: NSView, flipped: Bool, textLayer: CALayer? = nil,
-                                           rise: CGFloat = CGFloat(ViewTransitionTiming.rowRise), duration: Double = ViewTransitionTiming.rowFade) {
-    view.wantsLayer = true
-    guard let layer = view.layer else { return }
-    let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    let duration = reduceMotion ? ViewTransitionTiming.reducedFade : duration
-    let timing = CAMediaTimingFunction(name: .easeOut)
-    let opacity = CABasicAnimation(keyPath: "opacity")
-    opacity.fromValue = 0
-    opacity.toValue = 1
-    var animations: [CAAnimation] = [opacity]
-    if !reduceMotion {
-        let move = CABasicAnimation(keyPath: "transform.translation.y")
-        move.fromValue = flipped ? rise : -rise
-        move.toValue = 0
-        animations.append(move)
-    }
-    let group = CAAnimationGroup()
-    group.animations = animations
-    group.duration = duration
-    group.animations?.forEach { $0.duration = duration }
-    group.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil)
-    group.fillMode = .backwards
-    group.timingFunction = timing
-    layer.add(group, forKey: "scrollReveal")
-
-    if let textLayer {
-        let lead = reduceMotion ? 0 : ViewTransitionTiming.rowTextLead
-        let textOpacity = CABasicAnimation(keyPath: "opacity")
-        textOpacity.fromValue = 0
-        textOpacity.toValue = 1
-        textOpacity.duration = max(0.1, duration - lead)
-        textOpacity.beginTime = textLayer.convertTime(CACurrentMediaTime(), from: nil) + lead
-        textOpacity.fillMode = .backwards
-        textOpacity.timingFunction = timing
-        textLayer.add(textOpacity, forKey: "scrollRevealText")
     }
 }
 #endif

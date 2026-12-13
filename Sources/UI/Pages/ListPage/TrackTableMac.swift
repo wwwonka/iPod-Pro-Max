@@ -1,0 +1,542 @@
+#if canImport(AppKitBackend)
+import AppKit
+import AppKitBackend
+import Foundation
+import iPodKit
+import MediaKit
+import SwiftCrossUI
+
+struct TrackTable: NSViewRepresentable {
+    /// nil keeps the rows already shown.
+    var rows: [TrackRow]?
+    var isActive = true
+    var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
+    var artworkFolder: URL?
+    var playlists: [Playlist] = []
+    var onAddToPlaylist: ([String], String) -> Void = { _, _ in }
+    var currentPlaylistID: String?
+    var onRemoveFromPlaylist: ([String], String) -> Void = { _, _ in }
+    var onReorderPlaylist: (([String], Int) -> Void)? = nil
+    var onSelectionChange: ([String]) -> Void = { _ in }
+    /// Rows that keep the same key belong to one list: its selection survives a reload.
+    var viewKey = ""
+    /// A different scope starts from the list's own order again (Recently Added: newest first).
+    var sortScope = ""
+    /// Which list is displayed, controlling default columns and per-list column toggles.
+    var listKind: TrackListKind = .allSongs
+    /// nil hides the favorite icon (lists of things that can't be favorites).
+    var onToggleFavorite: (([String], Bool) -> Void)?
+    /// Non-nil on subscribed playlists (`SUB-6`): shows the Status column and enables retry.
+    var subscriptionPlaylistID: String? = nil
+    var subscriptionStates: [String: SubscribedTrackState] = [:]
+    var subscriptionRevision: Int = 0
+    var onRetrySubscribedTrack: ((String, String) -> Void)? = nil
+    /// The row menu's removal command (the iPod's Music tab deletes rather than removes).
+    var removeTitle = "Remove from Playlist"
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> UnderToolbarHost {
+        let table = MusicTrackTable()
+        table.coordinator = context.coordinator
+        table.target = context.coordinator
+        table.doubleAction = #selector(Coordinator.playSelected(_:))
+        if #available(macOS 11, *) { table.style = .inset }
+        table.backgroundColor = .clear
+        table.usesAlternatingRowBackgroundColors = false
+        table.gridStyleMask = []
+        table.rowHeight = 42
+        table.allowsMultipleSelection = true
+        table.allowsColumnReordering = true
+        table.wantsLayer = true
+        table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
+        table.registerForDraggedTypes([.string])
+        table.columnAutoresizingStyle = .noColumnAutoresizing
+        for (i, column) in columns.enumerated() {
+            let c = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("\(i)"))
+            c.title = column.title
+            c.width = column.width >= 1 ? column.width : 150
+            table.addTableColumn(c)
+        }
+        table.headerView = TranslucentHeaderView()
+        table.dataSource = context.coordinator
+        table.delegate = context.coordinator
+        // Right-click anywhere on the header: which columns to show.
+        let menu = NSMenu()
+        menu.delegate = context.coordinator
+        menu.autoenablesItems = false
+        table.headerView?.menu = menu
+        context.coordinator.table = table
+        context.coordinator.listKind = listKind
+        context.coordinator.showsFavorites = (onToggleFavorite != nil)
+        context.coordinator.applyColumns()
+        ListAppearance.shared.observe(context.coordinator) { [weak coordinator = context.coordinator] in
+            coordinator?.appearanceChanged()
+        }
+        SyncSelectionController.shared.observe(context.coordinator) { [weak coordinator = context.coordinator] in
+            coordinator?.syncSelectionChanged()
+        }
+
+        let scroll = TrackScrollView()
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+        scroll.contentView.drawsBackground = false
+        return UnderToolbarHost(scroll)
+    }
+
+    func updateNSView(_ host: UnderToolbarHost, context: Context) {
+        let scroll = host.scroll
+        host.refresh()
+        let coordinator = context.coordinator
+        defer { NativePlaybackReveal.apply() }
+        coordinator.onPlay = onPlay
+        coordinator.artworkFolder = artworkFolder
+        coordinator.playlists = playlists
+        coordinator.onAddToPlaylist = onAddToPlaylist
+        coordinator.currentPlaylistID = currentPlaylistID
+        coordinator.onRemoveFromPlaylist = onRemoveFromPlaylist
+        coordinator.onReorderPlaylist = onReorderPlaylist
+        coordinator.onSelectionChange = onSelectionChange
+        let showsFavorites = onToggleFavorite != nil
+        let favoritesChanged = coordinator.showsFavorites != showsFavorites
+        coordinator.onToggleFavorite = onToggleFavorite
+        coordinator.showsFavorites = showsFavorites
+        let subChanged = coordinator.subscriptionPlaylistID != subscriptionPlaylistID
+        let subRevChanged = coordinator.subscriptionRevision != subscriptionRevision
+        let listKindChanged = coordinator.listKind != listKind
+        coordinator.listKind = listKind
+        coordinator.subscriptionPlaylistID = subscriptionPlaylistID
+        coordinator.subscriptionStates = subscriptionStates
+        coordinator.subscriptionRevision = subscriptionRevision
+        coordinator.onRetrySubscribedTrack = onRetrySubscribedTrack
+        coordinator.removeTitle = removeTitle
+        coordinator.setActive(isActive, in: scroll)
+        if isActive { NativePlaybackReveal.active = coordinator }
+        guard let table = scroll.documentView as? NSTableView else { return }
+        if subChanged || listKindChanged || favoritesChanged {
+            coordinator.applyColumns()
+        }
+        if coordinator.sortScope != sortScope {
+            coordinator.sortScope = sortScope
+            coordinator.resetSort(in: table)
+        }
+        // Same array storage means same rows: skip the reload on unrelated redraws.
+        guard let rows, !coordinator.sourceRows.sameStorage(as: rows) else {
+            if favoritesChanged { coordinator.reloadFavoriteCells() }
+            if subRevChanged && subscriptionPlaylistID != nil { coordinator.reloadStatusCells() }
+            return
+        }
+        coordinator.setRows(rows, in: table, keepSelection: coordinator.viewKey == viewKey)
+        coordinator.viewKey = viewKey
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
+        weak var table: NSTableView?
+        var viewKey = ""
+        var sortScope = ""
+        var listKind: TrackListKind = .allSongs
+        var showsFavorites = false
+        var onToggleFavorite: (([String], Bool) -> Void)?
+        var rows: [TrackRow] = []
+        var sourceRows: [TrackRow] = []
+        var isActive = true
+        var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
+        var artworkFolder: URL?
+        var showsArtwork = true
+        var playlists: [Playlist] = []
+        var onAddToPlaylist: ([String], String) -> Void = { _, _ in }
+        var currentPlaylistID: String?
+        var onRemoveFromPlaylist: ([String], String) -> Void = { _, _ in }
+        var onReorderPlaylist: (([String], Int) -> Void)?
+        var onSelectionChange: ([String]) -> Void = { _ in }
+        var subscriptionPlaylistID: String?
+        var subscriptionStates: [String: SubscribedTrackState] = [:]
+        var subscriptionRevision = 0
+        var onRetrySubscribedTrack: ((String, String) -> Void)?
+        var removeTitle = "Remove from Playlist"
+        private var canReorderPlaylist: Bool {
+            currentPlaylistID != nil && !sort.isSorted && onReorderPlaylist != nil
+        }
+        func tableViewSelectionDidChange(_ notification: Notification) {
+            guard let table = notification.object as? NSTableView else { return }
+            onSelectionChange(table.selectedRowIndexes.compactMap { rows.indices.contains($0) ? rows[$0].id : nil })
+            (table as? MusicTrackTable)?.updateTrackInfoCommand()
+        }
+        @objc func playSelected(_ sender: NSTableView) {
+            guard isActive, rows.indices.contains(sender.clickedRow), rows[sender.clickedRow].path != nil else { return }
+            // A quick second click on the favorite icon toggles it again; it doesn't play.
+            if let event = NSApp.currentEvent, sender.hitTest(sender.superview?.convert(event.locationInWindow, from: nil) ?? .zero) is FavoriteButton { return }
+            onPlay(rows[sender.clickedRow], rows)
+        }
+
+        // MARK: Favorites
+
+        /// The clicked row, or the whole selection when the row is part of it. A mixed selection
+        /// becomes all favorites. Neither the selection nor playback changes.
+        func toggleFavorite(row: Int) {
+            guard isActive, let table, let onToggleFavorite, rows.indices.contains(row) else { return }
+            let selected = table.selectedRowIndexes
+            let targets = (selected.contains(row) ? selected : IndexSet(integer: row)).compactMap { rows.indices.contains($0) ? rows[$0] : nil }
+            let favorite = targets.contains { !ListAppearance.shared.isFavorite($0) }
+            onToggleFavorite(targets.map(\.id), favorite)
+        }
+
+        private var showsSyncCheckboxes: Bool {
+            SyncSelectionController.shared.isConnected
+                && [.allSongs, .recentMusic, .favorites, .playlist, .album].contains(listKind)
+        }
+
+        func toggleSync(row: Int) {
+            guard isActive, let table, showsSyncCheckboxes, rows.indices.contains(row) else { return }
+            let selected = table.selectedRowIndexes
+            let targets = (selected.contains(row) ? selected : IndexSet(integer: row))
+                .compactMap { rows.indices.contains($0) && rows[$0].path != nil ? rows[$0].id : nil }
+            guard !targets.isEmpty else { return }
+            let shouldInclude = targets.contains { !SyncSelectionController.shared.isIncluded(trackID: $0) }
+            SyncSelectionController.shared.setIncluded(shouldInclude, trackIDs: targets)
+        }
+
+        func reloadSyncCells() {
+            guard let table else { return }
+            let column = table.column(withIdentifier: NSUserInterfaceItemIdentifier("\(syncColumn)"))
+            guard column >= 0 else { return }
+            let visible = table.rows(in: table.visibleRect)
+            guard visible.length > 0 else { return }
+            table.reloadData(forRowIndexes: IndexSet(integersIn: visible.location..<NSMaxRange(visible)), columnIndexes: IndexSet(integer: column))
+            table.needsDisplay = true
+        }
+
+        func syncSelectionChanged() {
+            applyColumns()
+            reloadSyncCells()
+        }
+
+        /// Only the visible favorite cells are redrawn: selection and scroll position stay.
+        func reloadFavoriteCells() {
+            guard let table else { return }
+            let colID = showsFavorites ? "\(favoriteColumn)" : "\(titleColumn)"
+            let column = table.column(withIdentifier: NSUserInterfaceItemIdentifier(colID))
+            guard column >= 0 else { return }
+            let visible = table.rows(in: table.visibleRect)
+            guard visible.length > 0 else { return }
+            table.reloadData(forRowIndexes: IndexSet(integersIn: visible.location..<NSMaxRange(visible)), columnIndexes: IndexSet(integer: column))
+            table.needsDisplay = true
+        }
+
+        /// Only the visible title cells are redrawn: selection and scroll position stay.
+        func reloadTitleCells() {
+            guard let table else { return }
+            let column = table.column(withIdentifier: NSUserInterfaceItemIdentifier("\(titleColumn)"))
+            guard column >= 0 else { return }
+            let visible = table.rows(in: table.visibleRect)
+            guard visible.length > 0 else { return }
+            table.reloadData(forRowIndexes: IndexSet(integersIn: visible.location..<NSMaxRange(visible)), columnIndexes: IndexSet(integer: column))
+            table.needsDisplay = true
+        }
+
+        func reloadStatusCells() {
+            guard let table else { return }
+            let column = table.column(withIdentifier: NSUserInterfaceItemIdentifier("\(statusColumn)"))
+            guard column >= 0 else { return }
+            let visible = table.rows(in: table.visibleRect)
+            guard visible.length > 0 else { return }
+            table.reloadData(forRowIndexes: IndexSet(integersIn: visible.location..<NSMaxRange(visible)), columnIndexes: IndexSet(integer: column))
+            table.needsDisplay = true
+        }
+
+        /// The favorite icon, a pending favorite or the visible columns changed.
+        func appearanceChanged() {
+            applyColumns()
+            reloadFavoriteCells()
+        }
+
+        // MARK: Columns
+
+        /// Shows and hides the native columns; no reload, so the scroll position stays.
+        func applyColumns() {
+            guard let table else { return }
+            let hidden = ListAppearance.shared.hiddenColumns(for: listKind)
+            var changed = false
+            for column in table.tableColumns {
+                guard let index = Int(column.identifier.rawValue), columns.indices.contains(index) else { continue }
+                let hide: Bool
+                if columns[index].id == "status" {
+                    hide = (subscriptionPlaylistID == nil)
+                } else if columns[index].id == "favorite" {
+                    hide = !showsFavorites
+                } else if columns[index].id == "sync" {
+                    hide = !showsSyncCheckboxes
+                } else {
+                    hide = !columns[index].locked && hidden.contains(columns[index].id)
+                }
+                if column.isHidden != hide { column.isHidden = hide; changed = true }
+            }
+            guard changed else { return }
+            // Sorted on a column that just went away: back to the list's own order.
+            if let sortColumn = sort.column, table.tableColumns.indices.contains(sortColumn), table.tableColumns[sortColumn].isHidden {
+                resetSort(in: table)
+            }
+            table.enclosingScrollView?.tile()
+        }
+
+        func menuNeedsUpdate(_ menu: NSMenu) {
+            menu.removeAllItems()
+            let hidden = ListAppearance.shared.hiddenColumns(for: listKind)
+            for column in columns where column.id != "status" && column.id != "favorite" && column.id != "sync" {
+                let item = NSMenuItem(title: column.menuTitle, action: #selector(toggleColumn(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = column.id
+                item.state = column.locked || !hidden.contains(column.id) ? .on : .off
+                item.isEnabled = !column.locked
+                menu.addItem(item)
+            }
+        }
+
+        @objc private func toggleColumn(_ sender: NSMenuItem) {
+            guard let id = sender.representedObject as? String else { return }
+            ListAppearance.shared.setColumn(id, hidden: sender.state == .on, for: listKind)
+        }
+
+        func resetSort(in table: NSTableView) {
+            guard sort.isSorted else { return }
+            sort.reset()
+            updateHeaderTitles(in: table)
+            applySort(in: table)
+        }
+        /// Column, direction and header clicks: shared (`TrackListSort`, tested in iPodKit).
+        private var sort = TrackListSort()
+        private func updateHeaderTitles(in table: NSTableView) {
+            for column in table.tableColumns {
+                guard let i = Int(column.identifier.rawValue), columns.indices.contains(i), i != favoriteColumn, i != syncColumn else { continue }
+                column.title = sort.title(columns[i].title, column: i)
+            }
+            table.headerView?.needsDisplay = true
+        }
+        private func selectedIDs(in table: NSTableView) -> Set<String> {
+            Set(table.selectedRowIndexes.compactMap { rows.indices.contains($0) ? rows[$0].id : nil })
+        }
+        private func select(_ selected: Set<String>, in table: NSTableView) {
+            table.selectRowIndexes(IndexSet(TrackListSort.reselect(selected, in: rows, id: \.id)), byExtendingSelection: false)
+        }
+        private var sortRevision = 0
+
+        /// - Parameter keepSelection: the same list with new rows (an import batch, a favorite saved,
+        ///   a search): the selected songs stay selected. Another list starts with none.
+        func setRows(_ rows: [TrackRow], in table: NSTableView, keepSelection: Bool = false) {
+            if sourceRows == rows { return }
+            let selected = keepSelection ? selectedIDs(in: table) : []
+            sourceRows = rows
+            if sort.isSorted {
+                if !keepSelection {
+                    self.rows = []
+                    table.reloadData()
+                    table.deselectAll(nil)
+                }
+                applySort(in: table)
+                return
+            }
+            self.rows = rows
+            table.reloadData()
+            if selected.isEmpty { table.deselectAll(nil) } else { select(selected, in: table) }
+            sortRevision += 1
+        }
+
+        /// Every other song sits on a subtle translucent rounded card over the frosted surface.
+        var cardRows = true
+        /// Called when a row's view is made (a song scrolling into view): the Album page fades it in.
+        var onRowAdded: ((NSTableRowView, Int) -> Void)?
+        private static let rowViewID = NSUserInterfaceItemIdentifier("trackRow")
+        func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
+            onRowAdded?(rowView, row)
+        }
+        func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+            let view = (tableView.makeView(withIdentifier: Self.rowViewID, owner: nil) as? RoundedTrackRowView) ?? {
+                let v = RoundedTrackRowView()
+                v.identifier = Self.rowViewID
+                return v
+            }()
+            view.isCard = cardRows && row % 2 == 0
+            return view
+        }
+
+        func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int, proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
+            guard canReorderPlaylist,
+                  let text = info.draggingPasteboard.string(forType: .string),
+                  text == TrackDrag.payload, !TrackDrag.reorderIDs.isEmpty else { return [] }
+            tableView.setDropRow(row, dropOperation: .above)
+            return .move
+        }
+
+        func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int, dropOperation: NSTableView.DropOperation) -> Bool {
+            guard canReorderPlaylist,
+                  let text = info.draggingPasteboard.string(forType: .string),
+                  text == TrackDrag.payload, !TrackDrag.reorderIDs.isEmpty else { return false }
+            let ids = TrackDrag.reorderIDs
+            onReorderPlaylist?(ids, row)
+            return true
+        }
+
+        func tableView(_ tableView: NSTableView, shouldReorderColumn columnIndex: Int, toColumn newColumnIndex: Int) -> Bool {
+            guard tableView.tableColumns.indices.contains(columnIndex),
+                  let index = Int(tableView.tableColumns[columnIndex].identifier.rawValue),
+                  index != favoriteColumn, index != syncColumn else { return false }
+            let favCol = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier("\(favoriteColumn)"))
+            let syncCol = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier("\(syncColumn)"))
+            if favCol >= 0, newColumnIndex <= favCol { return false }
+            if syncCol >= 0, newColumnIndex >= syncCol { return false }
+            return true
+        }
+
+        func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
+            guard let index = Int(tableColumn.identifier.rawValue), columns.indices.contains(index), index != favoriteColumn, index != syncColumn else { return }
+            sort.clickHeader(index, inPlaylist: currentPlaylistID != nil)
+            updateHeaderTitles(in: tableView)
+            applySort(in: tableView)
+        }
+
+        private func applySort(in table: NSTableView) {
+            sortRevision += 1
+            let revision = sortRevision
+            let source = sourceRows
+            guard let sortColumn = sort.column else { rows = source; table.reloadData(); return }
+            let key = columns[sortColumn].value
+            let kind: TrackListSort.Kind = switch columns[sortColumn].id {
+            case "dateAdded": .date
+            case "time": .duration
+            default: .text
+            }
+            let sort = sort
+            Task { [weak self, weak table] in
+                let sorted = await Task.detached(priority: .userInitiated) {
+                    sort.sorted(source, kind: kind, text: { $0[keyPath: key] }, date: \.dateAdded)
+                }.value
+                guard let self, let table, self.sortRevision == revision else { return }
+                let selected = self.selectedIDs(in: table)
+                self.rows = sorted
+                table.reloadData()
+                self.select(selected, in: table)
+            }
+        }
+        func setActive(_ active: Bool, in scroll: NSScrollView) {
+            if isActive && !active {
+                dragPayload = nil
+                TrackDrag.end()
+            }
+            isActive = active
+            scroll.isHidden = !active
+            scroll.setAccessibilityHidden(!active)
+        }
+        private let cellID = NSUserInterfaceItemIdentifier("cell")
+        private let titleCellID = NSUserInterfaceItemIdentifier("titleCell")
+        private let favoriteCellID = NSUserInterfaceItemIdentifier("favoriteCell")
+        private let syncCellID = NSUserInterfaceItemIdentifier("syncCell")
+
+        private var dragPayload: String?
+        func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+            guard isActive else { return nil }
+            if dragPayload == nil {
+                let indexes = tableView.selectedRowIndexes.contains(row) ? tableView.selectedRowIndexes : IndexSet(integer: row)
+                // Only resolved local/downloaded tracks carry a UUID suitable for iPod sync or playlist matching.
+                let downloadedIDs = indexes.compactMap { rows.indices.contains($0) && rows[$0].path != nil ? rows[$0].id : nil }
+                let allSelectedIDs = indexes.compactMap { rows.indices.contains($0) ? rows[$0].id : nil }
+                let reorderTargets = canReorderPlaylist && subscriptionPlaylistID != nil ? allSelectedIDs : downloadedIDs
+                dragPayload = TrackDrag.begin(downloadedIDs, reorderTargets: reorderTargets)
+            }
+            guard let dragPayload else { return nil }
+            let item = NSPasteboardItem()
+            item.setString(dragPayload, forType: .string)
+            return item
+        }
+        func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+            dragPayload = nil
+            TrackDrag.end()
+        }
+
+        func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+        func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+            guard let tableColumn, let index = Int(tableColumn.identifier.rawValue) else { return nil }
+            let rowModel = rows[row]
+            let isUnavailable = rowModel.path == nil
+            if index == favoriteColumn {
+                let cell = (tableView.makeView(withIdentifier: favoriteCellID, owner: nil) as? FavoriteTrackCell) ?? {
+                    let created = FavoriteTrackCell()
+                    created.identifier = favoriteCellID
+                    return created
+                }()
+                if showsFavorites && !isUnavailable {
+                    cell.favorite.isHidden = false
+                    cell.favorite.show(ListAppearance.shared.isFavorite(rowModel)) { [weak self, weak tableView, weak cell] in
+                        guard let self, let tableView, let cell else { return }
+                        self.toggleFavorite(row: tableView.row(for: cell))
+                    }
+                } else {
+                    cell.favorite.isHidden = true
+                }
+                return cell
+            }
+            if index == syncColumn {
+                let cell = (tableView.makeView(withIdentifier: syncCellID, owner: nil) as? SyncTrackCell) ?? {
+                    let created = SyncTrackCell()
+                    created.identifier = syncCellID
+                    return created
+                }()
+                if showsSyncCheckboxes && !isUnavailable {
+                    let included = SyncSelectionController.shared.isIncluded(trackID: rowModel.id)
+                    cell.checkbox.isHidden = false
+                    cell.show(included) { [weak self, weak tableView, weak cell] in
+                        guard let self, let tableView, let cell else { return }
+                        self.toggleSync(row: tableView.row(for: cell))
+                    }
+                    if let musicTable = tableView as? MusicTrackTable {
+                        let rowView = musicTable.rowView(atRow: row, makeIfNecessary: false) as? RoundedTrackRowView
+                        cell.updateContext(
+                            hovered: row == musicTable.hoveredRow,
+                            selected: musicTable.selectedRowIndexes.contains(row),
+                            emphasized: rowView?.isEmphasized ?? true
+                        )
+                    }
+                } else {
+                    cell.checkbox.isHidden = true
+                }
+                return cell
+            }
+            let isTitle = index == titleColumn
+            let id = isTitle ? titleCellID : cellID
+            let cell = (tableView.makeView(withIdentifier: id, owner: nil) as? CenteredTrackCell) ?? {
+                let created = CenteredTrackCell()
+                created.identifier = id
+                return created
+            }()
+            if columns[index].id == "status" {
+                if let key = rowModel.subscriptionKey, let state = subscriptionStates[key] {
+                    let pres = subscriptionStatusPresentation(for: state)
+                    cell.label.stringValue = pres.text
+                    cell.label.textColor = pres.isError ? .systemOrange : .secondaryLabelColor
+                    cell.toolTip = pres.tooltip
+                } else {
+                    cell.label.stringValue = isUnavailable ? "…" : "✓"
+                    cell.label.textColor = .secondaryLabelColor
+                    cell.toolTip = nil
+                }
+                return cell
+            }
+            cell.toolTip = nil
+            let isTime = columns[index].id == "time"
+            cell.label.alignment = isTime ? .right : .left
+            let value = rowModel[keyPath: columns[index].value]
+            // A list without the clickable icon (an album's songs in the grid) still marks its favorites.
+            cell.label.stringValue = isTitle && !showsFavorites && rowModel.isFavorite
+                ? ListAppearance.shared.favoriteIcon.filledCharacter + "  " + value : value
+            cell.label.textColor = isUnavailable ? .secondaryLabelColor : .labelColor
+            guard isTitle else { return cell }
+            cell.setLyrics(rowModel.hasLyrics)
+            cell.showArtwork(showsArtwork ? rowModel.artworkKey.flatMap { artworkFolder?.appendingPathComponent($0 + ".jpg", isDirectory: false) } : nil,
+                             reservesSpace: showsArtwork)
+            return cell
+        }
+    }
+}
+#endif
