@@ -9,6 +9,6 @@ OUT="${TMPDIR:-/tmp}/ippm-device-page-check"
 xcrun swiftc -O -parse-as-library -I "$BIN/Modules" -o "$OUT" \
     "$BIN"/iPodKit.build/*.o "$BIN"/DeviceKit.build/*.o \
     -framework DiskArbitration -framework IOKit \
-    'Sources/App/Platforms/PortableRoot.swift' 'Sources/App/Platforms/DevicePageCache.swift' 'Sources/App/Platforms/PortablePreferences.swift' \
+    'Sources/Logic/Install/PortableRoot.swift' 'Sources/Logic/Devices/DevicePageCache.swift' 'Sources/Logic/Install/PortablePreferences.swift' \
     Tools/DevicePageCheck/main.swift
 "$OUT" --portable-root "$SCRATCH_IPOD"

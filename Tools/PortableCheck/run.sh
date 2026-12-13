@@ -11,7 +11,7 @@ CHECK_BINARY="${TMPDIR:-/tmp}/ippm-portable-check"
 xcrun swiftc -O -parse-as-library -o "$CHECK_BINARY" -I "$BIN/Modules" \
     "$BIN"/iPodKit.build/*.o "$BIN"/MediaKit.build/*.o "$BIN"/DeviceKit.build/*.o \
     -framework DiskArbitration -framework IOKit \
-    'Sources/App/Platforms/PortablePreferences.swift' 'Sources/App/Platforms/DevicePageCache.swift' \
-    'Sources/App/Platforms/PortableRoot.swift' 'Sources/App/Library/PortableLoading.swift' \
-    'Sources/App/Library/MusicTransfer.swift' 'Sources/UI/Components/TrackDrag.swift' Tools/PortableCheck/main.swift
+    'Sources/Logic/Install/PortablePreferences.swift' 'Sources/Logic/Devices/DevicePageCache.swift' \
+    'Sources/Logic/Install/PortableRoot.swift' 'Sources/Logic/Library/PortableLoading.swift' \
+    'Sources/Logic/Sync/MusicTransfer.swift' 'Sources/UI/Components/TrackDrag.swift' Tools/PortableCheck/main.swift
 "$CHECK_BINARY" --music-folder "$MUSIC_FOLDER" --portable-root "$SCRATCH_ROOT"

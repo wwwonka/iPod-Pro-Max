@@ -48,7 +48,7 @@ let package = Package(
                 "Platforms/Mac/CMacAuth", "Platforms/Windows/CWinDevices",
                 "Platforms/Linux/CGStreamerPlayback", "Platforms/Linux/GStreamer",
             ],
-            sources: ["App", "UI", "Platforms"]
+            sources: ["App", "Logic", "UI", "Platforms"]
         ),
         .systemLibrary(name: "GStreamer", path: "Sources/Platforms/Linux/GStreamer", pkgConfig: "gstreamer-1.0", providers: [.apt(["libgstreamer1.0-dev"])]),
         .target(name: "CGStreamerPlayback", dependencies: ["GStreamer"], path: "Sources/Platforms/Linux/CGStreamerPlayback"),

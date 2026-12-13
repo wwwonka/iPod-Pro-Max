@@ -13,7 +13,7 @@ Remplacer la grille d'albums actuellement affichée pour `Recently Added` par la
 
 **FICHIERS EXISTANTS**  
 - `Sources/App/App/App.swift` (dans `header(_:)`, `trackTableActive(_:)`, `tableRows(_:)` et `cover(_:)` pour `.recentMusic` : passer de `library.recentAlbums` / `AlbumBrowser` à `library.recentRows` / `TrackTable`, et retirer le bouton de retour d'album pour `.recentMusic`)
-- `Sources/App/Library/Library.swift` (`library.recentRows` existe déjà et trie par `dateAdded` décroissante avec départage par l'ordre déjà trié artiste/album/disque/piste ; vérifier le message d'état vide et l'exposition de `dateAdded` pour le tri par colonne)
+- `Sources/Logic/Library/Library.swift` (`library.recentRows` existe déjà et trie par `dateAdded` décroissante avec départage par l'ordre déjà trié artiste/album/disque/piste ; vérifier le message d'état vide et l'exposition de `dateAdded` pour le tri par colonne)
 - `Sources/UI/Pages/TrackTable.swift` (supporter le tri initial par défaut par date d'ajout décroissante lorsqu'on entre dans `.recentMusic`, ainsi que le basculement sur clic d'en-tête sur macOS, GTK et WinUI)
 
 **A CRÉER**  
@@ -43,7 +43,7 @@ Remplacer le préfixe texte `"★  "` actuellement figé dans les cellules par u
 
 **FICHIERS EXISTANTS**  
 - `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryTrack.isFavorite` existe déjà en `Bool?`, persisté dans le cache portable et réconcilié via `PortableFavoriteReference` dans `Sources/Kits/iPodKit/PortableLibrary.swift`)
-- `Sources/App/Library/Library.swift` (`Track.isFavorite` et `TrackRow.isFavorite` existent déjà)
+- `Sources/Logic/Library/Library.swift` (`Track.isFavorite` et `TrackRow.isFavorite` existent déjà)
 - `Sources/App/App/App.swift` (`setFavorite(_:)` et `enqueueLibraryWrite("favorites")` existent déjà ; attention : ligne 681 efface `selectedSongIDs = []` après écriture, ce qui contredit la règle « sans modifier la sélection » ; également revoir les boutons temporaires `Favorite` / `Remove Favorite` de la barre de titre)
 - `Sources/UI/Pages/TrackTable.swift` (remplacer le `"★  "` textuel dans `CenteredTrackCell` sur macOS, dans `setupCell`/`bindCell` sur GTK et dans `TrackTable` sur WinUI par un contrôle icône cliquable avec état survol, contour vs plein couleur d'accent, et gestion de la sélection multiple ou mixte)
 - `Sources/UI/Pages/ArtistTrackList.swift` (remplacer également `"★  " + song.title` par le même composant/comportement d'icône favori)
@@ -76,8 +76,8 @@ Ajouter dans les Préférences un réglage permettant de choisir l'icône de fav
 
 **FICHIERS EXISTANTS**  
 - `Sources/Kits/iPodKit/PortableLibrary.swift` (ajouter le champ de préférence dans `PortableSettings`, avec valeur par défaut cœur)
-- `Sources/App/Platforms/PortablePreferences.swift` (ajouter `stageFavoriteIcon` dans `Pending` et `Writer.write` pour persister dans `settings.json`)
-- `Sources/App/Library/SettingsController.swift` (exposer l'état courant du symbole favori, lire depuis `settings.json` dans `attach(_:)`, mettre à jour via `PortablePreferences` et notifier via `onChange` / un observateur partagé avec la fenêtre principale)
+- `Sources/Logic/Install/PortablePreferences.swift` (ajouter `stageFavoriteIcon` dans `Pending` et `Writer.write` pour persister dans `settings.json`)
+- `Sources/Logic/SettingsController.swift` (exposer l'état courant du symbole favori, lire depuis `settings.json` dans `attach(_:)`, mettre à jour via `PortablePreferences` et notifier via `onChange` / un observateur partagé avec la fenêtre principale)
 - `Sources/UI/Panels/SettingsView.swift` (ajouter le sélecteur visuel cœur vs étoile avec aperçu des icônes dans l'onglet `General` ou `Playback`)
 - `Sources/App/App/App.swift` (relayer le changement de réglage à la fenêtre principale sans redémarrage pour rafraîchir `TrackTable`, `AlbumBrowser` et le Metadata Editor)
 
@@ -137,7 +137,7 @@ Partager l'ensemble des colonnes visibles entre toutes les vues liste (`Songs`, 
 
 **FICHIERS EXISTANTS**  
 - `Sources/Kits/iPodKit/PortableLibrary.swift` (ajouter le réglage des colonnes visibles dans `PortableSettings`, par exemple une liste d'identifiants de colonnes masquées ou visibles)
-- `Sources/App/Platforms/PortablePreferences.swift` (ajouter le staging et l'écriture de la liste des colonnes dans `settings.json`)
+- `Sources/Logic/Install/PortablePreferences.swift` (ajouter le staging et l'écriture de la liste des colonnes dans `settings.json`)
 - `Sources/UI/Pages/TrackTable.swift` (remplacer le tableau statique `columns` par la lecture de l'état global ; masquer/afficher les `NSTableColumn` sur macOS, les `GtkColumnViewColumn` sur GTK, et reconstruire/masquer les colonnes du `Grid` sous WinUI sans perdre la position de défilement)
 - `Sources/App/App/App.swift` (charger et appliquer les préférences de colonnes au chargement de la bibliothèque dans `loadPortable` et propager aux instances `TrackTable`)
 
@@ -250,7 +250,7 @@ Sauvegarder l'ordre personnalisé des éléments de chaque groupe de la sidebar 
 - `Sources/Kits/iPodKit/PortableLibrary.swift` :
   - Pour les playlists (et dossiers de playlists), l'ordre du tableau `playlists` dans le cache portable reflète déjà l'ordre ; réordonner `cache.playlists` persiste automatiquement l'ordre des playlists.
   - Pour les éléments fixes du groupe `Music` (`recentMusic`, `artists`, `albums`, `favorites`, `music`), ajouter un champ dans `PortableSettings` (ex. ordre des identifiants `SidebarItem.rawValue`).
-- `Sources/App/Platforms/PortablePreferences.swift` (ajouter le staging et la sauvegarde de l'ordre des items de la bibliothèque dans `settings.json`)
+- `Sources/Logic/Install/PortablePreferences.swift` (ajouter le staging et la sauvegarde de l'ordre des items de la bibliothèque dans `settings.json`)
 - `Sources/UI/AppShell/Sidebar/Sidebar.swift` (`sidebarSections(...)` doit trier les lignes de `Music` selon l'ordre sauvegardé, en ajoutant à la fin tout nouvel item non encore présent dans la liste sauvegardée)
 - `Sources/App/App/App.swift` (transmettre l'ordre sauvegardé à `Sidebar` et gérer le callback de réordonnancement : `PortablePreferences` pour les items fixes, `updatePlaylists` pour les playlists)
 
@@ -354,7 +354,7 @@ Afficher la pochette de l'album ouvert en grand et floutée (ou atténuée en fi
 Afficher le nom de l'album, l'artiste et l'année dans la vue de détail de l'album ouvert, sans séparateur orphelin lorsque l'année est absente.
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/Library/Library.swift` (`AlbumInfo.year` existe déjà ; vérifier comment `albumInfos(_:)` calcule `year` lorsque les morceaux d'un même album ont des années différentes)
+- `Sources/Logic/Library/Library.swift` (`AlbumInfo.year` existe déjà ; vérifier comment `albumInfos(_:)` calcule `year` lorsque les morceaux d'un même album ont des années différentes)
 - `Sources/UI/Pages/AlbumBrowser.swift` (`AlbumExpansion` affiche déjà `title` et `artist`, ajouter `year` à côté ou sous l'artiste avec formatage conditionnel)
 - `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift` (vérifier et aligner l'affichage de l'année dans le détail GTK)
 - `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (vérifier et aligner l'affichage de l'année dans `makeDetail(id:)`)
@@ -460,7 +460,7 @@ Depuis le menu `+` de `Playlists`, ouvrir un sélecteur de dossier, ajouter le d
 
 **FICHIERS EXISTANTS**  
 - `Sources/App/App/App.swift` (`chooseAndAdd(.music, title: ...)` et `addSource(kind: SourceKind.music.rawValue, folder: ...)` existent déjà et appellent `refreshAfterSourceChange` pour rescanner !)
-- `Sources/App/Library/PortableLoading.swift` (vérifier la détection de dossier déjà présent ou sous-dossier d'une source existante afin d'informer l'utilisateur plutôt que de dupliquer silencieusement)
+- `Sources/Logic/Library/PortableLoading.swift` (vérifier la détection de dossier déjà présent ou sous-dossier d'une source existante afin d'informer l'utilisateur plutôt que de dupliquer silencieusement)
 - `Sources/Kits/MediaKit/FolderImporter.swift` (import parallèle existant des fichiers audio)
 
 **A CRÉER**  
@@ -510,7 +510,7 @@ Depuis le menu `+` de `Playlists`, créer un dossier de playlists vide à la fin
 
 **FICHIERS EXISTANTS**  
 - `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryPlaylist` n'a aujourd'hui que `id`, `name`, `trackIDs` : il faut modéliser les dossiers de playlists, par exemple un champ optionnel `isFolder` / `parentID` ou une liste hiérarchique rétrocompatible avec les `library.json` existants)
-- `Sources/App/Library/Library.swift` (`Playlist` doit exposer la structure dossier/hiérarchie à `Sidebar`)
+- `Sources/Logic/Library/Library.swift` (`Playlist` doit exposer la structure dossier/hiérarchie à `Sidebar`)
 - `Sources/UI/AppShell/Sidebar/Sidebar.swift`, `Sources/UI/AppShell/Sidebar/SidebarMac.swift`, `Sources/Platforms/Linux/Rendering/SidebarGtk.swift`, `Sources/Platforms/Windows/Rendering/SidebarWinUI.swift` (afficher les dossiers avec icône dossier + chevron dépliable/repliable, et édition inline du nom à la création)
 - `Sources/App/App/App.swift` (action de création de dossier et renommage/suppression)
 
@@ -715,7 +715,7 @@ Ajouter les boutons `Cancel` (`Échap`) et `OK` (`Entrée`) en bas à droite, po
 Construire l'onglet `Artwork` affichant la pochette en grand sous le titre « Album Artwork », avec un bouton `Add Artwork` dans la barre du bas ouvrant un sélecteur d'image et mettant à jour l'en-tête en direct.
 
 **FICHIERS EXISTANTS**  
-- `Sources/Kits/MediaKit/FolderImporter.swift` / `Sources/App/Platforms/PortableRoot.swift` (stockage des pochettes dans `store.artwork/<artworkKey>.jpg` et calcul du `artworkKey`)
+- `Sources/Kits/MediaKit/FolderImporter.swift` / `Sources/Logic/Install/PortableRoot.swift` (stockage des pochettes dans `store.artwork/<artworkKey>.jpg` et calcul du `artworkKey`)
 
 **A CRÉER**  
 - Vue de l'onglet `Artwork` dans le Metadata Editor, avec sélecteur de fichier image (`@Environment(\.chooseFile)`), prévisualisation redimensionnée hors thread principal, et écriture dans le tag du fichier + mise à jour du cache `Artwork/`.
@@ -768,7 +768,7 @@ Construire l'onglet `Options` : `media kind` (menu), `start` et `stop` (case à 
 - `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryTrack` a déjà `kind: MediaKind?`, mais pas encore `startTimeMs`, `stopTimeMs`, `rememberPlaybackPosition`, `skipWhenShuffling`, `volumeAdjust`, `eqPreset`)
 - `Sources/Kits/iPodKit/ITunesDBModel.swift` et `Sources/Kits/iPodKit/ITunesDBWriter.swift` (`IPodTrack` possède déjà `volume`, `startTime`, `stopTime`, `skipWhenShuffling`, `rememberPlaybackPosition`, et le format iTunesDB supporte l'EQ !)
 - `Sources/Kits/iPodKit/SyncEngine.swift` (propager ces options de `LibraryTrack` vers `IPodTrack` lors de la synchronisation)
-- `Sources/App/Library/PlaybackController.swift` (vérifier si la lecture locale dans l'app respecte `start`/`stop`/`volumeAdjust`)
+- `Sources/Logic/Playback/PlaybackController.swift` (vérifier si la lecture locale dans l'app respecte `start`/`stop`/`volumeAdjust`)
 
 **A CRÉER**  
 - Ajout des champs d'options de lecture sur `LibraryTrack` (rétrocompatible `Codable`).

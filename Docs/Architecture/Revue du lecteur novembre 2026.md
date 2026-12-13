@@ -72,7 +72,7 @@ Correction à prévoir : contrôler la précondition d’activation, attendre un
 
 ### R7 P3 L’espace libre de l’idle reste celui de la première lecture du périphérique
 
-Source : `Sources/App/Library/PlayerDisplayController.swift:44–55`, appelé par `App.swift:90`.
+Source : `Sources/Logic/Playback/PlayerDisplayController.swift:44–55`, appelé par `App.swift:90`.
 
 Le contrôleur ne relit les statistiques que si l’identifiant du périphérique change. Après une synchronisation ou une suppression, le même iPod conserve son identifiant : les appels suivants retournent avant `volumeStats()`, et le LCD peut garder une ancienne valeur d’espace libre jusqu’au changement de périphérique ou au redémarrage.
 
