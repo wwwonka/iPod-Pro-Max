@@ -1,6 +1,6 @@
 # CLI ipodpromax
 
-L'outil en ligne de commande de la phase 4 : **synchroniser un iPod depuis n'importe quel ordi** avec le même moteur que l'app. Source : `Sources/ipodpromax/main.swift`. Il sert aussi de banc d'essai pour iPodKit, MediaKit et DeviceKit sur chaque OS.
+L'outil en ligne de commande de la phase 4 : **synchroniser un iPod depuis n'importe quel ordi** avec le même moteur que l'app. Source : `Sources/CLI/main.swift`. Il sert aussi de banc d'essai pour iPodKit, MediaKit et DeviceKit sur chaque OS.
 
 ## Commandes
 

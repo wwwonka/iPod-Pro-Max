@@ -43,7 +43,7 @@ let package = Package(
                 .product(name: "DefaultBackend", package: "swift-cross-ui"),
             ],
             path: "Sources",
-            exclude: ["Kits", "Platforms", "CLibraries", "FAT32LabelHelper", "ipodpromax"],
+            exclude: ["Kits", "Platforms", "CLibraries", "FAT32LabelHelper", "CLI"],
             sources: ["App", "UI/AppShell", "UI/Pages", "UI/Panels"]
         ),
         .systemLibrary(name: "GStreamer", path: "Sources/Platforms/Linux/GStreamer", pkgConfig: "gstreamer-1.0", providers: [.apt(["libgstreamer1.0-dev"])]),
@@ -86,7 +86,7 @@ let package = Package(
                 .unsafeFlags(["-Xlinker", "/STACK:8388608"], .when(platforms: [.windows])),
             ]
         ),
-        .executableTarget(name: "ipodpromax", dependencies: ["iPodKit", "PluginKit", "MediaKit", "DeviceKit"]),
+        .executableTarget(name: "ipodpromax", dependencies: ["iPodKit", "PluginKit", "MediaKit", "DeviceKit"], path: "Sources/CLI"),
         .executableTarget(name: "FAT32LabelHelper", dependencies: ["DeviceKit"]),
         .target(name: "CSockets", path: "Sources/CLibraries/CSockets", linkerSettings: [
             .linkedLibrary("ws2_32", .when(platforms: [.windows])),
