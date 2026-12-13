@@ -165,7 +165,7 @@ Partager l'ensemble des colonnes visibles entre toutes les vues liste (`Songs`, 
 Permettre de réordonner n'importe quel élément de la sidebar par clic maintenu puis glissement vertical, tout en gardant le clic simple pour la sélection et en annulant avec `Échap` ou un relâchement hors zone.
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/UI/SidebarMac.swift` (`MusicDropOutlineView` / `Sidebar.Coordinator` sur macOS : aujourd'hui `NSOutlineView` ne gère le drag que comme cible de dépôt pour des pistes via `TrackDrag` ; ajouter une session de glissement interne pour le réordonnancement ou un tracking souris inspiré de `MediaRailView.reorder(_:)` dans `Sources/App/UI/MusicShell.swift`)
+- `Sources/UI/AppShell/Sidebar/SidebarMac.swift` (`MusicDropOutlineView` / `Sidebar.Coordinator` sur macOS : aujourd'hui `NSOutlineView` ne gère le drag que comme cible de dépôt pour des pistes via `TrackDrag` ; ajouter une session de glissement interne pour le réordonnancement ou un tracking souris inspiré de `MediaRailView.reorder(_:)` dans `Sources/App/UI/MusicShell.swift`)
 - `Sources/App/UI/SidebarGtk.swift` (ajouter le drag & drop / suivi de pointeur sur les lignes des `GtkListBox` de chaque section)
 - `Sources/App/UI/SidebarWinUI.swift` (activer `canReorderItems` / `allowDrop` ou le suivi de pointeur sur les `ListView` de section)
 
@@ -193,8 +193,8 @@ Permettre de réordonner n'importe quel élément de la sidebar par clic mainten
 Empêcher un élément de quitter son groupe d'origine lors d'un glissement (les items de `Music`/bibliothèque restent dans `Music`, les playlists restent dans `Playlists`).
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/UI/Sidebar.swift` (`SidebarSection` sépare déjà les groupes `"iPods"`, `"Music"`, `"Playlists"`, et la note de section `"Video Playlists"` pour les vidéos)
-- `Sources/App/UI/SidebarMac.swift` (`Node` connaît son parent/groupe ; lors du glissement dans `NSOutlineView`, restreindre les indices cibles valides aux enfants du même `Node` de groupe et bloquer les en-têtes de groupe)
+- `Sources/UI/AppShell/Sidebar/Sidebar.swift` (`SidebarSection` sépare déjà les groupes `"iPods"`, `"Music"`, `"Playlists"`, et la note de section `"Video Playlists"` pour les vidéos)
+- `Sources/UI/AppShell/Sidebar/SidebarMac.swift` (`Node` connaît son parent/groupe ; lors du glissement dans `NSOutlineView`, restreindre les indices cibles valides aux enfants du même `Node` de groupe et bloquer les en-têtes de groupe)
 - `Sources/App/UI/SidebarGtk.swift` (chaque section a déjà son propre `GtkListBox`, ce qui facilite le confinement au groupe)
 - `Sources/App/UI/SidebarWinUI.swift` (chaque section a déjà son propre `ListView`, ce qui confine naturellement les cibles)
 
@@ -222,7 +222,7 @@ Animer le réordonnancement de la sidebar comme dans le Finder : élément gliss
 
 **FICHIERS EXISTANTS**  
 - `Sources/App/UI/MusicShell.swift` (référence existante dans `MediaRailView.reorder(_:)` avec `NSAnimationContext`, suivi d'événements et déplacement des voisins)
-- `Sources/App/UI/SidebarMac.swift` (animation de `NSOutlineView` via `moveItem` / `beginUpdates` / `endUpdates` ou animation de calques des lignes pendant le drag)
+- `Sources/UI/AppShell/Sidebar/SidebarMac.swift` (animation de `NSOutlineView` via `moveItem` / `beginUpdates` / `endUpdates` ou animation de calques des lignes pendant le drag)
 - `Sources/App/UI/SidebarGtk.swift` (animation CSS/transitions ou réordonnancement animé dans `GtkListBox`)
 - `Sources/App/UI/SidebarWinUI.swift` (transitions de réordonnancement natives `ListView` / `RepositionThemeTransition`)
 
@@ -251,7 +251,7 @@ Sauvegarder l'ordre personnalisé des éléments de chaque groupe de la sidebar 
   - Pour les playlists (et dossiers de playlists), l'ordre du tableau `playlists` dans le cache portable reflète déjà l'ordre ; réordonner `cache.playlists` persiste automatiquement l'ordre des playlists.
   - Pour les éléments fixes du groupe `Music` (`recentMusic`, `artists`, `albums`, `favorites`, `music`), ajouter un champ dans `PortableSettings` (ex. ordre des identifiants `SidebarItem.rawValue`).
 - `Sources/App/Platforms/PortablePreferences.swift` (ajouter le staging et la sauvegarde de l'ordre des items de la bibliothèque dans `settings.json`)
-- `Sources/App/UI/Sidebar.swift` (`sidebarSections(...)` doit trier les lignes de `Music` selon l'ordre sauvegardé, en ajoutant à la fin tout nouvel item non encore présent dans la liste sauvegardée)
+- `Sources/UI/AppShell/Sidebar/Sidebar.swift` (`sidebarSections(...)` doit trier les lignes de `Music` selon l'ordre sauvegardé, en ajoutant à la fin tout nouvel item non encore présent dans la liste sauvegardée)
 - `Sources/App/App/App.swift` (transmettre l'ordre sauvegardé à `Sidebar` et gérer le callback de réordonnancement : `PortablePreferences` pour les items fixes, `updatePlaylists` pour les playlists)
 
 **A CRÉER**  
@@ -434,7 +434,7 @@ Afficher en fondu un bouton de lecture (`play.circle.fill`) au survol d'une poch
 Afficher un bouton `+` en fondu au survol du titre de groupe `Playlists` dans la sidebar (et le garder visible quand son menu est ouvert), ouvrant un menu avec trois actions.
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/UI/SidebarMac.swift` (`SidebarCell` a déjà un `plusButton` pour `node.isMain` ; étendre le support au groupe `"Playlists"` avec `NSTrackingArea` pour l'apparition en fondu au survol et ouverture d'un `NSMenu` au clic ; garder accessible via menu contextuel sur le titre du groupe)
+- `Sources/UI/AppShell/Sidebar/SidebarMac.swift` (`SidebarCell` a déjà un `plusButton` pour `node.isMain` ; étendre le support au groupe `"Playlists"` avec `NSTrackingArea` pour l'apparition en fondu au survol et ouverture d'un `NSMenu` au clic ; garder accessible via menu contextuel sur le titre du groupe)
 - `Sources/App/UI/SidebarGtk.swift` (ajouter un `GtkMenuButton` ou bouton avec `GtkEventControllerMotion` sur la ligne d'en-tête `"Playlists"`)
 - `Sources/App/UI/SidebarWinUI.swift` (ajouter un bouton avec `MenuFlyout` sur le header `"Playlists"`, apparaissant sur `PointerEntered`)
 - `Sources/App/App/App.swift` (câbler les trois actions du menu depuis `Sidebar`)
@@ -485,7 +485,7 @@ Depuis le menu `+` de `Playlists`, créer une nouvelle playlist vide à la fin d
 
 **FICHIERS EXISTANTS**  
 - `Sources/App/App/App.swift` (ajouter la création de `LibraryPlaylist` via `updatePlaylists`, en générant un nom unique `"New Playlist"`, `"New Playlist 2"`, etc., et en déclenchant le mode édition inline dans la sidebar ; noter que `renamePlaylist` utilisait jusque-là une `NSAlert` modale)
-- `Sources/App/UI/SidebarMac.swift`, `Sources/App/UI/SidebarGtk.swift`, `Sources/App/UI/SidebarWinUI.swift` (supporter l'édition inline d'une cellule de playlist nouvellement créée avec sélection automatique du texte et gestion de `Entrée` / `Échap` / perte de focus)
+- `Sources/UI/AppShell/Sidebar/SidebarMac.swift`, `Sources/App/UI/SidebarGtk.swift`, `Sources/App/UI/SidebarWinUI.swift` (supporter l'édition inline d'une cellule de playlist nouvellement créée avec sélection automatique du texte et gestion de `Entrée` / `Échap` / perte de focus)
 
 **A CRÉER**  
 - Un état transitoire `editingPlaylistID: String?` (ou callback dédié) entre `App.swift` et `Sidebar` pour passer automatiquement la nouvelle ligne en édition dès qu'elle apparaît.
@@ -511,7 +511,7 @@ Depuis le menu `+` de `Playlists`, créer un dossier de playlists vide à la fin
 **FICHIERS EXISTANTS**  
 - `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryPlaylist` n'a aujourd'hui que `id`, `name`, `trackIDs` : il faut modéliser les dossiers de playlists, par exemple un champ optionnel `isFolder` / `parentID` ou une liste hiérarchique rétrocompatible avec les `library.json` existants)
 - `Sources/App/Library/Library.swift` (`Playlist` doit exposer la structure dossier/hiérarchie à `Sidebar`)
-- `Sources/App/UI/Sidebar.swift`, `Sources/App/UI/SidebarMac.swift`, `Sources/App/UI/SidebarGtk.swift`, `Sources/App/UI/SidebarWinUI.swift` (afficher les dossiers avec icône dossier + chevron dépliable/repliable, et édition inline du nom à la création)
+- `Sources/UI/AppShell/Sidebar/Sidebar.swift`, `Sources/UI/AppShell/Sidebar/SidebarMac.swift`, `Sources/App/UI/SidebarGtk.swift`, `Sources/App/UI/SidebarWinUI.swift` (afficher les dossiers avec icône dossier + chevron dépliable/repliable, et édition inline du nom à la création)
 - `Sources/App/App/App.swift` (action de création de dossier et renommage/suppression)
 
 **A CRÉER**  
