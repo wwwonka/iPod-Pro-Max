@@ -1,5 +1,6 @@
 #if canImport(AppKit)
 import AppKit
+import AppLogic
 import MediaKit
 
 /// Interactive "Review matches" window for album-grouped batch metadata and lyrics lookups.

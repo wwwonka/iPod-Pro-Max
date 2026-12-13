@@ -12,6 +12,22 @@
 
 import PackageDescription
 
+/// The files of `Sources/Logic` already in the tested `AppLogic` module; the rest still compiles with the app.
+let appLogic = [
+    "Library/BrowseIndex.swift",
+    "Library/Durations.swift",
+    "Library/FastSearch.swift",
+    "Library/Library.swift",
+    "Library/LibraryItems.swift",
+    "Library/SameStorage.swift",
+    "Library/SearchCache.swift",
+    "Navigation/CollectionEmptyState.swift",
+    "Navigation/DetailPane.swift",
+    "Navigation/MusicMode.swift",
+    "Navigation/SidebarItem.swift",
+    "Navigation/SidebarSection.swift",
+]
+
 let package = Package(
     name: "iPodProMax",
     platforms: [.macOS("10.15.4")],
@@ -47,16 +63,22 @@ let package = Package(
                 "Kits", "CLibraries", "Helpers", "CLI", "Launcher",
                 "Platforms/Mac/CMacAuth", "Platforms/Windows/CWinDevices",
                 "Platforms/Linux/CGStreamerPlayback", "Platforms/Linux/GStreamer",
-                "Logic/Navigation/CollectionEmptyState.swift",  // in AppLogic
-            ],
+            ] + appLogic.map { "Logic/" + $0 },
             sources: ["App", "Logic", "UI", "Platforms"]
         ),
         // What the app decides, without any UI framework, and tested. Files of Sources/Logic join this
         // list (and the app target's `exclude`) one extraction at a time, leaving this `exclude`.
-        .target(name: "AppLogic", path: "Sources/Logic",
-                exclude: ["Devices", "Install", "Library", "Navigation/DetailPane.swift", "Playback",
-                          "Plugins", "Sections", "Settings", "Sync"],
-                sources: ["Navigation/CollectionEmptyState.swift"]),
+        .target(name: "AppLogic", dependencies: ["iPodKit"], path: "Sources/Logic",
+                exclude: [
+                  "Devices", "Install", "Library/ArtistPhotoController.swift",
+                  "Library/ArtistSelectionCache.swift", "Library/LibrarySession.swift",
+                  "Library/ListAppearance.swift", "Library/PlaylistCovers.swift",
+                  "Library/PortableLoading.swift", "Library/ShareController.swift",
+                  "Library/SubscriptionController.swift", "Library/TemporaryCacheController.swift",
+                  "Library/TrackInfoSelection.swift", "Navigation/RailOrder.swift",
+                  "Navigation/SidebarSections.swift", "Playback", "Plugins", "Sections", "Settings", "Sync"
+                ],
+                sources: appLogic),
         .systemLibrary(name: "GStreamer", path: "Sources/Platforms/Linux/GStreamer", pkgConfig: "gstreamer-1.0", providers: [.apt(["libgstreamer1.0-dev"])]),
         .target(name: "CGStreamerPlayback", dependencies: ["GStreamer"], path: "Sources/Platforms/Linux/CGStreamerPlayback"),
         // Every asset lives in Resources/; this target only bundles the ones read at run time.

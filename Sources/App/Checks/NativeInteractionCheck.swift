@@ -1,5 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
+import AppLogic
 import iPodKit
 
 /// Opt-in native regression check, no music writes and no use of the user's clipboard.
@@ -12,30 +13,6 @@ func checkNativeMusicInteractions() async {
     checkSongListAppearance()
     try! await checkPortableFavoriteRecovery()
     await checkNativeSidebarPersistence()
-    let earlier = Date(timeIntervalSince1970: 100)
-    let later = Date(timeIntervalSince1970: 200)
-    let sample = PortableLibraryCache(tracks: [
-        LibraryTrack(path: "/old", title: "Old", artist: "Artist", album: "First", fileExtension: "mp3", isFavorite: true, dateAdded: earlier),
-        LibraryTrack(path: "/new", title: "New", artist: "Artist", album: "Second", fileExtension: "mp3", dateAdded: later),
-        LibraryTrack(path: "/newer", title: "Added later", artist: "Artist", album: "First", fileExtension: "mp3", dateAdded: later.addingTimeInterval(1))
-    ])
-    let indexed = Library.portable(sample, source: "test")
-    precondition(indexed.recentAlbums.map(\.title) == ["First", "Second"], "Recently added albums must follow their newest song")
-    precondition(indexed.recentAlbums.first?.rows.count == 2)
-    precondition(indexed.favoriteRows.map(\.title) == ["Old"], "Only favorite songs belong in Favorites")
-    log("PASS: recently added albums follow the newest song in each album")
-    let empty = Library.portable(PortableLibraryCache(tracks: []), source: "test")
-    precondition(DetailPane(selection: .music, mode: .allSongs, library: empty, albums: []).cover?.title == "No Music Yet")
-    let songs = DetailPane(selection: .music, mode: .allSongs, library: indexed, albums: [])
-    precondition(songs.cover == nil && songs.tableActive && songs.rows?.count == 3, "Songs show in a live table")
-    let byArtist = DetailPane(selection: .music, mode: .byArtist, library: indexed, albums: [])
-    precondition(byArtist.rows == nil && !byArtist.tableActive && byArtist.cover?.title == "Select an Artist")
-    let favorites = DetailPane(selection: .favorites, mode: nil, library: indexed, albums: [])
-    precondition(favorites.rows?.map(\.title) == ["Old"] && favorites.cover == nil)
-    let subscribed = DetailPane(selection: .playlist("gone"), mode: nil, library: indexed, albums: [],
-                                isSubscribed: { _ in true }, subscriptionIsEmpty: { _ in true })
-    precondition(subscribed.cover?.title == "Empty Subscribed Playlist")
-    log("PASS: detail pane rows, live table and empty states per page")
     checkPlaybackController()
     await checkMacVolumeIcon()
     let rows = (0..<3).map {

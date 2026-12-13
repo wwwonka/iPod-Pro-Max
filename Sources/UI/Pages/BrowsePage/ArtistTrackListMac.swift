@@ -1,6 +1,7 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppKitBackend
+import AppLogic
 import Foundation
 import iPodKit
 import SwiftCrossUI
@@ -53,7 +54,7 @@ struct ArtistTrackList: NSViewRepresentable {
     var artistTrackCount: Int = 0
     var albums: [AlbumInfo]
     var artworkFolder: URL?
-    var playlists: [Playlist] = []
+    var playlists: [PlaylistInfo] = []
     var showArtistInAlbumHeader = false
     var allowsPhotoSelection = false
     var query: String

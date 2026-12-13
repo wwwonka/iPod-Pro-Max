@@ -1,6 +1,7 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppKitBackend
+import AppLogic
 import iPodKit
 import MediaKit
 import SwiftCrossUI
@@ -47,8 +48,8 @@ struct Sidebar: NSViewRepresentable {
     var onSendPlaylistToDevice: (String, String) -> Void = { _, _ in }
     var onClearEditing: () -> Void = {}
 
-    private var playlists: [Playlist] { library?.playlists ?? [] }
-    private var videoPlaylists: [Playlist] { library?.videoPlaylists ?? [] }
+    private var playlists: [PlaylistInfo] { library?.playlists ?? [] }
+    private var videoPlaylists: [PlaylistInfo] { library?.videoPlaylists ?? [] }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -207,7 +208,7 @@ struct Sidebar: NSViewRepresentable {
             errorTooltip: row.errorTooltip
         )
     }
-    static func sections(devices: [String], playlists: [Playlist], videoPlaylists: [Playlist], media: SidebarItem, sidebarOrder: [String: [String]], hiddenEntries: [String]?) -> [Node] {
+    static func sections(devices: [String], playlists: [PlaylistInfo], videoPlaylists: [PlaylistInfo], media: SidebarItem, sidebarOrder: [String: [String]], hiddenEntries: [String]?) -> [Node] {
         // The iPods live at the rail's bottom, not in this list.
         let nodes = sidebarSections(devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: media, sidebarOrder: sidebarOrder, hiddenEntries: hiddenEntries).filter { $0.title != "iPods" }.map { section in
             Node(title: section.title, children: section.rows.map(makeNode))

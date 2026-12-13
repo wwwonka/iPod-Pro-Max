@@ -1,5 +1,6 @@
 #if canImport(AppKit)
 import AppKit
+import AppLogic
 
 /// Adds "Settings…" ⌘, to the application menu, under "About". The backend rebuilds the whole menu bar
 /// whenever the scene refreshes, so the item is put back each time the main menu is replaced.

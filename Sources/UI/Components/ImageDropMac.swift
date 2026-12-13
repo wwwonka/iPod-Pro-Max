@@ -1,5 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
+import AppLogic
 
 /// A picture that accepts an image file dragged from the Finder: an artist photo or an album cover.
 /// While a usable image is over it, an accent-coloured ring outlines it to say it will be replaced.

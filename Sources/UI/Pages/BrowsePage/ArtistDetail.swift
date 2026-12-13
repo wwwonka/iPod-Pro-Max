@@ -1,3 +1,4 @@
+import AppLogic
 import Foundation
 import SwiftCrossUI
 #if canImport(AppKitBackend)
@@ -21,7 +22,7 @@ struct ArtistDetail: View {
     var artist: NamedGroup
     var albums: [AlbumInfo]
     var artworkFolder: URL?
-    var playlists: [Playlist] = []
+    var playlists: [PlaylistInfo] = []
     /// Names of the connected iPods.
     var devices: [String]
     var isBusy: (String) -> Bool

@@ -1,4 +1,5 @@
 #if canImport(GtkBackend)
+import AppLogic
 import CGtk
 import Foundation
 import Gtk

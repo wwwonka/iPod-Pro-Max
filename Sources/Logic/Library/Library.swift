@@ -1,48 +1,47 @@
 import Foundation
 import iPodKit
-import MediaKit
 
-struct LibraryFavoriteRef: Decodable {
-    var id: String
-}
-
-struct LibraryDocument: Decodable {
+/// `library.json`, as far as the lists need it.
+private struct LibraryDocument: Decodable {
+    struct FavoriteReference: Decodable {
+        var id: String
+    }
     var tracks: [Track]
-    var playlists: [Playlist]?
-    var favoriteReferences: [LibraryFavoriteRef]?
+    var playlists: [PlaylistInfo]?
+    var favoriteReferences: [FavoriteReference]?
 }
 
 /// Everything the views need, computed once off the main thread so a render never regroups.
-struct Library {
-    var source: String
-    var allRows: [TrackRow]
-    var artists: [NamedGroup]
-    var rowsByArtist: [String: [TrackRow]]
-    var albumsByArtist: [String: [AlbumInfo]]
+public struct Library {
+    public var source: String
+    public var allRows: [TrackRow]
+    public var artists: [NamedGroup]
+    public var rowsByArtist: [String: [TrackRow]]
+    public var albumsByArtist: [String: [AlbumInfo]]
     /// Where the covers are kept (`<key>.jpg`); nil for a library without any.
-    var artworkFolder: URL?
-    var playlists: [Playlist]
-    var rowsByPlaylist: [String: [TrackRow]]
-    var videoPlaylists: [Playlist] = []
-    var videoRows: [TrackRow] = []
-    var videoRowsByCategory: [VideoCategory: [TrackRow]] = [:]
-    var rowsByVideoPlaylist: [String: [TrackRow]] = [:]
-    var trackIDs: Set<String> = []
-    var loadMs: Int
-    var indexMs: Int
-    var favoriteRows: [TrackRow] = []
-    var recentRows: [TrackRow] = []
-    var albums: [AlbumInfo] = []
+    public var artworkFolder: URL?
+    public var playlists: [PlaylistInfo]
+    public var rowsByPlaylist: [String: [TrackRow]]
+    public var videoPlaylists: [PlaylistInfo] = []
+    public var videoRows: [TrackRow] = []
+    public var videoRowsByCategory: [VideoCategory: [TrackRow]] = [:]
+    public var rowsByVideoPlaylist: [String: [TrackRow]] = [:]
+    public var trackIDs: Set<String> = []
+    public var loadMs: Int
+    public var indexMs: Int
+    public var favoriteRows: [TrackRow] = []
+    public var recentRows: [TrackRow] = []
+    public var albums: [AlbumInfo] = []
     /// Albums per shelf (Soundtracks, Classical), worked out once while indexing.
-    var shelfAlbums: [AlbumShelf: [AlbumInfo]] = [:]
+    public var shelfAlbums: [AlbumShelf: [AlbumInfo]] = [:]
     /// The Browse view of each shelf: its artists (composers) and their albums on that shelf.
-    var shelfBrowse: [AlbumShelf: BrowseIndex] = [:]
-    var recentAlbums: [AlbumInfo] = []
+    public var shelfBrowse: [AlbumShelf: BrowseIndex] = [:]
+    public var recentAlbums: [AlbumInfo] = []
     /// Decoded music tracks kept for instant in-memory metadata updates.
-    var tracks: [Track] = []
+    public var tracks: [Track] = []
 
     /// Updates favorite state across every pre-indexed collection (used in-memory when no portable root is open).
-    mutating func applyFavorite(_ favorite: Bool, ids: Set<String>) {
+    public mutating func applyFavorite(_ favorite: Bool, ids: Set<String>) {
         func update(_ rows: inout [TrackRow]) {
             for index in rows.indices where ids.contains(rows[index].id) {
                 rows[index].isFavorite = favorite
@@ -72,23 +71,23 @@ struct Library {
     }
 
     /// The Artists page as a Browse view.
-    var artistBrowse: BrowseIndex { BrowseIndex(groups: artists, albumsByGroup: albumsByArtist, rowsByGroup: rowsByArtist) }
+    public var artistBrowse: BrowseIndex { BrowseIndex(groups: artists, albumsByGroup: albumsByArtist, rowsByGroup: rowsByArtist) }
 
     /// The Browse view a page shows, or nil when the page isn't one.
-    func browse(for selection: SidebarItem, mode: MusicMode?) -> BrowseIndex? {
+    public func browse(for selection: SidebarItem, mode: MusicMode?) -> BrowseIndex? {
         if selection == .music && mode == .byArtist { return artistBrowse }
         if let shelf = selection.albumShelf { return shelfBrowse[shelf] ?? BrowseIndex(groups: [], albumsByGroup: [:], rowsByGroup: [:]) }
         return nil
     }
 
-    static func portable(_ cache: PortableLibraryCache, source: String, artworkFolder: URL? = nil) -> Library {
+    public static func portable(_ cache: PortableLibraryCache, source: String, artworkFolder: URL? = nil) -> Library {
         let tracks = cache.tracks.filter { $0.kind == nil || $0.kind == .song }.map {
             Track(id: $0.id.uuidString, title: $0.title, path: $0.path, artist: $0.artist, album: $0.album,
                   albumArtist: $0.albumArtist, year: $0.year, trackNumber: $0.trackNumber,
                   discNumber: $0.discNumber, durationMs: $0.durationMs, genre: $0.genre, artworkKey: $0.artworkKey, lyrics: $0.lyrics, hasLyrics: $0.hasLyrics, dateAdded: $0.dateAdded, isFavorite: $0.isFavorite, section: $0.section, audioFingerprint: $0.audioFingerprint)
         }
         let playlists = cache.playlists.map {
-            Playlist(
+            PlaylistInfo(
                 id: $0.id.uuidString,
                 name: $0.name,
                 trackIDs: $0.trackIDs.map(\.uuidString),
@@ -97,7 +96,7 @@ struct Library {
                 subscriptionID: $0.subscriptionID?.uuidString
             )
         }
-        let videoPlaylists = cache.videoPlaylists.map { Playlist(id: $0.id.uuidString, name: $0.name, trackIDs: $0.trackIDs.map(\.uuidString)) }
+        let videoPlaylists = cache.videoPlaylists.map { PlaylistInfo(id: $0.id.uuidString, name: $0.name, trackIDs: $0.trackIDs.map(\.uuidString)) }
         var library = index(LibraryDocument(tracks: tracks, playlists: playlists), source: source)
         library.videoPlaylists = videoPlaylists
         let videos = cache.tracks.filter { $0.kind == .video }.map { track in
@@ -127,7 +126,7 @@ struct Library {
         return library
     }
 
-    func applyingArtworkFolder(_ artworkFolder: URL?) -> Library {
+    public func applyingArtworkFolder(_ artworkFolder: URL?) -> Library {
         var copy = self
         copy.artworkFolder = artworkFolder
         if let artworkFolder {
@@ -143,7 +142,7 @@ struct Library {
         return copy
     }
 
-    func updatingMetadata(_ updatedTracks: [LibraryTrack], savedArtworkKey: String?) -> Library {
+    public func updatingMetadata(_ updatedTracks: [LibraryTrack], savedArtworkKey: String?) -> Library {
         let byID = Dictionary(uniqueKeysWithValues: updatedTracks.map { ($0.id.uuidString, $0) })
         let byPath = Dictionary(
             updatedTracks.compactMap { $0.path.isEmpty ? nil : ($0.path, $0) },
@@ -170,7 +169,7 @@ struct Library {
         let doc = LibraryDocument(
             tracks: nextTracks,
             playlists: playlists,
-            favoriteReferences: favoriteRows.map { LibraryFavoriteRef(id: $0.id) }
+            favoriteReferences: favoriteRows.map { LibraryDocument.FavoriteReference(id: $0.id) }
         )
         var indexed = Self.index(doc, source: source).applyingArtworkFolder(artworkFolder)
         indexed.videoPlaylists = videoPlaylists
@@ -182,14 +181,14 @@ struct Library {
 
     /// After an edit that only touched playlists: rebuilds the playlist lists and their rows from the
     /// rows already indexed, without re-sorting the tracks or checking artwork on disk. O(tracks).
-    func reindexingPlaylists(from cache: PortableLibraryCache) -> Library {
+    public func reindexingPlaylists(from cache: PortableLibraryCache) -> Library {
         var library = self
         library.playlists = cache.playlists.map {
-            Playlist(id: $0.id.uuidString, name: $0.name, trackIDs: $0.trackIDs.map(\.uuidString),
+            PlaylistInfo(id: $0.id.uuidString, name: $0.name, trackIDs: $0.trackIDs.map(\.uuidString),
                      isFolder: $0.isFolder, parentID: $0.parentID?.uuidString, subscriptionID: $0.subscriptionID?.uuidString)
         }
-        library.videoPlaylists = cache.videoPlaylists.map { Playlist(id: $0.id.uuidString, name: $0.name, trackIDs: $0.trackIDs.map(\.uuidString)) }
-        func numbered(_ playlists: [Playlist], _ rows: [TrackRow]) -> [String: [TrackRow]] {
+        library.videoPlaylists = cache.videoPlaylists.map { PlaylistInfo(id: $0.id.uuidString, name: $0.name, trackIDs: $0.trackIDs.map(\.uuidString)) }
+        func numbered(_ playlists: [PlaylistInfo], _ rows: [TrackRow]) -> [String: [TrackRow]] {
             let byID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             return Dictionary(playlists.map { playlist in
                 (playlist.id, playlist.trackIDs.compactMap { byID[$0] }.enumerated().map { index, row in
@@ -204,10 +203,11 @@ struct Library {
         return library
     }
 
-    static func load(arguments: [String]) async -> Library {
+    /// The library named by the arguments or the environment, for previews and checks.
+    public static func load(arguments: [String], log: @escaping @Sendable (String) -> Void) async -> Library {
         await Task.detached(priority: .userInitiated) {
             let start = Date()
-            let (document, source) = readDocument(arguments: arguments)
+            let (document, source) = readDocument(arguments: arguments, log: log)
             let loaded = Date()
             var library = index(document, source: source)
             library.loadMs = ms(start, loaded)
@@ -216,7 +216,7 @@ struct Library {
         }.value
     }
 
-    private static func readDocument(arguments: [String]) -> (LibraryDocument, String) {
+    private static func readDocument(arguments: [String], log: (String) -> Void) -> (LibraryDocument, String) {
         for url in candidateURLs(arguments: arguments) {
             guard let data = try? Data(contentsOf: url) else { continue }
             do {
@@ -383,10 +383,43 @@ struct Library {
                   discNumber: 1, durationMs: 180_000 + (i * 7_919) % 240_000)
         }
         let playlists = [
-            Playlist(id: "p1", name: "Favoris", trackIDs: stride(from: 0, to: count, by: 37).map { "\($0)" }),
-            Playlist(id: "p2", name: "Pour courir", trackIDs: stride(from: 5, to: count, by: 53).map { "\($0)" }),
+            PlaylistInfo(id: "p1", name: "Favoris", trackIDs: stride(from: 0, to: count, by: 37).map { "\($0)" }),
+            PlaylistInfo(id: "p2", name: "Pour courir", trackIDs: stride(from: 5, to: count, by: 53).map { "\($0)" }),
         ]
         return LibraryDocument(tracks: tracks, playlists: playlists)
     }
+
+    public init(source: String, allRows: [TrackRow], artists: [NamedGroup], rowsByArtist: [String: [TrackRow]],
+                albumsByArtist: [String: [AlbumInfo]], artworkFolder: URL? = nil, playlists: [PlaylistInfo],
+                rowsByPlaylist: [String: [TrackRow]], videoPlaylists: [PlaylistInfo] = [],
+                videoRows: [TrackRow] = [], videoRowsByCategory: [VideoCategory: [TrackRow]] = [:],
+                rowsByVideoPlaylist: [String: [TrackRow]] = [:], trackIDs: Set<String> = [], loadMs: Int,
+                indexMs: Int, favoriteRows: [TrackRow] = [], recentRows: [TrackRow] = [],
+                albums: [AlbumInfo] = [], shelfAlbums: [AlbumShelf: [AlbumInfo]] = [:],
+                shelfBrowse: [AlbumShelf: BrowseIndex] = [:], recentAlbums: [AlbumInfo] = [],
+                tracks: [Track] = []) {
+        self.source = source
+        self.allRows = allRows
+        self.artists = artists
+        self.rowsByArtist = rowsByArtist
+        self.albumsByArtist = albumsByArtist
+        self.artworkFolder = artworkFolder
+        self.playlists = playlists
+        self.rowsByPlaylist = rowsByPlaylist
+        self.videoPlaylists = videoPlaylists
+        self.videoRows = videoRows
+        self.videoRowsByCategory = videoRowsByCategory
+        self.rowsByVideoPlaylist = rowsByVideoPlaylist
+        self.trackIDs = trackIDs
+        self.loadMs = loadMs
+        self.indexMs = indexMs
+        self.favoriteRows = favoriteRows
+        self.recentRows = recentRows
+        self.albums = albums
+        self.shelfAlbums = shelfAlbums
+        self.shelfBrowse = shelfBrowse
+        self.recentAlbums = recentAlbums
+        self.tracks = tracks
+    }
 }
-func ms(_ a: Date, _ b: Date) -> Int { Int(b.timeIntervalSince(a) * 1000) }
+public func ms(_ a: Date, _ b: Date) -> Int { Int(b.timeIntervalSince(a) * 1000) }

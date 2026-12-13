@@ -1,6 +1,7 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppKitBackend
+import AppLogic
 import Foundation
 import iPodKit
 import SwiftCrossUI
@@ -27,7 +28,7 @@ extension ArtistTrackList {
         private var keysAlbums: [AlbumInfo] = []
         private var foldedSongKeys: [[String]] = []
         var artworkFolder: URL?
-        var playlists: [Playlist] = []
+        var playlists: [PlaylistInfo] = []
         var entries: [Entry] = []
         var albumSections: [AlbumSection] = []
         private var entryAlbumIndex: [Int] = []

@@ -1,4 +1,5 @@
 #if canImport(GtkBackend)
+    import AppLogic
     import CGtk
     import Gtk
     import GtkBackend
@@ -22,8 +23,8 @@
         var onEject: (SidebarItem) -> Void = { _ in }
         var onAdd: (SidebarItem) -> Void = { _ in }
 
-        private var playlists: [Playlist] { library?.playlists ?? [] }
-        private var videoPlaylists: [Playlist] { library?.videoPlaylists ?? [] }
+        private var playlists: [PlaylistInfo] { library?.playlists ?? [] }
+        private var videoPlaylists: [PlaylistInfo] { library?.videoPlaylists ?? [] }
 
         func makeCoordinator() -> Coordinator { Coordinator() }
 

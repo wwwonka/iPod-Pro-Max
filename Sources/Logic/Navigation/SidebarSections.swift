@@ -1,3 +1,4 @@
+import AppLogic
 import Foundation
 import iPodKit
 import MediaKit
@@ -5,7 +6,7 @@ import SwiftCrossUI
 
 /// The sidebar's sections, the same on every platform.
 @MainActor
-func sidebarSections(devices: [String], playlists: [Playlist], videoPlaylists: [Playlist] = [], media: SidebarItem = .music, sidebarOrder: [String: [String]] = [:], hiddenEntries: [String]? = nil) -> [SidebarSection] {
+func sidebarSections(devices: [String], playlists: [PlaylistInfo], videoPlaylists: [PlaylistInfo] = [], media: SidebarItem = .music, sidebarOrder: [String: [String]] = [:], hiddenEntries: [String]? = nil) -> [SidebarSection] {
     if media == .podcasts {
         let rows = [SidebarItem.recentPodcasts, .podcasts].map {
             SidebarSection.Row(title: $0 == .podcasts ? "All Podcasts" : $0.title, icon: $0.icon, item: $0)
@@ -36,7 +37,7 @@ func sidebarSections(devices: [String], playlists: [Playlist], videoPlaylists: [
     let folderIDs = Set(playlists.filter(\.isFolder).map(\.id))
     let childrenByParent = Dictionary(grouping: playlists.filter { $0.parentID != nil && folderIDs.contains($0.parentID!) }) { $0.parentID! }
     let topPlaylists = playlists.filter { $0.parentID == nil || !folderIDs.contains($0.parentID!) }
-    func makePlaylistRow(_ p: Playlist) -> SidebarSection.Row {
+    func makePlaylistRow(_ p: PlaylistInfo) -> SidebarSection.Row {
         let sub = p.subscriptionID.flatMap { idStr -> SubscriptionEntry? in
             SubscriptionController.shared.subscription(forPlaylistID: p.id)
                 ?? UUID(uuidString: idStr).flatMap { SubscriptionController.shared.subscription(id: $0) }

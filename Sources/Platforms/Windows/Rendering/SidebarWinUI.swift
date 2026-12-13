@@ -1,4 +1,5 @@
 #if canImport(WinUIBackend)
+    import AppLogic
     import Foundation
     import SwiftCrossUI
     import UWP
@@ -26,8 +27,8 @@
         var onEject: (SidebarItem) -> Void = { _ in }
         var onAdd: (SidebarItem) -> Void = { _ in }
 
-        private var playlists: [Playlist] { library?.playlists ?? [] }
-        private var videoPlaylists: [Playlist] { library?.videoPlaylists ?? [] }
+        private var playlists: [PlaylistInfo] { library?.playlists ?? [] }
+        private var videoPlaylists: [PlaylistInfo] { library?.videoPlaylists ?? [] }
 
         func makeCoordinator() -> Coordinator { Coordinator() }
 

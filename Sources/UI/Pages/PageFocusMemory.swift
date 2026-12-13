@@ -1,5 +1,6 @@
 #if canImport(AppKitBackend)
     import AppKit
+    import AppLogic
 
     /// Each page keeps the list the user last worked in, like an app of its own: back on a page (from
     /// another section, a swipe or the sidebar), that list gets the keyboard focus again, so its

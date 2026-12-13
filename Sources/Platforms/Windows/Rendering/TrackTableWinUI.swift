@@ -1,4 +1,5 @@
 #if canImport(WinUIBackend)
+import AppLogic
 import Foundation
 import iPodKit
 import MediaKit
@@ -16,7 +17,7 @@ struct TrackTable: WinUIElementRepresentable {
     var isActive = true
     var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
     var artworkFolder: URL?
-    var playlists: [Playlist] = []
+    var playlists: [PlaylistInfo] = []
     var onAddToPlaylist: ([String], String) -> Void = { _, _ in }
     var currentPlaylistID: String?
     var onRemoveFromPlaylist: ([String], String) -> Void = { _, _ in }

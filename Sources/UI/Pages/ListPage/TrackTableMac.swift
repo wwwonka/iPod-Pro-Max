@@ -1,6 +1,7 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppKitBackend
+import AppLogic
 import Foundation
 import iPodKit
 import MediaKit
@@ -12,7 +13,7 @@ struct TrackTable: NSViewRepresentable {
     var isActive = true
     var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
     var artworkFolder: URL?
-    var playlists: [Playlist] = []
+    var playlists: [PlaylistInfo] = []
     var onAddToPlaylist: ([String], String) -> Void = { _, _ in }
     var currentPlaylistID: String?
     var onRemoveFromPlaylist: ([String], String) -> Void = { _, _ in }
@@ -145,7 +146,7 @@ struct TrackTable: NSViewRepresentable {
         var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
         var artworkFolder: URL?
         var showsArtwork = true
-        var playlists: [Playlist] = []
+        var playlists: [PlaylistInfo] = []
         var onAddToPlaylist: ([String], String) -> Void = { _, _ in }
         var currentPlaylistID: String?
         var onRemoveFromPlaylist: ([String], String) -> Void = { _, _ in }

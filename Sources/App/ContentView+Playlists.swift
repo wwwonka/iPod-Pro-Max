@@ -1,3 +1,4 @@
+import AppLogic
 import DefaultBackend
 import DeviceKit
 import Foundation
@@ -204,12 +205,12 @@ extension ContentView {
     /// in the sidebar's order, each with its cover and songs.
     func playlistGridItems(_ library: Library) -> [AlbumInfo] {
         let folder = library.artworkFolder
-        func songs(_ playlist: Playlist) -> [TrackRow] {
+        func songs(_ playlist: PlaylistInfo) -> [TrackRow] {
             playlist.isFolder
                 ? library.playlists.filter { $0.parentID == playlist.id }.flatMap { SubscriptionController.shared.rows(for: $0, library: library) }
                 : SubscriptionController.shared.rows(for: playlist, library: library)
         }
-        func coverKey(_ playlist: Playlist, _ rows: [TrackRow]) -> String? {
+        func coverKey(_ playlist: PlaylistInfo, _ rows: [TrackRow]) -> String? {
             let sub = SubscriptionController.shared.subscription(forPlaylistID: playlist.id)
             let url = sub.flatMap { SubscriptionController.shared.artworkURL(for: $0) }
                 ?? PlaylistCovers.shared.url(for: playlist.id, artworkFolder: folder)

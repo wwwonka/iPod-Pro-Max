@@ -1,15 +1,10 @@
-import DefaultBackend
-import DeviceKit
 import Foundation
-import iPodKit
-import MediaKit
-import SwiftCrossUI
 
 /// Plain substring search over title, artist and album, recomputed only when the rows or the
 /// query change: the same array comes back otherwise, so the table doesn't reload on unrelated
 /// redraws (sidebar slide, color scheme).
 @MainActor
-final class SearchCache: SwiftCrossUI.ObservableObject {
+public final class SearchCache {
     private var source: [TrackRow] = []
     private var query = ""
     private var foldedQuery = ""
@@ -20,7 +15,9 @@ final class SearchCache: SwiftCrossUI.ObservableObject {
     private var prewarmTask: Task<Void, Never>?
     private var prewarmToken = 0
 
-    func filter(_ rows: [TrackRow], query: String) -> [TrackRow] {
+    public init() {}
+
+    public func filter(_ rows: [TrackRow], query: String) -> [TrackRow] {
         let sameRows = rows.sameStorage(as: source)
         if !sameRows {
             source = rows

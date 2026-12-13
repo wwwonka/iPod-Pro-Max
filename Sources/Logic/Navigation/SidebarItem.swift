@@ -1,15 +1,11 @@
-import Foundation
-import iPodKit
-import MediaKit
-import SwiftCrossUI
-
-/// Same items as the SwiftUI app's `SidebarItem`.
+/// The connected iPods' names, by device id: what `SidebarItem.title` answers for an iPod.
 @MainActor
-enum ConnectedDeviceTitles {
-    static var names: [String: String] = [:]
+public enum ConnectedDeviceTitles {
+    public static var names: [String: String] = [:]
 }
 
-enum SidebarItem: Hashable {
+/// A page of the app: every place the rail and the sidebar lead to.
+public enum SidebarItem: Hashable {
     case device(String)
     /// Every playlist and folder at the top level, as a cover grid (Apple Music's "All Playlists").
     case allPlaylists
@@ -20,13 +16,12 @@ enum SidebarItem: Hashable {
     case videoPlaylist(String)
 
     /// Library rows, in the order the SwiftUI app shows them by default.
-    static let library: [SidebarItem] = [.music, .podcasts, .audiobooks, .photos, .videos]
+    public static let library: [SidebarItem] = [.music, .podcasts, .audiobooks, .photos, .videos]
     /// Sections kept out of the rail, reached from its "…" menu.
-    static let otherSections: [SidebarItem] = [.games, .contacts, .calendars, .notes, .files, .firmware]
+    public static let otherSections: [SidebarItem] = [.games, .contacts, .calendars, .notes, .files, .firmware]
 
-    /// The page's name in settings.json (an iPod's page isn't remembered).
     /// The album shelf this page shows, for Soundtracks and Classical.
-    var albumShelf: AlbumShelf? {
+    public var albumShelf: AlbumShelf? {
         switch self {
         case .soundtracks: .soundtracks
         case .classical: .classical
@@ -34,9 +29,10 @@ enum SidebarItem: Hashable {
         }
     }
     /// Pages drawn as an album cover grid (Soundtracks and Classical are Browse views).
-    var isAlbumGrid: Bool { self == .albums }
+    public var isAlbumGrid: Bool { self == .albums }
 
-    var persistentName: String? {
+    /// The page's name in settings.json (an iPod's page isn't remembered).
+    public var persistentName: String? {
         switch self {
         case .device: nil
         case .music: "music"
@@ -66,7 +62,7 @@ enum SidebarItem: Hashable {
         case .videoPlaylist(let id): "videoPlaylist:" + id
         }
     }
-    init?(persistentName name: String) {
+    public init?(persistentName name: String) {
         if name.hasPrefix("playlist:") { self = .playlist(String(name.dropFirst("playlist:".count))); return }
         if name.hasPrefix("videoPlaylist:") { self = .videoPlaylist(String(name.dropFirst("videoPlaylist:".count))); return }
         let all: [SidebarItem] = [.allPlaylists, .music, .recentMusic, .artists, .albums, .soundtracks, .classical, .favorites, .podcasts, .recentPodcasts, .audiobooks, .videos, .photos,
@@ -76,7 +72,7 @@ enum SidebarItem: Hashable {
     }
 
     /// The library section this page belongs to (the rail's button); nil for an iPod's page.
-    var media: SidebarItem? {
+    public var media: SidebarItem? {
         switch self {
         case .music, .recentMusic, .artists, .albums, .soundtracks, .classical, .favorites, .playlist, .allPlaylists: .music
         case .videos, .movies, .tvShows, .webVideos, .musicVideos, .videoPlaylist: .videos
@@ -87,7 +83,7 @@ enum SidebarItem: Hashable {
     }
 
     /// The section's name in the rail's labels and in the saved order.
-    var railName: String {
+    public var railName: String {
         switch self {
         case .music: "Music"
         case .podcasts, .recentPodcasts: "Podcasts"
@@ -106,7 +102,7 @@ enum SidebarItem: Hashable {
     }
 
     /// Title of a library row; devices and playlists are titled by their name.
-    @MainActor var title: String {
+    @MainActor public var title: String {
         switch self {
         case .device(let id): ConnectedDeviceTitles.names[id] ?? "iPod"
         case .music: "Songs"
@@ -137,7 +133,7 @@ enum SidebarItem: Hashable {
         }
     }
 
-    var icon: String {
+    public var icon: String {
         switch self {
         case .device: "ipod"
         case .music: "apple-music"

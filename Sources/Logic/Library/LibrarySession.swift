@@ -1,3 +1,4 @@
+import AppLogic
 import Foundation
 import SwiftCrossUI
 import iPodKit
@@ -162,7 +163,7 @@ final class LibrarySession: SwiftCrossUI.ObservableObject {
     func createPlaylist(base: String, isFolder: Bool = false, uniqueName: Bool = true) -> String {
         let name = uniqueName ? PlaylistEdits.uniqueName(base, among: (library?.playlists ?? []).map(\.name)) : base
         let created = LibraryPlaylist(name: name, isFolder: isFolder)
-        library?.playlists.append(Playlist(id: created.id.uuidString, name: name, trackIDs: [], isFolder: isFolder))
+        library?.playlists.append(PlaylistInfo(id: created.id.uuidString, name: name, trackIDs: [], isFolder: isFolder))
         updatePlaylists { $0.append(created) }
         return created.id.uuidString
     }

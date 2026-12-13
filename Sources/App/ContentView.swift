@@ -1,3 +1,4 @@
+import AppLogic
 import DefaultBackend
 import DeviceKit
 import Foundation
@@ -383,7 +384,7 @@ struct ContentView: View {
                 return true
             }
             if ProcessInfo.processInfo.environment["IPPM_PREVIEW_LIBRARY"] != nil {
-                var preview = await Library.load(arguments: CommandLine.arguments)
+                var preview = await Library.load(arguments: CommandLine.arguments, log: log)
                 if let path = ProcessInfo.processInfo.environment["IPPM_PREVIEW_ARTWORK"] {
                     preview.artworkFolder = URL(fileURLWithPath: path)
                 }
@@ -410,7 +411,7 @@ struct ContentView: View {
                 LaunchReadiness.shared.mark(.library)
                 await benchLoadedViews()
             } else if ProcessInfo.processInfo.environment["IPPM_BENCH"] != nil {
-                library = await Library.load(arguments: CommandLine.arguments)
+                library = await Library.load(arguments: CommandLine.arguments, log: log)
                 LaunchReadiness.shared.mark(.library)
                 await benchSidebar()
             } else {

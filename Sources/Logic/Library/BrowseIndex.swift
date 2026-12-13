@@ -1,13 +1,11 @@
 import Foundation
-import iPodKit
-import MediaKit
 
 /// The Browse view's data: a list of groups (artists, composers…) and, for each, its albums.
 /// Built once while indexing; Artists, Soundtracks and Classical all draw it the same way.
-struct BrowseIndex {
-    var groups: [NamedGroup] = []
-    var albumsByGroup: [String: [AlbumInfo]] = [:]
-    var rowsByGroup: [String: [TrackRow]] = [:]
+public struct BrowseIndex {
+    public var groups: [NamedGroup] = []
+    public var albumsByGroup: [String: [AlbumInfo]] = [:]
+    public var rowsByGroup: [String: [TrackRow]] = [:]
 
     init(groups: [NamedGroup], albumsByGroup: [String: [AlbumInfo]], rowsByGroup: [String: [TrackRow]]) {
         self.groups = groups
@@ -29,7 +27,7 @@ struct BrowseIndex {
     }
 
     /// Same groups with fresh artist photos.
-    func withPhotos(_ photo: (NamedGroup) -> URL?) -> BrowseIndex {
+    public func withPhotos(_ photo: (NamedGroup) -> URL?) -> BrowseIndex {
         var copy = self
         copy.groups = groups.map { var g = $0; g.photo = photo(g); return g }
         return copy

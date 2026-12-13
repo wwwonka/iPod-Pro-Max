@@ -1,3 +1,4 @@
+import AppLogic
 import Foundation
 
 #if canImport(AppKit)

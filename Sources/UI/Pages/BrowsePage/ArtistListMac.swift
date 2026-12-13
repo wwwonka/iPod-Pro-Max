@@ -1,6 +1,7 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppKitBackend
+import AppLogic
 import Foundation
 import SwiftCrossUI
 
@@ -28,7 +29,7 @@ import SwiftCrossUI
         var showsSyncCheckboxes = false
         var multipleSelection = true
         var artworkFolder: URL? = nil
-        var playlists: [Playlist] = []
+        var playlists: [PlaylistInfo] = []
         var onAddToPlaylist: ([String], String) -> Void = { _, _ in }
         /// Set when the groups are artists: their photo can be changed (menu, or a picture dropped on it).
         var onChoosePhoto: ((String) -> Void)? = nil
@@ -210,7 +211,7 @@ import SwiftCrossUI
             var tracksByArtist: [String: [TrackRow]] = [:]
             var artworkFolder: URL?
             var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
-            var playlists: [Playlist] = []
+            var playlists: [PlaylistInfo] = []
             var onAddToPlaylist: ([String], String) -> Void = { _, _ in }
             var onChoosePhoto: ((String) -> Void)?
             var onSelect: (Set<String>) -> Void = { _ in }

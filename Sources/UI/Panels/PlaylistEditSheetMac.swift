@@ -1,5 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
+import AppLogic
 
 /// "Edit Playlist", as Apple Music shows it: a sheet with the cover, the name (selected, ready to
 /// type over) and Cancel / Done. The cover can be replaced only where the service stores it.

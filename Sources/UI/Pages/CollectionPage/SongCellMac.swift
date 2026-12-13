@@ -1,5 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
+import AppLogic
 import iPodKit
 import MediaKit
 import SwiftCrossUI

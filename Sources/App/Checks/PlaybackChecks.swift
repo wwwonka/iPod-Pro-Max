@@ -1,3 +1,4 @@
+import AppLogic
 import Foundation
 import MediaKit
 #if canImport(AppKitBackend)

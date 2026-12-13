@@ -1,5 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
+import AppLogic
 import AudioToolbox
 import AVFoundation
 import Foundation

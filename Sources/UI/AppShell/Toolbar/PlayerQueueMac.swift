@@ -1,5 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
+import AppLogic
 import SwiftCrossUI
 
 @MainActor final class PlayerQueuePopover: NSObject, NSPopoverDelegate {

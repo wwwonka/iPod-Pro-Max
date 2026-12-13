@@ -1,3 +1,4 @@
+import AppLogic
 import Foundation
 import iPodKit
 import MediaKit
@@ -833,7 +834,7 @@ final class SubscriptionController {
 
     // MARK: - Displayed Rows (`SUB-6`)
 
-    func rows(for playlist: Playlist, library: Library) -> [TrackRow] {
+    func rows(for playlist: PlaylistInfo, library: Library) -> [TrackRow] {
         guard let sub = subscription(forPlaylistID: playlist.id) else {
             return library.rowsByPlaylist[playlist.id] ?? []
         }

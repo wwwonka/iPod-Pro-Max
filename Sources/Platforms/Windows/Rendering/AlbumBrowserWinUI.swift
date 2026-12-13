@@ -1,4 +1,5 @@
 #if canImport(WinUIBackend)
+import AppLogic
 import Foundation
 import SwiftCrossUI
 import UWP

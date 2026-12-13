@@ -1,92 +1,163 @@
 import Foundation
 import iPodKit
-import MediaKit
 
-/// The subset of the real app's `LibraryTrack` the prototype needs. Unknown keys in
-/// `library.json` are ignored, so the real file decodes as is.
-struct Track: Decodable {
-    var id: String
-    var title: String
-    var path: String? = nil
-    var artist: String?
-    var album: String?
-    var albumArtist: String?
-    var year: Int?
-    var trackNumber: Int?
-    var discNumber: Int?
-    var durationMs: Int?
-    var genre: String?
-    var artworkKey: String?
-    var lyrics: String? = nil
-    var hasLyrics: Bool? = nil
-    var dateAdded: Date? = nil
-    var isFavorite: Bool? = nil
-    var section: MusicSection? = nil
-    var audioFingerprint: String? = nil
+/// A song as `library.json` stores it, with only what the lists need; unknown keys are ignored.
+public struct Track: Decodable {
+    public var id: String
+    public var title: String
+    public var path: String? = nil
+    public var artist: String?
+    public var album: String?
+    public var albumArtist: String?
+    public var year: Int?
+    public var trackNumber: Int?
+    public var discNumber: Int?
+    public var durationMs: Int?
+    public var genre: String?
+    public var artworkKey: String?
+    public var lyrics: String? = nil
+    public var hasLyrics: Bool? = nil
+    public var dateAdded: Date? = nil
+    public var isFavorite: Bool? = nil
+    public var section: MusicSection? = nil
+    public var audioFingerprint: String? = nil
+
+    init(id: String, title: String, path: String? = nil, artist: String? = nil, album: String? = nil,
+                albumArtist: String? = nil, year: Int? = nil, trackNumber: Int? = nil, discNumber: Int? = nil,
+                durationMs: Int? = nil, genre: String? = nil, artworkKey: String? = nil, lyrics: String? = nil,
+                hasLyrics: Bool? = nil, dateAdded: Date? = nil, isFavorite: Bool? = nil,
+                section: MusicSection? = nil, audioFingerprint: String? = nil) {
+        self.id = id
+        self.title = title
+        self.path = path
+        self.artist = artist
+        self.album = album
+        self.albumArtist = albumArtist
+        self.year = year
+        self.trackNumber = trackNumber
+        self.discNumber = discNumber
+        self.durationMs = durationMs
+        self.genre = genre
+        self.artworkKey = artworkKey
+        self.lyrics = lyrics
+        self.hasLyrics = hasLyrics
+        self.dateAdded = dateAdded
+        self.isFavorite = isFavorite
+        self.section = section
+        self.audioFingerprint = audioFingerprint
+    }
 }
 
-struct Playlist: Decodable, Identifiable, Equatable {
-    var id: String
-    var name: String
-    var trackIDs: [String]
-    var isFolder: Bool = false
-    var parentID: String? = nil
-    var subscriptionID: String? = nil
+public struct PlaylistInfo: Decodable, Identifiable, Equatable {
+    public var id: String
+    public var name: String
+    public var trackIDs: [String]
+    public var isFolder: Bool = false
+    public var parentID: String? = nil
+    public var subscriptionID: String? = nil
+
+    public init(id: String, name: String, trackIDs: [String], isFolder: Bool = false, parentID: String? = nil,
+                subscriptionID: String? = nil) {
+        self.id = id
+        self.name = name
+        self.trackIDs = trackIDs
+        self.isFolder = isFolder
+        self.parentID = parentID
+        self.subscriptionID = subscriptionID
+    }
 }
 
-extension Playlist: PlaylistTreeNode {
-    var isSubscribed: Bool { subscriptionID != nil }
+extension PlaylistInfo: PlaylistTreeNode {
+    public var isSubscribed: Bool { subscriptionID != nil }
 }
 
-/// Preformatted row for `Table`, whose columns only take `String` key paths.
-enum PlaybackContentKind: String, Sendable { case music, podcast, audiobook }
+public enum PlaybackContentKind: String, Sendable { case music, podcast, audiobook }
 
-struct TrackRow: Equatable {
-    var id: String = ""
-    var title: String
-    var artist: String
-    var album: String
-    var number: String
-    var year: String
-    var duration: String
-    var path: String? = nil
-    var lyrics: String? = nil
-    var playbackTitle: String? = nil
-    var playbackSubtitle: String? = nil
-    var playbackKind: PlaybackContentKind = .music
-    var hasLyrics = false
-    var artworkKey: String? = nil
-    var dateAdded: Date? = nil
-    var isFavorite = false
+/// A song as the lists show it: preformatted text, ready to draw.
+public struct TrackRow: Equatable {
+    public var id: String = ""
+    public var title: String
+    public var artist: String
+    public var album: String
+    public var number: String
+    public var year: String
+    public var duration: String
+    public var path: String? = nil
+    public var lyrics: String? = nil
+    public var playbackTitle: String? = nil
+    public var playbackSubtitle: String? = nil
+    public var playbackKind: PlaybackContentKind = .music
+    public var hasLyrics = false
+    public var artworkKey: String? = nil
+    public var dateAdded: Date? = nil
+    public var isFavorite = false
     /// Non-nil only for rows belonging to a subscribed playlist (`SUB-6`).
-    var subscriptionKey: String? = nil
-    var audioFingerprint: String? = nil
+    public var subscriptionKey: String? = nil
+    public var audioFingerprint: String? = nil
+
+    public init(id: String = "", title: String, artist: String, album: String, number: String, year: String,
+                duration: String, path: String? = nil, lyrics: String? = nil, playbackTitle: String? = nil,
+                playbackSubtitle: String? = nil, playbackKind: PlaybackContentKind = .music,
+                hasLyrics: Bool = false, artworkKey: String? = nil, dateAdded: Date? = nil,
+                isFavorite: Bool = false, subscriptionKey: String? = nil, audioFingerprint: String? = nil) {
+        self.id = id
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.number = number
+        self.year = year
+        self.duration = duration
+        self.path = path
+        self.lyrics = lyrics
+        self.playbackTitle = playbackTitle
+        self.playbackSubtitle = playbackSubtitle
+        self.playbackKind = playbackKind
+        self.hasLyrics = hasLyrics
+        self.artworkKey = artworkKey
+        self.dateAdded = dateAdded
+        self.isFavorite = isFavorite
+        self.subscriptionKey = subscriptionKey
+        self.audioFingerprint = audioFingerprint
+    }
 }
 
-struct NamedGroup: Identifiable {
-    static let allArtistsID = "__all_artists__"
+public struct NamedGroup: Identifiable {
+    public static let allArtistsID = "__all_artists__"
 
-    var id: String
-    var count: Int
-    var albumCount = 0
+    public var id: String
+    public var count: Int
+    public var albumCount = 0
     /// Optional presentation for other native list clients (podcast subscriptions).
-    var displayName: String?
-    var subtitle: String?
-    var artworkKey: String?
+    public var displayName: String?
+    public var subtitle: String?
+    public var artworkKey: String?
     /// The first album's cover, when there is one.
-    var cover: URL?
+    public var cover: URL?
     /// What the lists and the page show: the artist's Deezer photo, else the cover.
-    var photo: URL?
+    public var photo: URL?
     /// Synthetic "All Artists" entry prepended at the top of the Artists list.
-    var isAllEntry = false
+    public var isAllEntry = false
+
+    public init(id: String, count: Int, albumCount: Int = 0, displayName: String? = nil,
+                subtitle: String? = nil, artworkKey: String? = nil, cover: URL? = nil, photo: URL? = nil,
+                isAllEntry: Bool = false) {
+        self.id = id
+        self.count = count
+        self.albumCount = albumCount
+        self.displayName = displayName
+        self.subtitle = subtitle
+        self.artworkKey = artworkKey
+        self.cover = cover
+        self.photo = photo
+        self.isAllEntry = isAllEntry
+    }
 }
 
-/// One album of an artist, with its songs in disc and track order.
 /// Album shelves shown under Albums in the sidebar, picked from the album's genre tag.
-enum AlbumShelf: CaseIterable {
+public enum AlbumShelf: CaseIterable {
     case soundtracks, classical
 
-    static func of(section: MusicSection?, genre: String?) -> AlbumShelf? {
+    public static func of(section: MusicSection?, genre: String?) -> AlbumShelf? {
         if let section {
             switch section {
             case .soundtrack: return .soundtracks
@@ -97,7 +168,7 @@ enum AlbumShelf: CaseIterable {
         return of(genre: genre)
     }
 
-    static func of(genre: String?) -> AlbumShelf? {
+    public static func of(genre: String?) -> AlbumShelf? {
         guard let genre = genre?.lowercased(), !genre.isEmpty else { return nil }
         let soundtrack = ["soundtrack", "score", "bande originale", "bande-originale", "ost", "film", "movie", "musical", "video game"]
         let classical = ["classical", "classique", "opera", "opéra", "baroque", "symphon", "orchestral", "chamber", "concerto"]
@@ -107,32 +178,54 @@ enum AlbumShelf: CaseIterable {
     }
 }
 
-struct AlbumInfo: Identifiable {
-    var id: String
-    var title: String
+/// One album of an artist, with its songs in disc and track order.
+public struct AlbumInfo: Identifiable {
+    public var id: String
+    public var title: String
     /// "" when unknown.
-    var year: String
-    var genre: String?
-    var section: MusicSection? = nil
-    var artworkKey: String?
-    var rows: [TrackRow]
-    var durationMs: Int
-    var artist: String = ""
+    public var year: String
+    public var genre: String?
+    public var section: MusicSection? = nil
+    public var artworkKey: String?
+    public var rows: [TrackRow]
+    public var durationMs: Int
+    public var artist: String = ""
     /// A service playlist's plug-in, whose symbol leads the details line.
-    var sourcePluginID: String? = nil
+    public var sourcePluginID: String? = nil
     /// A playlist's description, under the details.
-    var notes: String? = nil
+    public var notes: String? = nil
     /// Where the details line leads on click (a service playlist's page on the web).
-    var link: URL? = nil
+    public var link: URL? = nil
     /// A service playlist's owner, and their profile on the web.
-    var ownerName: String? = nil
-    var ownerLink: URL? = nil
+    public var ownerName: String? = nil
+    public var ownerLink: URL? = nil
     /// The symbol drawn on the cover when there is no artwork: nil for an album's note,
     /// `PlaylistArtwork.symbol(isFolder:)` for playlists and folders.
-    var placeholderSymbol: String? = nil
+    public var placeholderSymbol: String? = nil
+
+    public init(id: String, title: String, year: String, genre: String? = nil, section: MusicSection? = nil,
+                artworkKey: String? = nil, rows: [TrackRow], durationMs: Int, artist: String = "",
+                sourcePluginID: String? = nil, notes: String? = nil, link: URL? = nil, ownerName: String? = nil,
+                ownerLink: URL? = nil, placeholderSymbol: String? = nil) {
+        self.id = id
+        self.title = title
+        self.year = year
+        self.genre = genre
+        self.section = section
+        self.artworkKey = artworkKey
+        self.rows = rows
+        self.durationMs = durationMs
+        self.artist = artist
+        self.sourcePluginID = sourcePluginID
+        self.notes = notes
+        self.link = link
+        self.ownerName = ownerName
+        self.ownerLink = ownerLink
+        self.placeholderSymbol = placeholderSymbol
+    }
 }
 
 /// What a playlist or a folder without a cover shows, everywhere it appears (page, grid).
-enum PlaylistArtwork {
-    static func symbol(isFolder: Bool) -> String { isFolder ? "folder" : "music.note.list" }
+public enum PlaylistArtwork {
+    public static func symbol(isFolder: Bool) -> String { isFolder ? "folder" : "music.note.list" }
 }

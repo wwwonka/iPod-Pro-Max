@@ -1,0 +1,86 @@
+import AppLogic
+import iPodKit
+import XCTest
+
+extension Library {
+    static func sample(_ tracks: [LibraryTrack], playlists: [LibraryPlaylist] = []) -> Library {
+        portable(PortableLibraryCache(tracks: tracks, playlists: playlists), source: "test")
+    }
+}
+
+extension LibraryTrack {
+    static func song(_ title: String, artist: String = "Artist", album: String = "Album", genre: String? = nil,
+                     favorite: Bool = false, day: Double = 0) -> LibraryTrack {
+        LibraryTrack(path: "/\(title)", title: title, artist: artist, album: album, genre: genre, fileExtension: "mp3",
+                     isFavorite: favorite, dateAdded: Date(timeIntervalSince1970: day * 86_400))
+    }
+}
+
+final class LibraryTests: XCTestCase {
+    func testRecentlyAddedPutsNewestDaysFirstAndKeepsAlbumsTogether() {
+        let library = Library.sample([.song("Old", album: "First", day: 1), .song("New", album: "Second", day: 5),
+                                      .song("Added later", album: "First", day: 9)])
+        XCTAssertEqual(library.recentRows.map(\.title), ["Added later", "New", "Old"])
+        XCTAssertEqual(library.recentAlbums.map(\.title), ["First", "Second"], "an album is as recent as its newest song")
+        XCTAssertEqual(library.recentAlbums.first?.rows.count, 2)
+    }
+
+    func testGenresFillTheShelves() {
+        let library = Library.sample([.song("A", album: "Film", genre: "Bande originale"),
+                                      .song("B", album: "Opera", genre: "Opéra"), .song("C", album: "Pop", genre: "Pop")])
+        XCTAssertEqual(library.shelfAlbums[.soundtracks]?.map(\.title), ["Film"])
+        XCTAssertEqual(library.shelfAlbums[.classical]?.map(\.title), ["Opera"])
+        XCTAssertEqual(library.browse(for: .classical, mode: nil)?.groups.map(\.count), [1])
+        XCTAssertNil(library.browse(for: .albums, mode: nil))
+    }
+
+    func testAFavoriteIsUpdatedEverywhereItShows() {
+        let song = LibraryTrack.song("A")
+        var library = Library.sample([song], playlists: [LibraryPlaylist(name: "P", trackIDs: [song.id])])
+        library.applyFavorite(true, ids: [song.id.uuidString])
+        XCTAssertEqual(library.favoriteRows.map(\.title), ["A"])
+        XCTAssertEqual(library.rowsByPlaylist.values.first?.first?.isFavorite, true)
+        XCTAssertEqual(library.albums.first?.rows.first?.isFavorite, true)
+        library.applyFavorite(false, ids: [song.id.uuidString])
+        XCTAssertTrue(library.favoriteRows.isEmpty)
+    }
+
+    func testAPlaylistEditReindexesWithoutTouchingTheSongs() {
+        let songs: [LibraryTrack] = [.song("A"), .song("B")]
+        var playlist = LibraryPlaylist(name: "P", trackIDs: [songs[0].id])
+        let library = Library.sample(songs, playlists: [playlist])
+        playlist.trackIDs = [songs[1].id, songs[0].id]
+        let edited = library.reindexingPlaylists(from: PortableLibraryCache(tracks: songs, playlists: [playlist]))
+        XCTAssertEqual(edited.rowsByPlaylist[playlist.id.uuidString]?.map(\.title), ["B", "A"])
+        XCTAssertEqual(edited.rowsByPlaylist[playlist.id.uuidString]?.map(\.number), ["1", "2"])
+        XCTAssertTrue(edited.allRows.sameStorage(as: library.allRows), "the song table must not reload")
+    }
+
+    func testDurations() {
+        XCTAssertEqual(formatDuration(65_000), "1:05")
+        XCTAssertNil(formattedAlbumDuration(durationMs: 30_000, fullUnits: true))
+        XCTAssertEqual(formattedAlbumDuration(durationMs: 61 * 60_000, fullUnits: true), "1 hour, 1 minute")
+        XCTAssertEqual(formattedAlbumDuration(durationMs: 125 * 60_000, fullUnits: false), "2 hr 5 min")
+    }
+}
+
+@MainActor final class SearchCacheTests: XCTestCase {
+    func testSearchIgnoresCaseAndAccentsInTitleArtistAndAlbum() {
+        let rows = Library.sample([.song("Été"), .song("B", artist: "Beyoncé"), .song("C", album: "Noël")]).allRows
+        let cache = SearchCache()
+        XCTAssertEqual(cache.filter(rows, query: "ete").map(\.title), ["Été"])
+        XCTAssertEqual(cache.filter(rows, query: "BEYONCE").map(\.title), ["B"])
+        XCTAssertEqual(cache.filter(rows, query: "noel").map(\.title), ["C"])
+    }
+
+    func testTheSameArrayComesBackSoTheTableDoesNotReload() {
+        let rows = Library.sample([.song("Alpha"), .song("Alphabet"), .song("Beta")]).allRows
+        let cache = SearchCache()
+        XCTAssertTrue(cache.filter(rows, query: "").sameStorage(as: rows))
+        let found = cache.filter(rows, query: "alpha")
+        XCTAssertEqual(found.count, 2)
+        XCTAssertTrue(cache.filter(rows, query: "alpha").sameStorage(as: found))
+        XCTAssertEqual(cache.filter(rows, query: "alphab").map(\.title), ["Alphabet"], "typing on narrows the search")
+        XCTAssertEqual(cache.filter(rows, query: "bet").count, 2, "a new search starts over")
+    }
+}

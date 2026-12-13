@@ -1,32 +1,57 @@
-import AppLogic
 import Foundation
 import iPodKit
 
-/// What the detail pane shows for a sidebar page, platform-neutral and without UI: the song rows
-/// (before search), whether the song table is live, and the empty state that covers it. Every
-/// backend draws the same decision; `ContentView` only gathers the inputs.
-@MainActor struct DetailPane {
-    var selection: SidebarItem
-    var mode: MusicMode?
-    var library: Library
-    var selectedAlbumID: String?
+/// What a page shows, decided in one place for every OS: the song rows (before search), whether the
+/// song table is live, and the empty state that covers it. `ContentView` gathers the inputs, the
+/// pages draw the answers. Building one is free: each answer is worked out when asked.
+@MainActor public struct DetailPane {
+    private let selection: SidebarItem
+    private let mode: MusicMode?
+    private let library: Library
+    private let selectedAlbumID: String?
     /// The albums of the current cover-grid page (all of them, or one shelf's).
-    var albums: [AlbumInfo]
-    var addingPodcast = false
-    var noPodcasts = true
-    var podcastRows: () -> [TrackRow] = { [] }
-    var recentPodcastRows: () -> [TrackRow] = { [] }
-    var audiobookRows: [TrackRow] = []
-    var scanning = false
+    private let albums: [AlbumInfo]
+    private let addingPodcast: Bool
+    private let noPodcasts: Bool
+    private let podcastRows: () -> [TrackRow]
+    private let recentPodcastRows: () -> [TrackRow]
+    private let audiobookRows: [TrackRow]
+    private let scanning: Bool
     /// By Artist: an artist is selected.
-    var artistSelected = false
-    var favoriteIcon = "heart"
-    var subscribedRows: (Playlist) -> [TrackRow] = { _ in [] }
-    var isSubscribed: (String) -> Bool = { _ in false }
-    var subscriptionIsEmpty: (String) -> Bool = { _ in false }
+    private let artistSelected: Bool
+    private let favoriteIcon: String
+    private let subscribedRows: (PlaylistInfo) -> [TrackRow]
+    private let isSubscribed: (String) -> Bool
+    private let subscriptionIsEmpty: (String) -> Bool
+
+    public init(selection: SidebarItem, mode: MusicMode?, library: Library, selectedAlbumID: String? = nil,
+                albums: [AlbumInfo], addingPodcast: Bool = false, noPodcasts: Bool = true,
+                podcastRows: @escaping () -> [TrackRow] = { [] },
+                recentPodcastRows: @escaping () -> [TrackRow] = { [] }, audiobookRows: [TrackRow] = [],
+                scanning: Bool = false, artistSelected: Bool = false, favoriteIcon: String = "heart",
+                subscribedRows: @escaping (PlaylistInfo) -> [TrackRow] = { _ in [] },
+                isSubscribed: @escaping (String) -> Bool = { _ in false },
+                subscriptionIsEmpty: @escaping (String) -> Bool = { _ in false }) {
+        self.selection = selection
+        self.mode = mode
+        self.library = library
+        self.selectedAlbumID = selectedAlbumID
+        self.albums = albums
+        self.addingPodcast = addingPodcast
+        self.noPodcasts = noPodcasts
+        self.podcastRows = podcastRows
+        self.recentPodcastRows = recentPodcastRows
+        self.audiobookRows = audiobookRows
+        self.scanning = scanning
+        self.artistSelected = artistSelected
+        self.favoriteIcon = favoriteIcon
+        self.subscribedRows = subscribedRows
+        self.isSubscribed = isSubscribed
+        self.subscriptionIsEmpty = subscriptionIsEmpty
+    }
 
     /// Which list kind's column configuration applies to the active table.
-    var listKind: TrackListKind {
+    public var listKind: TrackListKind {
         switch selection {
         case .music: return .allSongs
         case .recentMusic: return .recentMusic
@@ -44,7 +69,7 @@ import iPodKit
     }
 
     /// Keeping native rows for reuse must never keep an obscured table interactive.
-    var tableActive: Bool {
+    public var tableActive: Bool {
         switch selection {
         case .music: return mode != .byArtist && !library.allRows.isEmpty
         case .favorites: return !library.favoriteRows.isEmpty
@@ -60,7 +85,7 @@ import iPodKit
 
     /// The rows the table shows, before search; nil for sections without a table, which keeps the last rows so
     /// the table underneath doesn't reload for nothing.
-    var rows: [TrackRow]? {
+    public var rows: [TrackRow]? {
         switch selection {
         case .music where mode == .byArtist:
             return nil
@@ -118,8 +143,16 @@ import iPodKit
         }
     }
 
+    /// The search, when it is what leaves the page without songs; nil when it isn't. `shown` is the
+    /// rows left by the search: the unfiltered ones are only built once nothing is left to show.
+    public func search(_ text: String, hiding shown: [TrackRow]?) -> String? {
+        let query = text.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty, shown?.isEmpty != false, rows?.isEmpty == false else { return nil }
+        return query
+    }
+
     /// What hides the table: empty states and the sections the prototype doesn't have yet.
-    var cover: EmptyStateContent? {
+    public var cover: EmptyStateContent? {
         switch selection {
         case .music where library.allRows.isEmpty:
             return EmptyStateContent(icon: "music.note", title: "No Music Yet",
@@ -182,4 +215,5 @@ import iPodKit
                                      message: "\(selection.title) isn't available yet.")
         }
     }
+
 }

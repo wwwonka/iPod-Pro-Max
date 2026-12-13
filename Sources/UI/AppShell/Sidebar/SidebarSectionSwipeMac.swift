@@ -1,5 +1,6 @@
 #if canImport(AppKitBackend)
     import AppKit
+    import AppLogic
     import QuartzCore
 
     /// A two-finger horizontal swipe on the sidebar turns to the rail's next section (fingers to the

@@ -1,10 +1,8 @@
 import Foundation
-import iPodKit
-import MediaKit
 
 /// Fast UTF-8 folded substring matching shared by track, album, and artist search caches.
-enum FastSearch {
-    static func fold(_ text: String) -> String {
+public enum FastSearch {
+    public static func fold(_ text: String) -> String {
         if text.utf8.allSatisfy({ $0 < 0x80 }) {
             var bytes = ContiguousArray(text.utf8)
             var changed = false
@@ -17,15 +15,15 @@ enum FastSearch {
         return text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     }
 
-    static func rowKey(_ row: TrackRow) -> String {
+    public static func rowKey(_ row: TrackRow) -> String {
         fold(row.title) + "\0" + fold(row.artist) + "\0" + fold(row.album)
     }
 
-    static func albumKey(_ album: AlbumInfo) -> String {
+    public static func albumKey(_ album: AlbumInfo) -> String {
         fold(album.title) + "\0" + fold(album.artist)
     }
 
-    static func containsUTF8(_ haystack: String, needle: String) -> Bool {
+    public static func containsUTF8(_ haystack: String, needle: String) -> Bool {
         guard !needle.isEmpty else { return true }
         var result: Bool?
         haystack.utf8.withContiguousStorageIfAvailable { h in

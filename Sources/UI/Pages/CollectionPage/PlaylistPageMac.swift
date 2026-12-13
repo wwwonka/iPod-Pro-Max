@@ -7,12 +7,12 @@ import iPodKit
 
 /// Uses the album page itself, with the existing playlist action/reorder coordinator.
 struct PlaylistPage: NSViewRepresentable {
-    var playlist: Playlist
+    var playlist: PlaylistInfo
     var rows: [TrackRow]
     /// The search that hides all of the playlist's songs, if one does.
     var hidingSearch: String?
     var artworkFolder: URL?
-    var playlists: [Playlist]
+    var playlists: [PlaylistInfo]
     var revision: Int
     var onPlay: (TrackRow, [TrackRow]) -> Void
     var onToggleFavorite: ([String], Bool) -> Void

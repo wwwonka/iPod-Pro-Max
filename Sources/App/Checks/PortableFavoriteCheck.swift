@@ -1,4 +1,5 @@
 #if canImport(AppKitBackend)
+import AppLogic
 import Foundation
 import iPodKit
 

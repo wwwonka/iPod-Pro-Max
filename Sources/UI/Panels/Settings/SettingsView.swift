@@ -1,3 +1,4 @@
+import AppLogic
 import Foundation
 import SwiftCrossUI
 #if canImport(AppKitBackend)

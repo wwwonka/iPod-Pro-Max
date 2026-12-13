@@ -1,14 +1,12 @@
 import Foundation
-import iPodKit
-import MediaKit
 
-func formatDuration(_ ms: Int) -> String {
+public func formatDuration(_ ms: Int) -> String {
     let s = ms / 1000
     return "\(s / 60):" + (s % 60 < 10 ? "0" : "") + "\(s % 60)"
 }
 
 /// Omits duration when total length rounds to 0 minutes (no "0 min" / "0 minutes").
-func formattedAlbumDuration(durationMs: Int, fullUnits: Bool) -> String? {
+public func formattedAlbumDuration(durationMs: Int, fullUnits: Bool) -> String? {
     let totalMinutes = max(0, durationMs / 60_000)
     guard totalMinutes > 0 else { return nil }
     if totalMinutes >= 60 {

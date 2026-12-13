@@ -1,3 +1,4 @@
+import AppLogic
 import Foundation
 
 /// Supported Web services whose browser session cookies can be imported on macOS.
