@@ -2239,10 +2239,10 @@ struct ContentView: View {
                         }
                         if case .device = selection {
                             if case .device(let id) = selection, ipod(named: id) == nil, let cover = pane.cover {
-                                cover
+                                EmptyState(cover)
                             }
                         } else if let cover = pane.cover, !Self.pageDrawsOwnEmptyState(selection) {
-                            cover
+                            EmptyState(cover)
                         }
                     }
                     }
@@ -2428,8 +2428,6 @@ onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: li
         guard !query.isEmpty, shown?.isEmpty != false, pane.rows?.isEmpty == false else { return nil }
         return query
     }
-
-    private func cover(_ library: Library) -> EmptyState? { detailPane(library).cover }
 
     @State private var searchCache = SearchCache()
 
@@ -2644,37 +2642,6 @@ struct SearchField: View {
         .frame(width: 240)
         .titleBarControl()
         #endif
-    }
-}
-
-struct EmptyState: View {
-    var icon: String
-    var title: String
-    var message: String
-
-    init(icon: String, title: String, message: String) {
-        self.icon = icon
-        self.title = title
-        self.message = message
-    }
-
-    init(_ content: EmptyStateContent) {
-        self.init(icon: content.icon, title: content.title, message: content.message)
-    }
-
-    var body: some View {
-        VStack(spacing: 10) {
-            Spacer()
-            Symbol(name: icon, size: 56, pointSize: 44, tint: .secondary)
-            Text(title).font(.system(size: 17, weight: .bold))
-            Text(message)
-                .foregroundColor(.gray)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 400)
-                .padding(.bottom, 66)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity)
     }
 }
 
