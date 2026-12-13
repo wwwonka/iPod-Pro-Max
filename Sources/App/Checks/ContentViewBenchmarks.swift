@@ -1,0 +1,104 @@
+import DefaultBackend
+import DeviceKit
+import Foundation
+import iPodKit
+import MediaKit
+import SwiftCrossUI
+
+extension ContentView {
+    /// `IPPM_BENCH=1`: switches sections like sidebar clicks and logs how long each update takes
+    /// until the main thread is free again, then quits.
+    func benchSidebar() async {
+        let rounds = Int(ProcessInfo.processInfo.environment["IPPM_BENCH"] ?? "") ?? 1
+        let steps: [SidebarItem] = Array(repeating: [.podcasts, .music, .videos, .music, .audiobooks, .music, .photos, .music], count: rounds).flatMap { $0 }
+        for item in steps {
+            let start = Date()
+            selection = item
+            let idle = await mainThreadIdle()
+            log("[bench] \(item.title): \(Int(idle.timeIntervalSince(start) * 1000)) ms")
+        }
+        mode = .byArtist
+        selection = .music
+        for artist in library?.artists.prefix(8) ?? [] {
+            let start = Date()
+            selectedArtists = [artist.id]
+            let idle = await mainThreadIdle()
+            log("[bench] artist \(artist.id): \(Int(idle.timeIntervalSince(start) * 1000)) ms")
+        }
+        if let ids = library?.artists.prefix(3).map(\.id), !ids.isEmpty {
+            let start = Date()
+            selectedArtists = Set(ids)
+            let idle = await mainThreadIdle()
+            log("[bench] 3 artists: \(Int(idle.timeIntervalSince(start) * 1000)) ms")
+        }
+        for playlist in library?.playlists.prefix(3) ?? [] {
+            let start = Date()
+            selection = .playlist(playlist.id)
+            let idle = await mainThreadIdle()
+            log("[bench] playlist \(playlist.name): \(Int(idle.timeIntervalSince(start) * 1000)) ms")
+        }
+        if ProcessInfo.processInfo.environment["IPPM_BENCH_DEVICE_SIDEBAR"] != nil,
+           let device = ipods.first {
+            selection = .device(device.id)
+        } else {
+            selection = .music
+        }
+        _ = await mainThreadIdle()
+        // The chrome logs how many frames each slide drew ([bench] sidebar ...).
+        for _ in 0..<4 {
+            toggleSidebar()
+            try? await Task.sleep(nanoseconds: UInt64((SidebarSlide.duration + 0.55) * 1e9))
+        }
+        exit(0)
+    }
+
+    /// Populated-view benchmark against the launching simulated iPod, without scanning music,
+    /// fetching artwork or transferring media. Includes repeat-visit cache evidence.
+    func benchLoadedViews() async {
+        guard let library, let loaded = portableLibrary else { log("FAIL: views benchmark needs a portable root"); exit(1) }
+        mode = .allSongs
+        if !ipods.isEmpty { await DevicePageCache.shared.prefetch(ipods) }
+        let reads = DevicePageCache.shared.readCount
+        let photoStart = Date()
+        _ = await PhotoInventory.shared.load(loaded.store)
+        log("[bench] photos inventory first load: \(Int(Date().timeIntervalSince(photoStart) * 1000)) ms")
+        let scans = PhotoInventory.shared.scanCount
+        var steps: [SidebarItem] = [.music, .podcasts, .audiobooks, .photos, .videos]
+        steps += library.playlists.prefix(3).map { .playlist($0.id) }
+        steps += ipods.map { .device($0.id) }
+        for round in 1...3 {
+            for item in steps {
+                let start = Date()
+                selection = item
+                let idle = await mainThreadIdle()
+                log("[bench] views round \(round) \(item.title): \(Int(idle.timeIntervalSince(start) * 1000)) ms")
+            }
+        }
+        log("[bench] repeat navigation: additional device reads \(DevicePageCache.shared.readCount - reads), photo scans \(PhotoInventory.shared.scanCount - scans)")
+        log("[bench] populated library: \(library.allRows.count) songs, \(PodcastController.shared.shows.count) podcast shows, \(audiobookRows.count) audiobook chapters")
+        await benchSidebar()
+    }
+
+    var deviceBenchmarkReady: Bool {
+        ProcessInfo.processInfo.environment["IPPM_BENCH_DEVICES"] != nil && library != nil && !scanning && ipods.count >= 2
+    }
+
+    /// Development-only benchmark: real native page layout, after connection data is ready.
+    func benchDevicePages() async {
+        let targets = ipods
+        await DevicePageCache.shared.prefetch(targets)
+        let reads = DevicePageCache.shared.readCount
+        var times: [Double] = []
+        for _ in 0..<10 {
+            for device in targets {
+                let start = Date()
+                selection = .device(device.id)
+                let idle = await mainThreadIdle()
+                times.append(idle.timeIntervalSince(start) * 1000)
+            }
+        }
+        let sorted = times.sorted()
+        log("[bench] device pages: \(times.count) switches, median \(sorted[sorted.count / 2]) ms, max \(sorted.last ?? 0) ms; additional reads \(DevicePageCache.shared.readCount - reads)")
+        exit(0)
+    }
+}
