@@ -8,7 +8,7 @@
 //   DeviceKit   finds, watches, identifies and ejects iPods (one implementation per OS).
 //   ipodpromax  command-line tool: list, info, sync <folder>, eject, watch.
 //
-// The former SwiftUI app in Refs/SwiftUI/ consumes these libraries as a local package.
+// Folder layout: Docs/Décisions/0015-Architecture cible.md.
 
 import PackageDescription
 

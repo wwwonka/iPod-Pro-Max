@@ -1,7 +1,7 @@
 #!/bin/bash
 # Uses a NEW scratch iPod only. Reads the music folder; never modifies source media.
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../../.."
 MUSIC_FOLDER=${1:?music folder required}
 SCRATCH_ROOT=${2:?new scratch folder required}
 [ ! -e "$SCRATCH_ROOT" ] || { echo 'Use a new scratch folder.' >&2; exit 1; }
@@ -13,5 +13,5 @@ xcrun swiftc -O -parse-as-library -o "$CHECK_BINARY" -I "$BIN/Modules" \
     -framework DiskArbitration -framework IOKit \
     'Sources/Logic/Install/PortablePreferences.swift' 'Sources/Logic/Devices/DevicePageCache.swift' \
     'Sources/Logic/Install/PortableRoot.swift' 'Sources/Logic/Library/PortableLoading.swift' \
-    'Sources/Logic/Sync/MusicTransfer.swift' 'Sources/UI/Components/TrackDrag.swift' Tools/PortableCheck/main.swift
+    'Sources/Logic/Sync/MusicTransfer.swift' 'Sources/UI/Components/TrackDrag.swift' Tools/Checks/PortableCheck/main.swift
 "$CHECK_BINARY" --music-folder "$MUSIC_FOLDER" --portable-root "$SCRATCH_ROOT"

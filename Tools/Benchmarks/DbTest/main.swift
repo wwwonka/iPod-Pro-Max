@@ -1,5 +1,5 @@
 // dbtest: end-to-end check of the sync engine against a simulated iPod folder.
-// Build: see Tools/DbTest/run.sh
+// Build: see Tools/Benchmarks/DbTest/run.sh
 import Foundation
 import iPodKit
 import MediaKit

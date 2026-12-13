@@ -38,20 +38,20 @@ esac
 LINUX_SRC="/media/psf/Home/$REL"
 mkdir -p "$WORK"
 # Ensure pinned yt-dlp + deno vendor binaries exist for requested targets.
-if [ -x Tools/Build/fetch-ytdlp-vendor.sh ]; then
+if [ -x Tools/Vendor/fetch-ytdlp-vendor.sh ]; then
     for t in "${TARGETS[@]}"; do
         case "$t" in
             mac)
                 if [ ! -x "Plugins/yt-dlp/vendor/macos/yt-dlp" ] || [ ! -x "Plugins/yt-dlp/vendor/macos-arm64/deno" ] || [ ! -x "Plugins/yt-dlp/vendor/macos-x64/deno" ]; then
-                    Tools/Build/fetch-ytdlp-vendor.sh macos || { echo "error: bundled yt-dlp and Deno are required for macOS" >&2; exit 1; }
+                    Tools/Vendor/fetch-ytdlp-vendor.sh macos || { echo "error: bundled yt-dlp and Deno are required for macOS" >&2; exit 1; }
                 fi ;;
             linux)
                 if [ ! -x "Plugins/yt-dlp/vendor/linux-x86_64/yt-dlp" ] || [ ! -x "Plugins/yt-dlp/vendor/linux-aarch64/yt-dlp" ]; then
-                    Tools/Build/fetch-ytdlp-vendor.sh linux || echo "warning: yt-dlp vendor fetch failed for linux" >&2
+                    Tools/Vendor/fetch-ytdlp-vendor.sh linux || echo "warning: yt-dlp vendor fetch failed for linux" >&2
                 fi ;;
             windows)
                 if [ ! -f "Plugins/yt-dlp/vendor/windows-arm64/yt-dlp.exe" ] || [ ! -f "Plugins/yt-dlp/vendor/windows-x64/yt-dlp.exe" ]; then
-                    Tools/Build/fetch-ytdlp-vendor.sh windows || echo "warning: yt-dlp vendor fetch failed for windows" >&2
+                    Tools/Vendor/fetch-ytdlp-vendor.sh windows || echo "warning: yt-dlp vendor fetch failed for windows" >&2
                 fi ;;
         esac
     done
@@ -103,9 +103,9 @@ build_mac() {
     # the executables' @loader_path rpath).
     local concurrency
     concurrency="$(dirname "$(xcrun --find swift)")/../lib/swift-5.5/macosx/libswift_Concurrency.dylib"
-    # The app's own ffmpeg (Tools/FFmpeg/build.sh), next to each executable where MediaKit looks.
+    # The app's own ffmpeg (Tools/Vendor/FFmpeg/build.sh), next to each executable where MediaKit looks.
     local ffmpeg="$WORK/FFmpeg/macos-universal/ffmpeg"
-    [ -x "$ffmpeg" ] || Tools/FFmpeg/build.sh || { echo "error: bundled ffmpeg is required (Tools/FFmpeg/build.sh)" >&2; return 1; }
+    [ -x "$ffmpeg" ] || Tools/Vendor/FFmpeg/build.sh || { echo "error: bundled ffmpeg is required (Tools/Vendor/FFmpeg/build.sh)" >&2; return 1; }
     # Prefer a local Apple signing identity so SMAppService LaunchDaemons and Touch ID XPC
     # can establish team requirements; fall back to ad-hoc signing when none is installed.
     local sign_id="${IPPM_SIGN_IDENTITY:-}"

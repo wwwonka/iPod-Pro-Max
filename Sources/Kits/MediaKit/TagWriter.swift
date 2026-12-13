@@ -61,7 +61,7 @@ public enum TagWriter {
             return
         }
 
-        // The bundled ffmpeg only writes MPEG-4 containers (Tools/FFmpeg/build.sh, MUXERS).
+        // The bundled ffmpeg only writes MPEG-4 containers (Tools/Vendor/FFmpeg/build.sh, MUXERS).
         guard ["m4a", "m4b", "m4v", "mp4", "mov"].contains(ext) else {
             throw IPodDBError.io("Tags can’t be written to .\(ext) files yet.")
         }

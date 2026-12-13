@@ -7,7 +7,7 @@ Last-resort audio search and download from YouTube / YouTube Music for iPod Pro 
 
 ## Vendor binaries
 
-Run `./Tools/Build/fetch-ytdlp-vendor.sh` to download pinned `yt-dlp` and `deno` binaries into `Plugins/yt-dlp/vendor/` with SHA256 verification.
+Run `./Tools/Vendor/fetch-ytdlp-vendor.sh` to download pinned `yt-dlp` and `deno` binaries into `Plugins/yt-dlp/vendor/` with SHA256 verification.
 
 ## Verification
 

@@ -1,11 +1,11 @@
 #!/bin/bash
 # Downloads pinned yt-dlp and Deno binaries with SHA256 verification into Plugins/yt-dlp/vendor/.
-# Mirrors Tools/FFmpeg/build.sh: nothing to install on the host, reproducible across CI and local builds.
+# Mirrors Tools/Vendor/FFmpeg/build.sh: nothing to install on the host, reproducible across CI and local builds.
 #
-#   Tools/Build/fetch-ytdlp-vendor.sh            # all platforms (for multi-OS Build/ assembly)
-#   Tools/Build/fetch-ytdlp-vendor.sh macos      # only macos
-#   Tools/Build/fetch-ytdlp-vendor.sh linux      # only linux-x86_64 and linux-aarch64
-#   Tools/Build/fetch-ytdlp-vendor.sh windows    # only windows-x64 and windows-arm64
+#   Tools/Vendor/fetch-ytdlp-vendor.sh            # all platforms (for multi-OS Build/ assembly)
+#   Tools/Vendor/fetch-ytdlp-vendor.sh macos      # only macos
+#   Tools/Vendor/fetch-ytdlp-vendor.sh linux      # only linux-x86_64 and linux-aarch64
+#   Tools/Vendor/fetch-ytdlp-vendor.sh windows    # only windows-x64 and windows-arm64
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=$(pwd)

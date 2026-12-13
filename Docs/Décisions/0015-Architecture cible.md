@@ -15,7 +15,7 @@ Le Journal (leçons et pérégrinations) vit **hors du dépôt**. `Docs/` contie
 
 ## Organisation cible
 
-Les noms ci-dessous sont une destination, pas une affirmation que les déplacements sont déjà faits. Ne créer aucun dossier vide. Les modules Swift ont des noms uniques, par exemple `AppLogic` et `AppUI`, et leurs chemins sont explicites dans `Package.swift`.
+Ne créer aucun dossier vide. Les modules Swift ont des noms uniques, par exemple `AppLogic` et `AppUI`, et leurs chemins sont explicites dans `Package.swift`.
 
 Un dossier ne devient pas nécessairement un module Swift pendant son déménagement : conserver les frontières de compilation actuelles jusqu'à une extraction séparée. Une vue AppKit propre à une partie peut rester dans `UI/` près de cette partie ; `Platforms/Mac/` accueille les outils de rendu et les intégrations système réutilisables. Garder les noms de cibles et de ponts existants lors des déplacements. Préserver d'abord les chemins et modes de chargement des ressources livrées ; leur déduplication est distincte.
 
@@ -46,7 +46,20 @@ AppShell comprend Rail, Toolbar (LCD, Transport, Search) et Sidebar. Pages compr
 3. Après chaque lot : `swift build`, tests, puis `Tools/Build/build.sh mac --run` ; vérifier l'app avec la bibliothèque configurée et l'iPod simulé du `Build/` principal. Préserver ce Build, ne jamais le supprimer et limiter les écritures du build Mac aux dossiers prévus.
 4. Après le déménagement seulement, extraire les décisions vers Logic en commits séparés. Commencer par l'état vide de CollectionPage et ses tests.
 
-**Écart à résoudre avant la validation des lots :** actuellement, `build.sh mac --run` assemble et ouvre le `Build/` du worktree ; il ne prend pas en compte `IPPM_PORTABLE_ROOT` pour choisir la racine du lancement. `run-mac.sh` peut lancer le debug avec la racine principale. La vérification du build empaqueté sur la bibliothèque principale doit donc être rendue possible sans remplacer ni supprimer les données de ce Build.
+**Vérification sur la bibliothèque principale :** `build.sh mac --run` ouvre le `Build/` du worktree. Pour vérifier sur la bibliothèque de test du checkout principal, lancer l'app compilée avec `--portable-root`, ou `IPPM_PORTABLE_ROOT=… Tools/Build/run-mac.sh`. `IPPM_SNAPSHOT` permet de comparer l'image de deux versions.
+
+### État au 13 décembre 2026
+
+Les étapes 1 à 3 sont faites pour tous les dossiers. Placements retenus pendant le déménagement, là où l'arborescence ne tranchait pas :
+
+- `Sources/App/Checks/` : contrôles intégrés à l'app (`IPPM_CHECK_*`).
+- `Sources/Platforms/AudioEngine.swift` : contient encore les trois moteurs audio dans un seul fichier ; à séparer par OS.
+- `Sources/UI/Rendering/PageSpec.swift` : description de page dessinée par chaque OS ; son rendu Mac est dans `Platforms/Mac/Rendering/`.
+- `Sources/Logic/PluginController.swift` et `SettingsController.swift` : à la racine de Logic, dossier à décider par le propriétaire.
+- `Tools/Assets/` : import des icônes d'iPod, dossier à décider par le propriétaire.
+- Sur l'iPod, le dossier installé reste `iPod Pro Max/Plug-ins/` : seul le dossier du dépôt devient `Plugins/`.
+
+Restent : `Plugins/Template/`, la génération des `.VolumeIcon.*` depuis `Resources/`, les modules `AppLogic` et `AppUI`, et les extractions.
 
 La sélection Installed ou Portable est indépendante de la plateforme. Les modalités d'intégration des racines et des données existantes doivent préserver le comportement pendant les déplacements.
 

@@ -36,7 +36,7 @@ Aucun iPod physique n'a été modifié durant ces essais. Les images de `/tmp/ip
 
 ## Prototype et validation future
 
-Les prototypes expérimentaux locaux se trouvent dans `Tools/FAT32Label/` : `prepare-test-image.py`, ses tests Python et `test-linux-mounted.sh`. Ils ne sont pas intégrés à l'application et ne sont pas un outil de renommage de disque physique. Vérifier leur présence dans le checkout avant de les utiliser.
+Les prototypes expérimentaux locaux se trouvent dans `Tools/Checks/FAT32Label/` : `prepare-test-image.py`, ses tests Python et `test-linux-mounted.sh`. Ils ne sont pas intégrés à l'application et ne sont pas un outil de renommage de disque physique. Vérifier leur présence dans le checkout avant de les utiliser.
 
 Avant une mise en service : tests sur images et périphériques virtuels pour chaque OS, puis sur iPod physique ; test de reconnexion et d'affichage dans les systèmes et sur l'iPod ; coordination exclusive avec transferts et préférences ; validation de l'identité de la partition et des permissions ; contrôle des échecs d'écriture, déconnexion, éjection refusée, remontage et récupération. L'accès direct sur volume monté exige une preuve de coordination avec le pilote, pas seulement une relecture immédiate des octets.
 

@@ -8,7 +8,7 @@
 # Build/
 #   LAUNCHER.bat                            one polyglot file (Sources/Launcher/LAUNCHER.bat)
 #   iPod_Control/                           generated when missing, then never touched
-#   <Distribution/iPod Root/>               copied as is
+#   <Tools/Packaging/iPod Root/>               copied as is
 #   iPod Pro Max/
 #     Applications/macOS/iPod Pro Max.app, Applications/Windows/<x64|arm64>/, Applications/Linux/<x86_64|aarch64>/
 #     Command Line/macOS/, Command Line/Windows/<arch>/, Command Line/Linux/<arch>/
@@ -38,7 +38,7 @@ mkdir -p "$APP"
 rm -rf "$OUT/LAUNCHER.cmd" "$OUT/mac" "$OUT/linux" "$OUT/windows" "$OUT/icons" "$OUT/FFmpeg" "$OUT"/*.log "$OUT"/windows-vm.*
 
 # Assets: added and updated, never deleted (Build/ is an iPod: what the app syncs there stays).
-rsync -a --exclude .DS_Store --exclude /iPod_Control/ "Distribution/iPod Root/" "$OUT/"
+rsync -a --exclude .DS_Store --exclude /iPod_Control/ "Tools/Packaging/iPod Root/" "$OUT/"
 
 # The applications and the command-line tool: mirrors of .build-work, one folder per OS and architecture.
 place() { # <.build-work folder> <folder under iPod Pro Max/>
@@ -75,9 +75,9 @@ mkdir -p "$APP/Persistent Data"
 
 # The iPod's own folder: generated once, then left alone, so what is synced to Build/ stays.
 if [ ! -d "$OUT/iPod_Control" ]; then
-    if [ -d "Distribution/iPod Root/iPod_Control" ]; then
-        rsync -a --exclude .DS_Store "Distribution/iPod Root/iPod_Control/" "$OUT/iPod_Control/"
-        echo "iPod_Control: copied from Distribution/iPod Root"
+    if [ -d "Tools/Packaging/iPod Root/iPod_Control" ]; then
+        rsync -a --exclude .DS_Store "Tools/Packaging/iPod Root/iPod_Control/" "$OUT/iPod_Control/"
+        echo "iPod_Control: copied from Tools/Packaging/iPod Root"
     elif [ -x "$WORK/mac/cli/ipodpromax" ]; then
         "$WORK/mac/cli/ipodpromax" init-sim "$OUT" --name "iPod Pro Max" >/dev/null
         echo "iPod_Control: generated (simulated iPod)"

@@ -25,7 +25,7 @@ Les registres d'identité/propriété endommagés utilisent `.bak`; si les deux 
 
 ```sh
 swift test
-Tools/PortableCheck/run.sh '<music-folder>' '<nouveau-dossier-ipod-de-test>'
+Tools/Checks/PortableCheck/run.sh '<music-folder>' '<nouveau-dossier-ipod-de-test>'
 ```
 
 Le contrôle portable lit les fichiers originaux, crée uniquement un nouvel iPod simulé, mesure les trois chargements puis transfère deux pistes, dont une nécessitant une conversion lorsqu’il y en a dans la source. Il teste le même point d'entrée privé que les dépôts, refuse du texte externe et une cible inconnue, puis vérifie qu'un second dépôt ne duplique rien.
@@ -48,7 +48,7 @@ La recherche macOS remonte désormais les nœuds USB même lorsqu'un nœud de st
 
 La page native est réutilisée lors du passage direct entre deux appareils. Ses options sont rechargées depuis la mémoire et les sauvegardes différées appartiennent au cache, afin de survivre à la navigation. L'éjection attend leur écriture. Aucun timer de rafraîchissement ne tourne au repos.
 
-`Tools/DevicePageCheck/run.sh '<ipod-simulé-existant>'` vérifie les accès répétés et la sauvegarde des options. Le mode interne `IPPM_BENCH_DEVICES=1` mesure la navigation native; `IPPM_BENCH_DEVICE_FOLDER` peut ajouter un second appareil simulé au banc de mesure.
+`Tools/Checks/DevicePageCheck/run.sh '<ipod-simulé-existant>'` vérifie les accès répétés et la sauvegarde des options. Le mode interne `IPPM_BENCH_DEVICES=1` mesure la navigation native; `IPPM_BENCH_DEVICE_FOLDER` peut ajouter un second appareil simulé au banc de mesure.
 
 Mesure native macOS release du 2026-10-31 : **30 changements, médiane 180 ms, maximum 212 ms, zéro lecture supplémentaire**, entre un iPod physique et deux appareils simulés, pendant les compilations finales. Le contrôle du cache seul effectue 200 accès en 0,206 ms; ce dernier chiffre exclut la mise en page native.
 

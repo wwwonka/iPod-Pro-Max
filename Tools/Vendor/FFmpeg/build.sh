@@ -2,8 +2,8 @@
 # Builds the ffmpeg that ships inside iPod Pro Max: a small static binary with only what syncing an
 # iPod needs, from pinned sources. Nothing for the user to install (see Docs/Architecture/MediaKit.md).
 #
-#   Tools/FFmpeg/build.sh            # this machine's OS and architecture
-#   Tools/FFmpeg/build.sh windows    # from Linux: Windows ARM64 and x64 with llvm-mingw
+#   Tools/Vendor/FFmpeg/build.sh            # this machine's OS and architecture
+#   Tools/Vendor/FFmpeg/build.sh windows    # from Linux: Windows ARM64 and x64 with llvm-mingw
 #
 # Output: .build-work/FFmpeg/<os>-<arch>/ffmpeg[.exe] plus LICENSE.md (git-ignored; release builds
 # copy it next to the app's executable, where MediaKit's FFmpeg.binaryPath() looks first).
@@ -13,7 +13,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 HERE=$(pwd)
-OUTPUT="$HERE/../../.build-work/FFmpeg"
+OUTPUT="$HERE/../../../.build-work/FFmpeg"
 
 FFMPEG_VERSION=8.1
 FFMPEG_SHA256=b072aed6871998cce9b36e7774033105ca29e33632be5b6347f3206898e0756a
@@ -58,7 +58,7 @@ license() { # dest dir, extra line
     cat > "$1/LICENSE.md" <<EOF
 # ffmpeg in iPod Pro Max
 
-ffmpeg $FFMPEG_VERSION (https://ffmpeg.org), built by Tools/FFmpeg/build.sh from the unmodified
+ffmpeg $FFMPEG_VERSION (https://ffmpeg.org), built by Tools/Vendor/FFmpeg/build.sh from the unmodified
 source at https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz (sha256 $FFMPEG_SHA256),
 licensed under the GNU Lesser General Public License 2.1 or later
 (https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html). No GPL or non-free parts are enabled.

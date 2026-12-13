@@ -39,7 +39,7 @@ Points d'attention :
 - Squelettes des fenêtres Settings et Metadata Editor.
 
 **Étape 1 : Music, cœur**
-Recently Added, Albums, All Songs (une bonne partie existe) puis Favorites (champ favori/note persisté). Vérifier les perfs avec `Tools/DbTest/run.sh ... --import-bench`.
+Recently Added, Albums, All Songs (une bonne partie existe) puis Favorites (champ favori/note persisté). Vérifier les perfs avec `Tools/Benchmarks/DbTest/run.sh ... --import-bench`.
 
 **Étape 2 : Playlists**
 Playlists, dossiers de playlists, smart playlists (moteur de règles évalué hors main thread, résultat écrit en playlist statique).
@@ -80,6 +80,6 @@ All Photos et Folders (base `PhotoInventory`), import d'un dossier sur les 3 OS 
 
 ## Vérification
 - Chaque étape : `Tools/Build/build.sh` (3 OS), `swift test`, lancement par `Tools/Build/run-mac.sh` et contrôle visuel des sections.
-- Perfs : `Tools/DbTest/run.sh <dossier musique> <scratch> --import-bench` avant/après.
+- Perfs : `Tools/Benchmarks/DbTest/run.sh <dossier musique> <scratch> --import-bench` avant/après.
 - Au repos : vérifier l'absence de timers et de polling (Activity Monitor).
 - Suivi : une carte du Project « iPod Pro Max » par étape, créée avant de commencer (règle d'AGENTS.md) ; la feuille de route finale est à discuter avec Julien avant de créer le prochain Project.

@@ -10,7 +10,7 @@
 
 ## 2. Mesure de `searchWindowSeconds` (`SLSK-15`)
 
-Script reproductible : [`Tools/SoulseekBench/run.sh`](../../Tools/SoulseekBench/run.sh) ([`bench.py`](../../Tools/SoulseekBench/bench.py)).
+Script reproductible : [`Tools/Benchmarks/SoulseekBench/run.sh`](../../Tools/Benchmarks/SoulseekBench/run.sh) ([`bench.py`](../../Tools/Benchmarks/SoulseekBench/bench.py)).
 
 - **Échantillon** : 50 morceaux réels (genres variés : pop, hip-hop, rock, électronique, soul, jazz, francophone, classique/BO).
 - **Protocole de mesure** : exécution hors app via JSON-RPC (`resolver/search`), 2 requêtes concurrentes espacées de `2,5 s` (`--pace 2.5`) pour éviter le rate-limit serveur (`server.slsknet.org:2242`), identité automatique éphémère par fenêtre.
@@ -27,4 +27,4 @@ Script reproductible : [`Tools/SoulseekBench/run.sh`](../../Tools/SoulseekBench/
 
 - Grâce à la sortie anticipée (dès qu'un candidat sans file ou un quorum suffisant arrive), augmenter `searchWindowSeconds` de `8 s` à `12 s` n'alourdit le temps moyen que de `+416 ms` (`9 276 ms` → `9 692 ms`), mais étend l'attente en P90 sur les recherches lentes sans améliorer le taux de succès déjà à `100 %`.
 - **`8 s`** est conservé comme valeur par défaut dans [`Plugins/Soulseek/plugin.json`](../../Plugins/Soulseek/plugin.json) : il offre un bon compromis entre latence bornée et collecte des pairs à réponse tardive.
-- *Note* : conformément à la spec, une seconde passe à une autre tranche horaire (heure de pointe Europe / Amérique du Nord) reste recommandée avec `./Tools/SoulseekBench/run.sh --pace 2.5`.
+- *Note* : conformément à la spec, une seconde passe à une autre tranche horaire (heure de pointe Europe / Amérique du Nord) reste recommandée avec `./Tools/Benchmarks/SoulseekBench/run.sh --pace 2.5`.

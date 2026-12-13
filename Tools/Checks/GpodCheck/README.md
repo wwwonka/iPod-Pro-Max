@@ -16,8 +16,8 @@ PATH="/opt/homebrew/opt/gettext/bin:$PATH" PKG_CONFIG_PATH="/opt/homebrew/opt/sq
 Then compile and run:
 
 ```
-cc -o gpodcheck gpodcheck.c -I../../../libgpod/src -I../../../libgpod $(pkg-config --cflags --libs glib-2.0 gobject-2.0 gdk-pixbuf-2.0) -L../../../libgpod/src/.libs -lgpod
-DYLD_LIBRARY_PATH=../../../libgpod/src/.libs ./gpodcheck /Volumes/iPod
+cc -o gpodcheck gpodcheck.c -I../../../../libgpod/src -I../../../../libgpod $(pkg-config --cflags --libs glib-2.0 gobject-2.0 gdk-pixbuf-2.0) -L../../../../libgpod/src/.libs -lgpod
+DYLD_LIBRARY_PATH=../../../../libgpod/src/.libs ./gpodcheck /Volumes/iPod
 ```
 
 `gpodcheck --write <folder>` writes a small libgpod-authored database into a simulated iPod folder for testing the Swift reader.

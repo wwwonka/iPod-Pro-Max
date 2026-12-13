@@ -1,6 +1,6 @@
 # Plug-in yt-dlp : vérifications préalables (`YTD-1`)
 
-Mesures effectuées le 2026-11-16 avec `yt-dlp 2026.10.26`, `deno 2.9.8` et le binaire `ffmpeg 8.1` produit par [`Tools/FFmpeg/build.sh`](../../Tools/FFmpeg/build.sh).
+Mesures effectuées le 2026-11-16 avec `yt-dlp 2026.10.26`, `deno 2.9.8` et le binaire `ffmpeg 8.1` produit par [`Tools/Vendor/FFmpeg/build.sh`](../../Tools/Vendor/FFmpeg/build.sh).
 
 ## 1. Nécessité d'un runtime JavaScript externe (Deno)
 
@@ -29,13 +29,13 @@ Testé sur une piste YouTube Music réelle (`https://music.youtube.com/watch?v=f
 | Linux x86_64 | `yt-dlp_linux` : 39,26 Mio | `deno-x86_64-unknown-linux-gnu.zip` : 40,02 Mio | ~120 Mio |
 | Linux aarch64 | `yt-dlp_linux_aarch64` : 38,90 Mio | `deno-aarch64-unknown-linux-gnu.zip` : 38,26 Mio | ~115 Mio |
 
-**Décision** : embarquer `yt-dlp` **et** `deno` dans `Plugins/yt-dlp/vendor/` via `Tools/Build/fetch-ytdlp-vendor.sh` (téléchargement à version figée + vérification SHA256), et passer `--js-runtimes deno:<chemin>` lorsque `deno` est présent (avec repli gracieux si absent).
+**Décision** : embarquer `yt-dlp` **et** `deno` dans `Plugins/yt-dlp/vendor/` via `Tools/Vendor/fetch-ytdlp-vendor.sh` (téléchargement à version figée + vérification SHA256), et passer `--js-runtimes deno:<chemin>` lorsque `deno` est présent (avec repli gracieux si absent).
 
 ---
 
-## 2. Capacités du `ffmpeg` minimal (`Tools/FFmpeg/build.sh`)
+## 2. Capacités du `ffmpeg` minimal (`Tools/Vendor/FFmpeg/build.sh`)
 
-Le script `Tools/FFmpeg/build.sh` inclut déjà :
+Le script `Tools/Vendor/FFmpeg/build.sh` inclut déjà :
 - **Démuxeurs** : `mov` (pour `.m4a` / `.mp4`) et `matroska` (qui couvre `.mkv` **et `.webm`** dans FFmpeg) ;
 - **Décodeurs** : `aac`, `opus` ;
 - **Encodeur** : `aac` (plus `aac_at` sur macOS / `aac_mf` sur Windows) ;
@@ -48,7 +48,7 @@ Testé sur deux flux réels récupérés sur YouTube (`https://www.youtube.com/w
 2. **Transcodage `.webm` (Opus 251) → `.m4a` (AAC 256 kb/s)** (`ffmpeg -i in.webm -vn -c:a aac -b:a 256k -f ipod transcoded.m4a`) : **succès (`rc=0`, 574 439 octets)** ;
 3. **`yt-dlp -f bestaudio[ext=webm] -x --audio-format m4a --audio-quality 256K --ffmpeg-location <ffmpeg>`** : **`[ExtractAudio]` produit directement `.m4a` (`rc=0`)**.
 
-**Conclusion** : `Tools/FFmpeg/build.sh` n'a besoin d'aucun composant supplémentaire. Note macOS : veiller à utiliser `/usr/bin/clang` plutôt qu'un `clang` Homebrew sur `PATH` lors de la compilation de FFmpeg.
+**Conclusion** : `Tools/Vendor/FFmpeg/build.sh` n'a besoin d'aucun composant supplémentaire. Note macOS : veiller à utiliser `/usr/bin/clang` plutôt qu'un `clang` Homebrew sur `PATH` lors de la compilation de FFmpeg.
 
 ---
 

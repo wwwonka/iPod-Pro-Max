@@ -11,38 +11,23 @@ Le projet est issu du [projet de Stephen Robles](https://github.com/stephenroble
 
 ## Organisation
 
-Le dépôt est en transition : la carte suivante décrit **la cible**, décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cible.md). Les chemins actuels figurent juste après ; aucun dossier cible vide n'est créé à l'avance.
-
-| Dossier cible | Rôle |
-|---|---|
-| `Sources/Kits/` | iPodKit, MediaKit, DeviceKit, PluginKit |
-| `Sources/Logic/` | État, règles, actions et textes partagés, sans framework d'interface |
-| `Sources/UI/` | MacTheme, AppShell, Pages, Panels, Components et contrat Rendering |
-| `Sources/Platforms/` | Mac, Windows et Linux : Rendering natif, System et ponts C propres |
-| `Sources/App/`, `Launcher/`, `CLI/`, `Helpers/`, `CLibraries/` | Assemblage, lanceur portable, CLI, helper et bibliothèques C partagées sous `Sources/` |
-| `Plugins/` | Plug-ins livrés et modèle |
-| `Resources/` | Sources des assets, dont les formats livrés sont générés |
-| `Tests/` | Tests de Logic et des Kits ; tests visuels plus tard |
-| `Tools/` | Build, Packaging, Checks, Benchmarks, Vendor et Site |
-| `Docs/` | Documentation de l'app ; le Journal reste hors du dépôt |
-
-L'apparence est écrite une fois dans UI, avec les décisions dans Logic et les valeurs dans MacTheme. Chaque OS fournit son rendu natif et son intégration système. SwiftCrossUI reste utilisé actuellement mais ne fait pas partie de la cible à long terme.
-
-### Chemins actuels
+Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cible.md). Un dossier n'apparaît que lorsqu'il reçoit un fichier.
 
 | Dossier | Rôle |
 |---|---|
-| `Sources/App/App/` | Entrée de l’application et composition des écrans |
-| `Sources/App/UI/` | Interface et composants natifs par plateforme |
-| `Sources/App/Library/` | Lecture et indexation de la bibliothèque |
-| `Sources/App/Platforms/` | Intégration système et suivi des appareils |
-| `Resources/` | Icônes et ressources |
-| `Sources/` | Modules partagés : iPodKit, MediaKit, DeviceKit, CWinDevices et CLI |
-| `Tests/` | Tests des modules partagés |
-| `Tools/Build/` | Compilation, lancement et correctifs SwiftCrossUI |
-| `Tools/DbTest/`, `Tools/GpodCheck/`, `Tools/FFmpeg/` | Diagnostics et outils média |
-| `Docs/` | Documentation et vault Obsidian |
-| `Refs/` | Liens, ancienne app SwiftUI, site d’origine et diagnostics conservés |
+| `Sources/Kits/` | Capacités partagées : iPodKit, MediaKit, DeviceKit, PluginKit |
+| `Sources/Logic/` | Ce que l'app sait et décide : Library, Playback, Sync, Devices, Install, Navigation, Sections |
+| `Sources/UI/` | À quoi l'app ressemble : MacTheme, AppShell, Pages, Panels, Components, Rendering (contrat de dessin) |
+| `Sources/Platforms/` | Mac, Windows, Linux : Rendering (dessin natif), System (lien avec l'OS) et ponts C |
+| `Sources/App/` | Point d'entrée et assemblage ; `Checks/` contient les contrôles intégrés, lancés par variables `IPPM_CHECK_*` |
+| `Sources/Launcher/`, `CLI/`, `Helpers/`, `CLibraries/` | Lanceur portable, `ipodpromax`, helper FAT32, bibliothèques C partagées |
+| `Plugins/` | Sources des plug-ins livrés (sur l'iPod, ils s'installent dans `iPod Pro Max/Plug-ins/`) |
+| `Resources/` | Icône et symboles |
+| `Tests/` | Un dossier de tests par Kit |
+| `Tools/` | Build, Packaging (ce qui va à la racine de l'iPod), Checks, Benchmarks, Vendor (ffmpeg, yt-dlp), Site, Assets |
+| `Docs/` | Documentation de l'app (vault Obsidian) ; le Journal reste hors du dépôt |
+
+**Ce qui reste en transition.** Logic, UI, Platforms et App sont encore compilés ensemble dans le module `iPodProMaxApp`. Des fichiers de Logic importent encore SwiftCrossUI ou AppKit, et des vues contiennent encore des décisions et des valeurs visuelles. Les modules `AppLogic` et `AppUI` viendront avec les extractions, qui ajouteront `Tests/LogicTests/`. SwiftCrossUI reste utilisé mais ne fait pas partie de la cible à long terme.
 
 Un seul `Package.swift` à la racine décrit l’application, les bibliothèques et la CLI. Les dossiers utilisent une majuscule initiale ; les noms techniques existants comme `iPodKit`, `ipodpromax` et les dossiers cachés des outils gardent leur orthographe. Aucun dossier vide n’est ajouté pour les fonctionnalités futures.
 
@@ -59,7 +44,7 @@ Tools/Build/run-mac.sh            # lancement de développement
 IPPM_PORTABLE_ROOT='/Users/julien/Desktop/Coding/iPod-Pro-Max/Build' Tools/Build/run-mac.sh # debug d'un worktree sur la bibliothèque de référence
 ```
 
-`iPod_Control/` et `iPod Pro Max/Persistent Data/` (réglages partagés par les 3 OS) sont conservés d’un build à l’autre. Ce qu’on veut simplement retrouver sur l’iPod va dans `Distribution/iPod Root/`. Disposition : [Sur l’iPod](Docs/Données/Sur%20l'iPod.md).
+`iPod_Control/` et `iPod Pro Max/Persistent Data/` (réglages partagés par les 3 OS) sont conservés d’un build à l’autre. Ce qu’on veut simplement retrouver sur l’iPod va dans `Tools/Packaging/iPod Root/`. Disposition : [Sur l’iPod](Docs/Données/Sur%20l'iPod.md).
 
 Les scripts résolvent les dépendances et appliquent les correctifs SwiftCrossUI avant de compiler. Les exécutables s’appellent `iPodProMaxApp` (interface) et `ipodpromax` (CLI), pour éviter une collision sur les disques insensibles à la casse.
 

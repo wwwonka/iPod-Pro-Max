@@ -27,7 +27,7 @@ public enum FFmpeg {
     static let architecture = "x64"
     #endif
 
-    /// Our own ffmpeg, which ships inside the app (Tools/FFmpeg/build.sh): never one the user would
+    /// Our own ffmpeg, which ships inside the app (Tools/Vendor/FFmpeg/build.sh): never one the user would
     /// have to install, and never whatever version happens to be on the PATH. First match wins:
     /// `IPODPROMAX_FFMPEG`, next to the running executable (also `Contents/MacOS` in a Mac app), a
     /// `Tools/<OS>/` folder next to it or up to two levels up (the layout on the iPod, see
@@ -69,7 +69,7 @@ public enum FFmpeg {
     public static func requireBinary(for job: String) throws -> String {
         if let path = binaryPath() { return path }
         throw IPodDBError.unsupported("\(job) needs the ffmpeg that comes with iPod Pro Max, and this copy doesn't have it. "
-            + "Reinstall iPod Pro Max (developers: run Tools/FFmpeg/build.sh).")
+            + "Reinstall iPod Pro Max (developers: run Tools/Vendor/FFmpeg/build.sh).")
     }
 
     /// Runs ffmpeg and waits. stdout lines go to `onOutput` (used with `-progress pipe:1`).

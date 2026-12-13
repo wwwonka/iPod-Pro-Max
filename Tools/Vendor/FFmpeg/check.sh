@@ -1,6 +1,6 @@
 #!/bin/bash
 # Checks an ffmpeg built by build.sh against every job MediaKit gives it, on generated samples.
-#   Tools/FFmpeg/check.sh <ffmpeg> <scratch dir> <a FLAC file> <a video file>
+#   Tools/Vendor/FFmpeg/check.sh <ffmpeg> <scratch dir> <a FLAC file> <a video file>
 set -euo pipefail
 FF=$1; W=$2; FLAC=$3; VIDEO=$4
 rm -rf "$W"; mkdir -p "$W"

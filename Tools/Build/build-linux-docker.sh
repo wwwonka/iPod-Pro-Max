@@ -50,7 +50,7 @@ build_arch() { # <arch> <build the Windows ffmpeg here: 1|0>
     esac
     local image cache
     image="ipodpromax-linux-build:$arch"
-    # GTK 4 for the app; what Tools/FFmpeg/build.sh needs (compilers, static libstdc++, nasm).
+    # GTK 4 for the app; what Tools/Vendor/FFmpeg/build.sh needs (compilers, static libstdc++, nasm).
     docker build -q --platform "$platform" -t "$image" - >/dev/null <<EOF
 FROM $SWIFT_IMAGE
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -66,18 +66,18 @@ EOF
         # A copy of the sources: building on the Mac share is slow, and .build must stay per architecture.
         rsync -a --delete --exclude /.build/ --exclude /.build-gtk/ --exclude /Build/ --exclude /.build-work/ \
             --exclude /Refs/ --exclude /Docs/ --exclude /.git/ --exclude /.claude/ --exclude /.scratch/ \
-            --exclude /.swiftpm/ --exclude Local --exclude .cache --exclude /Tools/FFmpeg/.cache/ /src/ /work/src/
+            --exclude /.swiftpm/ --exclude Local --exclude .cache --exclude /Tools/Vendor/FFmpeg/.cache/ /src/ /work/src/
         cd /work/src
 
         # Our ffmpeg, built once per architecture from pinned sources.
         if [ ! -x /out/FFmpeg/linux-$FFARCH/ffmpeg ]; then
-            IPPM_FFMPEG_CACHE=/work/ffmpeg-cache Tools/FFmpeg/build.sh
+            IPPM_FFMPEG_CACHE=/work/ffmpeg-cache Tools/Vendor/FFmpeg/build.sh
             mkdir -p /out/FFmpeg && rsync -a .build-work/FFmpeg/ /out/FFmpeg/
         fi
         # And the Windows ones (x64, arm64), cross-compiled with llvm-mingw: assemble-ipod.sh puts
         # them next to the Windows executables.
         if [ "$WINFF" = 1 ] && { [ ! -f /out/FFmpeg/windows-arm64/ffmpeg.exe ] || [ ! -f /out/FFmpeg/windows-x64/ffmpeg.exe ]; }; then
-            IPPM_FFMPEG_CACHE=/work/ffmpeg-cache Tools/FFmpeg/build.sh windows
+            IPPM_FFMPEG_CACHE=/work/ffmpeg-cache Tools/Vendor/FFmpeg/build.sh windows
             mkdir -p /out/FFmpeg && rsync -a .build-work/FFmpeg/ /out/FFmpeg/
         fi
 

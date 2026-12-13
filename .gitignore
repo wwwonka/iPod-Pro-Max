@@ -13,11 +13,11 @@ DerivedData/
 *.xcuserstate
 xcuserdata/
 *.xcworkspace/xcuserdata/
-Tools/DbTest/build/
-Tools/FFmpeg/.cache/
-Refs/Site/node_modules/
-Refs/Site/.wrangler/
-Refs/Site/public/downloads/*.dmg
+Tools/Benchmarks/DbTest/build/
+Tools/Vendor/FFmpeg/.cache/
+Tools/Site/node_modules/
+Tools/Site/.wrangler/
+Tools/Site/public/downloads/*.dmg
 
 # Obsidian: keep only shared vault settings
 Docs/.obsidian/*
@@ -31,3 +31,4 @@ Docs/.obsidian/*
 # Built/downloaded plug-in executables and vendored runtime binaries
 Plugins/*/bin/
 Plugins/yt-dlp/vendor/
+__pycache__/

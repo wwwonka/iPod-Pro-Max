@@ -10,7 +10,7 @@
 | `assemble` | `ubuntu` | `iPod-Pro-Max-portable.zip` qui contient le dossier `iPod Pro Max/` complet (voir [[Sur l'iPod]]) |
 
 ## Tests de référence (phase 1)
-On part de `Tools/DbTest`. On génère sur Mac un jeu de bibliothèques de test, puis les DB attendus : iTunesDB, ArtworkDB, Photo Database et signature hash58 avec un FireWire GUID fixe. On les met dans le repo, et chaque OS doit produire exactement les mêmes octets. C'est la garantie qu'une sync depuis Windows ou Linux ne corrompt pas l'iPod.
+On part de `Tools/Benchmarks/DbTest`. On génère sur Mac un jeu de bibliothèques de test, puis les DB attendus : iTunesDB, ArtworkDB, Photo Database et signature hash58 avec un FireWire GUID fixe. On les met dans le repo, et chaque OS doit produire exactement les mêmes octets. C'est la garantie qu'une sync depuis Windows ou Linux ne corrompt pas l'iPod.
 
 ## Outils embarqués
 - **ffmpeg** : builds statiques par OS. **Licence** : une build avec libx264 est sous GPL, et la redistribuer impose de fournir les sources ou une offre écrite. Choix à faire entre une build LGPL (sans x264, mais avec les encodeurs matériels) et la GPL assumée avec un `LICENSES/` dans le dossier. Voir [[Risques]].

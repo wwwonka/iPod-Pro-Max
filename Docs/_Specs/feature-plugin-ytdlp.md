@@ -32,8 +32,8 @@ Que yt-dlp marche sans rien installer sur l'ordinateur, contrairement à l'ancie
 
 - **YTD-1** : vérification préalable, avec un court rapport dans `Docs/`. Deux points :
   1. depuis fin 2025, yt-dlp aurait besoin d'un **runtime JavaScript externe** (Deno) pour une prise en charge complète de YouTube. Est-ce confirmé, et quelle taille faut-il ajouter par OS ?
-  2. notre ffmpeg minimal (`Tools/FFmpeg/build.sh`) sait-il remuxer en m4a sans réencoder (muxer `ipod`/`mp4`, démuxeurs webm et matroska) et réencoder l'Opus en AAC ?
-- **YTD-2** : script `Tools/Build/` qui télécharge les binaires officiels à une version figée et vérifie leur SHA256, sur le modèle de `Tools/FFmpeg/build.sh`. Il les place dans `vendor/` du plug-in.
+  2. notre ffmpeg minimal (`Tools/Vendor/FFmpeg/build.sh`) sait-il remuxer en m4a sans réencoder (muxer `ipod`/`mp4`, démuxeurs webm et matroska) et réencoder l'Opus en AAC ?
+- **YTD-2** : script `Tools/Build/` qui télécharge les binaires officiels à une version figée et vérifie leur SHA256, sur le modèle de `Tools/Vendor/FFmpeg/build.sh`. Il les place dans `vendor/` du plug-in.
 
 ### Comportement utilisateur
 
@@ -43,7 +43,7 @@ Que yt-dlp marche sans rien installer sur l'ordinateur, contrairement à l'ancie
 
 - Binaires : `yt-dlp_macos` (universel) ; `yt-dlp.exe` (Windows x64, aussi utilisé sur ARM64 par émulation, sauf s'il existe un binaire officiel ARM64) ; `yt-dlp_linux` et `yt-dlp_linux_aarch64`.
 - Si Deno est nécessaire (YTD-1), son binaire autonome par OS est embarqué dans `vendor/` et indiqué à yt-dlp par son option dédiée.
-- **ffmpeg** : toujours `--ffmpeg-location <paths.ffmpeg>`, pour utiliser celui de l'app. Si YTD-1 montre qu'il manque des composants, on les ajoute à `Tools/FFmpeg/build.sh`, sans embarquer un second ffmpeg.
+- **ffmpeg** : toujours `--ffmpeg-location <paths.ffmpeg>`, pour utiliser celui de l'app. Si YTD-1 montre qu'il manque des composants, on les ajoute à `Tools/Vendor/FFmpeg/build.sh`, sans embarquer un second ffmpeg.
 
 ### États visuels
 

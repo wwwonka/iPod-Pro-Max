@@ -109,7 +109,7 @@ Le projet Xcode référence le package local (la racine du repo) et lie iPodKit,
 - `PhotosAccess`, branché sur la sync par `PhotosLibrary: PhotoLibrarySource` ;
 - `DeviceMonitor`, qui passe maintenant par DeviceKit (`DeviceScanner`, `VolumeWatcher`, `Ejector`) : même détection que le CLI, avec le repli USB pour le modèle et le FireWire GUID ; plus d'AppKit pour les montages et l'éjection.
 
-`Tools/DbTest/run.sh` compile le package avec `swift build` et lie le harnais aux modules : la sync de bout en bout (MP3, Apple Lossless, FLAC → AAC, WAV, vidéos, pochettes, playlists, compteurs de lecture, deuxième sync sans copie) repasse.
+`Tools/Benchmarks/DbTest/run.sh` compile le package avec `swift build` et lie le harnais aux modules : la sync de bout en bout (MP3, Apple Lossless, FLAC → AAC, WAV, vidéos, pochettes, playlists, compteurs de lecture, deuxième sync sans copie) repasse.
 
 C'est une étape de transition : à terme, l'app multiplateforme (SwiftCrossUI) remplace l'app SwiftUI et le projet Xcode disparaît ; Xcode ouvre directement `Package.swift`.
 
