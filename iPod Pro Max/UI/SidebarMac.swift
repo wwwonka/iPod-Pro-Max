@@ -657,8 +657,12 @@
                 }
                 if errorIndicator == nil {
                     let img = NSImageView()
-                    img.image = systemSymbol("exclamationmark.triangle.fill", description: "Subscription Error", pointSize: 12)
-                    img.contentTintColor = .systemYellow
+                    // Grey like the sidebar's other symbols: one tint, no yellow multicolor fill.
+                    var warning = systemSymbol("exclamationmark.triangle.fill", description: "Playlist couldn’t be loaded", pointSize: 12)
+                    if #available(macOS 13, *) { warning = warning?.withSymbolConfiguration(.preferringMonochrome()) }
+                    warning?.isTemplate = true
+                    img.image = warning
+                    img.contentTintColor = .secondaryLabelColor
                     img.isHidden = true
                     img.translatesAutoresizingMaskIntoConstraints = false
                     addSubview(img)

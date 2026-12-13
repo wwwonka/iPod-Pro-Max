@@ -86,6 +86,8 @@ struct ContentView: View {
     @State private var subscriptionNotice: String?
     private let appearanceToken = AppearanceObserverToken()
     @State var selectedAlbumID: String?
+    /// The folder open in the All Playlists grid; nil at its top level.
+    @State var playlistGridFolder: String?
     @State var playlistEditorVisible = false
     @State var playlistEditorName = ""
     @State var didReceiveInitialDevices = false
@@ -617,9 +619,11 @@ struct ContentView: View {
             let current = selection == .music && mode == .byArtist ? SidebarItem.artists : selection
             if item == current {
                 if item.isAlbumGrid && selectedAlbumID != nil { selectedAlbumID = nil }
+                if item == .allPlaylists { playlistGridFolder = nil }
                 return
             }
             selectedAlbumID = nil
+            playlistGridFolder = nil
             selectedSongIDs = []
             if item == .artists {
                 selection = .music
@@ -1764,6 +1768,44 @@ struct ContentView: View {
     }
 
     /// The albums of the current cover-grid page: all of them, or one shelf's.
+    /// The All Playlists grid: the playlists and folders at the top level (or in the open folder),
+    /// in the sidebar's order, each with its cover and songs.
+    private func playlistGridItems(_ library: Library) -> [AlbumInfo] {
+        let folder = library.artworkFolder
+        func songs(_ playlist: Playlist) -> [TrackRow] {
+            playlist.isFolder
+                ? library.playlists.filter { $0.parentID == playlist.id }.flatMap { SubscriptionController.shared.rows(for: $0, library: library) }
+                : SubscriptionController.shared.rows(for: playlist, library: library)
+        }
+        func coverKey(_ playlist: Playlist, _ rows: [TrackRow]) -> String? {
+            let sub = SubscriptionController.shared.subscription(forPlaylistID: playlist.id)
+            let url = sub.flatMap { SubscriptionController.shared.artworkURL(for: $0) }
+                ?? PlaylistCovers.shared.url(for: playlist.id, artworkFolder: folder)
+            // The grid finds covers by a key under the artwork folder.
+            if let url, let base = folder?.standardizedFileURL.path, url.standardizedFileURL.path.hasPrefix(base + "/") {
+                return String(url.standardizedFileURL.deletingPathExtension().path.dropFirst(base.count + 1))
+            }
+            return playlist.isFolder ? nil : rows.first(where: { $0.artworkKey != nil })?.artworkKey
+        }
+        return library.playlists.filter { $0.parentID == playlistGridFolder }.map { playlist in
+            let rows = songs(playlist)
+            let sub = SubscriptionController.shared.subscription(forPlaylistID: playlist.id)
+            return AlbumInfo(id: "playlist:" + playlist.id, title: playlist.name, year: "", genre: nil,
+                             artworkKey: coverKey(playlist, rows), rows: rows, durationMs: 0,
+                             artist: playlist.isFolder ? "Playlist Folder" : (sub?.owner ?? ""),
+                             sourcePluginID: sub?.sourcePluginID,
+                             placeholderSymbol: PlaylistArtwork.symbol(isFolder: playlist.isFolder))
+        }
+    }
+
+    /// A folder opens its own grid; a playlist opens its page.
+    private func openPlaylistGridItem(_ id: String, library: Library) {
+        let playlistID = id.hasPrefix("playlist:") ? String(id.dropFirst("playlist:".count)) : id
+        guard let playlist = library.playlists.first(where: { $0.id == playlistID }) else { return }
+        // Exactly as a click in the sidebar: the same navigation, so the same page in the same state.
+        if playlist.isFolder { playlistGridFolder = playlist.id } else { navigationSelection.wrappedValue = .playlist(playlist.id) }
+    }
+
     private func gridAlbums(_ library: Library) -> [AlbumInfo] {
         selection.albumShelf.map { library.shelfAlbums[$0] ?? [] } ?? library.albums
     }
@@ -2126,6 +2168,13 @@ struct ContentView: View {
                                      onToggleFavorite: { ids, favorite in setFavorite(favorite, ids: ids) },
                                      onArtworkSizesChange: { gridArtworkSizes = $0 })
                         }
+                        if selection == .allPlaylists {
+                            GridPage(section: .playlists, items: playlistGridItems(library), artworkFolder: library.artworkFolder, query: search,
+                                     artworkSizes: gridArtworkSizes, store: portableLibrary?.store,
+                                     action: .expand(onSelect: { openPlaylistGridItem($0, library: library) },
+                                                     onPlay: { row, rows in startPlayback(row, displayed: rows, library: library) }),
+                                     onArtworkSizesChange: { gridArtworkSizes = $0 })
+                        }
                         ForEach(ipods, id: \.id) { device in
                             RetainedPage(active: selection == .device(device.id)) {
                             DeviceView(device: device, library: library, libraryTracks: session.loaded?.cache.tracks ?? [], revision: contentRevision, isBusy: busyDevices.contains(device.id),
@@ -2321,6 +2370,9 @@ onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: li
                 ToolbarButton(icon: "arrow.clockwise") { Task { await loadPortable(refresh: true) } }
                 if selection.isAlbumGrid && selectedAlbumID != nil {
                     Button("All \(selection.title)") { selectedAlbumID = nil }.titleBarControl()
+                }
+                if selection == .allPlaylists && playlistGridFolder != nil {
+                    Button("All Playlists") { playlistGridFolder = nil }.titleBarControl()
                 }
             } else if selection.media == .podcasts {
                 ToolbarButton(icon: "plus") { addingPodcast.toggle() }

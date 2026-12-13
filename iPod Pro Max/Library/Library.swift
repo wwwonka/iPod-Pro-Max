@@ -171,6 +171,14 @@ struct AlbumInfo: Identifiable {
     /// A service playlist's owner, and their profile on the web.
     var ownerName: String? = nil
     var ownerLink: URL? = nil
+    /// The symbol drawn on the cover when there is no artwork: nil for an album's note,
+    /// `PlaylistArtwork.symbol(isFolder:)` for playlists and folders.
+    var placeholderSymbol: String? = nil
+}
+
+/// What a playlist or a folder without a cover shows, everywhere it appears (page, grid).
+enum PlaylistArtwork {
+    static func symbol(isFolder: Bool) -> String { isFolder ? "folder" : "music.note.list" }
 }
 
 /// Fast UTF-8 folded substring matching shared by track, album, and artist search caches.

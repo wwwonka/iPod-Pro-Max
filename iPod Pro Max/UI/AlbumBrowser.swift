@@ -1358,7 +1358,10 @@ private final class AlbumTile: NSCollectionViewItem {
     private let shadow = NSView()
     var compact = true
     var transitionArtwork: NSImage? { cover.image }
-    private var fallbackArtwork: NSImage? { compact ? AlbumArtwork.placeholder(for: view) : systemSymbol("square.stack", pointSize: 55) }
+    private var placeholderSymbol: String?
+    private var fallbackArtwork: NSImage? {
+        compact ? AlbumArtwork.placeholder(symbol: placeholderSymbol, for: view) : systemSymbol("square.stack", pointSize: 55)
+    }
     private let cover = NSImageView()
     private let coverDrop = ImageDropView()
     private let playButton = AlbumPlayButton()
@@ -1639,6 +1642,7 @@ private final class AlbumTile: NSCollectionViewItem {
         updateTileAppearance(animated: false)
         updatePlayButtonVisibility(animated: false)
         albumTitle.stringValue = album.title; artist.stringValue = album.artist
+        placeholderSymbol = album.placeholderSymbol
         view.setAccessibilityLabel("\(album.title), \(album.artist)")
         view.setAccessibilitySelected(selected)
         view.setAccessibilityExpanded(selected)

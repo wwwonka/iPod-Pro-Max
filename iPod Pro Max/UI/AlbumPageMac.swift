@@ -63,6 +63,8 @@ private enum PageMetrics {
     static let thumbX: CGFloat = 8
     static let thumbSize: CGFloat = 36
     static let thumbRadius: CGFloat = 4
+    /// The veil over a cover under its ▶ or bars (Apple Music's is about this dark).
+    static let thumbVeilOpacity: CGFloat = 0.4
     static let headerHeight: CGFloat = 30
     static let headerFontSize: CGFloat = 11
 }
@@ -449,7 +451,8 @@ func updateTrackLeadingIndicator(
     let artistField = NSTextField(labelWithString: "")
     let albumField = NSTextField(labelWithString: "")
     let thumb = NSImageView()
-    private let thumbShade = CALayer()
+    /// Between the cover and the ▶ / bars, as in Apple Music: a translucent black veil.
+    private let thumbShade = NSView()
     private var thumbURL: URL?
     private var thumbTask: Task<Void, Never>?
     var playlistMode = false { didSet { if playlistMode != oldValue { needsLayout = true; refresh(animated: false) } } }
@@ -479,9 +482,11 @@ func updateTrackLeadingIndicator(
         thumb.layer?.cornerRadius = PageMetrics.thumbRadius
         thumb.layer?.cornerCurve = .continuous
         thumb.layer?.masksToBounds = true
-        thumbShade.backgroundColor = NSColor.black.withAlphaComponent(0.22).cgColor
-        thumbShade.opacity = 0
-        thumb.layer?.addSublayer(thumbShade)
+        thumbShade.wantsLayer = true
+        thumbShade.layer?.backgroundColor = NSColor.black.withAlphaComponent(PageMetrics.thumbVeilOpacity).cgColor
+        thumbShade.layer?.cornerRadius = PageMetrics.thumbRadius
+        thumbShade.layer?.cornerCurve = .continuous
+        thumbShade.layer?.opacity = 0
         time.font = NSFont.monospacedDigitSystemFont(ofSize: PageMetrics.rowFontSize, weight: .regular)
         time.alignment = .right
         play.image = symbol("play.fill", size: 12, weight: .bold)
@@ -493,7 +498,7 @@ func updateTrackLeadingIndicator(
         more.toolTip = "More"
         entranceContent.wantsLayer = true
         addSubview(entranceContent)
-        for view in [thumb, number, play, bars, name, artistField, albumField, time, favorite, more] as [NSView] { entranceContent.text.addSubview(view) }
+        for view in [thumb, thumbShade, number, play, bars, name, artistField, albumField, time, favorite, more] as [NSView] { entranceContent.text.addSubview(view) }
         refresh(animated: false)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -505,7 +510,7 @@ func updateTrackLeadingIndicator(
         time.stringValue = row.duration
         artistField.stringValue = row.artist
         albumField.stringValue = row.album
-        if playlistMode { loadThumb(row.artworkKey.flatMap { folder?.appendingPathComponent($0 + ".jpg") }) }
+        if playlistMode { loadThumb(row.artworkKey.flatMap { folder?.appendingPathComponent($0 + ".jpg") }, songID: row.id) }
         isFavorite = favorite
         refresh(animated: false)
     }
@@ -513,18 +518,27 @@ func updateTrackLeadingIndicator(
     func refreshEmphasis() { refresh(animated: false) }
 
     /// Cached, downscaled cover; a reused cell drops the previous song's request.
-    private func loadThumb(_ url: URL?) {
+    /// The same song whose cover file changed (a playlist refresh) keeps its cover on screen until
+    /// the new one is ready, and fades only if the picture differs; another song starts blank.
+    private func loadThumb(_ url: URL?, songID: String) {
         guard url != thumbURL || thumb.image == nil else { return }
-        thumbTask?.cancel(); thumbURL = url
-        thumb.image = AlbumArtwork.placeholder(for: self)
-        guard let url else { return }
+        let sameSong = songID == thumbSongID && thumb.image != nil && !AlbumArtwork.isPlaceholder(thumb.image)
+        thumbTask?.cancel(); thumbURL = url; thumbSongID = songID
         let pixels = Int(PageMetrics.thumbSize * 2)
+        if let url, let cached = ThumbnailStore.shared.cached(url, pixels: pixels) {
+            if sameSong, cached.tiffRepresentation != thumb.image?.tiffRepresentation { ImageDrop.crossfade(thumb.layer) }
+            thumb.image = cached; return
+        }
+        if !sameSong || url == nil { thumb.image = AlbumArtwork.placeholder(for: self) }
+        guard let url else { return }
         thumbTask = Task { [weak self] in
             let image = await ThumbnailStore.shared.image(url, pixels: pixels)
             guard !Task.isCancelled, let self, self.thumbURL == url, let image else { return }
+            if sameSong { ImageDrop.crossfade(self.thumb.layer) }
             self.thumb.image = image
         }
     }
+    private var thumbSongID: String?
 
     private func refresh(animated: Bool = false) {
         entranceContent.hovered = hovered
@@ -551,16 +565,20 @@ func updateTrackLeadingIndicator(
         albumField.isHidden = !playlistMode
         if playlistMode {
             number.isHidden = true
-            // The dark veil always fades in and out, even on a plain hover toggle.
-            let veil: Float = (!play.isHidden || !bars.isHidden) ? 1 : 0
-            if thumbShade.opacity != veil {
+            // The dark veil sits under the ▶ on hover and under the playing song's bars; it always
+            // fades in and out, even on a plain hover toggle.
+            thumbShade.isHidden = false
+            let veil: Float = (!play.isHidden || !bars.isHidden || isCurrent) ? 1 : 0
+            if let layer = thumbShade.layer, layer.opacity != veil {
                 CATransaction.begin()
                 CATransaction.setDisableActions(window == nil || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
                 CATransaction.setAnimationDuration(0.2)
                 CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
-                thumbShade.opacity = veil
+                layer.opacity = veil
                 CATransaction.commit()
             }
+        } else {
+            thumbShade.isHidden = true
         }
         artistField.textColor = soft
         albumField.textColor = soft
@@ -595,7 +613,7 @@ func updateTrackLeadingIndicator(
             let c = PlaylistColumns(card: card)
             let side = PageMetrics.thumbSize
             thumb.frame = NSRect(x: c.thumb, y: (mid - side / 2).rounded(), width: side, height: side)
-            thumbShade.frame = thumb.bounds
+            thumbShade.frame = thumb.frame
             play.frame = NSRect(x: thumb.frame.midX - 8, y: mid - 8, width: 16, height: 16)
             bars.frame = NSRect(x: thumb.frame.midX - 7, y: mid - 7, width: 14, height: 14)
             line(name, x: c.song, width: c.artist - 12 - c.song)
@@ -831,7 +849,8 @@ func updateTrackLeadingIndicator(
         TrackInfoSelection.songs([selectedRowIndexes.compactMap { rows.indices.contains($0) ? rows[$0] : nil }])
     }
     override func becomeFirstResponder() -> Bool {
-        TrackInfoCommand.register { [weak self] in self?.selectedSongs() ?? [] }
+        TrackInfoCommand.register({ [weak self] in self?.selectedSongs() ?? [] },
+                                  listing: { [weak self] in self.map { TrackInfoSelection.songs([$0.rows]) } ?? [] })
         return super.becomeFirstResponder()
     }
     override func keyDown(with event: NSEvent) {
@@ -1150,7 +1169,8 @@ func updateTrackLeadingIndicator(
         details.stringValue = parts.joined(separator: " · ")
         notes.stringValue = album.notes ?? ""
         notes.isHidden = (album.notes ?? "").isEmpty
-        if !sameAlbum || cover.image == nil { cover.image = image ?? AlbumArtwork.placeholder(for: self) }
+        placeholderSymbol = album.placeholderSymbol
+        if !sameAlbum || cover.image == nil { cover.image = image ?? AlbumArtwork.placeholder(symbol: placeholderSymbol, for: self) }
         let tint = albumTint(image ?? cover.image)
         let artistColor = tint.blended(withFraction: 0.25, of: .white) ?? tint
         artist.textColor = artistColor
@@ -1222,8 +1242,9 @@ func updateTrackLeadingIndicator(
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         applyAppearance()
-        if AlbumArtwork.isPlaceholder(cover.image) { cover.image = AlbumArtwork.placeholder(for: self) }
+        if AlbumArtwork.isPlaceholder(cover.image) { cover.image = AlbumArtwork.placeholder(symbol: placeholderSymbol, for: self) }
     }
+    private var placeholderSymbol: String?
     private var isDark: Bool { effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua }
     private func applyAppearance() {
         veil.layer?.backgroundColor = NSColor.black.withAlphaComponent(GlassDepth.tintAlpha(for: .content, dark: isDark)).cgColor
@@ -1317,20 +1338,23 @@ func updateTrackLeadingIndicator(
         let footerTop = listTop + listHeight + (table.playlistMode ? 28 : 16)
         let footerHeight = ceil(footer.intrinsicContentSize.height)
         footer.frame = NSRect(x: PageMetrics.margin, y: footerTop, width: max(0, width - PageMetrics.margin - PageMetrics.rightMargin), height: footerHeight)
-        // An empty playlist is just its header, with the page's margin below it.
-        let contentBottom = isEmptyPlaylist ? emptyLabel.frame.maxY + PageMetrics.bottomPadding : footerTop + footerHeight + PageMetrics.bottomPadding
         if isEmptyPlaylist {
-            // Always under the header, centred, a symbol's height below it.
-            // Symbol, title and message stacked (10 pt apart), centred, never over the header.
+            // The title and message are centred in the space under the header; the symbol sits
+            // above them (10 pt apart), never closer to the header than a symbol's height.
             let textWidth = min(400, width - 40)
             let titleH = ceil(emptyTitle.intrinsicContentSize.height)
             let textH = ceil(emptyText.sizeThatFits(NSSize(width: textWidth, height: .greatestFiniteMagnitude)).height)
-            let total = 56 + 10 + titleH + 10 + textH
-            emptyLabel.frame = NSRect(x: 0, y: c.maxY + 44, width: width, height: total)
+            let words = titleH + 10 + textH
+            let total = 56 + 10 + words
+            let below = scroll.contentView.bounds.height - topInset - c.maxY
+            let y = c.maxY + max(44, ((below - words) / 2).rounded() - 66)
+            emptyLabel.frame = NSRect(x: 0, y: y, width: width, height: total)
             emptyIcon.frame = NSRect(x: (width - 56) / 2, y: total - 56, width: 56, height: 56)
             emptyTitle.frame = NSRect(x: 0, y: textH + 10, width: width, height: titleH)
             emptyText.frame = NSRect(x: (width - textWidth) / 2, y: 0, width: textWidth, height: textH)
         }
+        // An empty playlist is just its header and its message, with the page's margin below.
+        let contentBottom = isEmptyPlaylist ? emptyLabel.frame.maxY + PageMetrics.bottomPadding : footerTop + footerHeight + PageMetrics.bottomPadding
         let height = max(contentBottom, scroll.contentView.bounds.height - topInset)
         let size = NSSize(width: width, height: height)
         if content.frame.size != size { content.setFrameSize(size) }

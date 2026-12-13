@@ -816,7 +816,9 @@ struct ArtistTrackList: NSViewRepresentable {
             }])
         }
         override func becomeFirstResponder() -> Bool {
-            TrackInfoCommand.register { [weak self] in self?.selectedSongs() ?? [] }
+            TrackInfoCommand.register({ [weak self] in self?.selectedSongs() ?? [] }, listing: { [weak self] in
+                self?.artistCoordinator?.entries.compactMap { if case .song(let song) = $0 { return song }; return nil } ?? []
+            })
             return super.becomeFirstResponder()
         }
         override func keyDown(with event: NSEvent) {

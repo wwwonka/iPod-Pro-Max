@@ -49,24 +49,28 @@ import iPodKit
         return image
     }
     static func isPlaceholder(_ image: NSImage?) -> Bool {
-        placeholders.values.contains { $0 === image } || folderPlaceholders.values.contains { $0 === image }
+        placeholders.values.contains { $0 === image } || symbolPlaceholders.values.contains { $0 === image }
     }
-    /// A playlist folder without its own cover, as in Apple Music: the folder symbol.
-    private static var folderPlaceholders: [Bool: NSImage] = [:]
-    static func folderPlaceholder(for view: NSView) -> NSImage {
+    /// A cover with no artwork showing a given symbol (a folder, a playlist): one image per symbol
+    /// and appearance, shared by every view that shows it.
+    private static var symbolPlaceholders: [String: NSImage] = [:]
+    static func placeholder(symbol: String?, for view: NSView) -> NSImage {
+        guard let symbol else { return placeholder(for: view) }
         let dark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        if let image = folderPlaceholders[dark] { return image }
+        let key = symbol + (dark ? ":dark" : ":light")
+        if let image = symbolPlaceholders[key] { return image }
         let background = placeholderBackgroundColor(dark: dark)
         let image = NSImage(size: NSSize(width: 512, height: 512), flipped: false) { rect in
             background.setFill()
             rect.fill()
-            drawPlaceholderGlyph(in: rect, dark: dark, fraction: 0.5, symbol: "folder")
+            drawPlaceholderGlyph(in: rect, dark: dark, fraction: 0.5, symbol: symbol)
             return true
         }
-        image.accessibilityDescription = "Playlist folder"
-        folderPlaceholders[dark] = image
+        image.accessibilityDescription = symbol == "folder" ? "Playlist folder" : "Playlist"
+        symbolPlaceholders[key] = image
         return image
     }
+    static func folderPlaceholder(for view: NSView) -> NSImage { placeholder(symbol: "folder", for: view) }
     static func placeholder(for view: NSView) -> NSImage {
         placeholder(dark: view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
     }

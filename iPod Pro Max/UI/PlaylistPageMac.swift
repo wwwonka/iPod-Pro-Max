@@ -41,6 +41,7 @@ struct PlaylistPage: NSViewRepresentable {
         actions.subscriptionPlaylistID = subscription == nil ? nil : playlist.id
         actions.subscriptionStates = SubscriptionController.shared.statusStates(forPlaylistID: playlist.id)
         actions.onRetrySubscribedTrack = { SubscriptionController.shared.retryTrack(playlistID: $0, trackKey: $1) }
+        let samePlaylist = c.playlistID == playlist.id
         let changed = c.playlistID != playlist.id || !c.rows.sameStorage(as: rows) && c.rows != rows
         if changed {
             c.duration = rows.reduce(0) { total, row in
@@ -73,10 +74,12 @@ struct PlaylistPage: NSViewRepresentable {
                               artist: subscription.map { _ in "Playlist" } ?? (isFolder ? "Playlist Folder" : "Playlist"),
                               sourcePluginID: subscription?.sourcePluginID, notes: subscription?.description,
                               link: subscription.flatMap { URL(string: $0.sourceURL) },
-                              ownerName: subscription?.owner, ownerLink: subscription?.ownerURL)
+                              ownerName: subscription?.owner, ownerLink: subscription?.ownerURL,
+                              placeholderSymbol: PlaylistArtwork.symbol(isFolder: isFolder))
         c.album = album; c.onPlay = onPlay; c.folder = artworkFolder
         view.configurePlaylist(actions)
-        view.show(album, image: c.coverURL == coverURL ? c.image : nil, folder: artworkFolder,
+        // A refresh keeps the cover on screen until its replacement is ready.
+        view.show(album, image: c.coverURL == coverURL || samePlaylist ? c.image : nil, folder: artworkFolder,
                   onPlay: onPlay, onToggleFavorite: onToggleFavorite)
         if c.revision != revision {
             c.revision = revision
@@ -93,8 +96,8 @@ struct PlaylistPage: NSViewRepresentable {
         }
         guard c.coverURL != coverURL || c.needsInitialCover
             || (coverURL == nil && view.cover.image !== c.placeholder(for: view)) else { return }
-        c.needsInitialCover = false; c.coverURL = coverURL; c.load?.cancel(); c.image = nil
-        c.loadCover(coverURL, into: view)
+        c.needsInitialCover = false
+        c.loadCover(coverURL, into: view, keepCurrent: samePlaylist && c.image != nil)
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: AlbumPageView, context: Context) -> ViewSize {
         ViewSize(proposal.width ?? 800, proposal.height ?? 600)
@@ -121,16 +124,29 @@ struct PlaylistPage: NSViewRepresentable {
             }
         }
         func placeholder(for view: NSView) -> NSImage {
-            isFolder ? AlbumArtwork.folderPlaceholder(for: view) : AlbumArtwork.placeholder(for: view)
+            AlbumArtwork.placeholder(symbol: PlaylistArtwork.symbol(isFolder: isFolder), for: view)
         }
-        func loadCover(_ coverURL: URL?, into view: AlbumPageView) {
-            load?.cancel(); image = nil; self.coverURL = coverURL
-            view.cover.image = placeholder(for: view)
-            guard let coverURL else { return }
+        /// The file's bytes behind the cover on screen: a refresh that writes the same picture
+        /// again (often under a new name) changes nothing on screen.
+        private var coverDigest: Int?
+        /// `keepCurrent` (a refresh of the same playlist): the cover stays until the new one is
+        /// ready, and changes with a fade only if the picture really differs.
+        func loadCover(_ coverURL: URL?, into view: AlbumPageView, keepCurrent: Bool = false) {
+            load?.cancel(); self.coverURL = coverURL
+            if !keepCurrent { image = nil; coverDigest = nil; view.cover.image = placeholder(for: view) }
+            guard let coverURL else {
+                if keepCurrent, image != nil { ImageDrop.crossfade(view.cover.layer) }
+                image = nil; coverDigest = nil; view.cover.image = placeholder(for: view)
+                return
+            }
             load = Task { [weak self, weak view] in
+                let digest = await Task.detached(priority: .utility) { (try? Data(contentsOf: coverURL))?.hashValue }.value
+                guard !Task.isCancelled, let self, self.coverURL == coverURL else { return }
+                if keepCurrent, digest != nil, digest == self.coverDigest { return }
                 let image = await ThumbnailStore.shared.image(coverURL, pixels: 700)
-                guard !Task.isCancelled, let self, let view, self.coverURL == coverURL, let album = self.album else { return }
-                self.image = image
+                guard !Task.isCancelled, let view, self.coverURL == coverURL, let album = self.album else { return }
+                if keepCurrent { ImageDrop.crossfade(view.cover.layer) }
+                self.image = image; self.coverDigest = digest
                 view.cover.image = image ?? self.placeholder(for: view)
                 view.show(album, image: image, folder: self.folder, onPlay: self.onPlay,
                           onToggleFavorite: self.actions.onToggleFavorite)

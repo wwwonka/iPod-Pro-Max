@@ -11,6 +11,8 @@ enum ConnectedDeviceTitles {
 
 enum SidebarItem: Hashable {
     case device(String)
+    /// Every playlist and folder at the top level, as a cover grid (Apple Music's "All Playlists").
+    case allPlaylists
     case music, recentMusic, artists, albums, soundtracks, classical, favorites, podcasts, recentPodcasts, audiobooks, videos, movies, tvShows, webVideos, musicVideos, photos
     /// Sections kept out of the rail, behind its "…" menu.
     case games, contacts, calendars, notes, files, firmware
@@ -44,6 +46,7 @@ enum SidebarItem: Hashable {
         case .soundtracks: "soundtracks"
         case .classical: "classical"
         case .favorites: "favorites"
+        case .allPlaylists: "allPlaylists"
         case .podcasts: "podcasts"
         case .recentPodcasts: "recentPodcasts"
         case .audiobooks: "audiobooks"
@@ -66,7 +69,7 @@ enum SidebarItem: Hashable {
     init?(persistentName name: String) {
         if name.hasPrefix("playlist:") { self = .playlist(String(name.dropFirst("playlist:".count))); return }
         if name.hasPrefix("videoPlaylist:") { self = .videoPlaylist(String(name.dropFirst("videoPlaylist:".count))); return }
-        let all: [SidebarItem] = [.music, .recentMusic, .artists, .albums, .soundtracks, .classical, .favorites, .podcasts, .recentPodcasts, .audiobooks, .videos, .photos,
+        let all: [SidebarItem] = [.allPlaylists, .music, .recentMusic, .artists, .albums, .soundtracks, .classical, .favorites, .podcasts, .recentPodcasts, .audiobooks, .videos, .photos,
                                   .movies, .tvShows, .webVideos, .musicVideos, .games, .contacts, .calendars, .notes, .files, .firmware]
         guard let item = all.first(where: { $0.persistentName == name }) else { return nil }
         self = item
@@ -75,7 +78,7 @@ enum SidebarItem: Hashable {
     /// The library section this page belongs to (the rail's button); nil for an iPod's page.
     var media: SidebarItem? {
         switch self {
-        case .music, .recentMusic, .artists, .albums, .soundtracks, .classical, .favorites, .playlist: .music
+        case .music, .recentMusic, .artists, .albums, .soundtracks, .classical, .favorites, .playlist, .allPlaylists: .music
         case .videos, .movies, .tvShows, .webVideos, .musicVideos, .videoPlaylist: .videos
         case .recentPodcasts: .podcasts
         case .podcasts, .audiobooks, .photos, .games, .contacts, .calendars, .notes, .files, .firmware: self
@@ -113,6 +116,7 @@ enum SidebarItem: Hashable {
         case .soundtracks: "Soundtracks"
         case .classical: "Classical"
         case .favorites: "Favorites"
+        case .allPlaylists: "All Playlists"
         case .podcasts: "Podcasts"
         case .recentPodcasts: "Recently Updated"
         case .audiobooks: "Audiobooks"
@@ -143,6 +147,7 @@ enum SidebarItem: Hashable {
         case .soundtracks: "film"
         case .classical: "music.quarternote.3"
         case .favorites: "star"
+        case .allPlaylists: "square.grid.3x3"
         case .podcasts: "podcasts"
         case .recentPodcasts: "clock"
         case .audiobooks: "book"
@@ -276,7 +281,9 @@ func sidebarSections(devices: [String], playlists: [Playlist], videoPlaylists: [
         SidebarSection(title: "Music", rows: orderedSidebarRows(musicRows, order: sidebarOrder["Music"])),
         SidebarSection(
             title: "Playlists",
-            rows: orderedSidebarRows(playlistRows, order: sidebarOrder["Playlists"])),
+            // "All Playlists" always heads the section; the playlists keep their own order below.
+            rows: [.init(title: SidebarItem.allPlaylists.title, icon: SidebarItem.allPlaylists.icon, item: .allPlaylists)]
+                + orderedSidebarRows(playlistRows, order: sidebarOrder["Playlists"]?.filter { $0 != "allPlaylists" })),
     ]
 }
 

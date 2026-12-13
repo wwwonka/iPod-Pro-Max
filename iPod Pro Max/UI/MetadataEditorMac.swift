@@ -265,8 +265,8 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
     private var tabViews: [Tab: NSView] = [:]
 
     // Bottom bar
-    private let prevButton = NSButton()
-    private let nextButton = NSButton()
+    private let prevButton = HoverActionButton()
+    private let nextButton = HoverActionButton()
     private let lookupControl = SlidingHintActionControl(hoverText: "Auto-Fill Metadata")
     private var lookupButton: HoverActionButton { lookupControl.button }
     private let searchArtworkControl = SlidingHintActionControl(hoverText: "Find Album Art Online")
@@ -802,7 +802,7 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
             _ control: SlidingHintActionControl,
             symbol: String,
             pointSize: CGFloat = 15,
-            buttonSize: NSSize = NSSize(width: 28, height: 26),
+            buttonSize: NSSize = MetadataEditorMetrics.actionButton,
             accessibility: String,
             action: Selector
         ) {
@@ -833,20 +833,19 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
             navBtn.isBordered = false
             navBtn.bezelStyle = .regularSquare
             navBtn.imagePosition = .imageOnly
-            navBtn.imageScaling = .scaleProportionallyDown
-            navBtn.contentTintColor = .secondaryLabelColor
+            navBtn.glyphTintColor = .secondaryLabelColor
             navBtn.toolTip = nil
             navBtn.target = self
             navBtn.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
-                navBtn.widthAnchor.constraint(equalToConstant: 28),
-                navBtn.heightAnchor.constraint(equalToConstant: 26),
+                navBtn.widthAnchor.constraint(equalToConstant: MetadataEditorMetrics.actionButton.width),
+                navBtn.heightAnchor.constraint(equalToConstant: MetadataEditorMetrics.actionButton.height),
             ])
         }
         if #available(macOS 11, *) {
             let cfg = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-            prevButton.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: "Previous")?.withSymbolConfiguration(cfg)
-            nextButton.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "Next")?.withSymbolConfiguration(cfg)
+            prevButton.symbolImage = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: "Previous Song")?.withSymbolConfiguration(cfg)
+            nextButton.symbolImage = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "Next Song")?.withSymbolConfiguration(cfg)
         }
         prevButton.action = #selector(previousTrackClicked)
         nextButton.action = #selector(nextTrackClicked)
@@ -854,8 +853,7 @@ private final class MetadataEditorWindowController: NSWindowController, NSWindow
         configureAction(
             lookupControl,
             symbol: "sparkle.magnifyingglass",
-            pointSize: 17,
-            buttonSize: NSSize(width: 30, height: 28),
+            pointSize: 16,
             accessibility: "Lookup Metadata",
             action: #selector(lookupClicked)
         )
@@ -3773,6 +3771,11 @@ private final class CircleFavoriteButton: NSButton {
 
 /// Bottom-bar icon button that renders via an internal `NSImageView` (supporting SF Symbol `.appear`
 /// transitions like MediaRail pinned icons), reports hover states, and forwards right-click context actions.
+/// The bottom bar's buttons all share one square, so their glyphs line up on one centre line.
+private enum MetadataEditorMetrics {
+    static let actionButton = NSSize(width: 28, height: 28)
+}
+
 private final class HoverActionButton: NSButton {
     var hoverText = ""
     var onHoverChanged: ((Bool) -> Void)?

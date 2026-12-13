@@ -7,9 +7,13 @@ import AppKit
 /// holds focus so the menu bar Edit › Track Info matches what the user selected.
 @MainActor enum TrackInfoCommand {
     private static var provider: (() -> [TrackRow])?
+    /// Every song the focused view lists, in order: one song's Get Info opens within them, so
+    /// the editor's ‹ › step through the list.
+    private static var listing: (() -> [TrackRow])?
 
-    static func register(_ current: @escaping () -> [TrackRow]) {
+    static func register(_ current: @escaping () -> [TrackRow], listing all: (() -> [TrackRow])? = nil) {
         provider = current
+        listing = all
     }
 
     static func currentSelection() -> [TrackRow] {
@@ -25,6 +29,10 @@ import AppKit
 
     static func open(_ rows: [TrackRow]) {
         guard !rows.isEmpty else { return }
+        if rows.count == 1, let all = listing?(), let index = all.firstIndex(where: { $0.id == rows[0].id }) {
+            MetadataEditorController.shared.open(rows: all, index: index)
+            return
+        }
         MetadataEditorController.shared.open(rows: rows, indices: Array(rows.indices))
     }
 

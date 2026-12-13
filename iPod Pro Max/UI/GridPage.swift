@@ -5,7 +5,7 @@ import iPodKit
 /// A page shown as a cover grid. Each section is one configuration of the same page: only its
 /// key (for the saved zoom), its cover shape and what a click does differ.
 enum GridSection: String {
-    case albums, games
+    case albums, games, playlists
 
     var key: String { rawValue }
     var defaultArtworkSize: Double { self == .games ? 200 : AlbumArtworkStyle.defaultGridSize }

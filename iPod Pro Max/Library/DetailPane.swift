@@ -172,7 +172,7 @@ import iPodKit
         case .classical where albums.isEmpty:
             return EmptyState(icon: "music.quarternote.3", title: "No Classical Music",
                               message: "Albums whose genre is Classical appear here.")
-        case .recentMusic, .albums, .soundtracks, .classical, .favorites:
+        case .recentMusic, .albums, .soundtracks, .classical, .favorites, .allPlaylists:
             return nil
         case .music, .playlist, .podcasts, .recentPodcasts, .audiobooks, .photos, .games, .videos, .movies, .tvShows, .webVideos, .musicVideos, .videoPlaylist:
             return nil
