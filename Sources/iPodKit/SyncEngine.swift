@@ -16,6 +16,9 @@ public struct SyncOptions: Sendable {
     public var syncPhotos = true
     public var useAlbumArtistForGrouping = true
     public var maxParallelCopies = 1
+    /// Tracks belonging to other hosts in manifest.json; preserved during mirror sync unless
+    /// `removeUnknownTracks` is true.
+    public var preservedOtherHostDBIDs: Set<UInt64> = []
 
     public init() {}
 }
@@ -232,6 +235,9 @@ public final class SyncEngine: @unchecked Sendable {
         for t in db.tracks where !request.options.additiveOnly && !desiredDBIDs.contains(t.dbid) {
             if ourDBIDs.contains(t.dbid) {
                 removals.append(t)
+            } else if request.options.preservedOtherHostDBIDs.contains(t.dbid) {
+                if request.options.removeUnknownTracks { removals.append(t) }
+                else { result.kept += 1 }
             } else if request.options.removeUnknownTracks {
                 removals.append(t)
             } else {
@@ -303,19 +309,20 @@ public final class SyncEngine: @unchecked Sendable {
                     source = try await request.media.cachedAAC(for: t, cacheDir: request.transcodeDir)
                     ext = "m4a"
                 } else if let t = add.libraryTrack, t.hasLyrics, ext == "mp3" {
-                    // The classic's Lyrics screen only reads ID3v2.3 USLT; most taggers write v2.4.
+                    // The classic's Lyrics screen only reads plain-text ID3v2.3 USLT; rewrite v2.4 and strip LRC tags cleanly.
                     let dest = request.transcodeDir.appendingPathComponent("Lyrics").appendingPathComponent("\(t.id.uuidString).mp3")
                     if let fixed = try LyricsTagFixup.ensureID3v23(for: source, destination: dest) {
                         source = fixed
-                        note("Rewrote ID3 tag to v2.3 so lyrics show: \(name)")
+                        note("Prepared plain ID3v2.3 lyrics for iPod: \(name)")
                     }
                     record.lyricsFixedDates[t.id] = t.dateModified ?? Date()
                 } else if let t = add.libraryTrack, !t.hasLyrics, ext == "mp3" {
-                    // An empty lyrics frame makes the iPod show "Lyrics not available": copy without it.
+                    // An empty/instrumental lyrics frame makes the iPod show "Lyrics not available": copy without it.
                     let dest = fm.temporaryDirectory.appendingPathComponent("ippm-lyrics-\(UUID().uuidString).mp3")
                     if let cleaned = try LyricsTagFixup.withoutLyrics(for: source, destination: dest) {
                         source = cleaned; temporarySource = cleaned
                     }
+                    record.lyricsFixedDates[t.id] = t.dateModified ?? Date()
                 }
                 try checkCancelled()
                 let (ipodPath, destURL) = try allocateDestination(device: device, folderCount: folderCount, ext: ext)
@@ -328,12 +335,12 @@ public final class SyncEngine: @unchecked Sendable {
                 var track: IPodTrack
                 if let t = add.libraryTrack {
                     track = makeTrack(from: t, ipodPath: ipodPath, fileSize: UInt32(clamping: realSize), extOnDevice: ext)
-                    if request.options.additiveOnly, let reserved = record.trackDBIDs[t.id] { track.dbid = reserved }
+                    if let reserved = record.trackDBIDs[t.id] { track.dbid = reserved }
                     record.trackDBIDs[t.id] = track.dbid
                     trackIDByDBID[track.dbid] = t.id
                 } else if let (show, ep) = add.episode {
                     track = makeTrack(show: show, episode: ep, ipodPath: ipodPath, fileSize: UInt32(clamping: realSize), extOnDevice: ext)
-                    if request.options.additiveOnly, let reserved = record.episodeDBIDs[ep.id] { track.dbid = reserved }
+                    if let reserved = record.episodeDBIDs[ep.id] { track.dbid = reserved }
                     record.episodeDBIDs[ep.id] = track.dbid
                     episodeIDByDBID[track.dbid] = ep.id
                 } else { continue }
@@ -365,6 +372,7 @@ public final class SyncEngine: @unchecked Sendable {
                 db.tracks[i].albumArtist = fields.albumArtist
                 db.tracks[i].genre = fields.genre
                 db.tracks[i].composer = fields.composer
+                db.tracks[i].section = lt.resolvedSection
                 db.tracks[i].year = UInt32(max(lt.year, 0))
                 db.tracks[i].trackNumber = UInt32(max(lt.trackNumber, 0))
                 db.tracks[i].trackCount = UInt32(max(lt.trackCount, 0))
@@ -375,6 +383,27 @@ public final class SyncEngine: @unchecked Sendable {
                 db.tracks[i].sortArtist = fields.sortArtist
                 db.tracks[i].sortAlbumArtist = fields.sortAlbumArtist
                 db.tracks[i].sortAlbum = nil
+
+                if !request.options.additiveOnly,
+                   lt.fileExtension.lowercased() == "mp3",
+                   let dm = lt.dateModified,
+                   record.lyricsFixedDates[lt.id] != dm,
+                   let deviceURL = db.tracks[i].fileURL(mountPoint: device.mountPoint) {
+                    let tempURL = request.transcodeDir.appendingPathComponent("Lyrics").appendingPathComponent("in-place-\(lt.id.uuidString).mp3")
+                    defer { try? fm.removeItem(at: tempURL) }
+                    if lt.hasLyrics {
+                        let sourcePlain = lt.lyrics.map(LyricsText.strippedPlainText)
+                        if let updated = try? LyricsTagFixup.ensureID3v23(for: deviceURL, destination: tempURL, replacementPlainLyrics: sourcePlain) {
+                            _ = try? fm.replaceItemAt(deviceURL, withItemAt: updated)
+                        }
+                    } else if let stripped = try? LyricsTagFixup.withoutLyrics(for: deviceURL, destination: tempURL) {
+                        _ = try? fm.replaceItemAt(deviceURL, withItemAt: stripped)
+                    }
+                    if let size = (try? deviceURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map({ UInt32(clamping: $0) }), size > 0 {
+                        db.tracks[i].fileSize = size
+                    }
+                    record.lyricsFixedDates[lt.id] = dm
+                }
             } else if let eid = episodeIDByDBID[dbid], let (show, ep) = episodeByID[eid] {
                 db.tracks[i].title = ep.title
                 db.tracks[i].album = show.title
@@ -590,6 +619,7 @@ public final class SyncEngine: @unchecked Sendable {
         track.albumArtist = fields.albumArtist
         track.genre = fields.genre
         track.composer = fields.composer
+        track.section = t.resolvedSection
         track.comment = t.comment
         track.grouping = t.grouping
         track.ipodPath = ipodPath
@@ -630,6 +660,12 @@ public final class SyncEngine: @unchecked Sendable {
             // we write): skip in Shuffle, and flag4, which iTunes sets alongside remember-position.
             track.skipWhenShuffling = 1
             track.flag4 = 0x01
+        } else if t.isPodcast {
+            track.mediaType = IPodMediaType.podcast
+            track.rememberPlaybackPosition = 1
+            track.skipWhenShuffling = 1
+            track.flag4 = 0x01
+            track.markUnplayed = 0x01
         }
         return track
     }
@@ -763,11 +799,12 @@ public final class SyncEngine: @unchecked Sendable {
                               libraryByID: [UUID: LibraryTrack], episodeByID: [UUID: (PodcastShow, PodcastEpisode)]) async throws {
         let formats = device.coverArtFormats
         let writer = IThumbWriter(artworkDir: device.artworkDir, formats: formats)
-        let oldData = request.options.additiveOnly && FileManager.default.fileExists(atPath: device.artworkDBURL.path)
-            ? try Data(contentsOf: device.artworkDBURL) : nil
+        let hasKeptUnownedTracks = db.tracks.contains { !trackIDByDBID.keys.contains($0.dbid) && !episodeIDByDBID.keys.contains($0.dbid) }
+        let preserveExistingArtwork = (request.options.additiveOnly || hasKeptUnownedTracks) && FileManager.default.fileExists(atPath: device.artworkDBURL.path)
+        let oldData = preserveExistingArtwork ? try Data(contentsOf: device.artworkDBURL) : nil
         let oldRecords = try oldData.map { try ExistingArtwork.records($0) } ?? []
         let preserved = Set(oldRecords.map(\.dbid))
-        if !request.options.additiveOnly { try writer.removeExistingFiles() }
+        if !preserveExistingArtwork { try writer.removeExistingFiles() }
         defer { writer.finish() }
         var entries: [ArtworkEntry] = []
         var nextID = max(ArtworkDBWriter.firstImageID, (oldRecords.map(\.id).max() ?? 0) + 1)

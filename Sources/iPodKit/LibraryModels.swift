@@ -14,6 +14,7 @@ public enum TrackSource: String, Codable, Sendable {
 
 public enum MediaKind: String, Codable, Sendable {
     case song
+    case podcast
     case video
     case audiobook
 }
@@ -95,12 +96,23 @@ public struct LibraryTrack: Identifiable, Codable, Hashable, Sendable {
     public var isrc: String? = nil
     public var sourcePluginID: String? = nil
     public var sourceTrackID: String? = nil
+    /// Audio-stream-only identity (tag blocks excluded); stable across metadata/lyrics/cover edits.
+    public var audioFingerprint: String? = nil
+    /// Whole-file identity (SHA-1 + size); kept alongside for strict byte-for-byte deduplication.
+    public var fileFingerprint: String? = nil
+    /// Explicit library section stored in `IPPM_SECTION` (`nil` falls back to legacy genre/compilation inference).
+    public var section: MusicSection? = nil
+
+    public var resolvedSection: MusicSection {
+        MusicSection.resolve(explicit: section, genre: genre, compilation: compilation)
+    }
 
     public var url: URL { URL(fileURLWithPath: path) }
 
     public var mediaKind: MediaKind { kind ?? .song }
     public var isVideo: Bool { mediaKind == .video }
     public var isAudiobook: Bool { mediaKind == .audiobook }
+    public var isPodcast: Bool { mediaKind == .podcast }
 
     /// Songs in non-iPod formats are converted to AAC; every video is converted to iPod H.264.
     public var needsTranscode: Bool {
@@ -113,7 +125,7 @@ public struct LibraryTrack: Identifiable, Codable, Hashable, Sendable {
 
     public var fileExists: Bool { FileManager.default.fileExists(atPath: path) }
 
-    public init(id: UUID = UUID(), path: String, source: TrackSource = .file, musicPersistentID: String? = nil, kind: MediaKind? = nil, videoWidth: Int? = nil, videoHeight: Int? = nil, videoCategory: VideoCategory? = nil, title: String, artist: String? = nil, album: String? = nil, albumArtist: String? = nil, genre: String? = nil, composer: String? = nil, comment: String? = nil, grouping: String? = nil, year: Int = 0, trackNumber: Int = 0, trackCount: Int = 0, discNumber: Int = 0, discCount: Int = 0, durationMs: Int = 0, bitrate: Int = 0, sampleRate: Int = 44100, fileSize: Int64 = 0, fileExtension: String, isLossless: Bool = false, compilation: Bool = false, bpm: Int = 0, hasLyrics: Bool = false, rating: Int = 0, isFavorite: Bool? = nil, playCount: Int = 0, lastPlayed: Date? = nil, dateAdded: Date = Date(), dateModified: Date? = nil, artworkKey: String? = nil, syncEnabled: Bool = true, lyrics: String? = nil, customLyrics: Bool? = nil, showComposerInAllViews: Bool? = nil, sortTitle: String? = nil, sortAlbum: String? = nil, sortAlbumArtist: String? = nil, sortArtist: String? = nil, sortComposer: String? = nil, startTimeMs: Int? = nil, stopTimeMs: Int? = nil, rememberPlaybackPosition: Bool? = nil, skipWhenShuffling: Bool? = nil, volumeAdjustment: Int? = nil, eqPreset: String? = nil, isrc: String? = nil, sourcePluginID: String? = nil, sourceTrackID: String? = nil) {
+    public init(id: UUID = UUID(), path: String, source: TrackSource = .file, musicPersistentID: String? = nil, kind: MediaKind? = nil, videoWidth: Int? = nil, videoHeight: Int? = nil, videoCategory: VideoCategory? = nil, title: String, artist: String? = nil, album: String? = nil, albumArtist: String? = nil, genre: String? = nil, composer: String? = nil, comment: String? = nil, grouping: String? = nil, year: Int = 0, trackNumber: Int = 0, trackCount: Int = 0, discNumber: Int = 0, discCount: Int = 0, durationMs: Int = 0, bitrate: Int = 0, sampleRate: Int = 44100, fileSize: Int64 = 0, fileExtension: String, isLossless: Bool = false, compilation: Bool = false, bpm: Int = 0, hasLyrics: Bool = false, rating: Int = 0, isFavorite: Bool? = nil, playCount: Int = 0, lastPlayed: Date? = nil, dateAdded: Date = Date(), dateModified: Date? = nil, artworkKey: String? = nil, syncEnabled: Bool = true, lyrics: String? = nil, customLyrics: Bool? = nil, showComposerInAllViews: Bool? = nil, sortTitle: String? = nil, sortAlbum: String? = nil, sortAlbumArtist: String? = nil, sortArtist: String? = nil, sortComposer: String? = nil, startTimeMs: Int? = nil, stopTimeMs: Int? = nil, rememberPlaybackPosition: Bool? = nil, skipWhenShuffling: Bool? = nil, volumeAdjustment: Int? = nil, eqPreset: String? = nil, isrc: String? = nil, sourcePluginID: String? = nil, sourceTrackID: String? = nil, audioFingerprint: String? = nil, fileFingerprint: String? = nil, section: MusicSection? = nil) {
         self.id = id
         self.path = path
         self.source = source
@@ -169,6 +181,9 @@ public struct LibraryTrack: Identifiable, Codable, Hashable, Sendable {
         self.isrc = isrc
         self.sourcePluginID = sourcePluginID
         self.sourceTrackID = sourceTrackID
+        self.audioFingerprint = audioFingerprint
+        self.fileFingerprint = fileFingerprint
+        self.section = section
     }
 }
 

@@ -5,18 +5,31 @@ public struct TransferManifest: Codable, Equatable, Sendable {
         public var dbid: UInt64
         public var owner: String
         public var sourceID: UUID
+        /// Whole-file identity (SHA-1 + size) for strict byte-identical deduplication across hosts.
         public var fingerprint: String
+        /// Audio-stream-only identity (tag blocks excluded), stable across metadata/lyrics edits.
+        public var audioFingerprint: String?
         public var references: [String]
         public var relativePath: String?
         public var sourceRootID: UUID?
-        public init(dbid: UInt64, owner: String, sourceID: UUID, fingerprint: String, references: [String], relativePath: String? = nil, sourceRootID: UUID? = nil) {
+        public init(dbid: UInt64, owner: String, sourceID: UUID, fingerprint: String, audioFingerprint: String? = nil, references: [String], relativePath: String? = nil, sourceRootID: UUID? = nil) {
             self.dbid = dbid; self.owner = owner; self.sourceID = sourceID
-            self.fingerprint = fingerprint; self.references = references
+            self.fingerprint = fingerprint; self.audioFingerprint = audioFingerprint
+            self.references = references
             self.relativePath = relativePath; self.sourceRootID = sourceRootID
+        }
+    }
+    public struct PlaylistEntry: Codable, Equatable, Sendable {
+        public var id: UInt64
+        public var owner: String
+        public var sourceID: UUID
+        public init(id: UInt64, owner: String, sourceID: UUID) {
+            self.id = id; self.owner = owner; self.sourceID = sourceID
         }
     }
     public var version = 1
     public var tracks: [Entry] = []
+    public var playlists: [PlaylistEntry]? = nil
     public init() {}
 }
 

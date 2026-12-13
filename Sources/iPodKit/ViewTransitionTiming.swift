@@ -42,6 +42,10 @@ public enum ViewTransitionTiming {
     public static let flightCurve = (0.24, 0.0, 0.16, 1.0)
     /// The curve of every other movement: a quick start that settles softly (cubic Bézier control points).
     public static let curve = (0.25, 0.1, 0.25, 1.0)
+    /// Shared Get Info / modal panel zoom-in entrance (reused across macOS, Windows, and Linux backends).
+    public static let modalOpenDuration = 0.34
+    public static let modalInitialScale = 0.93
+    public static let modalOpenCurve = (0.16, 1.0, 0.3, 1.0)
 
     /// A single delay for the visible batch, including rows revealed together by scrolling.
     public static func rowDelay(_ index: Int) -> Double {

@@ -10,19 +10,16 @@ import Testing
         return t
     }
 
-    @Test func appleFirmwareKeepsLibraryTags() {
-        let f = DeviceTrackFields.make(for: classical(), groupByAlbumArtist: true, rules: .apple)
-        #expect(f.artist == "Karajan")
-        #expect(f.album == "Symphonie n° 9")
-        #expect(f.composer == "Beethoven")
-    }
+    @Test func appleAndReprisePreserveArtistAndAlbum() {
+        let apple = DeviceTrackFields.make(for: classical(), groupByAlbumArtist: true, rules: .apple)
+        #expect(apple.artist == "Karajan")
+        #expect(apple.album == "Symphonie n° 9")
+        #expect(apple.composer == "Beethoven")
 
-    @Test func composerWithoutPerformerInAlbum() {
-        var rules = DeviceTagRules.repriseOS
-        rules.classicalPerformerInAlbum = false
-        let f = DeviceTrackFields.make(for: classical(), groupByAlbumArtist: true, rules: rules)
-        #expect(f.artist == "Beethoven")
-        #expect(f.album == "Symphonie n° 9")
+        let reprise = DeviceTrackFields.make(for: classical(), groupByAlbumArtist: true, rules: .repriseOS)
+        #expect(reprise.artist == "Karajan")
+        #expect(reprise.album == "Symphonie n° 9")
+        #expect(reprise.composer == "Beethoven")
     }
 
     @Test func compilationsOffClearsFlag() {

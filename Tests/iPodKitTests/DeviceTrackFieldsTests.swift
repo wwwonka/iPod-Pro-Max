@@ -11,54 +11,53 @@ import Testing
         return t
     }
 
-    @Test func classicalWithPerformerMovesPerformerIntoAlbum() {
-        let f = DeviceTrackFields.make(for: track(artist: "Karajan", albumArtist: "Berliner Philharmoniker"), groupByAlbumArtist: true)
-        #expect(f.artist == "Beethoven")
-        #expect(f.albumArtist == "Beethoven")
+    @Test func classicalKeepsPerformerAsArtistAndWritesComposerOnlyForClassical() {
+        var c = track(artist: "Karajan", albumArtist: "Berliner Philharmoniker", genre: "Baroque", composer: "Beethoven")
+        c.section = .classical
+        let f = DeviceTrackFields.make(for: c, groupByAlbumArtist: true)
+        #expect(f.artist == "Berliner Philharmoniker")
+        #expect(f.albumArtist == "Berliner Philharmoniker")
+        #expect(f.album == "Symphonie n° 9")
+        #expect(f.genre == "Baroque")
         #expect(f.composer == "Beethoven")
-        #expect(f.genre == "Classical")
-        #expect(f.album == "Symphonie n° 9 — Berliner Philharmoniker")
+        #expect(f.compilation == false)
     }
 
-    @Test func classicalFallsBackToArtistAsPerformer() {
+    @Test func classicalFallsBackToTrackArtistWithoutPerformerSuffix() {
         let f = DeviceTrackFields.make(for: track(artist: "Karajan"), groupByAlbumArtist: true)
-        #expect(f.album == "Symphonie n° 9 — Karajan")
-    }
-
-    @Test func classicalWithoutPerformerKeepsAlbum() {
-        let f = DeviceTrackFields.make(for: track(), groupByAlbumArtist: true)
+        #expect(f.artist == "Karajan")
         #expect(f.album == "Symphonie n° 9")
-        #expect(f.artist == "Beethoven")
-    }
-
-    @Test func performerEqualToComposerAddsNothing() {
-        let f = DeviceTrackFields.make(for: track(artist: "Beethoven", albumArtist: " Beethoven "), groupByAlbumArtist: true)
-        #expect(f.album == "Symphonie n° 9")
-    }
-
-    @Test func lowercaseGenreIsNormalized() {
-        let f = DeviceTrackFields.make(for: track(artist: "Karajan", genre: "  classical "), groupByAlbumArtist: true)
-        #expect(f.genre == "Classical")
-        #expect(f.artist == "Beethoven")
+        #expect(f.composer == "Beethoven")
     }
 
     @Test func classicalWithoutComposerIsUnchanged() {
         let f = DeviceTrackFields.make(for: track(artist: "Karajan", composer: "  "), groupByAlbumArtist: true)
         #expect(f.artist == "Karajan")
         #expect(f.album == "Symphonie n° 9")
+        #expect(f.composer == nil)
     }
 
-    @Test func nonClassicalIsUnchanged() {
+    @Test func nonClassicalOmitsComposerOnDevice() {
         let t = track(artist: "Radiohead", album: "Amnesiac", genre: "Rock", composer: "Thom Yorke")
         let f = DeviceTrackFields.make(for: t, groupByAlbumArtist: true)
-        #expect(f == DeviceTrackFields(artist: "Radiohead", album: "Amnesiac", albumArtist: nil, genre: "Rock", composer: "Thom Yorke"))
+        #expect(f == DeviceTrackFields(artist: "Radiohead", album: "Amnesiac", albumArtist: nil, genre: "Rock", composer: nil))
     }
 
-    @Test func compilationKeepsVariousArtists() {
-        let t = track(artist: "Hans Zimmer", album: "Movie Hits", genre: "Soundtrack", composer: nil, compilation: true)
+    @Test func compilationKeepsVariousArtistsAndSoundtrackSectionSetsCompilation() {
+        let t = track(artist: "Hans Zimmer", album: "Movie Hits", genre: "Soundtrack", composer: "Hans Zimmer", compilation: true)
         let f = DeviceTrackFields.make(for: t, groupByAlbumArtist: true)
         #expect(f.artist == "Various Artists")
         #expect(f.albumArtist == "Various Artists")
+        #expect(f.composer == nil)
+        #expect(f.compilation == true)
+
+        var ost = track(artist: "Hans Zimmer", album: "Interstellar", albumArtist: "Hans Zimmer", genre: "Film Score", composer: "Hans Zimmer", compilation: false)
+        ost.section = .soundtrack
+        let fOst = DeviceTrackFields.make(for: ost, groupByAlbumArtist: true)
+        #expect(fOst.artist == "Hans Zimmer")
+        #expect(fOst.genre == "Film Score")
+        #expect(fOst.composer == nil)
+        #expect(fOst.compilation == true)
     }
 
     @Test func idempotentFromLibraryValues() {
@@ -71,17 +70,16 @@ extension DeviceTrackFieldsTests {
     @Test func classicalCompilationLosesFlag() {
         let f = DeviceTrackFields.make(for: track(artist: "Karajan", compilation: true), groupByAlbumArtist: true)
         #expect(f.compilation == false)
-        #expect(f.artist == "Beethoven")
+        #expect(f.artist == "Karajan")
         let pop = DeviceTrackFields.make(for: track(artist: "A", genre: "Pop", compilation: true), groupByAlbumArtist: true)
         #expect(pop.compilation == true)
     }
 
-    @Test func doubleSyncDoesNotRepeatPerformer() {
-        // The second sync starts from the same library track, so the album is built once.
+    @Test func doubleSyncDoesNotAlterAlbumOrArtist() {
         let t = track(artist: "Karajan")
         let first = DeviceTrackFields.make(for: t, groupByAlbumArtist: true)
         let second = DeviceTrackFields.make(for: t, groupByAlbumArtist: true)
-        #expect(second.album == "Symphonie n° 9 — Karajan")
+        #expect(second.album == "Symphonie n° 9")
         #expect(first == second)
     }
 

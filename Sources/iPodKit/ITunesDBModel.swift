@@ -53,6 +53,8 @@ public enum MHODType: Sendable {
     public static let albumListArtist: UInt32 = 201
     public static let albumListSortArtist: UInt32 = 202
     public static let artistListName: UInt32 = 300
+    /// Versioned private iPod Pro Max section mhod (magic "IPPM" + version byte + section code).
+    public static let ippmSection: UInt32 = MusicSection.privateMHODType
 
     /// mhod types whose payload is a UTF-16 string with the standard 16-byte string header.
     public static let stringTypes: Set<UInt32> = [1, 2, 3, 4, 5, 6, 8, 9, 12, 13, 14, 18, 19, 20, 21, 22, 23, 24, 27, 28, 29, 30, 31, 200, 201, 202, 300]
@@ -81,6 +83,7 @@ public struct IPodTrack: Identifiable, Hashable, Sendable {
     public var podcastURL: String?
     public var podcastRSS: String?
     public var sortTitle: String?
+    public var section: MusicSection?
     public var sortArtist: String?
     public var sortAlbum: String?
     public var sortAlbumArtist: String?
