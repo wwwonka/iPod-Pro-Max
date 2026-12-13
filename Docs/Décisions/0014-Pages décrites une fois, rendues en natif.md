@@ -1,5 +1,7 @@
 # 0014-Pages décrites une fois, rendues en natif
 
+> **Précisée par [[0015-Architecture cible]].** L'apparence de chaque partie est écrite une fois dans UI et utilise le contrat Rendering ; les décisions sont dans Logic et les valeurs dans MacTheme. Les vues AppKit directes restent admises sur Mac pendant la transition. Le mécanisme PageSpec décrit ici reste celui du code actuel, sans imposer une implémentation séparée de chaque vue par OS dans la cible.
+
 - **Statut** : acceptée, le 2026-12-12, décision du propriétaire.
 - **Contexte** : les pages faites de contrôles (page iPod, plus tard Réglages, réglages des plug-ins, fenêtres d'information) étaient écrites en SwiftCrossUI. Ses contrôles sont déjà natifs, mais son moteur recalcule l'arbre de vues et refait la mise en page à chaque changement d'état ou de taille. Sur la page iPod, un redimensionnement de fenêtre prenait environ 115 ms. Réécrire ces pages en AppKit seul aurait obligé à refaire chaque futur changement trois fois, une fois par plateforme.
 - **Décision** :

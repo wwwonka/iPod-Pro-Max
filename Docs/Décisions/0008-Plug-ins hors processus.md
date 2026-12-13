@@ -1,5 +1,7 @@
 # 0008-Plug-ins hors processus, rôles orchestrés par le cœur
 
+> **Complément de structure :** [[0015-Architecture cible]] place les plug-ins livrés et leur futur modèle dans `Plugins/`, et PluginKit dans `Sources/Kits/`. Les autres propositions de cet ADR conservent leur statut ci-dessous.
+
 - Statut : proposée, 2026-11-15, à valider par le propriétaire.
 - Détails : [[feature-plugins]].
 

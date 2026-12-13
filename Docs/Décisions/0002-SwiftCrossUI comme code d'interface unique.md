@@ -1,5 +1,7 @@
 # 0002-SwiftCrossUI comme code d'interface unique
 
+> **Remplacée pour l'architecture cible par [[0015-Architecture cible]].** SwiftCrossUI reste une dépendance transitoire du code existant, mais ne fait pas partie de la cible à long terme.
+
 - **Statut** : acceptée, à confirmer par le prototype P1 ([[Prototypes phase 0]])
 - **Contexte** : on veut une seule base de code qui se compile pour macOS, Windows et Linux, en restant en Swift, avec un look Mac partout.
 - **Options étudiées** :

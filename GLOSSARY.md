@@ -2,6 +2,36 @@
 
 A Mac app (Windows and Linux later) that manages a music library and syncs it to classic iPods. The Music section follows the Library side of Apple's Music app closely, offline only, without iTunes' old restrictions. The interface is in English only for now.
 
+## Architecture
+
+These names describe the target in [ADR 0015](Docs/Décisions/0015-Architecture%20cible.md); the current files are being moved there in stages.
+
+**Kit**: A shared capability with a clear responsibility, such as iPod formats and sync, media, devices, or plug-ins. The existing Kits are iPodKit, MediaKit, DeviceKit and PluginKit.
+
+**Logic**: What the app knows and decides: state, rules, actions and text. It has no UI framework and its decisions are tested.
+
+**UI**: What each part of the app looks like, written once and driven by Logic. It uses MacTheme for visual values and Rendering for drawing.
+
+**MacTheme**: The shared visual values of the Mac appearance: colors, sizes, type, spacing, shapes and motion. Every platform applies our values.
+
+**AppShell**: The app's surrounding interface: Rail, Toolbar and Sidebar. The Toolbar includes the LCD, transport controls and search.
+
+**Pages**: Main content layouts such as ListPage, GridPage, BrowsePage, CollectionPage and DevicePage.
+
+**Panels**: Interfaces for a focused task, such as Onboarding, Settings and MetadataEditor.
+
+**Components**: Reusable interface parts such as artwork, empty states, column headers and buttons.
+
+**Rendering**: The shared contract for drawing and interaction tools, implemented with native facilities by each platform. It is filled in progressively.
+
+**Platforms**: The OS-specific implementations. Each supplies Rendering and System integration; the target is AppKit/Core Animation on Mac, WinUI on Windows and GTK 4 on Linux.
+
+**Sections**: App areas grouped by domain in Logic. This architectural term is distinct from a song's **Section** below (Pop, Soundtrack or Classical).
+
+**Installed**: The app runs from an installation on the host computer.
+
+**Portable**: The app runs from the iPod, using its portable root and launcher. The OS and execution mode are separate choices.
+
 ## Music section
 
 **Song**:

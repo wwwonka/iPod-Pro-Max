@@ -8,6 +8,14 @@ See README.md for what the app does, the repo layout and how it's built.
 - **Cross-platform is still the goal, so design for the port.** Put logic, state and text in shared code (`Sources/`, platform-neutral files in `iPod Pro Max/`) and keep the `*Mac.swift` files a thin presentation layer. Avoid Mac-only shortcuts that would have to be rewritten three times; once V1 exists, a change should not require triple code.
 - **User messages go on the player.** Progress, tips and status messages are shown through the player LCD (`PlayerActivityController`), not in banners or bars scattered across views.
 
+## Target architecture
+
+The owner’s decisions are recorded in [ADR 0015](Docs/Décisions/0015-Architecture%20cible.md). V1 is macOS only and includes complete sync. Build and test only macOS; Windows and Linux are future ports. The intended appearance is strictly identical across OSes, including windows, menus and dialogs: the app looks like a Mac app everywhere, using AppKit/Core Animation, WinUI and GTK 4 respectively for native rendering. SwiftCrossUI is a transitional dependency, not part of the long-term target.
+
+Write decisions, state and text once in `Sources/Logic/`, visual values in `Sources/UI/MacTheme/`, and each part’s appearance once in `Sources/UI/`. `Sources/UI/Rendering/` defines the drawing contract; each `Sources/Platforms/<OS>/Rendering/` supplies native drawing and `System/` connects to the OS. Mac views may temporarily use AppKit directly in UI or the Mac platform as long as decisions and visual values belong in Logic and MacTheme. Kits remain independent shared capabilities. Use unique Swift module names and explicit `path:` entries; create directories only when they contain files.
+
+The layout in the README is the **target**, not a description of paths already moved. Move one zone at a time with `git mv` and path updates only; keep behavior changes and Logic extractions in separate commits after the move. After each move run `swift build`, `swift test`, then `Tools/Build/build.sh mac --run` and verify the test library and simulated iPod in the main checkout’s `Build/`. Preserve that data, never delete `Build/`, and ensure Mac builds write only to their designated directories. Do not stop other app instances. The first Logic extraction after the moves is the Collection page empty state with tests. `Docs/` documents the app; the Journal lives outside this repository.
+
 ## Performance principles (always apply)
 
 The app must stay **ultra-lightweight, ultra-responsive and ultra-snappy**, and must never drain the battery for nothing. These are requirements for every feature, not polish.

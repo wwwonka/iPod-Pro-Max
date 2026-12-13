@@ -1,10 +1,29 @@
 # iPod Pro Max
 
-Une application Swift multiplateforme pour gérer et synchroniser des iPods classiques, avec SwiftCrossUI : AppKit sur macOS, GTK 4 sur Linux et WinUI sur Windows.
+Une application Swift pour gérer une bibliothèque et synchroniser des iPods classiques. La V1 vise macOS et la sync complète ; Windows et Linux viendront ensuite.
 
 Le projet est issu du [projet de Stephen Robles](https://github.com/stephenrobles/iPod-Pro-Max), conservé comme origine et référence. L’interface SwiftCrossUI, auparavant expérimentale, est désormais l’application principale. Les fonctionnalités de l’ancienne application sont reprises progressivement.
 
 ## Organisation
+
+Le dépôt est en transition : la carte suivante décrit **la cible**, décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cible.md). Les chemins actuels figurent juste après ; aucun dossier cible vide n'est créé à l'avance.
+
+| Dossier cible | Rôle |
+|---|---|
+| `Sources/Kits/` | iPodKit, MediaKit, DeviceKit, PluginKit |
+| `Sources/Logic/` | État, règles, actions et textes partagés, sans framework d'interface |
+| `Sources/UI/` | MacTheme, AppShell, Pages, Panels, Components et contrat Rendering |
+| `Sources/Platforms/` | Mac, Windows et Linux : Rendering natif, System et ponts C propres |
+| `Sources/App/`, `Launcher/`, `CLI/`, `Helpers/`, `CLibraries/` | Assemblage, lanceur portable, CLI, helper et bibliothèques C partagées sous `Sources/` |
+| `Plugins/` | Plug-ins livrés et modèle |
+| `Resources/` | Sources des assets, dont les formats livrés sont générés |
+| `Tests/` | Tests de Logic et des Kits ; tests visuels plus tard |
+| `Tools/` | Build, Packaging, Checks, Benchmarks, Vendor et Site |
+| `Docs/` | Documentation de l'app ; le Journal reste hors du dépôt |
+
+L'apparence est écrite une fois dans UI, avec les décisions dans Logic et les valeurs dans MacTheme. Chaque OS fournit son rendu natif et son intégration système. SwiftCrossUI reste utilisé actuellement mais ne fait pas partie de la cible à long terme.
+
+### Chemins actuels
 
 | Dossier | Rôle |
 |---|---|
@@ -24,17 +43,15 @@ Un seul `Package.swift` à la racine décrit l’application, les bibliothèques
 
 ## Compiler et lancer
 
-Depuis le Finder, double-cliquer sur `Build.command` : il construit les trois OS, puis fait de `Build/` la **racine d’un iPod** (FAT32) avec les applications, la CLI, un `iPod_Control/` simulé et le lanceur `LAUNCHER.bat`. Le build ne touche jamais un vrai iPod. Linux se compile dans Docker (OrbStack) sur le Mac ; Windows utilise encore la VM Parallels.
+Pour la V1 et cette migration, construire et tester **seulement sur macOS**. Le build prépare `Build/` comme racine d'iPod simulé. Ne jamais supprimer `Build/` : dans un worktree, la bibliothèque et le simulateur de référence restent dans le `Build/` du checkout principal.
 
 Depuis la racine du dépôt :
 
 ```sh
-Tools/Build/build.sh              # mac + linux + windows, puis Build/
 Tools/Build/build.sh mac --run    # seulement macOS, puis lance l’app par Build/LAUNCHER.bat
-Tools/Build/build.sh --clean      # repart de zéro, iPod_Control et Persistent Data compris
 sh Build/LAUNCHER.bat cli list    # la CLI de cet OS, depuis l’iPod simulé
 Tools/Build/run-mac.sh            # lancement de développement
-Tools/Build/run-mac.sh gtk        # aperçu GTK sur Mac
+IPPM_PORTABLE_ROOT='/Users/julien/Desktop/Coding/iPod-Pro-Max/Build' Tools/Build/run-mac.sh # debug d'un worktree sur la bibliothèque de référence
 ```
 
 `iPod_Control/` et `iPod Pro Max/Persistent Data/` (réglages partagés par les 3 OS) sont conservés d’un build à l’autre. Ce qu’on veut simplement retrouver sur l’iPod va dans `Distribution/iPod Root/`. Disposition : [Sur l’iPod](Docs/Données/Sur%20l'iPod.md).

@@ -1,5 +1,7 @@
 # 0003-GTK et thème Mac sur Windows et Linux
 
+> **Remplacée par [[0015-Architecture cible]].** La cible utilise WinUI sur Windows et GTK 4 sur Linux, avec notre apparence Mac stricte sur chaque OS.
+
 - **Statut** : acceptée le 2026-10-22, **à revoir** depuis le prototype P1 (2026-10-25)
 - **Contexte** : SwiftCrossUI propose WinUI ou GTK4 sur Windows. WinUI donne un look Windows et exige le Windows App Runtime sur la machine, ce qui est incompatible avec une app portable sur un PC quelconque.
 - **Décision** : **GtkBackend sur Windows et sur Linux**, avec une feuille de style `MacTheme.css` embarquée et appliquée par-dessus le thème du système (voir [[Thème GTK Mac]]). Les DLL GTK4 sont livrées à côté du `.exe`.
