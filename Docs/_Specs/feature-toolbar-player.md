@@ -18,12 +18,12 @@ Remplacer le lecteur flottant du bas de la fenêtre par un lecteur intégré à 
 
 | Élément | Emplacement | Remarque |
 |---|---|---|
-| Lecteur flottant actuel | `Sources/App/UI/MusicPlayerMac.swift` (`NativePlayerDock`, `GlassPlayerView`, `WaveformView`) | À retirer sur macOS |
+| Lecteur flottant actuel | `Sources/UI/AppShell/Toolbar/MusicPlayerMac.swift` (`NativePlayerDock`, `GlassPlayerView`, `WaveformView`) | À retirer sur macOS |
 | État de lecture | `Sources/App/Library/PlaybackController.swift` | Possède file, volume, aléatoire, répétition, waveform |
 | Moteur | `Sources/Platforms/AudioEngine.swift` (protocole `AudioEngine`, `AVPlayer` sur Mac) | Pas de réglage de vitesse aujourd'hui |
 | File | `Sources/Kits/MediaKit/PlaybackQueue.swift` | Pas d'insertion ni de réordonnancement aujourd'hui |
 | Waveform | `Sources/App/Library/AudioWaveform.swift`, `MacWaveform.swift` | 1 024 pics, cache **en mémoire seulement** (`NSCache`, 4 Mo) |
-| Barre d'outils | `Sources/App/UI/WindowChromeMac.swift` (`MacChrome`, `NSToolbar` `unifiedCompact`, 44 pt) | Contient déjà le bouton de sidebar et la recherche |
+| Barre d'outils | `Sources/UI/AppShell/WindowChromeMac.swift` (`MacChrome`, `NSToolbar` `unifiedCompact`, 44 pt) | Contient déjà le bouton de sidebar et la recherche |
 | Paroles | `Sources/Kits/MediaKit/LyricsProvider.swift`, `Sources/Kits/iPodKit/LyricsTagFixup.swift` | Recherche LRCLIB depuis l'éditeur de métadonnées |
 | Préférences | `Sources/UI/Panels/SettingsView.swift` (onglet `advanced`), `Library/SettingsController.swift` | |
 | Règles de lecture | `Docs/Interface/Interface verre et lecture.md` | Restent valides (file figée, Précédent après 3 s, répétition) |

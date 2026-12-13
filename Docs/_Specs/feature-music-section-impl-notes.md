@@ -165,7 +165,7 @@ Partager l'ensemble des colonnes visibles entre toutes les vues liste (`Songs`, 
 Permettre de réordonner n'importe quel élément de la sidebar par clic maintenu puis glissement vertical, tout en gardant le clic simple pour la sélection et en annulant avec `Échap` ou un relâchement hors zone.
 
 **FICHIERS EXISTANTS**  
-- `Sources/UI/AppShell/Sidebar/SidebarMac.swift` (`MusicDropOutlineView` / `Sidebar.Coordinator` sur macOS : aujourd'hui `NSOutlineView` ne gère le drag que comme cible de dépôt pour des pistes via `TrackDrag` ; ajouter une session de glissement interne pour le réordonnancement ou un tracking souris inspiré de `MediaRailView.reorder(_:)` dans `Sources/App/UI/MusicShell.swift`)
+- `Sources/UI/AppShell/Sidebar/SidebarMac.swift` (`MusicDropOutlineView` / `Sidebar.Coordinator` sur macOS : aujourd'hui `NSOutlineView` ne gère le drag que comme cible de dépôt pour des pistes via `TrackDrag` ; ajouter une session de glissement interne pour le réordonnancement ou un tracking souris inspiré de `MediaRailView.reorder(_:)` dans `Sources/UI/AppShell/Rail/MusicShell.swift`)
 - `Sources/Platforms/Linux/Rendering/SidebarGtk.swift` (ajouter le drag & drop / suivi de pointeur sur les lignes des `GtkListBox` de chaque section)
 - `Sources/Platforms/Windows/Rendering/SidebarWinUI.swift` (activer `canReorderItems` / `allowDrop` ou le suivi de pointeur sur les `ListView` de section)
 
@@ -206,7 +206,7 @@ Empêcher un élément de quitter son groupe d'origine lors d'un glissement (les
 - MUS-19 (interaction éventuelle entre glisser une playlist sur un dossier de playlists vs simple réordonnancement).
 
 **RISQUES / PERFORMANCE**  
-- Sous macOS, noter que le groupe `"iPods"` est filtré hors de `SidebarMac.swift` (`filter { $0.title != "iPods" }`) car les iPods vivent dans `MediaRail` (`Sources/App/UI/MusicShell.swift`) où ils ont déjà leur propre logique de placement, alors que sur GTK/WinUI il faut vérifier si `"iPods"` est dans la sidebar.
+- Sous macOS, noter que le groupe `"iPods"` est filtré hors de `SidebarMac.swift` (`filter { $0.title != "iPods" }`) car les iPods vivent dans `MediaRail` (`Sources/UI/AppShell/Rail/MusicShell.swift`) où ils ont déjà leur propre logique de placement, alors que sur GTK/WinUI il faut vérifier si `"iPods"` est dans la sidebar.
 
 **QUESTIONS OUVERTES**  
 - Les en-têtes de groupe (`Music`, `Playlists`, `iPods`) sont-ils bien non déplaçables ?
@@ -221,7 +221,7 @@ Empêcher un élément de quitter son groupe d'origine lors d'un glissement (les
 Animer le réordonnancement de la sidebar comme dans le Finder : élément glissé translucide suivant le pointeur, voisins qui s'écartent en douceur devant une cible valide, aucun écartement hors du groupe, et glissement fluide jusqu'à la position finale au relâchement.
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/UI/MusicShell.swift` (référence existante dans `MediaRailView.reorder(_:)` avec `NSAnimationContext`, suivi d'événements et déplacement des voisins)
+- `Sources/UI/AppShell/Rail/MusicShell.swift` (référence existante dans `MediaRailView.reorder(_:)` avec `NSAnimationContext`, suivi d'événements et déplacement des voisins)
 - `Sources/UI/AppShell/Sidebar/SidebarMac.swift` (animation de `NSOutlineView` via `moveItem` / `beginUpdates` / `endUpdates` ou animation de calques des lignes pendant le drag)
 - `Sources/Platforms/Linux/Rendering/SidebarGtk.swift` (animation CSS/transitions ou réordonnancement animé dans `GtkListBox`)
 - `Sources/Platforms/Windows/Rendering/SidebarWinUI.swift` (transitions de réordonnancement natives `ListView` / `RepositionThemeTransition`)

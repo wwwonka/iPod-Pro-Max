@@ -1,6 +1,6 @@
 # Rail de médias macOS
 
-Le rail vertical à gauche (`MediaRailView` et `RailButton`, dans `Sources/App/UI/MusicShell.swift`) est la référence de comportement pour les trois plateformes : la logique est fixée ici, sur Mac, puis portée sur Windows et Linux. Voir [[Interface verre et lecture]] pour la composition générale.
+Le rail vertical à gauche (`MediaRailView` et `RailButton`, dans `Sources/UI/AppShell/Rail/MusicShell.swift`) est la référence de comportement pour les trois plateformes : la logique est fixée ici, sur Mac, puis portée sur Windows et Linux. Voir [[Interface verre et lecture]] pour la composition générale.
 
 ## Contenu et ordre
 

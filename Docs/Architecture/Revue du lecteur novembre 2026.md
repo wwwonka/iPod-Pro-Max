@@ -20,7 +20,7 @@ Correction à prévoir : verrouiller le geste annulé jusqu’au prochain mouseD
 
 ### R2 P2 Le réordonnancement perd les autres pistes d’une sélection multiple
 
-Source : `Sources/App/UI/PlayerQueueMac.swift:104–122`.
+Source : `Sources/UI/AppShell/Toolbar/PlayerQueueMac.swift:104–122`.
 
 La table autorise la sélection multiple et conserve tous les identifiants dans `draggedIDs`. Elle écrit un item de presse-papiers par ligne, mais `acceptDrop` ne lit que `string(forType:)` et appelle `moveInQueue` une seule fois. Déplacer deux lignes ne déplace donc que la première ; la seconde reste à son ancien endroit, contrairement au groupe visible pendant le drag.
 
@@ -30,7 +30,7 @@ Correction à prévoir : décoder les items dans l’ordre et effectuer une inse
 
 ### R3 P2 Les échecs de transition plein écran ne réconcilient pas le chrome
 
-Sources : `Sources/App/UI/WindowChromeMac.swift:459–480` et `Sources/Platforms/Mac/System/MacWindowLifecycle.swift:97–120`.
+Sources : `Sources/UI/AppShell/WindowChromeMac.swift:459–480` et `Sources/Platforms/Mac/System/MacWindowLifecycle.swift:97–120`.
 
 `willEnterFullScreen` masque les boutons système. Si l’entrée échoue, `windowDidFailToEnterFullScreen` restaure le style `.titled`, mais ne rétablit pas `hidingTrafficLights`. Les passes de disposition suivantes peuvent donc conserver les boutons masqués dans une fenêtre normale. Symétriquement, `willExitFullScreen` remet immédiatement la géométrie fenêtre ; l’échec de sortie ne remet que le style, sans réactiver la géométrie plein écran ni ses états de révélation.
 
