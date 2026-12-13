@@ -56,6 +56,28 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(edited.allRows.sameStorage(as: library.allRows), "the song table must not reload")
     }
 
+    func testSelectingArtistsMergesTheirAlbums() {
+        let library = Library.sample([.song("A", artist: "One", album: "X"), .song("B", artist: "Two", album: "Y"),
+                                      .song("C", artist: "Three", album: "Z")])
+        let selection = ArtistSelectionCache()
+        XCTAssertNil(selection.group(library, selected: []))
+        XCTAssertEqual(selection.group(library, selected: ["One"])?.photoArtist, "One")
+        let two = selection.group(library, selected: ["One", "Two"])
+        XCTAssertEqual(two?.artist.id, "2 Artists")
+        XCTAssertEqual(two?.albums.map(\.title), ["X", "Y"])
+        XCTAssertNil(two?.photoArtist)
+        XCTAssertEqual(selection.group(library, selected: [NamedGroup.allArtistsID])?.albums.count, 3)
+    }
+
+    func testTrackInfoEditsEachFileOnce() {
+        let rows = Library.sample([.song("A"), .song("B")]).allRows
+        var online = rows[0]
+        online.id = "online"; online.path = nil
+        XCTAssertEqual(TrackInfoSelection.songs([rows, [rows[0], online]]).map(\.title), ["A", "B"])
+        XCTAssertEqual(TrackInfoSelection.title(count: 1), "Track Info")
+        XCTAssertEqual(TrackInfoSelection.title(count: 12), "Track Info (12 Tracks)")
+    }
+
     func testDurations() {
         XCTAssertEqual(formatDuration(65_000), "1:05")
         XCTAssertNil(formattedAlbumDuration(durationMs: 30_000, fullUnits: true))

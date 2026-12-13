@@ -14,6 +14,8 @@ import PackageDescription
 
 /// The files of `Sources/Logic` already in the tested `AppLogic` module; the rest still compiles with the app.
 let appLogic = [
+    "Install/PortableRoot.swift",
+    "Library/ArtistSelectionCache.swift",
     "Library/BrowseIndex.swift",
     "Library/Durations.swift",
     "Library/FastSearch.swift",
@@ -21,11 +23,15 @@ let appLogic = [
     "Library/LibraryItems.swift",
     "Library/SameStorage.swift",
     "Library/SearchCache.swift",
+    "Library/TrackInfoSelection.swift",
     "Navigation/CollectionEmptyState.swift",
     "Navigation/DetailPane.swift",
     "Navigation/MusicMode.swift",
+    "Navigation/RailOrder.swift",
     "Navigation/SidebarItem.swift",
     "Navigation/SidebarSection.swift",
+    "Navigation/SidebarSections.swift",
+    "Sections/AudiobookEntry.swift",
 ]
 
 let package = Package(
@@ -68,15 +74,16 @@ let package = Package(
         ),
         // What the app decides, without any UI framework, and tested. Files of Sources/Logic join this
         // list (and the app target's `exclude`) one extraction at a time, leaving this `exclude`.
-        .target(name: "AppLogic", dependencies: ["iPodKit"], path: "Sources/Logic",
+        .target(name: "AppLogic", dependencies: ["iPodKit", "MediaKit"], path: "Sources/Logic",
                 exclude: [
-                  "Devices", "Install", "Library/ArtistPhotoController.swift",
-                  "Library/ArtistSelectionCache.swift", "Library/LibrarySession.swift",
-                  "Library/ListAppearance.swift", "Library/PlaylistCovers.swift",
-                  "Library/PortableLoading.swift", "Library/ShareController.swift",
-                  "Library/SubscriptionController.swift", "Library/TemporaryCacheController.swift",
-                  "Library/TrackInfoSelection.swift", "Navigation/RailOrder.swift",
-                  "Navigation/SidebarSections.swift", "Playback", "Plugins", "Sections", "Settings", "Sync"
+                    "Devices", "Install/PortablePreferences.swift", "Library/ArtistPhotoController.swift",
+                    "Library/LibrarySession.swift", "Library/ListAppearance.swift",
+                    "Library/PlaylistCovers.swift", "Library/PortableLoading.swift",
+                    "Library/ShareController.swift", "Library/SubscriptionController+Sidebar.swift",
+                    "Library/SubscriptionController.swift", "Library/TemporaryCacheController.swift",
+                    "Playback", "Plugins", "Sections/GameCatalog.swift", "Sections/PhotoChoices.swift",
+                    "Sections/PhotoInventory.swift", "Sections/PodcastController.swift",
+                    "Sections/PodcastSearch.swift", "Settings", "Sync",
                 ],
                 sources: appLogic),
         .systemLibrary(name: "GStreamer", path: "Sources/Platforms/Linux/GStreamer", pkgConfig: "gstreamer-1.0", providers: [.apt(["libgstreamer1.0-dev"])]),

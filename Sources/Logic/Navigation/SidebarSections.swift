@@ -1,12 +1,27 @@
-import AppLogic
 import Foundation
 import iPodKit
-import MediaKit
-import SwiftCrossUI
 
-/// The sidebar's sections, the same on every platform.
+/// What the sidebar shows of a subscribed playlist, besides its name.
+public struct SidebarSubscription {
+    public var sourcePluginID: String?
+    public var isSyncing = false
+    public var error: String?
+
+    public init(sourcePluginID: String? = nil, isSyncing: Bool = false, error: String? = nil) {
+        self.sourcePluginID = sourcePluginID
+        self.isSyncing = isSyncing
+        self.error = error
+    }
+}
+
+/// The sidebar's sections for a library section (`media`), the same on every platform: which rows,
+/// in the order the user chose, without the ones they hid. `subscription` is only asked about
+/// subscribed playlists.
 @MainActor
-func sidebarSections(devices: [String], playlists: [PlaylistInfo], videoPlaylists: [PlaylistInfo] = [], media: SidebarItem = .music, sidebarOrder: [String: [String]] = [:], hiddenEntries: [String]? = nil) -> [SidebarSection] {
+public func sidebarSections(devices: [String], playlists: [PlaylistInfo], videoPlaylists: [PlaylistInfo] = [],
+                     media: SidebarItem = .music, sidebarOrder: [String: [String]] = [:],
+                     hiddenEntries: [String]? = nil, favoriteIcon: String = "heart",
+                     subscription: (PlaylistInfo) -> SidebarSubscription = { _ in .init() }) -> [SidebarSection] {
     if media == .podcasts {
         let rows = [SidebarItem.recentPodcasts, .podcasts].map {
             SidebarSection.Row(title: $0 == .podcasts ? "All Podcasts" : $0.title, icon: $0.icon, item: $0)
@@ -30,31 +45,24 @@ func sidebarSections(devices: [String], playlists: [PlaylistInfo], videoPlaylist
     }
     let musicRows = SidebarEntries.visible(hidden: hiddenEntries).compactMap(SidebarItem.init(persistentName:)).map {
         // The rail shows Apple Music's own icon for Music; the list names the section's songs.
-        let favoriteSymbol = ListAppearance.shared.favoriteIcon == .heart ? "heart" : "star"
-        let icon = $0 == .music ? "music.note" : ($0 == .favorites ? favoriteSymbol : $0.icon)
+        let icon = $0 == .music ? "music.note" : ($0 == .favorites ? favoriteIcon : $0.icon)
         return SidebarSection.Row(title: $0.title, icon: icon, item: $0)
     }
     let folderIDs = Set(playlists.filter(\.isFolder).map(\.id))
     let childrenByParent = Dictionary(grouping: playlists.filter { $0.parentID != nil && folderIDs.contains($0.parentID!) }) { $0.parentID! }
     let topPlaylists = playlists.filter { $0.parentID == nil || !folderIDs.contains($0.parentID!) }
     func makePlaylistRow(_ p: PlaylistInfo) -> SidebarSection.Row {
-        let sub = p.subscriptionID.flatMap { idStr -> SubscriptionEntry? in
-            SubscriptionController.shared.subscription(forPlaylistID: p.id)
-                ?? UUID(uuidString: idStr).flatMap { SubscriptionController.shared.subscription(id: $0) }
-        }
-        let isSub = p.subscriptionID != nil
-        let isSyncing = isSub && SubscriptionController.shared.isSyncing(playlistID: p.id)
-        let err = isSub ? sub?.lastError : nil
+        let sub = p.isSubscribed ? subscription(p) : nil
         return SidebarSection.Row(
             title: p.name,
-            icon: p.isFolder ? "folder" : (isSub ? "playlist-lines" : "music.note.list"),
+            icon: p.isFolder ? "folder" : (sub != nil ? "playlist-lines" : "music.note.list"),
             item: .playlist(p.id),
             isFolder: p.isFolder,
             subscriptionID: p.subscriptionID,
-            sourcePluginID: sub?.sourcePluginID ?? (isSub ? SubscriptionController.rememberedPluginID(forPlaylistID: p.id) : nil),
-            isSyncing: isSyncing,
-            hasError: !(err ?? "").isEmpty,
-            errorTooltip: err
+            sourcePluginID: sub?.sourcePluginID,
+            isSyncing: sub?.isSyncing ?? false,
+            hasError: !(sub?.error ?? "").isEmpty,
+            errorTooltip: sub?.error
         )
     }
     let playlistRows: [SidebarSection.Row] = topPlaylists.map { p in

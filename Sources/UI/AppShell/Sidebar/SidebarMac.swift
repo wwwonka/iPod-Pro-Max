@@ -208,7 +208,12 @@ struct Sidebar: NSViewRepresentable {
     }
     static func sections(devices: [String], playlists: [PlaylistInfo], videoPlaylists: [PlaylistInfo], media: SidebarItem, sidebarOrder: [String: [String]], hiddenEntries: [String]?) -> [Node] {
         // The iPods live at the rail's bottom, not in this list.
-        let nodes = sidebarSections(devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: media, sidebarOrder: sidebarOrder, hiddenEntries: hiddenEntries).filter { $0.title != "iPods" }.map { section in
+        let nodes = sidebarSections(
+            devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: media,
+            sidebarOrder: sidebarOrder, hiddenEntries: hiddenEntries,
+            favoriteIcon: ListAppearance.shared.favoriteIcon.rawValue,
+            subscription: SubscriptionController.shared.sidebarInfo(for:)
+        ).filter { $0.title != "iPods" }.map { section in
             Node(title: section.title, children: section.rows.map(makeNode))
         }
         nodes.first?.isMain = true

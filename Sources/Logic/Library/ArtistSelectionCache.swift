@@ -1,25 +1,29 @@
-import AppLogic
-import Foundation
-import SwiftCrossUI
-
 /// Stable album buffers across status/progress redraws keep the native song selection intact.
-final class ArtistSelectionCache: SwiftCrossUI.ObservableObject {
-    struct Group {
-        var artist: NamedGroup
-        var albums: [AlbumInfo]
-        var photoArtist: String?
+public final class ArtistSelectionCache {
+    public struct Group {
+        public var artist: NamedGroup
+        public var albums: [AlbumInfo]
+        public var photoArtist: String?
+
+        public init(artist: NamedGroup, albums: [AlbumInfo], photoArtist: String? = nil) {
+            self.artist = artist
+            self.albums = albums
+            self.photoArtist = photoArtist
+        }
     }
     private var selected: Set<String> = []
     private var rows: [TrackRow] = []
     private var artists: [NamedGroup] = []
     private var result: Group?
 
-    func group(_ library: Library, selected: Set<String>) -> Group? {
+    public init() {}
+
+    public func group(_ library: Library, selected: Set<String>) -> Group? {
         group(library, index: library.artistBrowse, selected: selected)
     }
 
     /// The Browse view's selection: "All Artists", one group, or several merged under "N Artists".
-    func group(_ library: Library, index: BrowseIndex, selected: Set<String>) -> Group? {
+    public func group(_ library: Library, index: BrowseIndex, selected: Set<String>) -> Group? {
         if self.selected == selected, rows.sameStorage(as: library.allRows), artists.sameStorage(as: index.groups) { return result }
         let changedAlbums = self.selected != selected || !rows.sameStorage(as: library.allRows) || !artists.sameStorage(as: index.groups)
         self.selected = selected

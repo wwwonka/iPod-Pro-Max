@@ -57,7 +57,7 @@
                 + (playlists + videoPlaylists).map { $0.id + $0.name } + ["|", coordinator.media.title]
             if key != coordinator.key {
                 coordinator.key = key
-                coordinator.rebuild(sidebarSections(devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: coordinator.media))
+                coordinator.rebuild(sidebarSections(devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: coordinator.media, favoriteIcon: ListAppearance.shared.favoriteIcon.rawValue, subscription: SubscriptionController.shared.sidebarInfo(for:)))
             }
             coordinator.select(selection)
             coordinator.updateActivity(busyDevices)
