@@ -47,7 +47,7 @@ Remplacer le préfixe texte `"★  "` actuellement figé dans les cellules par u
 - `Sources/App/App/App.swift` (`setFavorite(_:)` et `enqueueLibraryWrite("favorites")` existent déjà ; attention : ligne 681 efface `selectedSongIDs = []` après écriture, ce qui contredit la règle « sans modifier la sélection » ; également revoir les boutons temporaires `Favorite` / `Remove Favorite` de la barre de titre)
 - `Sources/App/UI/TrackTable.swift` (remplacer le `"★  "` textuel dans `CenteredTrackCell` sur macOS, dans `setupCell`/`bindCell` sur GTK et dans `TrackTable` sur WinUI par un contrôle icône cliquable avec état survol, contour vs plein couleur d'accent, et gestion de la sélection multiple ou mixte)
 - `Sources/App/UI/ArtistTrackList.swift` (remplacer également `"★  " + song.title` par le même composant/comportement d'icône favori)
-- `Sources/App/UI/AlbumBrowser.swift`, `Sources/App/UI/AlbumBrowserGtk.swift`, `Sources/App/UI/AlbumBrowserWinUI.swift` (afficher l'icône de favori dans la vue Albums / détail d'album)
+- `Sources/App/UI/AlbumBrowser.swift`, `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift`, `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (afficher l'icône de favori dans la vue Albums / détail d'album)
 - `Sources/App/UI/Symbols.swift` (ajouter les codepoints SF-Symbols 4 pour `heart`, `heart.fill`, `star`, `star.fill` afin qu'ils s'affichent sous Linux GTK et Windows WinUI, pas seulement `star.fill` en caractère Unicode)
 
 **A CRÉER**  
@@ -166,8 +166,8 @@ Permettre de réordonner n'importe quel élément de la sidebar par clic mainten
 
 **FICHIERS EXISTANTS**  
 - `Sources/UI/AppShell/Sidebar/SidebarMac.swift` (`MusicDropOutlineView` / `Sidebar.Coordinator` sur macOS : aujourd'hui `NSOutlineView` ne gère le drag que comme cible de dépôt pour des pistes via `TrackDrag` ; ajouter une session de glissement interne pour le réordonnancement ou un tracking souris inspiré de `MediaRailView.reorder(_:)` dans `Sources/App/UI/MusicShell.swift`)
-- `Sources/App/UI/SidebarGtk.swift` (ajouter le drag & drop / suivi de pointeur sur les lignes des `GtkListBox` de chaque section)
-- `Sources/App/UI/SidebarWinUI.swift` (activer `canReorderItems` / `allowDrop` ou le suivi de pointeur sur les `ListView` de section)
+- `Sources/Platforms/Linux/Rendering/SidebarGtk.swift` (ajouter le drag & drop / suivi de pointeur sur les lignes des `GtkListBox` de chaque section)
+- `Sources/Platforms/Windows/Rendering/SidebarWinUI.swift` (activer `canReorderItems` / `allowDrop` ou le suivi de pointeur sur les `ListView` de section)
 
 **A CRÉER**  
 - Logique de suivi du geste de réordonnancement (seuil de déplacement pour distinguer clic simple et glissement, gestion de la touche `Échap` pour annuler, auto-scroll près des bords haut/bas pour les longues listes).
@@ -195,8 +195,8 @@ Empêcher un élément de quitter son groupe d'origine lors d'un glissement (les
 **FICHIERS EXISTANTS**  
 - `Sources/UI/AppShell/Sidebar/Sidebar.swift` (`SidebarSection` sépare déjà les groupes `"iPods"`, `"Music"`, `"Playlists"`, et la note de section `"Video Playlists"` pour les vidéos)
 - `Sources/UI/AppShell/Sidebar/SidebarMac.swift` (`Node` connaît son parent/groupe ; lors du glissement dans `NSOutlineView`, restreindre les indices cibles valides aux enfants du même `Node` de groupe et bloquer les en-têtes de groupe)
-- `Sources/App/UI/SidebarGtk.swift` (chaque section a déjà son propre `GtkListBox`, ce qui facilite le confinement au groupe)
-- `Sources/App/UI/SidebarWinUI.swift` (chaque section a déjà son propre `ListView`, ce qui confine naturellement les cibles)
+- `Sources/Platforms/Linux/Rendering/SidebarGtk.swift` (chaque section a déjà son propre `GtkListBox`, ce qui facilite le confinement au groupe)
+- `Sources/Platforms/Windows/Rendering/SidebarWinUI.swift` (chaque section a déjà son propre `ListView`, ce qui confine naturellement les cibles)
 
 **A CRÉER**  
 - Aucun fichier dédié ; logique de validation de cible dans les coordinateurs des trois implémentations de `Sidebar`.
@@ -223,8 +223,8 @@ Animer le réordonnancement de la sidebar comme dans le Finder : élément gliss
 **FICHIERS EXISTANTS**  
 - `Sources/App/UI/MusicShell.swift` (référence existante dans `MediaRailView.reorder(_:)` avec `NSAnimationContext`, suivi d'événements et déplacement des voisins)
 - `Sources/UI/AppShell/Sidebar/SidebarMac.swift` (animation de `NSOutlineView` via `moveItem` / `beginUpdates` / `endUpdates` ou animation de calques des lignes pendant le drag)
-- `Sources/App/UI/SidebarGtk.swift` (animation CSS/transitions ou réordonnancement animé dans `GtkListBox`)
-- `Sources/App/UI/SidebarWinUI.swift` (transitions de réordonnancement natives `ListView` / `RepositionThemeTransition`)
+- `Sources/Platforms/Linux/Rendering/SidebarGtk.swift` (animation CSS/transitions ou réordonnancement animé dans `GtkListBox`)
+- `Sources/Platforms/Windows/Rendering/SidebarWinUI.swift` (transitions de réordonnancement natives `ListView` / `RepositionThemeTransition`)
 
 **A CRÉER**  
 - Un aperçu/calque flottant pour la ligne en cours de glissement si l'animation native de `NSOutlineView` ne rend pas l'élément translucide sous le pointeur.
@@ -278,8 +278,8 @@ Soigner l'apparence du glisser d'album depuis la grille : fondu du titre, de l'a
 
 **FICHIERS EXISTANTS**  
 - `Sources/App/UI/AlbumBrowser.swift` (`AlbumTile`, `AlbumCollectionView`, et `collectionView(_:pasteboardWriterForItemAt:)` / `draggingSession` sur macOS)
-- `Sources/App/UI/AlbumBrowserGtk.swift` (ajouter la source de drag GTK sur les tuiles d'albums + icône de drag personnalisée avec pile/compteur)
-- `Sources/App/UI/AlbumBrowserWinUI.swift` (ajouter `canDrag` / `dragStarting` sur les tuiles d'albums WinUI)
+- `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift` (ajouter la source de drag GTK sur les tuiles d'albums + icône de drag personnalisée avec pile/compteur)
+- `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (ajouter `canDrag` / `dragStarting` sur les tuiles d'albums WinUI)
 - `Sources/App/UI/TrackDrag.swift` (étendre si besoin pour fournir un aperçu visuel ou compter les albums/pistes glissés)
 
 **A CRÉER**  
@@ -304,8 +304,8 @@ Lorsqu'on clique sur un album pour ouvrir son détail, faire défiler la grille 
 
 **FICHIERS EXISTANTS**  
 - `Sources/App/UI/AlbumBrowser.swift` (dans `Coordinator.activate(_:in:)`, après `reflow(collectionView, reload: true)`, calculer le cadre de l'item sélectionné et animer `clipView.animator().setBoundsOrigin(...)` vers le haut de l'item, clampé aux bornes du document)
-- `Sources/App/UI/AlbumBrowserGtk.swift` (animer la `GtkAdjustment` verticale du `GtkScrolledWindow` vers la position `y` de la rangée cliquée — attention : ligne 92-99 restaure actuellement l'ancien scroll `preservedScroll`, il faudra distinguer un reload de sélection d'un resize)
-- `Sources/App/UI/AlbumBrowserWinUI.swift` (scroller le `ScrollViewer` interne du `ListView` vers la rangée de l'album sélectionné avec animation)
+- `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift` (animer la `GtkAdjustment` verticale du `GtkScrolledWindow` vers la position `y` de la rangée cliquée — attention : ligne 92-99 restaure actuellement l'ancien scroll `preservedScroll`, il faudra distinguer un reload de sélection d'un resize)
+- `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (scroller le `ScrollViewer` interne du `ListView` vers la rangée de l'album sélectionné avec animation)
 
 **A CRÉER**  
 - Aucun fichier ; méthode de défilement animé dans chaque `AlbumBrowser`.
@@ -330,8 +330,8 @@ Afficher la pochette de l'album ouvert en grand et floutée (ou atténuée en fi
 
 **FICHIERS EXISTANTS**  
 - `Sources/App/UI/AlbumBrowser.swift` (`AlbumExpansion` remplace son fond actuel `NSColor.black.withAlphaComponent(0.24)` par une vue d'image floutée + voile adaptatif clair/sombre)
-- `Sources/App/UI/AlbumBrowserGtk.swift` (arrière-plan du conteneur de détail d'album dans `albumRowBind`)
-- `Sources/App/UI/AlbumBrowserWinUI.swift` (arrière-plan du détail dans `makeDetail(id:)`)
+- `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift` (arrière-plan du conteneur de détail d'album dans `albumRowBind`)
+- `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (arrière-plan du détail dans `makeDetail(id:)`)
 
 **A CRÉER**  
 - Un helper de rendu/cache de fond flouté (ex. downsample + flou gaussien calculé une seule fois hors thread principal par `artworkKey` et mis en cache, plutôt que d'appliquer un filtre CoreImage/CPU à chaque redimensionnement ou scroll).
@@ -356,8 +356,8 @@ Afficher le nom de l'album, l'artiste et l'année dans la vue de détail de l'al
 **FICHIERS EXISTANTS**  
 - `Sources/App/Library/Library.swift` (`AlbumInfo.year` existe déjà ; vérifier comment `albumInfos(_:)` calcule `year` lorsque les morceaux d'un même album ont des années différentes)
 - `Sources/App/UI/AlbumBrowser.swift` (`AlbumExpansion` affiche déjà `title` et `artist`, ajouter `year` à côté ou sous l'artiste avec formatage conditionnel)
-- `Sources/App/UI/AlbumBrowserGtk.swift` (vérifier et aligner l'affichage de l'année dans le détail GTK)
-- `Sources/App/UI/AlbumBrowserWinUI.swift` (vérifier et aligner l'affichage de l'année dans `makeDetail(id:)`)
+- `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift` (vérifier et aligner l'affichage de l'année dans le détail GTK)
+- `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (vérifier et aligner l'affichage de l'année dans `makeDetail(id:)`)
 
 **A CRÉER**  
 - Aucun fichier ; mise à jour de l'en-tête de détail et du calcul d'année dans `Library.swift`.
@@ -380,8 +380,8 @@ Permettre de sélectionner plusieurs albums par `⌘`-clic (sans ouvrir le déta
 
 **FICHIERS EXISTANTS**  
 - `Sources/App/UI/AlbumBrowser.swift` (`AlbumCollectionView` et `Coordinator` : remplacer `selectedID: String?` unique par un ensemble `selectedIDs: Set<String>` distinct de `expandedID: String?` pour l'album ouvert ; gérer `⌘`-clic dans `mouseDown(with:)`, le tracé d'un rectangle de sélection dans l'espace vide, `selectAll(_:)` / `⌘A` dans `AlbumCollectionView`, et l'affichage du contour de sélection sur `AlbumTile`)
-- `Sources/App/UI/AlbumBrowserGtk.swift` (remplacer `gtk_no_selection_new` ou gérer la sélection multiple + rectangle de sélection / `Ctrl+A` / `Ctrl+clic`)
-- `Sources/App/UI/AlbumBrowserWinUI.swift` (gérer `selectedIDs`, `Ctrl+clic`, `Ctrl+A` et rectangle de sélection)
+- `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift` (remplacer `gtk_no_selection_new` ou gérer la sélection multiple + rectangle de sélection / `Ctrl+A` / `Ctrl+clic`)
+- `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (gérer `selectedIDs`, `Ctrl+clic`, `Ctrl+A` et rectangle de sélection)
 
 **A CRÉER**  
 - Une vue ou calque léger d'overlay pour dessiner le rectangle de sélection (rubber-band) pendant le drag dans le vide et calculer l'intersection avec les cadres des tuiles visibles/virtuelles.
@@ -407,8 +407,8 @@ Afficher en fondu un bouton de lecture (`play.circle.fill`) au survol d'une poch
 
 **FICHIERS EXISTANTS**  
 - `Sources/App/UI/AlbumBrowser.swift` (`AlbumTile` : ajouter `NSTrackingArea` pour détecter le survol et afficher le bouton `play.circle.fill` en fondu ; masquer pendant un drag ou un tracé de rectangle ; appeler `onPlay(album.rows.first, album.rows)` au clic sans propager le clic à `AlbumCollectionView`)
-- `Sources/App/UI/AlbumBrowserGtk.swift` (ajouter un `GtkEventControllerMotion` + bouton superposé dans un `GtkOverlay` sur chaque tuile)
-- `Sources/App/UI/AlbumBrowserWinUI.swift` (ajouter `pointerEntered` / `pointerExited` + bouton dans un `WinUI.Grid` sur chaque tuile)
+- `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift` (ajouter un `GtkEventControllerMotion` + bouton superposé dans un `GtkOverlay` sur chaque tuile)
+- `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (ajouter `pointerEntered` / `pointerExited` + bouton dans un `WinUI.Grid` sur chaque tuile)
 - `Sources/App/UI/Symbols.swift` (ajouter le codepoint `play.circle.fill` pour GTK/WinUI)
 
 **A CRÉER**  
@@ -435,8 +435,8 @@ Afficher un bouton `+` en fondu au survol du titre de groupe `Playlists` dans la
 
 **FICHIERS EXISTANTS**  
 - `Sources/UI/AppShell/Sidebar/SidebarMac.swift` (`SidebarCell` a déjà un `plusButton` pour `node.isMain` ; étendre le support au groupe `"Playlists"` avec `NSTrackingArea` pour l'apparition en fondu au survol et ouverture d'un `NSMenu` au clic ; garder accessible via menu contextuel sur le titre du groupe)
-- `Sources/App/UI/SidebarGtk.swift` (ajouter un `GtkMenuButton` ou bouton avec `GtkEventControllerMotion` sur la ligne d'en-tête `"Playlists"`)
-- `Sources/App/UI/SidebarWinUI.swift` (ajouter un bouton avec `MenuFlyout` sur le header `"Playlists"`, apparaissant sur `PointerEntered`)
+- `Sources/Platforms/Linux/Rendering/SidebarGtk.swift` (ajouter un `GtkMenuButton` ou bouton avec `GtkEventControllerMotion` sur la ligne d'en-tête `"Playlists"`)
+- `Sources/Platforms/Windows/Rendering/SidebarWinUI.swift` (ajouter un bouton avec `MenuFlyout` sur le header `"Playlists"`, apparaissant sur `PointerEntered`)
 - `Sources/App/App/App.swift` (câbler les trois actions du menu depuis `Sidebar`)
 
 **A CRÉER**  
@@ -485,7 +485,7 @@ Depuis le menu `+` de `Playlists`, créer une nouvelle playlist vide à la fin d
 
 **FICHIERS EXISTANTS**  
 - `Sources/App/App/App.swift` (ajouter la création de `LibraryPlaylist` via `updatePlaylists`, en générant un nom unique `"New Playlist"`, `"New Playlist 2"`, etc., et en déclenchant le mode édition inline dans la sidebar ; noter que `renamePlaylist` utilisait jusque-là une `NSAlert` modale)
-- `Sources/UI/AppShell/Sidebar/SidebarMac.swift`, `Sources/App/UI/SidebarGtk.swift`, `Sources/App/UI/SidebarWinUI.swift` (supporter l'édition inline d'une cellule de playlist nouvellement créée avec sélection automatique du texte et gestion de `Entrée` / `Échap` / perte de focus)
+- `Sources/UI/AppShell/Sidebar/SidebarMac.swift`, `Sources/Platforms/Linux/Rendering/SidebarGtk.swift`, `Sources/Platforms/Windows/Rendering/SidebarWinUI.swift` (supporter l'édition inline d'une cellule de playlist nouvellement créée avec sélection automatique du texte et gestion de `Entrée` / `Échap` / perte de focus)
 
 **A CRÉER**  
 - Un état transitoire `editingPlaylistID: String?` (ou callback dédié) entre `App.swift` et `Sidebar` pour passer automatiquement la nouvelle ligne en édition dès qu'elle apparaît.
@@ -511,7 +511,7 @@ Depuis le menu `+` de `Playlists`, créer un dossier de playlists vide à la fin
 **FICHIERS EXISTANTS**  
 - `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryPlaylist` n'a aujourd'hui que `id`, `name`, `trackIDs` : il faut modéliser les dossiers de playlists, par exemple un champ optionnel `isFolder` / `parentID` ou une liste hiérarchique rétrocompatible avec les `library.json` existants)
 - `Sources/App/Library/Library.swift` (`Playlist` doit exposer la structure dossier/hiérarchie à `Sidebar`)
-- `Sources/UI/AppShell/Sidebar/Sidebar.swift`, `Sources/UI/AppShell/Sidebar/SidebarMac.swift`, `Sources/App/UI/SidebarGtk.swift`, `Sources/App/UI/SidebarWinUI.swift` (afficher les dossiers avec icône dossier + chevron dépliable/repliable, et édition inline du nom à la création)
+- `Sources/UI/AppShell/Sidebar/Sidebar.swift`, `Sources/UI/AppShell/Sidebar/SidebarMac.swift`, `Sources/Platforms/Linux/Rendering/SidebarGtk.swift`, `Sources/Platforms/Windows/Rendering/SidebarWinUI.swift` (afficher les dossiers avec icône dossier + chevron dépliable/repliable, et édition inline du nom à la création)
 - `Sources/App/App/App.swift` (action de création de dossier et renommage/suppression)
 
 **A CRÉER**  
@@ -568,7 +568,7 @@ Remplacer la boîte de dialogue modale rudimentaire actuelle (`NSAlert` dans `Mu
 - `Sources/App/App/App.swift` (déclarer une nouvelle `Window` SwiftCrossUI dédiée au Metadata Editor, sur le modèle de `Window("Settings", id: "settings")`, et câbler son ouverture via `@Environment(\.openWindow)` / `AppCommands`)
 - `Sources/App/App/AppCommands.swift` (ajouter les commandes/raccourci `⌘I` / `Track Info` pour ouvrir l'éditeur depuis la barre de menus ou les vues)
 - `Sources/App/UI/TrackTable.swift` (`MusicTrackTable.showTrackInfo()` sur macOS, plus menu contextuel GTK/WinUI pour ouvrir la nouvelle fenêtre au lieu de l'`NSAlert`)
-- `Sources/App/UI/AppMenuMac.swift` (raccourci `⌘I` / entrée menu si applicable)
+- `Sources/Platforms/Mac/System/AppMenuMac.swift` (raccourci `⌘I` / entrée menu si applicable)
 
 **A CRÉER**  
 - Un contrôleur partagé (ex. `MetadataEditorController` dans `Sources/App/Library/`) sur le modèle de `SettingsController`, contenant l'état du ou des morceaux édités, la liste d'origine pour la navigation, les brouillons d'édition et la logique de sauvegarde hors thread principal.
@@ -842,8 +842,8 @@ Rendre le bandeau d'en-tête du Metadata Editor translucide avec flou d'arrière
 
 **FICHIERS EXISTANTS**  
 - `Sources/UI/Panels/SettingsWindowMac.swift` (référence directe sur macOS : `NSVisualEffectView` avec `.underWindowBackground`, `.behindWindow`, `titlebarAppearsTransparent = true`, `.fullSizeContentView`)
-- `Sources/App/UI/WindowChromeWinUI.swift` (référence Windows : backdrop acrylic / mica sur la zone haute, corps opaque dessous)
-- `Sources/App/UI/WindowChromeGtk.swift` / `Sources/App/UI/GlassGtk.swift` (référence Linux GTK : gestion de transparence / flou et détection de réduction de transparence)
+- `Sources/Platforms/Windows/Rendering/WindowChromeWinUI.swift` (référence Windows : backdrop acrylic / mica sur la zone haute, corps opaque dessous)
+- `Sources/Platforms/Linux/Rendering/WindowChromeGtk.swift` / `Sources/Platforms/Linux/Rendering/GlassGtk.swift` (référence Linux GTK : gestion de transparence / flou et détection de réduction de transparence)
 
 **A CRÉER**  
 - Un modificateur ou probe de fenêtre dédié au Metadata Editor (ex. `MetadataWindowChrome` sur le modèle de `SettingsWindowChrome`), appliquant le matériau translucide uniquement sur la hauteur de l'en-tête et un fond opaque sur la zone onglets + contenu + barre du bas.

@@ -30,7 +30,7 @@ Correction à prévoir : décoder les items dans l’ordre et effectuer une inse
 
 ### R3 P2 Les échecs de transition plein écran ne réconcilient pas le chrome
 
-Sources : `Sources/App/UI/WindowChromeMac.swift:459–480` et `Sources/App/UI/MacWindowLifecycle.swift:97–120`.
+Sources : `Sources/App/UI/WindowChromeMac.swift:459–480` et `Sources/Platforms/Mac/System/MacWindowLifecycle.swift:97–120`.
 
 `willEnterFullScreen` masque les boutons système. Si l’entrée échoue, `windowDidFailToEnterFullScreen` restaure le style `.titled`, mais ne rétablit pas `hidingTrafficLights`. Les passes de disposition suivantes peuvent donc conserver les boutons masqués dans une fenêtre normale. Symétriquement, `willExitFullScreen` remet immédiatement la géométrie fenêtre ; l’échec de sortie ne remet que le style, sans réactiver la géométrie plein écran ni ses états de révélation.
 
@@ -52,7 +52,7 @@ Correction à prévoir : isoler les fichiers de travail par session/processus et
 
 ### R5 P2 Une fenêtre auxiliaire peut réactiver la progression du lecteur masqué
 
-Sources : `Sources/App/Platforms/AudioEngine.swift:34–39,89–97` et `Sources/UI/AppShell/Toolbar/PlayerLCDContentMac.swift:104–108`.
+Sources : `Sources/Platforms/AudioEngine.swift:34–39,89–97` et `Sources/UI/AppShell/Toolbar/PlayerLCDContentMac.swift:104–108`.
 
 La visibilité du lecteur a deux propriétaires. Le LCD transmet la visibilité de sa propre fenêtre, tandis que le moteur la remplace sur les notifications par la présence de n’importe quelle fenêtre visible de l’application. Pendant une lecture avec fenêtre principale masquée et Préférences visibles, ce second chemin peut remettre `visible=true` et réinstaller l’observateur de progression à 250 ms. L’état « lecteur invisible » ne suffit donc pas à garantir l’arrêt de cette horloge.
 
