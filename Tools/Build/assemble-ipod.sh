@@ -6,7 +6,7 @@
 #   Tools/Build/assemble-ipod.sh --clean    # starts Build/ over, those two included
 #
 # Build/
-#   LAUNCHER.bat                            one polyglot file (Distribution/Launcher/LAUNCHER.bat)
+#   LAUNCHER.bat                            one polyglot file (Sources/Launcher/LAUNCHER.bat)
 #   iPod_Control/                           generated when missing, then never touched
 #   <Distribution/iPod Root/>               copied as is
 #   iPod Pro Max/
@@ -68,7 +68,7 @@ place "plugins" "Plug-ins"
 
 # One polyglot launcher on all three platforms. Remove aliases from earlier builds.
 rm -f "$OUT/LAUNCHER.command" "$OUT/LAUNCHER.desktop" "$OUT/iPod Pro Max.desktop"
-cp Distribution/Launcher/LAUNCHER.bat "$OUT/LAUNCHER.bat"
+cp Sources/Launcher/LAUNCHER.bat "$OUT/LAUNCHER.bat"
 chmod +x "$OUT/LAUNCHER.bat"
 { git rev-parse --short HEAD 2>/dev/null || echo unknown; date -u +%Y-%m-%dT%H:%M:%SZ; } > "$APP/version.txt"
 mkdir -p "$APP/Persistent Data"

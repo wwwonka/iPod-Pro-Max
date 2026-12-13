@@ -43,7 +43,7 @@ let package = Package(
                 .product(name: "DefaultBackend", package: "swift-cross-ui"),
             ],
             path: "Sources",
-            exclude: ["Kits", "Platforms", "CLibraries", "Helpers", "CLI"],
+            exclude: ["Kits", "Platforms", "CLibraries", "Helpers", "CLI", "Launcher"],
             sources: ["App", "UI/AppShell", "UI/Pages", "UI/Panels"]
         ),
         .systemLibrary(name: "GStreamer", path: "Sources/Platforms/Linux/GStreamer", pkgConfig: "gstreamer-1.0", providers: [.apt(["libgstreamer1.0-dev"])]),
