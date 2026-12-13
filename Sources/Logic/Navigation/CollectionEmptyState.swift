@@ -20,6 +20,14 @@ public enum PlaylistKind: CaseIterable, Sendable {
         self = isFolder ? .folder : isSubscribed ? .subscribed : .standard
     }
 
+    /// `search` is the query that hides every song of a playlist that has some; nil when the
+    /// playlist itself is empty.
+    public func emptyState(search: String?) -> EmptyStateContent {
+        guard let search else { return emptyState }
+        return EmptyStateContent(icon: "magnifyingglass", title: "No Results",
+                                 message: "No songs in this \(self == .folder ? "folder" : "playlist") match “\(search)”.")
+    }
+
     public var emptyState: EmptyStateContent {
         switch self {
         case .folder:

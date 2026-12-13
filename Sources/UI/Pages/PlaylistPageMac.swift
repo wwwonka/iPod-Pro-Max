@@ -9,6 +9,8 @@ import iPodKit
 struct PlaylistPage: NSViewRepresentable {
     var playlist: Playlist
     var rows: [TrackRow]
+    /// The search that hides all of the playlist's songs, if one does.
+    var hidingSearch: String?
     var artworkFolder: URL?
     var playlists: [Playlist]
     var revision: Int
@@ -58,7 +60,7 @@ struct PlaylistPage: NSViewRepresentable {
             ?? (isFolder ? nil : rows.first(where: { $0.artworkKey != nil })?.artworkKey.flatMap { artworkFolder?.appendingPathComponent($0 + ".jpg") })
         c.isFolder = isFolder; c.artworkFolder = artworkFolder
         // The same empty state as the other sections, drawn inside the page under its header.
-        view.emptyState = PlaylistKind(isFolder: isFolder, isSubscribed: subscription != nil).emptyState
+        view.emptyState = PlaylistKind(isFolder: isFolder, isSubscribed: subscription != nil).emptyState(search: hidingSearch)
         // Subscribed playlists this page refreshes: itself, or a folder's subscribed children.
         let subscribedIDs = isFolder
             ? playlists.filter { $0.parentID == playlist.id && $0.subscriptionID != nil }.map(\.id)

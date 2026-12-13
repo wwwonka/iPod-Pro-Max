@@ -52,8 +52,11 @@ let package = Package(
             sources: ["App", "Logic", "UI", "Platforms"]
         ),
         // What the app decides, without any UI framework, and tested. Files of Sources/Logic join this
-        // list (and the app target's `exclude`) one extraction at a time.
-        .target(name: "AppLogic", path: "Sources/Logic", sources: ["Navigation/CollectionEmptyState.swift"]),
+        // list (and the app target's `exclude`) one extraction at a time, leaving this `exclude`.
+        .target(name: "AppLogic", path: "Sources/Logic",
+                exclude: ["Devices", "Install", "Library", "Navigation/DetailPane.swift", "Playback",
+                          "Plugins", "Sections", "Settings", "Sync"],
+                sources: ["Navigation/CollectionEmptyState.swift"]),
         .systemLibrary(name: "GStreamer", path: "Sources/Platforms/Linux/GStreamer", pkgConfig: "gstreamer-1.0", providers: [.apt(["libgstreamer1.0-dev"])]),
         .target(name: "CGStreamerPlayback", dependencies: ["GStreamer"], path: "Sources/Platforms/Linux/CGStreamerPlayback"),
         // Every asset lives in Resources/; this target only bundles the ones read at run time.

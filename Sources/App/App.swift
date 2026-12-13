@@ -2145,7 +2145,8 @@ struct ContentView: View {
                     ZStack {
                         #if canImport(AppKitBackend)
                         if let id = selectedPlaylistID, let playlist = library.playlists.first(where: { $0.id == id }) {
-                            PlaylistPage(playlist: playlist, rows: cachedTableRows ?? [], artworkFolder: library.artworkFolder,
+                            PlaylistPage(playlist: playlist, rows: cachedTableRows ?? [],
+                                hidingSearch: hidingSearch(shown: cachedTableRows, pane: pane), artworkFolder: library.artworkFolder,
                                 playlists: library.playlists, revision: subscriptionRevision,
                                 onPlay: { startPlayback($0, displayed: $1, library: library) },
                                 onToggleFavorite: { ids, favorite in setFavorite(favorite, ids: ids) },
@@ -2418,6 +2419,14 @@ onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: li
         if case .playlist = selection { return true }
         #endif
         return false
+    }
+
+    /// The search, when it is what leaves a page without songs. The unfiltered rows are only built
+    /// once nothing is left to show.
+    private func hidingSearch(shown: [TrackRow]?, pane: DetailPane) -> String? {
+        let query = search.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty, shown?.isEmpty != false, pane.rows?.isEmpty == false else { return nil }
+        return query
     }
 
     private func cover(_ library: Library) -> EmptyState? { detailPane(library).cover }

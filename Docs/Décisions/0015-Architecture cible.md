@@ -62,7 +62,7 @@ Les étapes 1 à 3 sont faites pour tous les dossiers. Placements retenus pendan
 
 Restent : `Plugins/Template/`, le module `AppUI` et la suite des extractions vers `AppLogic`.
 
-Première extraction faite : `PlaylistKind` donne l'état vide d'une playlist, d'un dossier ou d'un abonnement, pour la page Mac et pour `DetailPane`. Deux écarts de comportement existaient déjà et sont conservés : une recherche sans résultat dans une playlist affiche « Empty Playlist », et un dossier dont les playlists sont toutes vides affiche « Empty Playlist Folder ».
+Première extraction faite : `PlaylistKind` donne l'état vide d'une playlist, d'un dossier ou d'un abonnement, pour la page Mac et pour `DetailPane`. Une recherche qui masque toutes les chansons affiche « No Results » (demande du propriétaire). Un dossier dont les playlists sont toutes vides affiche encore « Empty Playlist Folder ».
 
 La sélection Installed ou Portable est indépendante de la plateforme. Les modalités d'intégration des racines et des données existantes doivent préserver le comportement pendant les déplacements.
 

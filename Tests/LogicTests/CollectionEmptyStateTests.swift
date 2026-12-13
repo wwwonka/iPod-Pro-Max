@@ -12,6 +12,18 @@ final class CollectionEmptyStateTests: XCTestCase {
         XCTAssertEqual(PlaylistKind(isFolder: true, isSubscribed: true), .folder)
     }
 
+    func testSearchThatHidesEverySongIsNotAnEmptyPlaylist() {
+        XCTAssertEqual(PlaylistKind.standard.emptyState(search: "björk"), EmptyStateContent(
+            icon: "magnifyingglass", title: "No Results", message: "No songs in this playlist match “björk”."))
+        XCTAssertEqual(PlaylistKind.folder.emptyState(search: "x").message, "No songs in this folder match “x”.")
+    }
+
+    func testWithoutSearchThePlaylistItselfIsEmpty() {
+        for kind in PlaylistKind.allCases {
+            XCTAssertEqual(kind.emptyState(search: nil), kind.emptyState)
+        }
+    }
+
     func testEachKindSaysWhatIsEmpty() {
         XCTAssertEqual(PlaylistKind.standard.emptyState, EmptyStateContent(
             icon: "music.note.list", title: "Empty Playlist",
