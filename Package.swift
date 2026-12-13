@@ -43,7 +43,7 @@ let package = Package(
                 .product(name: "DefaultBackend", package: "swift-cross-ui"),
             ],
             path: "Sources",
-            exclude: ["Kits", "Platforms", "CSockets", "CZlib", "FAT32LabelHelper", "ipodpromax"],
+            exclude: ["Kits", "Platforms", "CLibraries", "FAT32LabelHelper", "ipodpromax"],
             sources: ["App", "UI/AppShell", "UI/Pages", "UI/Panels"]
         ),
         .systemLibrary(name: "GStreamer", path: "Sources/Platforms/Linux/GStreamer", pkgConfig: "gstreamer-1.0", providers: [.apt(["libgstreamer1.0-dev"])]),
@@ -88,10 +88,10 @@ let package = Package(
         ),
         .executableTarget(name: "ipodpromax", dependencies: ["iPodKit", "PluginKit", "MediaKit", "DeviceKit"]),
         .executableTarget(name: "FAT32LabelHelper", dependencies: ["DeviceKit"]),
-        .target(name: "CSockets", linkerSettings: [
+        .target(name: "CSockets", path: "Sources/CLibraries/CSockets", linkerSettings: [
             .linkedLibrary("ws2_32", .when(platforms: [.windows])),
         ]),
-        .target(name: "CZlib"),
+        .target(name: "CZlib", path: "Sources/CLibraries/CZlib"),
         .executableTarget(
             name: "SpotifyPlugin",
             dependencies: ["PluginKit"],
