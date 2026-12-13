@@ -88,7 +88,7 @@ build_mac() {
             done
         fi
         for product in "${products[@]}"; do
-            swift build -c release --scratch-path "$2" --triple "$1-apple-macosx10.15.4" --product "$product" 2>&1 | sed -u "s/^/[mac $1] /"
+            swift build --disable-build-manifest-caching -c release --scratch-path "$2" --triple "$1-apple-macosx10.15.4" --product "$product" 2>&1 | sed -u "s/^/[mac $1] /"
             [ "${PIPESTATUS[0]}" -eq 0 ] || return 1
         done
     }
