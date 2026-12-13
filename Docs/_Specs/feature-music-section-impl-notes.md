@@ -78,7 +78,7 @@ Ajouter dans les Préférences un réglage permettant de choisir l'icône de fav
 - `Sources/Kits/iPodKit/PortableLibrary.swift` (ajouter le champ de préférence dans `PortableSettings`, avec valeur par défaut cœur)
 - `Sources/App/Platforms/PortablePreferences.swift` (ajouter `stageFavoriteIcon` dans `Pending` et `Writer.write` pour persister dans `settings.json`)
 - `Sources/App/Library/SettingsController.swift` (exposer l'état courant du symbole favori, lire depuis `settings.json` dans `attach(_:)`, mettre à jour via `PortablePreferences` et notifier via `onChange` / un observateur partagé avec la fenêtre principale)
-- `Sources/App/UI/SettingsView.swift` (ajouter le sélecteur visuel cœur vs étoile avec aperçu des icônes dans l'onglet `General` ou `Playback`)
+- `Sources/UI/Panels/SettingsView.swift` (ajouter le sélecteur visuel cœur vs étoile avec aperçu des icônes dans l'onglet `General` ou `Playback`)
 - `Sources/App/App/App.swift` (relayer le changement de réglage à la fenêtre principale sans redémarrage pour rafraîchir `TrackTable`, `AlbumBrowser` et le Metadata Editor)
 
 **A CRÉER**  
@@ -619,7 +619,7 @@ Afficher en haut de la fenêtre un en-tête persistant entre les onglets avec la
 Structurer le corps du Metadata Editor autour d'une barre de six onglets (`Details`, `Artwork`, `Lyrics`, `Options`, `Sorting`, `File`) avec mise en évidence de l'onglet actif par la couleur d'accent, tout en conservant l'en-tête et la barre du bas fixes.
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/UI/SettingsView.swift` (réutiliser le même pattern de barre d'onglets `AppAccent.color` / survol et de disposition verticale)
+- `Sources/UI/Panels/SettingsView.swift` (réutiliser le même pattern de barre d'onglets `AppAccent.color` / survol et de disposition verticale)
 
 **A CRÉER**  
 - Énumération des 6 onglets et barre d'onglets dans `Sources/App/UI/MetadataEditorView.swift`.
@@ -841,7 +841,7 @@ Construire l'onglet `File` affichant les informations techniques en lecture seul
 Rendre le bandeau d'en-tête du Metadata Editor translucide avec flou d'arrière-plan natif sur macOS, Windows et Linux (et repli opaque de même teinte si la transparence est réduite ou indisponible), tout en gardant le corps de la fenêtre opaque.
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/UI/SettingsWindowMac.swift` (référence directe sur macOS : `NSVisualEffectView` avec `.underWindowBackground`, `.behindWindow`, `titlebarAppearsTransparent = true`, `.fullSizeContentView`)
+- `Sources/UI/Panels/SettingsWindowMac.swift` (référence directe sur macOS : `NSVisualEffectView` avec `.underWindowBackground`, `.behindWindow`, `titlebarAppearsTransparent = true`, `.fullSizeContentView`)
 - `Sources/App/UI/WindowChromeWinUI.swift` (référence Windows : backdrop acrylic / mica sur la zone haute, corps opaque dessous)
 - `Sources/App/UI/WindowChromeGtk.swift` / `Sources/App/UI/GlassGtk.swift` (référence Linux GTK : gestion de transparence / flou et détection de réduction de transparence)
 

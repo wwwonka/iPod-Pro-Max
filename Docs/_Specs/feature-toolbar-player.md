@@ -25,7 +25,7 @@ Remplacer le lecteur flottant du bas de la fenêtre par un lecteur intégré à 
 | Waveform | `Sources/App/Library/AudioWaveform.swift`, `MacWaveform.swift` | 1 024 pics, cache **en mémoire seulement** (`NSCache`, 4 Mo) |
 | Barre d'outils | `Sources/App/UI/WindowChromeMac.swift` (`MacChrome`, `NSToolbar` `unifiedCompact`, 44 pt) | Contient déjà le bouton de sidebar et la recherche |
 | Paroles | `Sources/Kits/MediaKit/LyricsProvider.swift`, `Sources/Kits/iPodKit/LyricsTagFixup.swift` | Recherche LRCLIB depuis l'éditeur de métadonnées |
-| Préférences | `Sources/App/UI/SettingsView.swift` (onglet `advanced`), `Library/SettingsController.swift` | |
+| Préférences | `Sources/UI/Panels/SettingsView.swift` (onglet `advanced`), `Library/SettingsController.swift` | |
 | Règles de lecture | `Docs/Interface/Interface verre et lecture.md` | Restent valides (file figée, Précédent après 3 s, répétition) |
 
 ### Contraintes permanentes (AGENTS.md)
