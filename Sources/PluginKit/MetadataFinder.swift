@@ -133,7 +133,7 @@ public struct MusicBrainzProvider: MetadataLookupProvider {
         }
 
         let decoded = try JSONDecoder().decode(MBSearchResponse.self, from: data)
-        return parseRecordings(decoded.recordings, source: name)
+        return parseRecordings(decoded.recordings, query: query, source: name)
     }
 
     func lookupRecording(id: String) async throws -> [MetadataMatch] {
@@ -152,14 +152,21 @@ public struct MusicBrainzProvider: MetadataLookupProvider {
             return []
         }
         let rec = try JSONDecoder().decode(MBRecording.self, from: data)
-        return parseRecordings([rec], source: "AcoustID")
+        return parseRecordings([rec], query: MetadataQuery(title: rec.title), source: "AcoustID")
     }
 
-    private func parseRecordings(_ recordings: [MBRecording], source: String) -> [MetadataMatch] {
-        recordings.compactMap { rec in
+    private func parseRecordings(_ recordings: [MBRecording], query: MetadataQuery, source: String) -> [MetadataMatch] {
+        let wantedAlbum = query.album?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let wantedTitle = query.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return recordings.compactMap { rec in
             let artistName = rec.artistCredit?.compactMap { ($0.name ?? $0.artist?.name ?? "") + ($0.joinphrase ?? "") }.joined()
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            let release = rec.releases?.first(where: { $0.status == "Official" }) ?? rec.releases?.first
+            let release = rec.releases?.first(where: { rel in
+                if let wantedAlbum, !wantedAlbum.isEmpty, rel.title.lowercased() == wantedAlbum {
+                    return true
+                }
+                return false
+            }) ?? rec.releases?.first(where: { $0.status == "Official" }) ?? rec.releases?.first
             let releaseID = release?.id
             let year = release?.date.flatMap { Int($0.prefix(4)) }
             let media = release?.media?.first
@@ -170,10 +177,18 @@ public struct MusicBrainzProvider: MetadataLookupProvider {
             let genre = rec.tags?.sorted(by: { ($0.count ?? 0) > ($1.count ?? 0) }).first?.name.capitalized
             let artworkURL = releaseID.flatMap { URL(string: "https://coverartarchive.org/release/\($0)/front-500") }
 
+            var score = min(0.84, Double(rec.score ?? 80) / 100.0)
+            let recLower = rec.title.lowercased()
+            if !wantedTitle.isEmpty, recLower != wantedTitle,
+               recLower.contains("edit") || recLower.contains("remix") || recLower.contains("karaoke"),
+               !wantedTitle.contains("edit") && !wantedTitle.contains("remix") && !wantedTitle.contains("karaoke") {
+                score -= 0.25
+            }
+
             return MetadataMatch(
                 id: "\(source):\(rec.id)",
                 source: source,
-                score: Double(rec.score ?? 85) / 100.0,
+                score: score,
                 title: rec.title,
                 artist: artistName?.isEmpty == false ? artistName : nil,
                 album: release?.title,
@@ -364,17 +379,31 @@ public struct ITunesLookupProvider: MetadataLookupProvider {
     }
 
     public func search(query: MetadataQuery) async throws -> [MetadataMatch] {
-        let term = [query.artist, query.title, query.album]
+        let artistTitle = [query.artist, query.title]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        guard !term.isEmpty else { return [] }
 
+        var matches: [MetadataMatch] = []
+        if !artistTitle.isEmpty {
+            matches = try await searchEntity(term: artistTitle, entity: "song", query: query)
+        }
+        if matches.isEmpty, let album = query.album?.trimmingCharacters(in: .whitespacesAndNewlines), !album.isEmpty {
+            let albumTerm = [query.artist, album]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            matches = try await searchEntity(term: albumTerm, entity: "album", query: query)
+        }
+        return matches
+    }
+
+    private func searchEntity(term: String, entity: String, query: MetadataQuery) async throws -> [MetadataMatch] {
         var components = URLComponents(string: "https://itunes.apple.com/search")!
         components.queryItems = [
             URLQueryItem(name: "term", value: term),
-            URLQueryItem(name: "entity", value: "song"),
-            URLQueryItem(name: "limit", value: "6"),
+            URLQueryItem(name: "entity", value: entity),
+            URLQueryItem(name: "limit", value: "10"),
         ]
         guard let url = components.url else { return [] }
 
@@ -384,16 +413,60 @@ public struct ITunesLookupProvider: MetadataLookupProvider {
         }
 
         let decoded = try JSONDecoder().decode(ITunesSearchResponse.self, from: data)
+        let wantedTitle = Self.norm(query.title)
+        let wantedArtist = Self.norm(query.artist ?? "")
+        let wantedAlbum = Self.norm(query.album ?? "")
+
         return decoded.results.compactMap { item in
-            guard let title = item.trackName, !title.isEmpty else { return nil }
+            let title = item.trackName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let albumTitle = item.collectionName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let effectiveTitle = !title.isEmpty ? title : albumTitle
+            guard !effectiveTitle.isEmpty else { return nil }
+
             let year = item.releaseDate.flatMap { Int($0.prefix(4)) }
             let highResArtwork = item.artworkUrl100?
                 .replacingOccurrences(of: "100x100bb", with: "600x600bb")
+
+            var score = 0.72
+            let gotTitle = Self.norm(effectiveTitle)
+            let gotArtist = Self.norm(item.artistName ?? "")
+            let gotAlbum = Self.norm(albumTitle)
+
+            if !wantedTitle.isEmpty {
+                if gotTitle == wantedTitle { score += 0.16 }
+                else if gotTitle.contains(wantedTitle) || wantedTitle.contains(gotTitle) { score += 0.09 }
+            } else if entity == "album" {
+                score += 0.12
+            }
+
+            if !wantedArtist.isEmpty {
+                if gotArtist == wantedArtist { score += 0.11 }
+                else if gotArtist.contains(wantedArtist) || wantedArtist.contains(gotArtist) { score += 0.06 }
+            }
+
+            if !wantedAlbum.isEmpty && !gotAlbum.isEmpty {
+                if gotAlbum == wantedAlbum { score += 0.03 }
+                else if gotAlbum.contains(wantedAlbum) { score += 0.01 }
+            }
+
+            if let dur = query.durationMs, dur > 0, let ms = item.trackTimeMillis, abs(ms - dur) <= 5_000 {
+                score += 0.02
+            }
+
+            let rawLower = effectiveTitle.lowercased()
+            let queryLower = query.title.lowercased()
+            for noise in ["karaoke", "tribute", "instrumental", "remix", "live", "radio edit"] {
+                if rawLower.contains(noise) && !queryLower.contains(noise) {
+                    score -= 0.25
+                    break
+                }
+            }
+
             return MetadataMatch(
-                id: "iTunes:\(item.trackId ?? Int.random(in: 1...999_999))",
+                id: "iTunes:\(item.trackId ?? item.collectionId ?? Int.random(in: 1...999_999))",
                 source: name,
-                score: 0.8,
-                title: title,
+                score: min(0.99, max(0.30, score)),
+                title: effectiveTitle,
                 artist: item.artistName,
                 album: item.collectionName,
                 albumArtist: item.collectionArtistName ?? item.artistName,
@@ -408,6 +481,11 @@ public struct ITunesLookupProvider: MetadataLookupProvider {
             )
         }
     }
+
+    private static func norm(_ s: String) -> String {
+        s.trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+    }
 }
 
 private struct ITunesSearchResponse: Decodable {
@@ -416,6 +494,7 @@ private struct ITunesSearchResponse: Decodable {
 
 private struct ITunesTrack: Decodable {
     let trackId: Int?
+    let collectionId: Int?
     let trackName: String?
     let artistName: String?
     let collectionName: String?
@@ -426,6 +505,7 @@ private struct ITunesTrack: Decodable {
     let trackCount: Int?
     let discNumber: Int?
     let discCount: Int?
+    let trackTimeMillis: Int?
     let artworkUrl100: String?
 }
 
@@ -436,21 +516,49 @@ public final class MetadataFinderService: Sendable {
 
     private let providers: [any MetadataLookupProvider]
     private let session: URLSession
+    private let prioritizeFirstProvider: Bool
 
     public init(
-        providers: [any MetadataLookupProvider] = [
-            AcoustIDProvider(),
-            MusicBrainzProvider(),
-            ITunesLookupProvider(),
-        ],
+        providers: [any MetadataLookupProvider]? = nil,
         session: URLSession = .shared
     ) {
-        self.providers = providers
+        if let providers {
+            self.providers = providers
+            self.prioritizeFirstProvider = false
+        } else {
+            self.providers = [
+                ITunesLookupProvider(session: session),
+                AcoustIDProvider(session: session),
+                MusicBrainzProvider(session: session),
+            ]
+            self.prioritizeFirstProvider = true
+        }
         self.session = session
     }
 
-    public func search(query: MetadataQuery) async -> [MetadataMatch] {
-        await withTaskGroup(of: [MetadataMatch].self) { group in
+    public func search(query: MetadataQuery, forceAllProviders: Bool = false) async -> [MetadataMatch] {
+        if !forceAllProviders, prioritizeFirstProvider, let primary = providers.first {
+            let primaryMatches = (try? await primary.search(query: query)) ?? []
+            if let best = primaryMatches.max(by: { $0.score < $1.score }),
+               best.score >= 0.88,
+               best.artworkURL != nil {
+                return primaryMatches.sorted { $0.score > $1.score }
+            }
+            let fallbacks = Array(providers.dropFirst())
+            let extraMatches: [MetadataMatch] = await withTaskGroup(of: [MetadataMatch].self) { group in
+                for provider in fallbacks {
+                    group.addTask {
+                        (try? await provider.search(query: query)) ?? []
+                    }
+                }
+                var out: [MetadataMatch] = []
+                for await m in group { out.append(contentsOf: m) }
+                return out
+            }
+            return (primaryMatches + extraMatches).sorted { $0.score > $1.score }
+        }
+
+        return await withTaskGroup(of: [MetadataMatch].self) { group in
             for provider in providers {
                 group.addTask {
                     (try? await provider.search(query: query)) ?? []
@@ -474,5 +582,18 @@ public final class MetadataFinderService: Sendable {
             return nil
         }
         return data
+    }
+
+    /// Tries candidate artwork URLs in order until one downloads valid image data (skipping Cover Art Archive 404s).
+    public func fetchFirstWorkingArtwork(from urls: [URL], maxAttempts: Int = 5) async -> (url: URL, data: Data)? {
+        var seen = Set<URL>()
+        let unique = urls.filter { seen.insert($0).inserted }.prefix(maxAttempts)
+        for url in unique {
+            if Task.isCancelled { return nil }
+            if let data = await fetchArtworkData(from: url) {
+                return (url, data)
+            }
+        }
+        return nil
     }
 }

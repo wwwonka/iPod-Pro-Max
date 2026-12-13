@@ -14,6 +14,7 @@ public enum TagWriter {
     public static func writeTags(
         for track: LibraryTrack,
         customArtworkData: Data? = nil,
+        additionalArtworkData: [Data]? = nil,
         isrc: String? = nil,
         stripExistingNonTechnical: Bool = false
     ) async throws {
@@ -28,7 +29,13 @@ public enum TagWriter {
 
         let ext = url.pathExtension.lowercased()
         if ext == "mp3" {
-            try writeID3v2MP3(url: url, track: track, customArtworkData: customArtworkData, isrc: isrc ?? track.isrc)
+            try writeID3v2MP3(
+                url: url,
+                track: track,
+                customArtworkData: customArtworkData,
+                additionalArtworkData: additionalArtworkData,
+                isrc: isrc ?? track.isrc
+            )
             return
         }
 
@@ -37,6 +44,7 @@ public enum TagWriter {
             ext: ext,
             track: track,
             customArtworkData: customArtworkData,
+            additionalArtworkData: additionalArtworkData,
             isrc: isrc ?? track.isrc,
             stripExistingNonTechnical: stripExistingNonTechnical
         )
@@ -49,6 +57,7 @@ public enum TagWriter {
         ext: String,
         track: LibraryTrack,
         customArtworkData: Data?,
+        additionalArtworkData: [Data]?,
         isrc: String?,
         stripExistingNonTechnical: Bool
     ) async throws {
@@ -57,28 +66,45 @@ public enum TagWriter {
         let workDir = url.deletingLastPathComponent()
         let token = UUID().uuidString
         let tempOutput = workDir.appendingPathComponent("\(url.deletingPathExtension().lastPathComponent).ippm-\(token).\(ext)")
-        var tempArtwork: URL?
+        var tempArtworks: [URL] = []
 
         defer {
             if fm.fileExists(atPath: tempOutput.path) { try? fm.removeItem(at: tempOutput) }
-            if let tempArtwork, fm.fileExists(atPath: tempArtwork.path) { try? fm.removeItem(at: tempArtwork) }
+            for art in tempArtworks where fm.fileExists(atPath: art.path) {
+                try? fm.removeItem(at: art)
+            }
         }
 
         var args: [String] = ["-y", "-v", "error", "-i", FileOps.nativePath(url)]
 
         let supportsAttachedPicture = ["m4a", "m4b", "mp4", "flac"].contains(ext)
-        if let artworkData = customArtworkData, !artworkData.isEmpty, supportsAttachedPicture {
-            let isPNG = artworkData.starts(with: [0x89, 0x50, 0x4E, 0x47])
-            let isJPEG = artworkData.starts(with: [0xFF, 0xD8, 0xFF])
-            let artExt = isPNG ? "png" : "jpg"
-            let artURL = TemporaryMediaCache.shared.scratchURL(extension: artExt)
-            try artworkData.write(to: artURL, options: .atomic)
-            tempArtwork = artURL
+        if supportsAttachedPicture, (customArtworkData != nil || additionalArtworkData != nil) {
+            var allImages: [Data] = []
+            if let primary = customArtworkData, !primary.isEmpty {
+                allImages.append(primary)
+            }
+            if let additionalArtworkData {
+                allImages.append(contentsOf: additionalArtworkData.filter { !$0.isEmpty })
+            }
+            if allImages.isEmpty {
+                args += ["-map", "0:a", "-c:a", "copy"]
+            } else {
+                var codecFlags: [String] = ["-map", "0:a", "-c:a", "copy"]
+                for (idx, artworkData) in allImages.enumerated() {
+                    let isPNG = artworkData.starts(with: [0x89, 0x50, 0x4E, 0x47])
+                    let isJPEG = artworkData.starts(with: [0xFF, 0xD8, 0xFF])
+                    let artExt = isPNG ? "png" : "jpg"
+                    let artURL = TemporaryMediaCache.shared.scratchURL(extension: artExt)
+                    try artworkData.write(to: artURL, options: .atomic)
+                    tempArtworks.append(artURL)
 
-            args += ["-i", FileOps.nativePath(artURL)]
-            args += ["-map", "0:a", "-map", "1:v:0", "-c:a", "copy"]
-            args += (isPNG || isJPEG) ? ["-c:v", "copy"] : ["-c:v", "mjpeg"]
-            args += ["-disposition:v:0", "attached_pic"]
+                    args += ["-i", FileOps.nativePath(artURL)]
+                    codecFlags += ["-map", "\(idx + 1):v:0"]
+                    codecFlags += ["-c:v:\(idx)", (isPNG || isJPEG) ? "copy" : "mjpeg"]
+                    codecFlags += ["-disposition:v:\(idx)", "attached_pic"]
+                }
+                args += codecFlags
+            }
         } else {
             args += ["-map", "0", "-c", "copy"]
         }
@@ -95,8 +121,10 @@ public enum TagWriter {
         }
 
         // Read from the file itself: the library's hasLyrics may be stale, and real lyrics must survive.
-        let fileHasLyrics = (try? PortableTagReader.read(url))?.hasLyrics ?? true
-        for (key, value) in metadataPairs(for: track, fileExtension: ext, isrc: isrc, fileHasLyrics: fileHasLyrics) {
+        let fileTags = try? PortableTagReader.read(url)
+        let fileHasLyrics = fileTags?.hasLyrics ?? true
+        let resolvedSection = track.section ?? (stripExistingNonTechnical ? nil : fileTags?.section)
+        for (key, value) in metadataPairs(for: track, fileExtension: ext, isrc: isrc, fileHasLyrics: fileHasLyrics, section: resolvedSection) {
             if stripExistingNonTechnical && value.isEmpty { continue }
             args += ["-metadata", "\(key)=\(value)"]
         }
@@ -111,6 +139,10 @@ public enum TagWriter {
         let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
         guard size > 0 else {
             throw IPodDBError.io("FFmpeg produced an empty file for \(url.lastPathComponent)")
+        }
+
+        if ["m4a", "m4b", "mp4"].contains(ext) {
+            try MP4FreeformTag.upsert(at: tempOutput, mean: "com.apple.iTunes", name: MusicSection.tagKey, value: resolvedSection?.tagValue)
         }
 
         try replaceFile(at: url, with: tempOutput)
@@ -142,9 +174,15 @@ public enum TagWriter {
 
     // MARK: - Pure Swift ID3v2.4 Writer (.mp3)
 
-    private static func writeID3v2MP3(url: URL, track: LibraryTrack, customArtworkData: Data?, isrc: String?) throws {
+    private static func writeID3v2MP3(
+        url: URL,
+        track: LibraryTrack,
+        customArtworkData: Data?,
+        additionalArtworkData: [Data]?,
+        isrc: String?
+    ) throws {
         let originalData = try Data(contentsOf: url)
-        let (audioOffset, existingAPICs, replayGainFrames, existingLyrics) = parseExistingID3v2Header(in: originalData)
+        let (audioOffset, existingAPICs, replayGainFrames, existingLyrics, existingSection) = parseExistingID3v2Header(in: originalData)
         let audioBody = originalData.subdata(in: audioOffset..<originalData.count)
 
         var frames = Data()
@@ -175,6 +213,13 @@ public enum TagWriter {
         appendText("TSOP", track.sortArtist)
         appendText("TSO2", track.sortAlbumArtist)
         appendText("TSOC", track.sortComposer)
+        if let section = track.section ?? existingSection {
+            var payload = Data([0x03])
+            payload.append(Data(MusicSection.tagKey.utf8))
+            payload.append(0x00)
+            payload.append(Data(section.tagValue.utf8))
+            frames.append(makeID3v24Frame(id: "TXXX", payload: payload))
+        }
         for rg in replayGainFrames {
             frames.append(makeID3v24Frame(id: rg.id, payload: rg.payload))
         }
@@ -190,26 +235,42 @@ public enum TagWriter {
         // Lyrics typed in the editor replace the file's; otherwise the file's real lyrics stay.
         // An empty lyrics frame is never written.
         if track.customLyrics == true {
-            if let lyrics = track.lyrics, LyricsText.isReal(lyrics) {
-                var payload = Data([0x03])
-                payload.append(Data("eng".utf8))
-                payload.append(0x00) // empty descriptor
-                payload.append(Data(lyrics.utf8))
-                frames.append(makeID3v24Frame(id: "USLT", payload: payload))
+            if let raw = track.lyrics {
+                let plain = LyricsText.strippedPlainText(raw)
+                if LyricsText.isReal(plain) {
+                    var payload = Data([0x03])
+                    payload.append(Data("eng".utf8))
+                    payload.append(0x00) // empty descriptor
+                    payload.append(Data(plain.utf8))
+                    frames.append(makeID3v24Frame(id: "USLT", payload: payload))
+                }
             }
         } else {
             for payload in existingLyrics { frames.append(makeID3v24Frame(id: "USLT", payload: payload)) }
         }
 
-        if let artworkData = customArtworkData, !artworkData.isEmpty {
-            let mime = artworkData.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "image/png" : "image/jpeg"
+        func appendAPIC(_ imageData: Data, pictureType: UInt8) {
+            let mime = imageData.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "image/png" : "image/jpeg"
             var payload = Data([0x00]) // Latin-1 mime
             payload.append(Data(mime.utf8))
             payload.append(0x00)
-            payload.append(0x03) // Front cover
+            payload.append(pictureType)
             payload.append(0x00) // empty description
-            payload.append(artworkData)
+            payload.append(imageData)
             frames.append(makeID3v24Frame(id: "APIC", payload: payload))
+        }
+
+        if let additionalArtworkData {
+            if let artworkData = customArtworkData, !artworkData.isEmpty {
+                appendAPIC(artworkData, pictureType: 0x03)
+            }
+            for extra in additionalArtworkData where !extra.isEmpty {
+                appendAPIC(extra, pictureType: 0x00)
+            }
+        } else if let artworkData = customArtworkData {
+            if !artworkData.isEmpty {
+                appendAPIC(artworkData, pictureType: 0x03)
+            }
         } else {
             for apicPayload in existingAPICs {
                 frames.append(makeID3v24Frame(id: "APIC", payload: apicPayload))
@@ -230,9 +291,9 @@ public enum TagWriter {
         try replaceFile(at: url, with: tempOutput)
     }
 
-    private static func parseExistingID3v2Header(in data: Data) -> (audioOffset: Int, apicPayloads: [Data], replayGain: [(id: String, payload: Data)], lyrics: [Data]) {
+    private static func parseExistingID3v2Header(in data: Data) -> (audioOffset: Int, apicPayloads: [Data], replayGain: [(id: String, payload: Data)], lyrics: [Data], section: MusicSection?) {
         guard data.count >= 10, data[0] == 0x49, data[1] == 0x44, data[2] == 0x33 else {
-            return (0, [], [], [])
+            return (0, [], [], [], nil)
         }
         let majorVersion = data[3]
         let flags = data[5]
@@ -243,6 +304,7 @@ public enum TagWriter {
         var apics: [Data] = []
         var replayGain: [(id: String, payload: Data)] = []
         var lyrics: [Data] = []
+        var section: MusicSection? = nil
         var cursor = 10
         // Skip extended header if present (bit 6)
         if (flags & 0x40) != 0, cursor + 4 <= totalEnd {
@@ -266,15 +328,21 @@ public enum TagWriter {
                 if LyricsText.isReal(TagText.decode(bytes[min(textStart, bytes.count)...], encoding: bytes[0])) { lyrics.append(payload) }
             } else if frameID == "RVA2" {
                 replayGain.append((id: "RVA2", payload: payload))
-            } else if frameID == "TXXX" {
-                let text = String(decoding: payload.dropFirst(), as: UTF8.self).uppercased()
-                if text.contains("REPLAYGAIN_") {
+            } else if frameID == "TXXX", !payload.isEmpty {
+                let bytes = [UInt8](payload)
+                let enc = bytes[0]
+                let (descEnd, textStart) = TagText.terminatorEnd(bytes, from: 1, encoding: enc)
+                let desc = TagText.decode(bytes[1..<descEnd], encoding: enc).trimmingCharacters(in: .whitespacesAndNewlines)
+                if desc.uppercased().contains("REPLAYGAIN_") {
                     replayGain.append((id: "TXXX", payload: payload))
+                } else if desc.caseInsensitiveCompare(MusicSection.tagKey) == .orderedSame {
+                    let val = TagText.decode(bytes[min(textStart, bytes.count)...], encoding: enc)
+                    if section == nil { section = MusicSection(tagValue: val) }
                 }
             }
             cursor = bodyEnd
         }
-        return (totalEnd, apics, replayGain, lyrics)
+        return (totalEnd, apics, replayGain, lyrics, section)
     }
 
     private static func makeID3v24Frame(id: String, payload: Data) -> Data {
@@ -333,7 +401,7 @@ public enum TagWriter {
     }
 
     /// `fileHasLyrics`: whether the file being rewritten holds real lyrics (read from the file).
-    static func metadataPairs(for track: LibraryTrack, fileExtension ext: String, isrc: String? = nil, fileHasLyrics: Bool = true) -> [(String, String)] {
+    static func metadataPairs(for track: LibraryTrack, fileExtension ext: String, isrc: String? = nil, fileHasLyrics: Bool = true, section: MusicSection? = nil) -> [(String, String)] {
         var pairs: [(String, String)] = [
             ("title", track.title),
             ("artist", track.artist ?? ""),
@@ -358,8 +426,9 @@ public enum TagWriter {
         // An empty value removes the tag: typed lyrics replace the file's, and a file without real
         // lyrics loses any blank lyrics tag it carries.
         if track.customLyrics == true {
-            let lyrics = LyricsText.isReal(track.lyrics) ? track.lyrics! : ""
-            pairs.append((ext == "mp3" ? "lyrics-eng" : "lyrics", lyrics))
+            let plain = track.lyrics.map(LyricsText.strippedPlainText)
+            let clean = LyricsText.isReal(plain) ? plain! : ""
+            pairs.append((ext == "mp3" ? "lyrics-eng" : "lyrics", clean))
         } else if !fileHasLyrics {
             pairs.append((ext == "mp3" ? "lyrics-eng" : "lyrics", ""))
         }
@@ -369,6 +438,9 @@ public enum TagWriter {
         if let sortArtist = track.sortArtist { pairs.append(("artist-sort", sortArtist)) }
         if let sortAlbumArtist = track.sortAlbumArtist { pairs.append(("album_artist-sort", sortAlbumArtist)) }
         if let sortComposer = track.sortComposer { pairs.append(("composer-sort", sortComposer)) }
+        if !["m4a", "m4b", "mp4"].contains(ext), let resolvedSection = section ?? track.section {
+            pairs.append((MusicSection.tagKey, resolvedSection.tagValue))
+        }
 
         return pairs
     }

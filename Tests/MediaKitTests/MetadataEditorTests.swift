@@ -112,4 +112,65 @@ final class MetadataEditorTests: XCTestCase {
         XCTAssertEqual(match?.source, "Hit")
         XCTAssertEqual(match?.bestText, "Hello world")
     }
+
+    func testIPPMSectionTagRoundTripAcrossReadersAndContainers() async throws {
+        TestFFmpeg.prepare()
+        guard let ffmpeg = FFmpeg.binaryPath() else {
+            throw XCTSkip("FFmpeg binary not available")
+        }
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ippm-section-tags-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let srcMP3 = dir.appendingPathComponent("src.mp3")
+        try AudioFixtures.threeSecondMP3.write(to: srcMP3)
+
+        let cases: [(ext: String, codec: [String], section: MusicSection)] = [
+            ("mp3", ["-c:a", "copy"], .classical),
+            ("m4a", ["-c:a", "aac", "-b:a", "96k"], .soundtrack),
+            ("flac", ["-c:a", "flac"], .classical),
+            ("ogg", ["-c:a", "libopus", "-b:a", "64k"], .pop),
+        ]
+
+        for item in cases {
+            let url = dir.appendingPathComponent("sample.\(item.ext)")
+            if item.ext == "mp3" {
+                try AudioFixtures.threeSecondMP3.write(to: url)
+            } else {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: ffmpeg)
+                proc.arguments = ["-y", "-i", srcMP3.path, "-vn"] + item.codec + [url.path]
+                proc.standardError = FileHandle.nullDevice
+                try proc.run()
+                proc.waitUntilExit()
+                XCTAssertEqual(proc.terminationStatus, 0)
+            }
+
+            var track = LibraryTrack(
+                path: url.path,
+                title: "Title \(item.ext)",
+                artist: "Artist",
+                album: "Album",
+                genre: "Baroque",
+                fileExtension: item.ext,
+                section: item.section
+            )
+            try await TagWriter.writeTags(for: track)
+
+            let portable = try PortableTagReader.read(url)
+            XCTAssertEqual(portable.title, "Title \(item.ext)")
+            XCTAssertEqual(portable.genre, "Baroque")
+            XCTAssertEqual(portable.section, item.section, "PortableTagReader must read IPPM_SECTION for .\(item.ext)")
+
+            let extracted = try await MetadataExtractor.extract(from: url)
+            XCTAssertEqual(extracted.section, item.section, "MetadataExtractor must read IPPM_SECTION for .\(item.ext)")
+
+            // Updating title alone preserves previously tagged IPPM_SECTION.
+            track.title = "Retitled \(item.ext)"
+            track.section = nil
+            try await TagWriter.writeTags(for: track)
+            XCTAssertEqual(try PortableTagReader.read(url).section, item.section)
+        }
+    }
 }

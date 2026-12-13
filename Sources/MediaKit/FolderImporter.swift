@@ -70,9 +70,14 @@ public enum FolderImporter {
                     let old = cachedByPath[url.path]
                     let attrs = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
                     if let old, old.fileSize == Int64(attrs?.fileSize ?? -1), old.dateModified == attrs?.contentModificationDate {
-                        return (index, old)
+                        if old.audioFingerprint != nil {
+                            return (index, old)
+                        }
+                        var updated = old
+                        updated.audioFingerprint = try? AudioFingerprint.read(url)
+                        return (index, updated)
                     }
-                    var track = await makeTrack(from: url, id: old?.id ?? stableID(for: (namespace.map { $0 + ":" } ?? "") + relative), artwork: artwork)
+                    var track = await makeTrack(from: url, id: old?.id ?? stableID(for: (namespace.map { $0 + ":" } ?? "") + relative), artwork: artwork, musicRoots: [folder])
                     // A tag rescan replaces media metadata, not the user's favorite choice.
                     track?.isFavorite = old?.isFavorite
                     if let old {
@@ -115,7 +120,7 @@ public enum FolderImporter {
     }
 
     /// Same mapping as the Mac app's LibraryStore.makeTrack.
-    static func makeTrack(from url: URL, id: UUID, artwork: ArtworkStore) async -> LibraryTrack? {
+    public static func makeTrack(from url: URL, id: UUID, artwork: ArtworkStore, musicRoots: [URL] = []) async -> LibraryTrack? {
         let attrs = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         let ext = url.pathExtension.lowercased()
         if IPodVideo.isVideoFile(url) {
@@ -161,7 +166,13 @@ public enum FolderImporter {
         t.compilation = md.compilation
         t.bpm = md.bpm
         t.hasLyrics = md.hasLyrics
+        if let explicitSection = md.section {
+            t.section = explicitSection
+        } else if !md.compilation && (md.genre ?? "").isEmpty, !musicRoots.isEmpty {
+            t.section = LibraryOrganizer.hintedSection(for: url, under: musicRoots)
+        }
         t.dateModified = attrs?.contentModificationDate
+        t.audioFingerprint = try? AudioFingerprint.read(url)
         let art = md.artworkData ?? MetadataExtractor.sidecarArtwork(for: url)
         t.artworkKey = art.flatMap { artwork.key(for: $0) }
         return t
@@ -170,7 +181,7 @@ public enum FolderImporter {
 
 /// Covers stored once per distinct image, as `<key>.jpg` (JPEG, at most 600 px). Every track of an
 /// album usually embeds the same bytes, so the re-encode is skipped for all but the first.
-final class ArtworkStore: @unchecked Sendable {
+public final class ArtworkStore: @unchecked Sendable {
     /// One per distinct image. The first worker to see it holds `lock` while it encodes, so the other
     /// tracks of the album (read at the same time, one per core) wait for that result instead of
     /// re-encoding the same cover.
@@ -183,9 +194,9 @@ final class ArtworkStore: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [[UInt8]: Entry] = [:]
 
-    init(directory: URL) { self.directory = directory }
+    public init(directory: URL) { self.directory = directory }
 
-    func key(for data: Data) -> String? {
+    public func key(for data: Data) -> String? {
         let digest = SHA1.hash([UInt8](data))
         lock.lock()
         if let entry = entries[digest] {
