@@ -14,7 +14,7 @@ Remplacer la grille d'albums actuellement affichée pour `Recently Added` par la
 **FICHIERS EXISTANTS**  
 - `Sources/App/App/App.swift` (dans `header(_:)`, `trackTableActive(_:)`, `tableRows(_:)` et `cover(_:)` pour `.recentMusic` : passer de `library.recentAlbums` / `AlbumBrowser` à `library.recentRows` / `TrackTable`, et retirer le bouton de retour d'album pour `.recentMusic`)
 - `Sources/App/Library/Library.swift` (`library.recentRows` existe déjà et trie par `dateAdded` décroissante avec départage par l'ordre déjà trié artiste/album/disque/piste ; vérifier le message d'état vide et l'exposition de `dateAdded` pour le tri par colonne)
-- `Sources/App/UI/TrackTable.swift` (supporter le tri initial par défaut par date d'ajout décroissante lorsqu'on entre dans `.recentMusic`, ainsi que le basculement sur clic d'en-tête sur macOS, GTK et WinUI)
+- `Sources/UI/Pages/TrackTable.swift` (supporter le tri initial par défaut par date d'ajout décroissante lorsqu'on entre dans `.recentMusic`, ainsi que le basculement sur clic d'en-tête sur macOS, GTK et WinUI)
 
 **A CRÉER**  
 - Aucun nouveau fichier indispensable (réutilisation directe de `TrackTable` et `library.recentRows`).
@@ -45,9 +45,9 @@ Remplacer le préfixe texte `"★  "` actuellement figé dans les cellules par u
 - `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryTrack.isFavorite` existe déjà en `Bool?`, persisté dans le cache portable et réconcilié via `PortableFavoriteReference` dans `Sources/Kits/iPodKit/PortableLibrary.swift`)
 - `Sources/App/Library/Library.swift` (`Track.isFavorite` et `TrackRow.isFavorite` existent déjà)
 - `Sources/App/App/App.swift` (`setFavorite(_:)` et `enqueueLibraryWrite("favorites")` existent déjà ; attention : ligne 681 efface `selectedSongIDs = []` après écriture, ce qui contredit la règle « sans modifier la sélection » ; également revoir les boutons temporaires `Favorite` / `Remove Favorite` de la barre de titre)
-- `Sources/App/UI/TrackTable.swift` (remplacer le `"★  "` textuel dans `CenteredTrackCell` sur macOS, dans `setupCell`/`bindCell` sur GTK et dans `TrackTable` sur WinUI par un contrôle icône cliquable avec état survol, contour vs plein couleur d'accent, et gestion de la sélection multiple ou mixte)
-- `Sources/App/UI/ArtistTrackList.swift` (remplacer également `"★  " + song.title` par le même composant/comportement d'icône favori)
-- `Sources/App/UI/AlbumBrowser.swift`, `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift`, `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (afficher l'icône de favori dans la vue Albums / détail d'album)
+- `Sources/UI/Pages/TrackTable.swift` (remplacer le `"★  "` textuel dans `CenteredTrackCell` sur macOS, dans `setupCell`/`bindCell` sur GTK et dans `TrackTable` sur WinUI par un contrôle icône cliquable avec état survol, contour vs plein couleur d'accent, et gestion de la sélection multiple ou mixte)
+- `Sources/UI/Pages/ArtistTrackList.swift` (remplacer également `"★  " + song.title` par le même composant/comportement d'icône favori)
+- `Sources/UI/Pages/AlbumBrowser.swift`, `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift`, `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (afficher l'icône de favori dans la vue Albums / détail d'album)
 - `Sources/App/UI/Symbols.swift` (ajouter les codepoints SF-Symbols 4 pour `heart`, `heart.fill`, `star`, `star.fill` afin qu'ils s'affichent sous Linux GTK et Windows WinUI, pas seulement `star.fill` en caractère Unicode)
 
 **A CRÉER**  
@@ -106,7 +106,7 @@ Ajouter dans les Préférences un réglage permettant de choisir l'icône de fav
 Permettre un clic droit n'importe où sur la barre d'en-têtes de `TrackTable` (y compris dans l'espace vide à droite) pour afficher un menu listant toutes les colonnes disponibles avec une coche sur celles visibles.
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/UI/TrackTable.swift` :
+- `Sources/UI/Pages/TrackTable.swift` :
   - Actuellement, les colonnes sont définies en constante globale `columns` (6 colonnes : `#`, `Title`, `Artist`, `Album`, `Year`, `Time`).
   - Sur macOS : attacher un `NSMenu` au `tableView.headerView` (`NSTableHeaderView`), en gérant le clic droit sur toute sa largeur (y compris après la dernière colonne) et les éléments verrouillés (colonne `Title` grisée et cochée, non cliquable).
   - Sur GTK : `TrackTable` utilise `gtk_column_view_new` — identifier la barre d'en-tête ou attacher un `GtkGestureClick` (bouton secondaire) avec un `GMenu` / `GtkPopoverMenu` sur les titres de colonnes.
@@ -138,7 +138,7 @@ Partager l'ensemble des colonnes visibles entre toutes les vues liste (`Songs`, 
 **FICHIERS EXISTANTS**  
 - `Sources/Kits/iPodKit/PortableLibrary.swift` (ajouter le réglage des colonnes visibles dans `PortableSettings`, par exemple une liste d'identifiants de colonnes masquées ou visibles)
 - `Sources/App/Platforms/PortablePreferences.swift` (ajouter le staging et l'écriture de la liste des colonnes dans `settings.json`)
-- `Sources/App/UI/TrackTable.swift` (remplacer le tableau statique `columns` par la lecture de l'état global ; masquer/afficher les `NSTableColumn` sur macOS, les `GtkColumnViewColumn` sur GTK, et reconstruire/masquer les colonnes du `Grid` sous WinUI sans perdre la position de défilement)
+- `Sources/UI/Pages/TrackTable.swift` (remplacer le tableau statique `columns` par la lecture de l'état global ; masquer/afficher les `NSTableColumn` sur macOS, les `GtkColumnViewColumn` sur GTK, et reconstruire/masquer les colonnes du `Grid` sous WinUI sans perdre la position de défilement)
 - `Sources/App/App/App.swift` (charger et appliquer les préférences de colonnes au chargement de la bibliothèque dans `loadPortable` et propager aux instances `TrackTable`)
 
 **A CRÉER**  
@@ -277,7 +277,7 @@ Sauvegarder l'ordre personnalisé des éléments de chaque groupe de la sidebar 
 Soigner l'apparence du glisser d'album depuis la grille : fondu du titre, de l'artiste et du rectangle de sélection sur la tuile, réduction d'échelle et translucidité des pochettes glissées (avec pile + compteur en cas de sélection multiple).
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/UI/AlbumBrowser.swift` (`AlbumTile`, `AlbumCollectionView`, et `collectionView(_:pasteboardWriterForItemAt:)` / `draggingSession` sur macOS)
+- `Sources/UI/Pages/AlbumBrowser.swift` (`AlbumTile`, `AlbumCollectionView`, et `collectionView(_:pasteboardWriterForItemAt:)` / `draggingSession` sur macOS)
 - `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift` (ajouter la source de drag GTK sur les tuiles d'albums + icône de drag personnalisée avec pile/compteur)
 - `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (ajouter `canDrag` / `dragStarting` sur les tuiles d'albums WinUI)
 - `Sources/App/UI/TrackDrag.swift` (étendre si besoin pour fournir un aperçu visuel ou compter les albums/pistes glissés)
@@ -303,7 +303,7 @@ Soigner l'apparence du glisser d'album depuis la grille : fondu du titre, de l'a
 Lorsqu'on clique sur un album pour ouvrir son détail, faire défiler la grille de manière animée afin d'aligner le haut de la pochette cliquée sur le haut de la zone visible (ou au maximum possible pour la dernière rangée), sans défilement si on referme un album déjà ouvert.
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/UI/AlbumBrowser.swift` (dans `Coordinator.activate(_:in:)`, après `reflow(collectionView, reload: true)`, calculer le cadre de l'item sélectionné et animer `clipView.animator().setBoundsOrigin(...)` vers le haut de l'item, clampé aux bornes du document)
+- `Sources/UI/Pages/AlbumBrowser.swift` (dans `Coordinator.activate(_:in:)`, après `reflow(collectionView, reload: true)`, calculer le cadre de l'item sélectionné et animer `clipView.animator().setBoundsOrigin(...)` vers le haut de l'item, clampé aux bornes du document)
 - `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift` (animer la `GtkAdjustment` verticale du `GtkScrolledWindow` vers la position `y` de la rangée cliquée — attention : ligne 92-99 restaure actuellement l'ancien scroll `preservedScroll`, il faudra distinguer un reload de sélection d'un resize)
 - `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (scroller le `ScrollViewer` interne du `ListView` vers la rangée de l'album sélectionné avec animation)
 
@@ -329,7 +329,7 @@ Lorsqu'on clique sur un album pour ouvrir son détail, faire défiler la grille 
 Afficher la pochette de l'album ouvert en grand et floutée (ou atténuée en filigrane) derrière la liste des morceaux de l'album, en garantissant la lisibilité en mode clair comme en mode sombre et en gardant un fond neutre s'il n'y a pas de pochette.
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/UI/AlbumBrowser.swift` (`AlbumExpansion` remplace son fond actuel `NSColor.black.withAlphaComponent(0.24)` par une vue d'image floutée + voile adaptatif clair/sombre)
+- `Sources/UI/Pages/AlbumBrowser.swift` (`AlbumExpansion` remplace son fond actuel `NSColor.black.withAlphaComponent(0.24)` par une vue d'image floutée + voile adaptatif clair/sombre)
 - `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift` (arrière-plan du conteneur de détail d'album dans `albumRowBind`)
 - `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (arrière-plan du détail dans `makeDetail(id:)`)
 
@@ -355,7 +355,7 @@ Afficher le nom de l'album, l'artiste et l'année dans la vue de détail de l'al
 
 **FICHIERS EXISTANTS**  
 - `Sources/App/Library/Library.swift` (`AlbumInfo.year` existe déjà ; vérifier comment `albumInfos(_:)` calcule `year` lorsque les morceaux d'un même album ont des années différentes)
-- `Sources/App/UI/AlbumBrowser.swift` (`AlbumExpansion` affiche déjà `title` et `artist`, ajouter `year` à côté ou sous l'artiste avec formatage conditionnel)
+- `Sources/UI/Pages/AlbumBrowser.swift` (`AlbumExpansion` affiche déjà `title` et `artist`, ajouter `year` à côté ou sous l'artiste avec formatage conditionnel)
 - `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift` (vérifier et aligner l'affichage de l'année dans le détail GTK)
 - `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (vérifier et aligner l'affichage de l'année dans `makeDetail(id:)`)
 
@@ -379,7 +379,7 @@ Afficher le nom de l'album, l'artiste et l'année dans la vue de détail de l'al
 Permettre de sélectionner plusieurs albums par `⌘`-clic (sans ouvrir le détail), par tracé d'un rectangle de sélection dans un espace vide de la grille (additif avec `⌘`), et par `⌘A` (Ctrl+A sous Windows/Linux).
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/UI/AlbumBrowser.swift` (`AlbumCollectionView` et `Coordinator` : remplacer `selectedID: String?` unique par un ensemble `selectedIDs: Set<String>` distinct de `expandedID: String?` pour l'album ouvert ; gérer `⌘`-clic dans `mouseDown(with:)`, le tracé d'un rectangle de sélection dans l'espace vide, `selectAll(_:)` / `⌘A` dans `AlbumCollectionView`, et l'affichage du contour de sélection sur `AlbumTile`)
+- `Sources/UI/Pages/AlbumBrowser.swift` (`AlbumCollectionView` et `Coordinator` : remplacer `selectedID: String?` unique par un ensemble `selectedIDs: Set<String>` distinct de `expandedID: String?` pour l'album ouvert ; gérer `⌘`-clic dans `mouseDown(with:)`, le tracé d'un rectangle de sélection dans l'espace vide, `selectAll(_:)` / `⌘A` dans `AlbumCollectionView`, et l'affichage du contour de sélection sur `AlbumTile`)
 - `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift` (remplacer `gtk_no_selection_new` ou gérer la sélection multiple + rectangle de sélection / `Ctrl+A` / `Ctrl+clic`)
 - `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (gérer `selectedIDs`, `Ctrl+clic`, `Ctrl+A` et rectangle de sélection)
 
@@ -406,7 +406,7 @@ Permettre de sélectionner plusieurs albums par `⌘`-clic (sans ouvrir le déta
 Afficher en fondu un bouton de lecture (`play.circle.fill`) au survol d'une pochette d'album ; un clic lance la lecture depuis le premier morceau sans ouvrir le détail ni modifier la sélection.
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/UI/AlbumBrowser.swift` (`AlbumTile` : ajouter `NSTrackingArea` pour détecter le survol et afficher le bouton `play.circle.fill` en fondu ; masquer pendant un drag ou un tracé de rectangle ; appeler `onPlay(album.rows.first, album.rows)` au clic sans propager le clic à `AlbumCollectionView`)
+- `Sources/UI/Pages/AlbumBrowser.swift` (`AlbumTile` : ajouter `NSTrackingArea` pour détecter le survol et afficher le bouton `play.circle.fill` en fondu ; masquer pendant un drag ou un tracé de rectangle ; appeler `onPlay(album.rows.first, album.rows)` au clic sans propager le clic à `AlbumCollectionView`)
 - `Sources/Platforms/Linux/Rendering/AlbumBrowserGtk.swift` (ajouter un `GtkEventControllerMotion` + bouton superposé dans un `GtkOverlay` sur chaque tuile)
 - `Sources/Platforms/Windows/Rendering/AlbumBrowserWinUI.swift` (ajouter `pointerEntered` / `pointerExited` + bouton dans un `WinUI.Grid` sur chaque tuile)
 - `Sources/App/UI/Symbols.swift` (ajouter le codepoint `play.circle.fill` pour GTK/WinUI)
@@ -539,7 +539,7 @@ Afficher le contenu d'une playlist dans `TrackTable` en suivant les colonnes glo
 
 **FICHIERS EXISTANTS**  
 - `Sources/App/App/App.swift` (`tableRows(_:)` utilise déjà `TrackTable` pour `.playlist(let id)` ; ajouter un `EmptyState` dans `cover(_:)` lorsque `library.rowsByPlaylist[id]` est vide, et câbler un callback `onReorderPlaylistTracks` sur `TrackTable`)
-- `Sources/App/UI/TrackTable.swift` (ajouter le support d'une colonne d'ordre de playlist propre à la vue — exclue des colonnes globales — et activer le glisser-déposer de réordonnancement interne uniquement quand la liste est triée par l'ordre de la playlist ; désactiver le réordonnancement manuel si un autre tri de colonne est actif)
+- `Sources/UI/Pages/TrackTable.swift` (ajouter le support d'une colonne d'ordre de playlist propre à la vue — exclue des colonnes globales — et activer le glisser-déposer de réordonnancement interne uniquement quand la liste est triée par l'ordre de la playlist ; désactiver le réordonnancement manuel si un autre tri de colonne est actif)
 
 **A CRÉER**  
 - Logique de réordonnancement interne dans `TrackTable` (indicateur de ligne d'insertion entre les rangées sur macOS/GTK/WinUI, distinct du drag vers la sidebar `TrackDrag`).
@@ -567,7 +567,7 @@ Remplacer la boîte de dialogue modale rudimentaire actuelle (`NSAlert` dans `Mu
 **FICHIERS EXISTANTS**  
 - `Sources/App/App/App.swift` (déclarer une nouvelle `Window` SwiftCrossUI dédiée au Metadata Editor, sur le modèle de `Window("Settings", id: "settings")`, et câbler son ouverture via `@Environment(\.openWindow)` / `AppCommands`)
 - `Sources/App/App/AppCommands.swift` (ajouter les commandes/raccourci `⌘I` / `Track Info` pour ouvrir l'éditeur depuis la barre de menus ou les vues)
-- `Sources/App/UI/TrackTable.swift` (`MusicTrackTable.showTrackInfo()` sur macOS, plus menu contextuel GTK/WinUI pour ouvrir la nouvelle fenêtre au lieu de l'`NSAlert`)
+- `Sources/UI/Pages/TrackTable.swift` (`MusicTrackTable.showTrackInfo()` sur macOS, plus menu contextuel GTK/WinUI pour ouvrir la nouvelle fenêtre au lieu de l'`NSAlert`)
 - `Sources/Platforms/Mac/System/AppMenuMac.swift` (raccourci `⌘I` / entrée menu si applicable)
 
 **A CRÉER**  
@@ -670,7 +670,7 @@ Construire le formulaire `Details` calqué sur iTunes 12 : `song`, `artist`, `al
 Ajouter les flèches précédent/suivant en bas à gauche de la fenêtre pour naviguer dans la liste d'origine sans fermer le Metadata Editor ni changer d'onglet, en désactivant la flèche aux extrémités.
 
 **FICHIERS EXISTANTS**  
-- `Sources/App/UI/TrackTable.swift` (lors de l'ouverture du Metadata Editor, passer la liste ordonnée courante `rows` et l'index cliqué au contrôleur de l'éditeur)
+- `Sources/UI/Pages/TrackTable.swift` (lors de l'ouverture du Metadata Editor, passer la liste ordonnée courante `rows` et l'index cliqué au contrôleur de l'éditeur)
 
 **A CRÉER**  
 - Logique de curseur et navigation dans `MetadataEditorController` + boutons flèches dans la barre du bas de `MetadataEditorView`.
