@@ -22,7 +22,7 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | `Sources/App/` | Point d'entrée et assemblage ; `Checks/` contient les contrôles intégrés, lancés par variables `IPPM_CHECK_*` |
 | `Sources/Launcher/`, `CLI/`, `Helpers/`, `CLibraries/` | Lanceur portable, `ipodpromax`, helper FAT32, bibliothèques C partagées |
 | `Plugins/` | Sources des plug-ins livrés (sur l'iPod, ils s'installent dans `iPod Pro Max/Plug-ins/`) |
-| `Resources/` | Icône et symboles |
+| `Resources/` | Tous les assets de l'app : icône, symboles, icônes d'iPod et de volume ; `Local/` (polices privées) n'est pas dans Git |
 | `Tests/` | `LogicTests/` et un dossier par Kit |
 | `Tools/` | Build, Packaging (ce qui va à la racine de l'iPod), Checks, Benchmarks, Vendor (ffmpeg, yt-dlp), Site |
 | `Docs/` | Documentation de l'app (vault Obsidian) ; le Journal reste hors du dépôt |

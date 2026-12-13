@@ -9,6 +9,7 @@
 #   LAUNCHER.bat                            one polyglot file (Sources/Launcher/LAUNCHER.bat)
 #   iPod_Control/                           generated when missing, then never touched
 #   <Tools/Packaging/iPod Root/>               copied as is
+#   .VolumeIcon.*                           from Resources/VolumeIcon/
 #   iPod Pro Max/
 #     Applications/macOS/iPod Pro Max.app, Applications/Windows/<x64|arm64>/, Applications/Linux/<x86_64|aarch64>/
 #     Command Line/macOS/, Command Line/Windows/<arch>/, Command Line/Linux/<arch>/
@@ -39,6 +40,7 @@ rm -rf "$OUT/LAUNCHER.cmd" "$OUT/mac" "$OUT/linux" "$OUT/windows" "$OUT/icons" "
 
 # Assets: added and updated, never deleted (Build/ is an iPod: what the app syncs there stays).
 rsync -a --exclude .DS_Store --exclude /iPod_Control/ "Tools/Packaging/iPod Root/" "$OUT/"
+for ext in icns ico png; do rsync -a "Resources/VolumeIcon/VolumeIcon.$ext" "$OUT/.VolumeIcon.$ext"; done
 
 # The applications and the command-line tool: mirrors of .build-work, one folder per OS and architecture.
 place() { # <.build-work folder> <folder under iPod Pro Max/>

@@ -6,7 +6,7 @@ import CryptoKit
 
 let source = URL(fileURLWithPath: "/System/Library/PrivateFrameworks/AMPDevices.framework/Versions/A/Resources")
 let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-    .appendingPathComponent("Sources/Kits/iPodKit/Resources/DeviceIcons")
+    .appendingPathComponent("Resources/DeviceIcons")
 for folder in ["Originals", "PNG"] {
     try FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
 }

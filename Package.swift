@@ -56,7 +56,11 @@ let package = Package(
         .target(name: "AppLogic", path: "Sources/Logic", sources: ["Navigation/CollectionEmptyState.swift"]),
         .systemLibrary(name: "GStreamer", path: "Sources/Platforms/Linux/GStreamer", pkgConfig: "gstreamer-1.0", providers: [.apt(["libgstreamer1.0-dev"])]),
         .target(name: "CGStreamerPlayback", dependencies: ["GStreamer"], path: "Sources/Platforms/Linux/CGStreamerPlayback"),
-        .target(name: "iPodKit", path: "Sources/Kits/iPodKit", resources: [.copy("Resources/DeviceIcons")]),
+        // Every asset lives in Resources/; this target only bundles the ones read at run time.
+        .target(name: "AppAssets", path: "Resources",
+                exclude: ["AppIcon.appiconset", "AppIcon-Dark.icns", "Symbols", "VolumeIcon"],
+                sources: ["AppAssets.swift"], resources: [.copy("DeviceIcons")]),
+        .target(name: "iPodKit", dependencies: ["AppAssets"], path: "Sources/Kits/iPodKit"),
         .target(name: "PluginKit", path: "Sources/Kits/PluginKit"),
         .target(
             name: "MediaKit",

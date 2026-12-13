@@ -1,3 +1,4 @@
+import AppAssets
 import Foundation
 
 /// Portable asset selection. The UI's custom volume icon always takes precedence over this catalog.
@@ -58,6 +59,6 @@ public enum DeviceIconCatalog {
             let url = resources.appendingPathComponent("DeviceIcons/PNG/" + name + ".png")
             if FileManager.default.fileExists(atPath: url.path) { return url }
         }
-        return Bundle.module.url(forResource: name, withExtension: "png", subdirectory: "DeviceIcons/PNG")
+        return AppAssets.bundle.url(forResource: name, withExtension: "png", subdirectory: "DeviceIcons/PNG")
     }
 }

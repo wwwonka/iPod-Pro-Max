@@ -57,9 +57,10 @@ Les étapes 1 à 3 sont faites pour tous les dossiers. Placements retenus pendan
 - `Sources/UI/Rendering/PageSpec.swift` : description de page dessinée par chaque OS ; son rendu Mac est dans `Platforms/Mac/Rendering/`.
 - `Sources/Logic/Plugins/` et `Sources/Logic/Settings/` : choix du propriétaire.
 - `Tools/Vendor/import-device-icons.swift` : import ponctuel des icônes d'iPod ; choix du propriétaire.
+- `Resources/` : tous les assets de l'app (choix du propriétaire). Les badges restent avec leur plug-in et les images du site avec le site. La petite cible `AppAssets` y rend les icônes d'iPod lisibles en développement et dans les tests.
 - Sur l'iPod, le dossier installé reste `iPod Pro Max/Plug-ins/` : seul le dossier du dépôt devient `Plugins/`.
 
-Restent : `Plugins/Template/`, la génération des `.VolumeIcon.*` depuis `Resources/`, le module `AppUI` et la suite des extractions vers `AppLogic`.
+Restent : `Plugins/Template/`, le module `AppUI` et la suite des extractions vers `AppLogic`.
 
 Première extraction faite : `PlaylistKind` donne l'état vide d'une playlist, d'un dossier ou d'un abonnement, pour la page Mac et pour `DetailPane`. Deux écarts de comportement existaient déjà et sont conservés : une recherche sans résultat dans une playlist affiche « Empty Playlist », et un dossier dont les playlists sont toutes vides affiche « Empty Playlist Folder ».
 
