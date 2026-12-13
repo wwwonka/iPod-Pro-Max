@@ -12,9 +12,9 @@ Ces notes préparent le terrain pour l'implémentation de [feature-music-section
 Remplacer la grille d'albums actuellement affichée pour `Recently Added` par la vue liste partagée (`TrackTable`), triée par défaut par date d'ajout décroissante et respectant les colonnes globales.
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/App/App.swift` (dans `header(_:)`, `trackTableActive(_:)`, `tableRows(_:)` et `cover(_:)` pour `.recentMusic` : passer de `library.recentAlbums` / `AlbumBrowser` à `library.recentRows` / `TrackTable`, et retirer le bouton de retour d'album pour `.recentMusic`)
-- `iPod Pro Max/Library/Library.swift` (`library.recentRows` existe déjà et trie par `dateAdded` décroissante avec départage par l'ordre déjà trié artiste/album/disque/piste ; vérifier le message d'état vide et l'exposition de `dateAdded` pour le tri par colonne)
-- `iPod Pro Max/UI/TrackTable.swift` (supporter le tri initial par défaut par date d'ajout décroissante lorsqu'on entre dans `.recentMusic`, ainsi que le basculement sur clic d'en-tête sur macOS, GTK et WinUI)
+- `Sources/App/App/App.swift` (dans `header(_:)`, `trackTableActive(_:)`, `tableRows(_:)` et `cover(_:)` pour `.recentMusic` : passer de `library.recentAlbums` / `AlbumBrowser` à `library.recentRows` / `TrackTable`, et retirer le bouton de retour d'album pour `.recentMusic`)
+- `Sources/App/Library/Library.swift` (`library.recentRows` existe déjà et trie par `dateAdded` décroissante avec départage par l'ordre déjà trié artiste/album/disque/piste ; vérifier le message d'état vide et l'exposition de `dateAdded` pour le tri par colonne)
+- `Sources/App/UI/TrackTable.swift` (supporter le tri initial par défaut par date d'ajout décroissante lorsqu'on entre dans `.recentMusic`, ainsi que le basculement sur clic d'en-tête sur macOS, GTK et WinUI)
 
 **A CRÉER**  
 - Aucun nouveau fichier indispensable (réutilisation directe de `TrackTable` et `library.recentRows`).
@@ -43,12 +43,12 @@ Remplacer le préfixe texte `"★  "` actuellement figé dans les cellules par u
 
 **FICHIERS EXISTANTS**  
 - `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryTrack.isFavorite` existe déjà en `Bool?`, persisté dans le cache portable et réconcilié via `PortableFavoriteReference` dans `Sources/Kits/iPodKit/PortableLibrary.swift`)
-- `iPod Pro Max/Library/Library.swift` (`Track.isFavorite` et `TrackRow.isFavorite` existent déjà)
-- `iPod Pro Max/App/App.swift` (`setFavorite(_:)` et `enqueueLibraryWrite("favorites")` existent déjà ; attention : ligne 681 efface `selectedSongIDs = []` après écriture, ce qui contredit la règle « sans modifier la sélection » ; également revoir les boutons temporaires `Favorite` / `Remove Favorite` de la barre de titre)
-- `iPod Pro Max/UI/TrackTable.swift` (remplacer le `"★  "` textuel dans `CenteredTrackCell` sur macOS, dans `setupCell`/`bindCell` sur GTK et dans `TrackTable` sur WinUI par un contrôle icône cliquable avec état survol, contour vs plein couleur d'accent, et gestion de la sélection multiple ou mixte)
-- `iPod Pro Max/UI/ArtistTrackList.swift` (remplacer également `"★  " + song.title` par le même composant/comportement d'icône favori)
-- `iPod Pro Max/UI/AlbumBrowser.swift`, `iPod Pro Max/UI/AlbumBrowserGtk.swift`, `iPod Pro Max/UI/AlbumBrowserWinUI.swift` (afficher l'icône de favori dans la vue Albums / détail d'album)
-- `iPod Pro Max/UI/Symbols.swift` (ajouter les codepoints SF-Symbols 4 pour `heart`, `heart.fill`, `star`, `star.fill` afin qu'ils s'affichent sous Linux GTK et Windows WinUI, pas seulement `star.fill` en caractère Unicode)
+- `Sources/App/Library/Library.swift` (`Track.isFavorite` et `TrackRow.isFavorite` existent déjà)
+- `Sources/App/App/App.swift` (`setFavorite(_:)` et `enqueueLibraryWrite("favorites")` existent déjà ; attention : ligne 681 efface `selectedSongIDs = []` après écriture, ce qui contredit la règle « sans modifier la sélection » ; également revoir les boutons temporaires `Favorite` / `Remove Favorite` de la barre de titre)
+- `Sources/App/UI/TrackTable.swift` (remplacer le `"★  "` textuel dans `CenteredTrackCell` sur macOS, dans `setupCell`/`bindCell` sur GTK et dans `TrackTable` sur WinUI par un contrôle icône cliquable avec état survol, contour vs plein couleur d'accent, et gestion de la sélection multiple ou mixte)
+- `Sources/App/UI/ArtistTrackList.swift` (remplacer également `"★  " + song.title` par le même composant/comportement d'icône favori)
+- `Sources/App/UI/AlbumBrowser.swift`, `Sources/App/UI/AlbumBrowserGtk.swift`, `Sources/App/UI/AlbumBrowserWinUI.swift` (afficher l'icône de favori dans la vue Albums / détail d'album)
+- `Sources/App/UI/Symbols.swift` (ajouter les codepoints SF-Symbols 4 pour `heart`, `heart.fill`, `star`, `star.fill` afin qu'ils s'affichent sous Linux GTK et Windows WinUI, pas seulement `star.fill` en caractère Unicode)
 
 **A CRÉER**  
 - Un composant ou helper réutilisable de bouton favori par plateforme (ou logique partagée d'état/icône + gestion de sélection mixte : si au moins un morceau sélectionné n'est pas favori, tout passer à favori).
@@ -76,10 +76,10 @@ Ajouter dans les Préférences un réglage permettant de choisir l'icône de fav
 
 **FICHIERS EXISTANTS**  
 - `Sources/Kits/iPodKit/PortableLibrary.swift` (ajouter le champ de préférence dans `PortableSettings`, avec valeur par défaut cœur)
-- `iPod Pro Max/Platforms/PortablePreferences.swift` (ajouter `stageFavoriteIcon` dans `Pending` et `Writer.write` pour persister dans `settings.json`)
-- `iPod Pro Max/Library/SettingsController.swift` (exposer l'état courant du symbole favori, lire depuis `settings.json` dans `attach(_:)`, mettre à jour via `PortablePreferences` et notifier via `onChange` / un observateur partagé avec la fenêtre principale)
-- `iPod Pro Max/UI/SettingsView.swift` (ajouter le sélecteur visuel cœur vs étoile avec aperçu des icônes dans l'onglet `General` ou `Playback`)
-- `iPod Pro Max/App/App.swift` (relayer le changement de réglage à la fenêtre principale sans redémarrage pour rafraîchir `TrackTable`, `AlbumBrowser` et le Metadata Editor)
+- `Sources/App/Platforms/PortablePreferences.swift` (ajouter `stageFavoriteIcon` dans `Pending` et `Writer.write` pour persister dans `settings.json`)
+- `Sources/App/Library/SettingsController.swift` (exposer l'état courant du symbole favori, lire depuis `settings.json` dans `attach(_:)`, mettre à jour via `PortablePreferences` et notifier via `onChange` / un observateur partagé avec la fenêtre principale)
+- `Sources/App/UI/SettingsView.swift` (ajouter le sélecteur visuel cœur vs étoile avec aperçu des icônes dans l'onglet `General` ou `Playback`)
+- `Sources/App/App/App.swift` (relayer le changement de réglage à la fenêtre principale sans redémarrage pour rafraîchir `TrackTable`, `AlbumBrowser` et le Metadata Editor)
 
 **A CRÉER**  
 - Un type ou énumération partagé décrivant le style d'icône de favori (cœur vs étoile, noms SF Symbol plein et contour) accessible à la fois depuis `SettingsController` et les vues.
@@ -106,7 +106,7 @@ Ajouter dans les Préférences un réglage permettant de choisir l'icône de fav
 Permettre un clic droit n'importe où sur la barre d'en-têtes de `TrackTable` (y compris dans l'espace vide à droite) pour afficher un menu listant toutes les colonnes disponibles avec une coche sur celles visibles.
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/UI/TrackTable.swift` :
+- `Sources/App/UI/TrackTable.swift` :
   - Actuellement, les colonnes sont définies en constante globale `columns` (6 colonnes : `#`, `Title`, `Artist`, `Album`, `Year`, `Time`).
   - Sur macOS : attacher un `NSMenu` au `tableView.headerView` (`NSTableHeaderView`), en gérant le clic droit sur toute sa largeur (y compris après la dernière colonne) et les éléments verrouillés (colonne `Title` grisée et cochée, non cliquable).
   - Sur GTK : `TrackTable` utilise `gtk_column_view_new` — identifier la barre d'en-tête ou attacher un `GtkGestureClick` (bouton secondaire) avec un `GMenu` / `GtkPopoverMenu` sur les titres de colonnes.
@@ -137,12 +137,12 @@ Partager l'ensemble des colonnes visibles entre toutes les vues liste (`Songs`, 
 
 **FICHIERS EXISTANTS**  
 - `Sources/Kits/iPodKit/PortableLibrary.swift` (ajouter le réglage des colonnes visibles dans `PortableSettings`, par exemple une liste d'identifiants de colonnes masquées ou visibles)
-- `iPod Pro Max/Platforms/PortablePreferences.swift` (ajouter le staging et l'écriture de la liste des colonnes dans `settings.json`)
-- `iPod Pro Max/UI/TrackTable.swift` (remplacer le tableau statique `columns` par la lecture de l'état global ; masquer/afficher les `NSTableColumn` sur macOS, les `GtkColumnViewColumn` sur GTK, et reconstruire/masquer les colonnes du `Grid` sous WinUI sans perdre la position de défilement)
-- `iPod Pro Max/App/App.swift` (charger et appliquer les préférences de colonnes au chargement de la bibliothèque dans `loadPortable` et propager aux instances `TrackTable`)
+- `Sources/App/Platforms/PortablePreferences.swift` (ajouter le staging et l'écriture de la liste des colonnes dans `settings.json`)
+- `Sources/App/UI/TrackTable.swift` (remplacer le tableau statique `columns` par la lecture de l'état global ; masquer/afficher les `NSTableColumn` sur macOS, les `GtkColumnViewColumn` sur GTK, et reconstruire/masquer les colonnes du `Grid` sous WinUI sans perdre la position de défilement)
+- `Sources/App/App/App.swift` (charger et appliquer les préférences de colonnes au chargement de la bibliothèque dans `loadPortable` et propager aux instances `TrackTable`)
 
 **A CRÉER**  
-- Un contrôleur ou store observable léger (ex. `ColumnVisibilityStore` dans `iPod Pro Max/UI/` ou `iPod Pro Max/Library/`) qui détient l'état courant en mémoire, notifie toutes les vues `TrackTable` actives immédiatement, et déclenche `PortablePreferences.shared` pour la persistance.
+- Un contrôleur ou store observable léger (ex. `ColumnVisibilityStore` dans `Sources/App/UI/` ou `Sources/App/Library/`) qui détient l'état courant en mémoire, notifie toutes les vues `TrackTable` actives immédiatement, et déclenche `PortablePreferences.shared` pour la persistance.
 
 **DEPENDANCES**  
 - MUS-4 (le menu contextuel lit et modifie cet état global).
@@ -165,9 +165,9 @@ Partager l'ensemble des colonnes visibles entre toutes les vues liste (`Songs`, 
 Permettre de réordonner n'importe quel élément de la sidebar par clic maintenu puis glissement vertical, tout en gardant le clic simple pour la sélection et en annulant avec `Échap` ou un relâchement hors zone.
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/UI/SidebarMac.swift` (`MusicDropOutlineView` / `Sidebar.Coordinator` sur macOS : aujourd'hui `NSOutlineView` ne gère le drag que comme cible de dépôt pour des pistes via `TrackDrag` ; ajouter une session de glissement interne pour le réordonnancement ou un tracking souris inspiré de `MediaRailView.reorder(_:)` dans `iPod Pro Max/UI/MusicShell.swift`)
-- `iPod Pro Max/UI/SidebarGtk.swift` (ajouter le drag & drop / suivi de pointeur sur les lignes des `GtkListBox` de chaque section)
-- `iPod Pro Max/UI/SidebarWinUI.swift` (activer `canReorderItems` / `allowDrop` ou le suivi de pointeur sur les `ListView` de section)
+- `Sources/App/UI/SidebarMac.swift` (`MusicDropOutlineView` / `Sidebar.Coordinator` sur macOS : aujourd'hui `NSOutlineView` ne gère le drag que comme cible de dépôt pour des pistes via `TrackDrag` ; ajouter une session de glissement interne pour le réordonnancement ou un tracking souris inspiré de `MediaRailView.reorder(_:)` dans `Sources/App/UI/MusicShell.swift`)
+- `Sources/App/UI/SidebarGtk.swift` (ajouter le drag & drop / suivi de pointeur sur les lignes des `GtkListBox` de chaque section)
+- `Sources/App/UI/SidebarWinUI.swift` (activer `canReorderItems` / `allowDrop` ou le suivi de pointeur sur les `ListView` de section)
 
 **A CRÉER**  
 - Logique de suivi du geste de réordonnancement (seuil de déplacement pour distinguer clic simple et glissement, gestion de la touche `Échap` pour annuler, auto-scroll près des bords haut/bas pour les longues listes).
@@ -193,10 +193,10 @@ Permettre de réordonner n'importe quel élément de la sidebar par clic mainten
 Empêcher un élément de quitter son groupe d'origine lors d'un glissement (les items de `Music`/bibliothèque restent dans `Music`, les playlists restent dans `Playlists`).
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/UI/Sidebar.swift` (`SidebarSection` sépare déjà les groupes `"iPods"`, `"Music"`, `"Playlists"`, et la note de section `"Video Playlists"` pour les vidéos)
-- `iPod Pro Max/UI/SidebarMac.swift` (`Node` connaît son parent/groupe ; lors du glissement dans `NSOutlineView`, restreindre les indices cibles valides aux enfants du même `Node` de groupe et bloquer les en-têtes de groupe)
-- `iPod Pro Max/UI/SidebarGtk.swift` (chaque section a déjà son propre `GtkListBox`, ce qui facilite le confinement au groupe)
-- `iPod Pro Max/UI/SidebarWinUI.swift` (chaque section a déjà son propre `ListView`, ce qui confine naturellement les cibles)
+- `Sources/App/UI/Sidebar.swift` (`SidebarSection` sépare déjà les groupes `"iPods"`, `"Music"`, `"Playlists"`, et la note de section `"Video Playlists"` pour les vidéos)
+- `Sources/App/UI/SidebarMac.swift` (`Node` connaît son parent/groupe ; lors du glissement dans `NSOutlineView`, restreindre les indices cibles valides aux enfants du même `Node` de groupe et bloquer les en-têtes de groupe)
+- `Sources/App/UI/SidebarGtk.swift` (chaque section a déjà son propre `GtkListBox`, ce qui facilite le confinement au groupe)
+- `Sources/App/UI/SidebarWinUI.swift` (chaque section a déjà son propre `ListView`, ce qui confine naturellement les cibles)
 
 **A CRÉER**  
 - Aucun fichier dédié ; logique de validation de cible dans les coordinateurs des trois implémentations de `Sidebar`.
@@ -206,7 +206,7 @@ Empêcher un élément de quitter son groupe d'origine lors d'un glissement (les
 - MUS-19 (interaction éventuelle entre glisser une playlist sur un dossier de playlists vs simple réordonnancement).
 
 **RISQUES / PERFORMANCE**  
-- Sous macOS, noter que le groupe `"iPods"` est filtré hors de `SidebarMac.swift` (`filter { $0.title != "iPods" }`) car les iPods vivent dans `MediaRail` (`iPod Pro Max/UI/MusicShell.swift`) où ils ont déjà leur propre logique de placement, alors que sur GTK/WinUI il faut vérifier si `"iPods"` est dans la sidebar.
+- Sous macOS, noter que le groupe `"iPods"` est filtré hors de `SidebarMac.swift` (`filter { $0.title != "iPods" }`) car les iPods vivent dans `MediaRail` (`Sources/App/UI/MusicShell.swift`) où ils ont déjà leur propre logique de placement, alors que sur GTK/WinUI il faut vérifier si `"iPods"` est dans la sidebar.
 
 **QUESTIONS OUVERTES**  
 - Les en-têtes de groupe (`Music`, `Playlists`, `iPods`) sont-ils bien non déplaçables ?
@@ -221,10 +221,10 @@ Empêcher un élément de quitter son groupe d'origine lors d'un glissement (les
 Animer le réordonnancement de la sidebar comme dans le Finder : élément glissé translucide suivant le pointeur, voisins qui s'écartent en douceur devant une cible valide, aucun écartement hors du groupe, et glissement fluide jusqu'à la position finale au relâchement.
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/UI/MusicShell.swift` (référence existante dans `MediaRailView.reorder(_:)` avec `NSAnimationContext`, suivi d'événements et déplacement des voisins)
-- `iPod Pro Max/UI/SidebarMac.swift` (animation de `NSOutlineView` via `moveItem` / `beginUpdates` / `endUpdates` ou animation de calques des lignes pendant le drag)
-- `iPod Pro Max/UI/SidebarGtk.swift` (animation CSS/transitions ou réordonnancement animé dans `GtkListBox`)
-- `iPod Pro Max/UI/SidebarWinUI.swift` (transitions de réordonnancement natives `ListView` / `RepositionThemeTransition`)
+- `Sources/App/UI/MusicShell.swift` (référence existante dans `MediaRailView.reorder(_:)` avec `NSAnimationContext`, suivi d'événements et déplacement des voisins)
+- `Sources/App/UI/SidebarMac.swift` (animation de `NSOutlineView` via `moveItem` / `beginUpdates` / `endUpdates` ou animation de calques des lignes pendant le drag)
+- `Sources/App/UI/SidebarGtk.swift` (animation CSS/transitions ou réordonnancement animé dans `GtkListBox`)
+- `Sources/App/UI/SidebarWinUI.swift` (transitions de réordonnancement natives `ListView` / `RepositionThemeTransition`)
 
 **A CRÉER**  
 - Un aperçu/calque flottant pour la ligne en cours de glissement si l'animation native de `NSOutlineView` ne rend pas l'élément translucide sous le pointeur.
@@ -250,9 +250,9 @@ Sauvegarder l'ordre personnalisé des éléments de chaque groupe de la sidebar 
 - `Sources/Kits/iPodKit/PortableLibrary.swift` :
   - Pour les playlists (et dossiers de playlists), l'ordre du tableau `playlists` dans le cache portable reflète déjà l'ordre ; réordonner `cache.playlists` persiste automatiquement l'ordre des playlists.
   - Pour les éléments fixes du groupe `Music` (`recentMusic`, `artists`, `albums`, `favorites`, `music`), ajouter un champ dans `PortableSettings` (ex. ordre des identifiants `SidebarItem.rawValue`).
-- `iPod Pro Max/Platforms/PortablePreferences.swift` (ajouter le staging et la sauvegarde de l'ordre des items de la bibliothèque dans `settings.json`)
-- `iPod Pro Max/UI/Sidebar.swift` (`sidebarSections(...)` doit trier les lignes de `Music` selon l'ordre sauvegardé, en ajoutant à la fin tout nouvel item non encore présent dans la liste sauvegardée)
-- `iPod Pro Max/App/App.swift` (transmettre l'ordre sauvegardé à `Sidebar` et gérer le callback de réordonnancement : `PortablePreferences` pour les items fixes, `updatePlaylists` pour les playlists)
+- `Sources/App/Platforms/PortablePreferences.swift` (ajouter le staging et la sauvegarde de l'ordre des items de la bibliothèque dans `settings.json`)
+- `Sources/App/UI/Sidebar.swift` (`sidebarSections(...)` doit trier les lignes de `Music` selon l'ordre sauvegardé, en ajoutant à la fin tout nouvel item non encore présent dans la liste sauvegardée)
+- `Sources/App/App/App.swift` (transmettre l'ordre sauvegardé à `Sidebar` et gérer le callback de réordonnancement : `PortablePreferences` pour les items fixes, `updatePlaylists` pour les playlists)
 
 **A CRÉER**  
 - Aucun nouveau fichier ; extension de `PortableSettings` / `PortablePreferences` et callback `onReorder` sur `Sidebar`.
@@ -277,10 +277,10 @@ Sauvegarder l'ordre personnalisé des éléments de chaque groupe de la sidebar 
 Soigner l'apparence du glisser d'album depuis la grille : fondu du titre, de l'artiste et du rectangle de sélection sur la tuile, réduction d'échelle et translucidité des pochettes glissées (avec pile + compteur en cas de sélection multiple).
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/UI/AlbumBrowser.swift` (`AlbumTile`, `AlbumCollectionView`, et `collectionView(_:pasteboardWriterForItemAt:)` / `draggingSession` sur macOS)
-- `iPod Pro Max/UI/AlbumBrowserGtk.swift` (ajouter la source de drag GTK sur les tuiles d'albums + icône de drag personnalisée avec pile/compteur)
-- `iPod Pro Max/UI/AlbumBrowserWinUI.swift` (ajouter `canDrag` / `dragStarting` sur les tuiles d'albums WinUI)
-- `iPod Pro Max/UI/TrackDrag.swift` (étendre si besoin pour fournir un aperçu visuel ou compter les albums/pistes glissés)
+- `Sources/App/UI/AlbumBrowser.swift` (`AlbumTile`, `AlbumCollectionView`, et `collectionView(_:pasteboardWriterForItemAt:)` / `draggingSession` sur macOS)
+- `Sources/App/UI/AlbumBrowserGtk.swift` (ajouter la source de drag GTK sur les tuiles d'albums + icône de drag personnalisée avec pile/compteur)
+- `Sources/App/UI/AlbumBrowserWinUI.swift` (ajouter `canDrag` / `dragStarting` sur les tuiles d'albums WinUI)
+- `Sources/App/UI/TrackDrag.swift` (étendre si besoin pour fournir un aperçu visuel ou compter les albums/pistes glissés)
 
 **A CRÉER**  
 - Un générateur/cache d'image d'aperçu de drag (ex. empilement de 1 à 3 pochettes réduites + badge compteur au-delà de quelques albums) calculé une seule fois au début du drag.
@@ -303,9 +303,9 @@ Soigner l'apparence du glisser d'album depuis la grille : fondu du titre, de l'a
 Lorsqu'on clique sur un album pour ouvrir son détail, faire défiler la grille de manière animée afin d'aligner le haut de la pochette cliquée sur le haut de la zone visible (ou au maximum possible pour la dernière rangée), sans défilement si on referme un album déjà ouvert.
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/UI/AlbumBrowser.swift` (dans `Coordinator.activate(_:in:)`, après `reflow(collectionView, reload: true)`, calculer le cadre de l'item sélectionné et animer `clipView.animator().setBoundsOrigin(...)` vers le haut de l'item, clampé aux bornes du document)
-- `iPod Pro Max/UI/AlbumBrowserGtk.swift` (animer la `GtkAdjustment` verticale du `GtkScrolledWindow` vers la position `y` de la rangée cliquée — attention : ligne 92-99 restaure actuellement l'ancien scroll `preservedScroll`, il faudra distinguer un reload de sélection d'un resize)
-- `iPod Pro Max/UI/AlbumBrowserWinUI.swift` (scroller le `ScrollViewer` interne du `ListView` vers la rangée de l'album sélectionné avec animation)
+- `Sources/App/UI/AlbumBrowser.swift` (dans `Coordinator.activate(_:in:)`, après `reflow(collectionView, reload: true)`, calculer le cadre de l'item sélectionné et animer `clipView.animator().setBoundsOrigin(...)` vers le haut de l'item, clampé aux bornes du document)
+- `Sources/App/UI/AlbumBrowserGtk.swift` (animer la `GtkAdjustment` verticale du `GtkScrolledWindow` vers la position `y` de la rangée cliquée — attention : ligne 92-99 restaure actuellement l'ancien scroll `preservedScroll`, il faudra distinguer un reload de sélection d'un resize)
+- `Sources/App/UI/AlbumBrowserWinUI.swift` (scroller le `ScrollViewer` interne du `ListView` vers la rangée de l'album sélectionné avec animation)
 
 **A CRÉER**  
 - Aucun fichier ; méthode de défilement animé dans chaque `AlbumBrowser`.
@@ -329,9 +329,9 @@ Lorsqu'on clique sur un album pour ouvrir son détail, faire défiler la grille 
 Afficher la pochette de l'album ouvert en grand et floutée (ou atténuée en filigrane) derrière la liste des morceaux de l'album, en garantissant la lisibilité en mode clair comme en mode sombre et en gardant un fond neutre s'il n'y a pas de pochette.
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/UI/AlbumBrowser.swift` (`AlbumExpansion` remplace son fond actuel `NSColor.black.withAlphaComponent(0.24)` par une vue d'image floutée + voile adaptatif clair/sombre)
-- `iPod Pro Max/UI/AlbumBrowserGtk.swift` (arrière-plan du conteneur de détail d'album dans `albumRowBind`)
-- `iPod Pro Max/UI/AlbumBrowserWinUI.swift` (arrière-plan du détail dans `makeDetail(id:)`)
+- `Sources/App/UI/AlbumBrowser.swift` (`AlbumExpansion` remplace son fond actuel `NSColor.black.withAlphaComponent(0.24)` par une vue d'image floutée + voile adaptatif clair/sombre)
+- `Sources/App/UI/AlbumBrowserGtk.swift` (arrière-plan du conteneur de détail d'album dans `albumRowBind`)
+- `Sources/App/UI/AlbumBrowserWinUI.swift` (arrière-plan du détail dans `makeDetail(id:)`)
 
 **A CRÉER**  
 - Un helper de rendu/cache de fond flouté (ex. downsample + flou gaussien calculé une seule fois hors thread principal par `artworkKey` et mis en cache, plutôt que d'appliquer un filtre CoreImage/CPU à chaque redimensionnement ou scroll).
@@ -354,10 +354,10 @@ Afficher la pochette de l'album ouvert en grand et floutée (ou atténuée en fi
 Afficher le nom de l'album, l'artiste et l'année dans la vue de détail de l'album ouvert, sans séparateur orphelin lorsque l'année est absente.
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/Library/Library.swift` (`AlbumInfo.year` existe déjà ; vérifier comment `albumInfos(_:)` calcule `year` lorsque les morceaux d'un même album ont des années différentes)
-- `iPod Pro Max/UI/AlbumBrowser.swift` (`AlbumExpansion` affiche déjà `title` et `artist`, ajouter `year` à côté ou sous l'artiste avec formatage conditionnel)
-- `iPod Pro Max/UI/AlbumBrowserGtk.swift` (vérifier et aligner l'affichage de l'année dans le détail GTK)
-- `iPod Pro Max/UI/AlbumBrowserWinUI.swift` (vérifier et aligner l'affichage de l'année dans `makeDetail(id:)`)
+- `Sources/App/Library/Library.swift` (`AlbumInfo.year` existe déjà ; vérifier comment `albumInfos(_:)` calcule `year` lorsque les morceaux d'un même album ont des années différentes)
+- `Sources/App/UI/AlbumBrowser.swift` (`AlbumExpansion` affiche déjà `title` et `artist`, ajouter `year` à côté ou sous l'artiste avec formatage conditionnel)
+- `Sources/App/UI/AlbumBrowserGtk.swift` (vérifier et aligner l'affichage de l'année dans le détail GTK)
+- `Sources/App/UI/AlbumBrowserWinUI.swift` (vérifier et aligner l'affichage de l'année dans `makeDetail(id:)`)
 
 **A CRÉER**  
 - Aucun fichier ; mise à jour de l'en-tête de détail et du calcul d'année dans `Library.swift`.
@@ -379,9 +379,9 @@ Afficher le nom de l'album, l'artiste et l'année dans la vue de détail de l'al
 Permettre de sélectionner plusieurs albums par `⌘`-clic (sans ouvrir le détail), par tracé d'un rectangle de sélection dans un espace vide de la grille (additif avec `⌘`), et par `⌘A` (Ctrl+A sous Windows/Linux).
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/UI/AlbumBrowser.swift` (`AlbumCollectionView` et `Coordinator` : remplacer `selectedID: String?` unique par un ensemble `selectedIDs: Set<String>` distinct de `expandedID: String?` pour l'album ouvert ; gérer `⌘`-clic dans `mouseDown(with:)`, le tracé d'un rectangle de sélection dans l'espace vide, `selectAll(_:)` / `⌘A` dans `AlbumCollectionView`, et l'affichage du contour de sélection sur `AlbumTile`)
-- `iPod Pro Max/UI/AlbumBrowserGtk.swift` (remplacer `gtk_no_selection_new` ou gérer la sélection multiple + rectangle de sélection / `Ctrl+A` / `Ctrl+clic`)
-- `iPod Pro Max/UI/AlbumBrowserWinUI.swift` (gérer `selectedIDs`, `Ctrl+clic`, `Ctrl+A` et rectangle de sélection)
+- `Sources/App/UI/AlbumBrowser.swift` (`AlbumCollectionView` et `Coordinator` : remplacer `selectedID: String?` unique par un ensemble `selectedIDs: Set<String>` distinct de `expandedID: String?` pour l'album ouvert ; gérer `⌘`-clic dans `mouseDown(with:)`, le tracé d'un rectangle de sélection dans l'espace vide, `selectAll(_:)` / `⌘A` dans `AlbumCollectionView`, et l'affichage du contour de sélection sur `AlbumTile`)
+- `Sources/App/UI/AlbumBrowserGtk.swift` (remplacer `gtk_no_selection_new` ou gérer la sélection multiple + rectangle de sélection / `Ctrl+A` / `Ctrl+clic`)
+- `Sources/App/UI/AlbumBrowserWinUI.swift` (gérer `selectedIDs`, `Ctrl+clic`, `Ctrl+A` et rectangle de sélection)
 
 **A CRÉER**  
 - Une vue ou calque léger d'overlay pour dessiner le rectangle de sélection (rubber-band) pendant le drag dans le vide et calculer l'intersection avec les cadres des tuiles visibles/virtuelles.
@@ -406,10 +406,10 @@ Permettre de sélectionner plusieurs albums par `⌘`-clic (sans ouvrir le déta
 Afficher en fondu un bouton de lecture (`play.circle.fill`) au survol d'une pochette d'album ; un clic lance la lecture depuis le premier morceau sans ouvrir le détail ni modifier la sélection.
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/UI/AlbumBrowser.swift` (`AlbumTile` : ajouter `NSTrackingArea` pour détecter le survol et afficher le bouton `play.circle.fill` en fondu ; masquer pendant un drag ou un tracé de rectangle ; appeler `onPlay(album.rows.first, album.rows)` au clic sans propager le clic à `AlbumCollectionView`)
-- `iPod Pro Max/UI/AlbumBrowserGtk.swift` (ajouter un `GtkEventControllerMotion` + bouton superposé dans un `GtkOverlay` sur chaque tuile)
-- `iPod Pro Max/UI/AlbumBrowserWinUI.swift` (ajouter `pointerEntered` / `pointerExited` + bouton dans un `WinUI.Grid` sur chaque tuile)
-- `iPod Pro Max/UI/Symbols.swift` (ajouter le codepoint `play.circle.fill` pour GTK/WinUI)
+- `Sources/App/UI/AlbumBrowser.swift` (`AlbumTile` : ajouter `NSTrackingArea` pour détecter le survol et afficher le bouton `play.circle.fill` en fondu ; masquer pendant un drag ou un tracé de rectangle ; appeler `onPlay(album.rows.first, album.rows)` au clic sans propager le clic à `AlbumCollectionView`)
+- `Sources/App/UI/AlbumBrowserGtk.swift` (ajouter un `GtkEventControllerMotion` + bouton superposé dans un `GtkOverlay` sur chaque tuile)
+- `Sources/App/UI/AlbumBrowserWinUI.swift` (ajouter `pointerEntered` / `pointerExited` + bouton dans un `WinUI.Grid` sur chaque tuile)
+- `Sources/App/UI/Symbols.swift` (ajouter le codepoint `play.circle.fill` pour GTK/WinUI)
 
 **A CRÉER**  
 - Aucun fichier ; composant bouton de lecture intégré aux tuiles d'albums.
@@ -434,10 +434,10 @@ Afficher en fondu un bouton de lecture (`play.circle.fill`) au survol d'une poch
 Afficher un bouton `+` en fondu au survol du titre de groupe `Playlists` dans la sidebar (et le garder visible quand son menu est ouvert), ouvrant un menu avec trois actions.
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/UI/SidebarMac.swift` (`SidebarCell` a déjà un `plusButton` pour `node.isMain` ; étendre le support au groupe `"Playlists"` avec `NSTrackingArea` pour l'apparition en fondu au survol et ouverture d'un `NSMenu` au clic ; garder accessible via menu contextuel sur le titre du groupe)
-- `iPod Pro Max/UI/SidebarGtk.swift` (ajouter un `GtkMenuButton` ou bouton avec `GtkEventControllerMotion` sur la ligne d'en-tête `"Playlists"`)
-- `iPod Pro Max/UI/SidebarWinUI.swift` (ajouter un bouton avec `MenuFlyout` sur le header `"Playlists"`, apparaissant sur `PointerEntered`)
-- `iPod Pro Max/App/App.swift` (câbler les trois actions du menu depuis `Sidebar`)
+- `Sources/App/UI/SidebarMac.swift` (`SidebarCell` a déjà un `plusButton` pour `node.isMain` ; étendre le support au groupe `"Playlists"` avec `NSTrackingArea` pour l'apparition en fondu au survol et ouverture d'un `NSMenu` au clic ; garder accessible via menu contextuel sur le titre du groupe)
+- `Sources/App/UI/SidebarGtk.swift` (ajouter un `GtkMenuButton` ou bouton avec `GtkEventControllerMotion` sur la ligne d'en-tête `"Playlists"`)
+- `Sources/App/UI/SidebarWinUI.swift` (ajouter un bouton avec `MenuFlyout` sur le header `"Playlists"`, apparaissant sur `PointerEntered`)
+- `Sources/App/App/App.swift` (câbler les trois actions du menu depuis `Sidebar`)
 
 **A CRÉER**  
 - Aucun nouveau fichier ; extension des en-têtes de section dans `SidebarMac`, `SidebarGtk` et `SidebarWinUI`.
@@ -459,8 +459,8 @@ Afficher un bouton `+` en fondu au survol du titre de groupe `Playlists` dans la
 Depuis le menu `+` de `Playlists`, ouvrir un sélecteur de dossier, ajouter le dossier choisi aux sources musicales de la bibliothèque et importer son contenu.
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/App/App.swift` (`chooseAndAdd(.music, title: ...)` et `addSource(kind: SourceKind.music.rawValue, folder: ...)` existent déjà et appellent `refreshAfterSourceChange` pour rescanner !)
-- `iPod Pro Max/Library/PortableLoading.swift` (vérifier la détection de dossier déjà présent ou sous-dossier d'une source existante afin d'informer l'utilisateur plutôt que de dupliquer silencieusement)
+- `Sources/App/App/App.swift` (`chooseAndAdd(.music, title: ...)` et `addSource(kind: SourceKind.music.rawValue, folder: ...)` existent déjà et appellent `refreshAfterSourceChange` pour rescanner !)
+- `Sources/App/Library/PortableLoading.swift` (vérifier la détection de dossier déjà présent ou sous-dossier d'une source existante afin d'informer l'utilisateur plutôt que de dupliquer silencieusement)
 - `Sources/Kits/MediaKit/FolderImporter.swift` (import parallèle existant des fichiers audio)
 
 **A CRÉER**  
@@ -484,8 +484,8 @@ Depuis le menu `+` de `Playlists`, ouvrir un sélecteur de dossier, ajouter le d
 Depuis le menu `+` de `Playlists`, créer une nouvelle playlist vide à la fin du groupe `Playlists` avec son nom immédiatement en édition inline dans la sidebar (texte sélectionné, `Entrée` valide, `Échap` garde le nom par défaut).
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/App/App.swift` (ajouter la création de `LibraryPlaylist` via `updatePlaylists`, en générant un nom unique `"New Playlist"`, `"New Playlist 2"`, etc., et en déclenchant le mode édition inline dans la sidebar ; noter que `renamePlaylist` utilisait jusque-là une `NSAlert` modale)
-- `iPod Pro Max/UI/SidebarMac.swift`, `iPod Pro Max/UI/SidebarGtk.swift`, `iPod Pro Max/UI/SidebarWinUI.swift` (supporter l'édition inline d'une cellule de playlist nouvellement créée avec sélection automatique du texte et gestion de `Entrée` / `Échap` / perte de focus)
+- `Sources/App/App/App.swift` (ajouter la création de `LibraryPlaylist` via `updatePlaylists`, en générant un nom unique `"New Playlist"`, `"New Playlist 2"`, etc., et en déclenchant le mode édition inline dans la sidebar ; noter que `renamePlaylist` utilisait jusque-là une `NSAlert` modale)
+- `Sources/App/UI/SidebarMac.swift`, `Sources/App/UI/SidebarGtk.swift`, `Sources/App/UI/SidebarWinUI.swift` (supporter l'édition inline d'une cellule de playlist nouvellement créée avec sélection automatique du texte et gestion de `Entrée` / `Échap` / perte de focus)
 
 **A CRÉER**  
 - Un état transitoire `editingPlaylistID: String?` (ou callback dédié) entre `App.swift` et `Sidebar` pour passer automatiquement la nouvelle ligne en édition dès qu'elle apparaît.
@@ -510,9 +510,9 @@ Depuis le menu `+` de `Playlists`, créer un dossier de playlists vide à la fin
 
 **FICHIERS EXISTANTS**  
 - `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryPlaylist` n'a aujourd'hui que `id`, `name`, `trackIDs` : il faut modéliser les dossiers de playlists, par exemple un champ optionnel `isFolder` / `parentID` ou une liste hiérarchique rétrocompatible avec les `library.json` existants)
-- `iPod Pro Max/Library/Library.swift` (`Playlist` doit exposer la structure dossier/hiérarchie à `Sidebar`)
-- `iPod Pro Max/UI/Sidebar.swift`, `iPod Pro Max/UI/SidebarMac.swift`, `iPod Pro Max/UI/SidebarGtk.swift`, `iPod Pro Max/UI/SidebarWinUI.swift` (afficher les dossiers avec icône dossier + chevron dépliable/repliable, et édition inline du nom à la création)
-- `iPod Pro Max/App/App.swift` (action de création de dossier et renommage/suppression)
+- `Sources/App/Library/Library.swift` (`Playlist` doit exposer la structure dossier/hiérarchie à `Sidebar`)
+- `Sources/App/UI/Sidebar.swift`, `Sources/App/UI/SidebarMac.swift`, `Sources/App/UI/SidebarGtk.swift`, `Sources/App/UI/SidebarWinUI.swift` (afficher les dossiers avec icône dossier + chevron dépliable/repliable, et édition inline du nom à la création)
+- `Sources/App/App/App.swift` (action de création de dossier et renommage/suppression)
 
 **A CRÉER**  
 - Extension rétrocompatible de `LibraryPlaylist` (et/ou nouveau type `PlaylistFolder`) dans `Sources/Kits/iPodKit/LibraryModels.swift` avec décodage tolérant l'absence de champs dans les anciennes bibliothèques.
@@ -538,8 +538,8 @@ Depuis le menu `+` de `Playlists`, créer un dossier de playlists vide à la fin
 Afficher le contenu d'une playlist dans `TrackTable` en suivant les colonnes globales, trié par défaut selon l'ordre de la playlist, avec réordonnancement manuel des morceaux par glisser-déposer interne et message d'état vide quand la playlist est vide.
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/App/App.swift` (`tableRows(_:)` utilise déjà `TrackTable` pour `.playlist(let id)` ; ajouter un `EmptyState` dans `cover(_:)` lorsque `library.rowsByPlaylist[id]` est vide, et câbler un callback `onReorderPlaylistTracks` sur `TrackTable`)
-- `iPod Pro Max/UI/TrackTable.swift` (ajouter le support d'une colonne d'ordre de playlist propre à la vue — exclue des colonnes globales — et activer le glisser-déposer de réordonnancement interne uniquement quand la liste est triée par l'ordre de la playlist ; désactiver le réordonnancement manuel si un autre tri de colonne est actif)
+- `Sources/App/App/App.swift` (`tableRows(_:)` utilise déjà `TrackTable` pour `.playlist(let id)` ; ajouter un `EmptyState` dans `cover(_:)` lorsque `library.rowsByPlaylist[id]` est vide, et câbler un callback `onReorderPlaylistTracks` sur `TrackTable`)
+- `Sources/App/UI/TrackTable.swift` (ajouter le support d'une colonne d'ordre de playlist propre à la vue — exclue des colonnes globales — et activer le glisser-déposer de réordonnancement interne uniquement quand la liste est triée par l'ordre de la playlist ; désactiver le réordonnancement manuel si un autre tri de colonne est actif)
 
 **A CRÉER**  
 - Logique de réordonnancement interne dans `TrackTable` (indicateur de ligne d'insertion entre les rangées sur macOS/GTK/WinUI, distinct du drag vers la sidebar `TrackDrag`).
@@ -565,14 +565,14 @@ Afficher le contenu d'une playlist dans `TrackTable` en suivant les colonnes glo
 Remplacer la boîte de dialogue modale rudimentaire actuelle (`NSAlert` dans `MusicTrackTable.showTrackInfo()`) par une véritable fenêtre externe indépendante et multiplateforme, laissant la fenêtre principale visible derrière.
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/App/App.swift` (déclarer une nouvelle `Window` SwiftCrossUI dédiée au Metadata Editor, sur le modèle de `Window("Settings", id: "settings")`, et câbler son ouverture via `@Environment(\.openWindow)` / `AppCommands`)
-- `iPod Pro Max/App/AppCommands.swift` (ajouter les commandes/raccourci `⌘I` / `Track Info` pour ouvrir l'éditeur depuis la barre de menus ou les vues)
-- `iPod Pro Max/UI/TrackTable.swift` (`MusicTrackTable.showTrackInfo()` sur macOS, plus menu contextuel GTK/WinUI pour ouvrir la nouvelle fenêtre au lieu de l'`NSAlert`)
-- `iPod Pro Max/UI/AppMenuMac.swift` (raccourci `⌘I` / entrée menu si applicable)
+- `Sources/App/App/App.swift` (déclarer une nouvelle `Window` SwiftCrossUI dédiée au Metadata Editor, sur le modèle de `Window("Settings", id: "settings")`, et câbler son ouverture via `@Environment(\.openWindow)` / `AppCommands`)
+- `Sources/App/App/AppCommands.swift` (ajouter les commandes/raccourci `⌘I` / `Track Info` pour ouvrir l'éditeur depuis la barre de menus ou les vues)
+- `Sources/App/UI/TrackTable.swift` (`MusicTrackTable.showTrackInfo()` sur macOS, plus menu contextuel GTK/WinUI pour ouvrir la nouvelle fenêtre au lieu de l'`NSAlert`)
+- `Sources/App/UI/AppMenuMac.swift` (raccourci `⌘I` / entrée menu si applicable)
 
 **A CRÉER**  
-- Un contrôleur partagé (ex. `MetadataEditorController` dans `iPod Pro Max/Library/`) sur le modèle de `SettingsController`, contenant l'état du ou des morceaux édités, la liste d'origine pour la navigation, les brouillons d'édition et la logique de sauvegarde hors thread principal.
-- La vue racine du Metadata Editor (ex. `iPod Pro Max/UI/MetadataEditorView.swift`).
+- Un contrôleur partagé (ex. `MetadataEditorController` dans `Sources/App/Library/`) sur le modèle de `SettingsController`, contenant l'état du ou des morceaux édités, la liste d'origine pour la navigation, les brouillons d'édition et la logique de sauvegarde hors thread principal.
+- La vue racine du Metadata Editor (ex. `Sources/App/UI/MetadataEditorView.swift`).
 
 **DEPENDANCES**  
 - MUS-22 à MUS-32 (tous les composants internes de la fenêtre).
@@ -594,10 +594,10 @@ Remplacer la boîte de dialogue modale rudimentaire actuelle (`NSAlert` dans `Mu
 Afficher en haut de la fenêtre un en-tête persistant entre les onglets avec la vignette de pochette à gauche (ou image de remplacement), le titre en grand (tronqué si trop long) et l'artiste/album en dessous, reflétant en direct les saisies.
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/UI/Thumbnail.swift` (réutiliser le chargement asynchrone mis en cache pour la vignette de l'en-tête)
+- `Sources/App/UI/Thumbnail.swift` (réutiliser le chargement asynchrone mis en cache pour la vignette de l'en-tête)
 
 **A CRÉER**  
-- Vue d'en-tête intégrée à `iPod Pro Max/UI/MetadataEditorView.swift` (ou sous-vue dédiée), liée aux champs brouillons `title`, `artist`, `album` et à la pochette en cours d'édition.
+- Vue d'en-tête intégrée à `Sources/App/UI/MetadataEditorView.swift` (ou sous-vue dédiée), liée aux champs brouillons `title`, `artist`, `album` et à la pochette en cours d'édition.
 
 **DEPENDANCES**  
 - MUS-21 (fenêtre externe).
@@ -619,10 +619,10 @@ Afficher en haut de la fenêtre un en-tête persistant entre les onglets avec la
 Structurer le corps du Metadata Editor autour d'une barre de six onglets (`Details`, `Artwork`, `Lyrics`, `Options`, `Sorting`, `File`) avec mise en évidence de l'onglet actif par la couleur d'accent, tout en conservant l'en-tête et la barre du bas fixes.
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/UI/SettingsView.swift` (réutiliser le même pattern de barre d'onglets `AppAccent.color` / survol et de disposition verticale)
+- `Sources/App/UI/SettingsView.swift` (réutiliser le même pattern de barre d'onglets `AppAccent.color` / survol et de disposition verticale)
 
 **A CRÉER**  
-- Énumération des 6 onglets et barre d'onglets dans `iPod Pro Max/UI/MetadataEditorView.swift`.
+- Énumération des 6 onglets et barre d'onglets dans `Sources/App/UI/MetadataEditorView.swift`.
 
 **DEPENDANCES**  
 - MUS-24, MUS-27, MUS-28, MUS-29, MUS-30, MUS-31 (contenu de chacun des six onglets).
@@ -670,7 +670,7 @@ Construire le formulaire `Details` calqué sur iTunes 12 : `song`, `artist`, `al
 Ajouter les flèches précédent/suivant en bas à gauche de la fenêtre pour naviguer dans la liste d'origine sans fermer le Metadata Editor ni changer d'onglet, en désactivant la flèche aux extrémités.
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/UI/TrackTable.swift` (lors de l'ouverture du Metadata Editor, passer la liste ordonnée courante `rows` et l'index cliqué au contrôleur de l'éditeur)
+- `Sources/App/UI/TrackTable.swift` (lors de l'ouverture du Metadata Editor, passer la liste ordonnée courante `rows` et l'index cliqué au contrôleur de l'éditeur)
 
 **A CRÉER**  
 - Logique de curseur et navigation dans `MetadataEditorController` + boutons flèches dans la barre du bas de `MetadataEditorView`.
@@ -692,7 +692,7 @@ Ajouter les flèches précédent/suivant en bas à gauche de la fenêtre pour na
 Ajouter les boutons `Cancel` (`Échap`) et `OK` (`Entrée`) en bas à droite, portant sur l'ensemble des onglets, avec écriture des tags hors thread principal et désactivation de `OK` pendant l'enregistrement.
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/App/App.swift` (mettre à jour `PortableLibraryCache` via `enqueueLibraryWrite` après écriture réussie sur disque et ré-indexer `Library`)
+- `Sources/App/App/App.swift` (mettre à jour `PortableLibraryCache` via `enqueueLibraryWrite` après écriture réussie sur disque et ré-indexer `Library`)
 
 **A CRÉER**  
 - Pipeline de sauvegarde transactionnelle dans `MetadataEditorController` : écriture des tags dans le(s) fichier(s) hors thread principal -> si échec, garder la fenêtre ouverte, conserver les saisies et afficher l'erreur -> si succès, mettre à jour le cache portable et fermer la fenêtre.
@@ -715,7 +715,7 @@ Ajouter les boutons `Cancel` (`Échap`) et `OK` (`Entrée`) en bas à droite, po
 Construire l'onglet `Artwork` affichant la pochette en grand sous le titre « Album Artwork », avec un bouton `Add Artwork` dans la barre du bas ouvrant un sélecteur d'image et mettant à jour l'en-tête en direct.
 
 **FICHIERS EXISTANTS**  
-- `Sources/Kits/MediaKit/FolderImporter.swift` / `iPod Pro Max/Platforms/PortableRoot.swift` (stockage des pochettes dans `store.artwork/<artworkKey>.jpg` et calcul du `artworkKey`)
+- `Sources/Kits/MediaKit/FolderImporter.swift` / `Sources/App/Platforms/PortableRoot.swift` (stockage des pochettes dans `store.artwork/<artworkKey>.jpg` et calcul du `artworkKey`)
 
 **A CRÉER**  
 - Vue de l'onglet `Artwork` dans le Metadata Editor, avec sélecteur de fichier image (`@Environment(\.chooseFile)`), prévisualisation redimensionnée hors thread principal, et écriture dans le tag du fichier + mise à jour du cache `Artwork/`.
@@ -768,7 +768,7 @@ Construire l'onglet `Options` : `media kind` (menu), `start` et `stop` (case à 
 - `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryTrack` a déjà `kind: MediaKind?`, mais pas encore `startTimeMs`, `stopTimeMs`, `rememberPlaybackPosition`, `skipWhenShuffling`, `volumeAdjust`, `eqPreset`)
 - `Sources/Kits/iPodKit/ITunesDBModel.swift` et `Sources/Kits/iPodKit/ITunesDBWriter.swift` (`IPodTrack` possède déjà `volume`, `startTime`, `stopTime`, `skipWhenShuffling`, `rememberPlaybackPosition`, et le format iTunesDB supporte l'EQ !)
 - `Sources/Kits/iPodKit/SyncEngine.swift` (propager ces options de `LibraryTrack` vers `IPodTrack` lors de la synchronisation)
-- `iPod Pro Max/Library/PlaybackController.swift` (vérifier si la lecture locale dans l'app respecte `start`/`stop`/`volumeAdjust`)
+- `Sources/App/Library/PlaybackController.swift` (vérifier si la lecture locale dans l'app respecte `start`/`stop`/`volumeAdjust`)
 
 **A CRÉER**  
 - Ajout des champs d'options de lecture sur `LibraryTrack` (rétrocompatible `Codable`).
@@ -841,9 +841,9 @@ Construire l'onglet `File` affichant les informations techniques en lecture seul
 Rendre le bandeau d'en-tête du Metadata Editor translucide avec flou d'arrière-plan natif sur macOS, Windows et Linux (et repli opaque de même teinte si la transparence est réduite ou indisponible), tout en gardant le corps de la fenêtre opaque.
 
 **FICHIERS EXISTANTS**  
-- `iPod Pro Max/UI/SettingsWindowMac.swift` (référence directe sur macOS : `NSVisualEffectView` avec `.underWindowBackground`, `.behindWindow`, `titlebarAppearsTransparent = true`, `.fullSizeContentView`)
-- `iPod Pro Max/UI/WindowChromeWinUI.swift` (référence Windows : backdrop acrylic / mica sur la zone haute, corps opaque dessous)
-- `iPod Pro Max/UI/WindowChromeGtk.swift` / `iPod Pro Max/UI/GlassGtk.swift` (référence Linux GTK : gestion de transparence / flou et détection de réduction de transparence)
+- `Sources/App/UI/SettingsWindowMac.swift` (référence directe sur macOS : `NSVisualEffectView` avec `.underWindowBackground`, `.behindWindow`, `titlebarAppearsTransparent = true`, `.fullSizeContentView`)
+- `Sources/App/UI/WindowChromeWinUI.swift` (référence Windows : backdrop acrylic / mica sur la zone haute, corps opaque dessous)
+- `Sources/App/UI/WindowChromeGtk.swift` / `Sources/App/UI/GlassGtk.swift` (référence Linux GTK : gestion de transparence / flou et détection de réduction de transparence)
 
 **A CRÉER**  
 - Un modificateur ou probe de fenêtre dédié au Metadata Editor (ex. `MetadataWindowChrome` sur le modèle de `SettingsWindowChrome`), appliquant le matériau translucide uniquement sur la hauteur de l'en-tête et un fond opaque sur la zone onglets + contenu + barre du bas.

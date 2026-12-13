@@ -32,10 +32,10 @@ L'apparence est écrite une fois dans UI, avec les décisions dans Logic et les 
 
 | Dossier | Rôle |
 |---|---|
-| `iPod Pro Max/App/` | Entrée de l’application et composition des écrans |
-| `iPod Pro Max/UI/` | Interface et composants natifs par plateforme |
-| `iPod Pro Max/Library/` | Lecture et indexation de la bibliothèque |
-| `iPod Pro Max/Platforms/` | Intégration système et suivi des appareils |
+| `Sources/App/App/` | Entrée de l’application et composition des écrans |
+| `Sources/App/UI/` | Interface et composants natifs par plateforme |
+| `Sources/App/Library/` | Lecture et indexation de la bibliothèque |
+| `Sources/App/Platforms/` | Intégration système et suivi des appareils |
 | `iPod Pro Max/Resources/` | Icônes et ressources |
 | `Sources/` | Modules partagés : iPodKit, MediaKit, DeviceKit, CWinDevices et CLI |
 | `Tests/` | Tests des modules partagés |

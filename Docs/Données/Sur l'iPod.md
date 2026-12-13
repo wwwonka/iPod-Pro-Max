@@ -41,7 +41,7 @@ ffmpeg est posé à côté de chaque exécutable (là où `FFmpeg.binaryPath()` 
 - `Persistent Data/` n'est jamais touché ;
 - `--clean` repart de zéro, ces deux dossiers compris.
 
-L'app lancée depuis `Build/` (par le lanceur ou directement) y voit un iPod simulé : `PortableRoot` dans `iPod Pro Max/Platforms/`.
+L'app lancée depuis `Build/` (par le lanceur ou directement) y voit un iPod simulé : `PortableRoot` dans `Sources/App/Platforms/`.
 
 ## Contenu de `Persistent Data/`
 

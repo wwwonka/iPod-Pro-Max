@@ -5,11 +5,11 @@ Notes d'architecture et de comportement pour la section Musique complète, la si
 ## Modèle et persistance portable
 - `LibraryTrack` (`Sources/Kits/iPodKit/LibraryModels.swift`) stocke les champs étendus de métadonnées (paroles, champs de tri, temps de début/fin, mémorisation de position, exclusion de la lecture aléatoire, réglage de volume, préréglage EQ).
 - `LibraryPlaylist` supporte les dossiers (`isFolder`, `parentID`) et l'ordre personnalisé de la sidebar est persisté dans `settings.json` (`sidebarOrder`).
-- `ListAppearance` (`iPod Pro Max/Library/ListAppearance.swift`) centralise de façon événementielle l'icône de favori (`heart` / `star`) et les colonnes visibles des tableaux sans re-rendre l'arbre SwiftCrossUI ni réindexer la bibliothèque.
+- `ListAppearance` (`Sources/App/Library/ListAppearance.swift`) centralise de façon événementielle l'icône de favori (`heart` / `star`) et les colonnes visibles des tableaux sans re-rendre l'arbre SwiftCrossUI ni réindexer la bibliothèque.
 
 ## Vues Musique et éditeur de métadonnées
 - `TrackTable`, `AlbumBrowser`, `ArtistTrackList`, `ArtistDetail`, `MusicShell` et `Sidebar` complètent la navigation Albums, Artistes, Morceaux, Favoris, Récents et Playlists (avec dossiers imbriqués).
-- `MetadataEditorMac` (`iPod Pro Max/UI/MetadataEditorMac.swift`) fournit la fenêtre native d'édition des métadonnées et pochettes sur macOS.
+- `MetadataEditorMac` (`Sources/App/UI/MetadataEditorMac.swift`) fournit la fenêtre native d'édition des métadonnées et pochettes sur macOS.
 - `SettingsView` ajoute l'onglet `Library` et le choix d'icône de favori dans `General`.
 
 ## Sidebar macOS (`SidebarMac.swift`)

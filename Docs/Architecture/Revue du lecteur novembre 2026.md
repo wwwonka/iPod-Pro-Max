@@ -10,7 +10,7 @@ La séparation entre modèles portables, moteur, analyse utility et dessin natif
 
 ### R1 P2 Échap n’annule pas tout le geste de scrub
 
-Source : `iPod Pro Max/UI/PlayerLCDContentMac.swift:553–566`, `LCDPlaybackPlot.keyDown` et `propose`.
+Source : `Sources/App/UI/PlayerLCDContentMac.swift:553–566`, `LCDPlaybackPlot.keyDown` et `propose`.
 
 Après un appui dans la timeline, Échap efface la proposition, mais ne met pas `gestureCancelled` à vrai. Un mouvement supplémentaire avec le bouton encore tenu appelle `propose`, qui redémarre immédiatement un nouveau scrub. Le relâchement effectue alors un seek malgré l’annulation demandée. Le même état permet à un geste horizontal déjà engagé de reprendre après Échap.
 
@@ -20,7 +20,7 @@ Correction à prévoir : verrouiller le geste annulé jusqu’au prochain mouseD
 
 ### R2 P2 Le réordonnancement perd les autres pistes d’une sélection multiple
 
-Source : `iPod Pro Max/UI/PlayerQueueMac.swift:104–122`.
+Source : `Sources/App/UI/PlayerQueueMac.swift:104–122`.
 
 La table autorise la sélection multiple et conserve tous les identifiants dans `draggedIDs`. Elle écrit un item de presse-papiers par ligne, mais `acceptDrop` ne lit que `string(forType:)` et appelle `moveInQueue` une seule fois. Déplacer deux lignes ne déplace donc que la première ; la seconde reste à son ancien endroit, contrairement au groupe visible pendant le drag.
 
@@ -30,7 +30,7 @@ Correction à prévoir : décoder les items dans l’ordre et effectuer une inse
 
 ### R3 P2 Les échecs de transition plein écran ne réconcilient pas le chrome
 
-Sources : `iPod Pro Max/UI/WindowChromeMac.swift:459–480` et `iPod Pro Max/UI/MacWindowLifecycle.swift:97–120`.
+Sources : `Sources/App/UI/WindowChromeMac.swift:459–480` et `Sources/App/UI/MacWindowLifecycle.swift:97–120`.
 
 `willEnterFullScreen` masque les boutons système. Si l’entrée échoue, `windowDidFailToEnterFullScreen` restaure le style `.titled`, mais ne rétablit pas `hidingTrafficLights`. Les passes de disposition suivantes peuvent donc conserver les boutons masqués dans une fenêtre normale. Symétriquement, `willExitFullScreen` remet immédiatement la géométrie fenêtre ; l’échec de sortie ne remet que le style, sans réactiver la géométrie plein écran ni ses états de révélation.
 
@@ -52,7 +52,7 @@ Correction à prévoir : isoler les fichiers de travail par session/processus et
 
 ### R5 P2 Une fenêtre auxiliaire peut réactiver la progression du lecteur masqué
 
-Sources : `iPod Pro Max/Platforms/AudioEngine.swift:34–39,89–97` et `iPod Pro Max/UI/PlayerLCDContentMac.swift:104–108`.
+Sources : `Sources/App/Platforms/AudioEngine.swift:34–39,89–97` et `Sources/App/UI/PlayerLCDContentMac.swift:104–108`.
 
 La visibilité du lecteur a deux propriétaires. Le LCD transmet la visibilité de sa propre fenêtre, tandis que le moteur la remplace sur les notifications par la présence de n’importe quelle fenêtre visible de l’application. Pendant une lecture avec fenêtre principale masquée et Préférences visibles, ce second chemin peut remettre `visible=true` et réinstaller l’observateur de progression à 250 ms. L’état « lecteur invisible » ne suffit donc pas à garantir l’arrêt de cette horloge.
 
@@ -62,7 +62,7 @@ Correction à prévoir : donner au moteur une seule source de visibilité, liée
 
 ### R6 P2 Le harnais de hover transforme une perte de focus en crash de contrôle
 
-Source : `iPod Pro Max/UI/ToolbarPlayerMac.swift:610–648`, `checkHoverFeedback`.
+Source : `Sources/App/UI/ToolbarPlayerMac.swift:610–648`, `checkHoverFeedback`.
 
 La sonde crée sa fenêtre, attend puis impose par `precondition` l’apparition d’un hover ou d’une ombre active. Pourtant les chemins de survol refusent justement ces effets si la fenêtre perd le statut key. Le harnais ne vérifie pas que cette condition est restée vraie pendant ses attentes. Les derniers essais ont échoué à `Delayed native hover plate` et à `Elevation base: key=false, enabled=true, shadow=0.12, plate=0.0`. Cette seconde valeur est cohérente avec l’état inactif du bouton.
 
@@ -72,7 +72,7 @@ Correction à prévoir : contrôler la précondition d’activation, attendre un
 
 ### R7 P3 L’espace libre de l’idle reste celui de la première lecture du périphérique
 
-Source : `iPod Pro Max/Library/PlayerDisplayController.swift:44–55`, appelé par `App.swift:90`.
+Source : `Sources/App/Library/PlayerDisplayController.swift:44–55`, appelé par `App.swift:90`.
 
 Le contrôleur ne relit les statistiques que si l’identifiant du périphérique change. Après une synchronisation ou une suppression, le même iPod conserve son identifiant : les appels suivants retournent avant `volumeStats()`, et le LCD peut garder une ancienne valeur d’espace libre jusqu’au changement de périphérique ou au redémarrage.
 

@@ -19,7 +19,7 @@ Le nom vient d'un fork d'un projet beaucoup moins ambitieux. On le garde pour l'
 
 ## 3. État actuel, mesuré
 
-- **`iPod Pro Max/UI/`** : 106 fichiers **à plat**, où se mélangent du code Mac, GTK, WinUI et partagé. Plusieurs fichiers dépassent 2 000 lignes (`App.swift` 2 825, `TrackTable.swift` 2 274, `AlbumPageMac.swift` 2 114, `MetadataEditorMac.swift` 5 529).
+- **`Sources/App/UI/`** : 106 fichiers **à plat**, où se mélangent du code Mac, GTK, WinUI et partagé. Plusieurs fichiers dépassent 2 000 lignes (`App.swift` 2 825, `TrackTable.swift` 2 274, `AlbumPageMac.swift` 2 114, `MetadataEditorMac.swift` 5 529).
 - **Des concepts sont dupliqués**, et chaque copie dérive :
   - 3 lignes de chanson différentes, dont deux classes privées nommées `SongCell` ;
   - environ 9 copies du chargement des pochettes (cache, placeholder, fondu) ;
