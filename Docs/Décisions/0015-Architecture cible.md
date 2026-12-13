@@ -22,7 +22,7 @@ Un dossier ne devient pas nécessairement un module Swift pendant son déménage
 ```text
 Sources/
   Kits/          iPodKit  MediaKit  DeviceKit  PluginKit
-  Logic/         Library/  Playback/  Sync/  Devices/  Install/  Navigation/  Sections/
+  Logic/         Library/  Playback/  Sync/  Devices/  Install/  Navigation/  Sections/  Plugins/  Settings/
   UI/            MacTheme/  AppShell/  Pages/  Panels/  Components/  Rendering/
   Platforms/     Mac/  Windows/  Linux/ : Rendering/ et System/, plus ponts C propres
   App/           entrée et assemblage de la plateforme
@@ -55,8 +55,8 @@ Les étapes 1 à 3 sont faites pour tous les dossiers. Placements retenus pendan
 - `Sources/App/Checks/` : contrôles intégrés à l'app (`IPPM_CHECK_*`).
 - `Sources/Platforms/AudioEngine.swift` : contient encore les trois moteurs audio dans un seul fichier ; à séparer par OS.
 - `Sources/UI/Rendering/PageSpec.swift` : description de page dessinée par chaque OS ; son rendu Mac est dans `Platforms/Mac/Rendering/`.
-- `Sources/Logic/PluginController.swift` et `SettingsController.swift` : à la racine de Logic, dossier à décider par le propriétaire.
-- `Tools/Assets/` : import des icônes d'iPod, dossier à décider par le propriétaire.
+- `Sources/Logic/Plugins/` et `Sources/Logic/Settings/` : choix du propriétaire.
+- `Tools/Vendor/import-device-icons.swift` : import ponctuel des icônes d'iPod ; choix du propriétaire.
 - Sur l'iPod, le dossier installé reste `iPod Pro Max/Plug-ins/` : seul le dossier du dépôt devient `Plugins/`.
 
 Restent : `Plugins/Template/`, la génération des `.VolumeIcon.*` depuis `Resources/`, le module `AppUI` et la suite des extractions vers `AppLogic`.

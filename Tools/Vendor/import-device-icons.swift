@@ -1,4 +1,4 @@
-// Run from the repository root: swift Tools/Assets/import-device-icons.swift
+// Run from the repository root: swift Tools/Vendor/import-device-icons.swift
 // Developer import only. The app never consults AMPDevices at runtime.
 import Foundation
 import ImageIO

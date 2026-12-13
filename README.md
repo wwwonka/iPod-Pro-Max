@@ -16,7 +16,7 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | Dossier | Rôle |
 |---|---|
 | `Sources/Kits/` | Capacités partagées : iPodKit, MediaKit, DeviceKit, PluginKit |
-| `Sources/Logic/` | Ce que l'app sait et décide : Library, Playback, Sync, Devices, Install, Navigation, Sections |
+| `Sources/Logic/` | Ce que l'app sait et décide : Library, Playback, Sync, Devices, Install, Navigation, Sections, Plugins, Settings |
 | `Sources/UI/` | À quoi l'app ressemble : MacTheme, AppShell, Pages, Panels, Components, Rendering (contrat de dessin) |
 | `Sources/Platforms/` | Mac, Windows, Linux : Rendering (dessin natif), System (lien avec l'OS) et ponts C |
 | `Sources/App/` | Point d'entrée et assemblage ; `Checks/` contient les contrôles intégrés, lancés par variables `IPPM_CHECK_*` |
@@ -24,7 +24,7 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | `Plugins/` | Sources des plug-ins livrés (sur l'iPod, ils s'installent dans `iPod Pro Max/Plug-ins/`) |
 | `Resources/` | Icône et symboles |
 | `Tests/` | `LogicTests/` et un dossier par Kit |
-| `Tools/` | Build, Packaging (ce qui va à la racine de l'iPod), Checks, Benchmarks, Vendor (ffmpeg, yt-dlp), Site, Assets |
+| `Tools/` | Build, Packaging (ce qui va à la racine de l'iPod), Checks, Benchmarks, Vendor (ffmpeg, yt-dlp), Site |
 | `Docs/` | Documentation de l'app (vault Obsidian) ; le Journal reste hors du dépôt |
 
 **Ce qui reste en transition.** Un premier module testé, `AppLogic`, reçoit les décisions extraites de Logic une par une (premier extrait : l'état vide des playlists). Le reste de Logic, UI, Platforms et App est encore compilé ensemble dans `iPodProMaxApp`. Des fichiers de Logic importent encore SwiftCrossUI ou AppKit, et des vues contiennent encore des décisions et des valeurs visuelles. Le module `AppUI` viendra plus tard. SwiftCrossUI reste utilisé mais ne fait pas partie de la cible à long terme.

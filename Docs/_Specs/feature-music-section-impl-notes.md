@@ -77,7 +77,7 @@ Ajouter dans les Préférences un réglage permettant de choisir l'icône de fav
 **FICHIERS EXISTANTS**  
 - `Sources/Kits/iPodKit/PortableLibrary.swift` (ajouter le champ de préférence dans `PortableSettings`, avec valeur par défaut cœur)
 - `Sources/Logic/Install/PortablePreferences.swift` (ajouter `stageFavoriteIcon` dans `Pending` et `Writer.write` pour persister dans `settings.json`)
-- `Sources/Logic/SettingsController.swift` (exposer l'état courant du symbole favori, lire depuis `settings.json` dans `attach(_:)`, mettre à jour via `PortablePreferences` et notifier via `onChange` / un observateur partagé avec la fenêtre principale)
+- `Sources/Logic/Settings/SettingsController.swift` (exposer l'état courant du symbole favori, lire depuis `settings.json` dans `attach(_:)`, mettre à jour via `PortablePreferences` et notifier via `onChange` / un observateur partagé avec la fenêtre principale)
 - `Sources/UI/Panels/SettingsView.swift` (ajouter le sélecteur visuel cœur vs étoile avec aperçu des icônes dans l'onglet `General` ou `Playback`)
 - `Sources/App/App.swift` (relayer le changement de réglage à la fenêtre principale sans redémarrage pour rafraîchir `TrackTable`, `AlbumBrowser` et le Metadata Editor)
 
