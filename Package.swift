@@ -44,7 +44,7 @@ let package = Package(
             ],
             path: "Sources",
             exclude: ["Kits", "Platforms", "CSockets", "CZlib", "FAT32LabelHelper", "ipodpromax"],
-            sources: ["App", "UI/AppShell"]
+            sources: ["App", "UI/AppShell", "UI/Pages"]
         ),
         .systemLibrary(name: "GStreamer", path: "Sources/Platforms/Linux/GStreamer", pkgConfig: "gstreamer-1.0", providers: [.apt(["libgstreamer1.0-dev"])]),
         .target(name: "CGStreamerPlayback", dependencies: ["GStreamer"], path: "Sources/Platforms/Linux/CGStreamerPlayback"),
