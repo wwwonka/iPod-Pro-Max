@@ -1,8 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
 import Foundation
-import iPodKit
-import MediaKit
 
 /// Section tab bar without an outer capsule background, sliding a single highlight rectangle across text tabs
 /// and handling Left/Right/Down arrow navigation.

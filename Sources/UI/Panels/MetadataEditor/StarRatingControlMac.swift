@@ -1,8 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
 import Foundation
-import iPodKit
-import MediaKit
 
 /// Interactive 5-star rating control: smaller filled stars with subtle opacity when unset, full opacity when set,
 /// supporting both single-click toggling and continuous click-and-drag across stars.

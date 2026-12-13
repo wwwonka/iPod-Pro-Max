@@ -1,9 +1,9 @@
-import DefaultBackend
-import DeviceKit
 import Foundation
-import iPodKit
-import MediaKit
-import SwiftCrossUI
+#if canImport(GtkBackend)
+    import CGtk
+#elseif canImport(WinUIBackend)
+    import WinAppSDK
+#endif
 
 /// Returns when the main thread had drained the work queued before it (the view update). On GTK
 /// it waits for GLib's loop itself to go idle: dispatch's main queue is only drained by GLib now
@@ -37,8 +37,6 @@ func mainThreadIdle() async -> Date {
 }
 
 #if canImport(GtkBackend)
-import CGtk
-
     private final class ContinuationBox {
         let continuation: CheckedContinuation<Void, Never>
         init(_ c: CheckedContinuation<Void, Never>) { continuation = c }

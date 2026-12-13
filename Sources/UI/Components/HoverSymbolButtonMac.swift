@@ -1,8 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppKitBackend
-import iPodKit
-import SwiftCrossUI
 
 final class HoverSymbolButton: NSButton {
     private let outline: String

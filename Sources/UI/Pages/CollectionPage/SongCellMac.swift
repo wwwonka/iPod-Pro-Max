@@ -1,9 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppLogic
-import iPodKit
-import MediaKit
-import SwiftCrossUI
 
 /// The card and its controls travel together. AppKit only lays out their outer cell.
 @MainActor final class SongContent: NSView {

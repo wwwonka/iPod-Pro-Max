@@ -2,8 +2,6 @@
 import AppKit
 import AppKitBackend
 import Foundation
-import iPodKit
-import SwiftCrossUI
 
 extension MacChrome {
     func beginOpaqueFullScreenExit(on window: NSWindow) {

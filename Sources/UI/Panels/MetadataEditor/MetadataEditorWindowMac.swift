@@ -1,8 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
 import Foundation
-import iPodKit
-import MediaKit
 
 final class FlippedView: NSView {
     override var isFlipped: Bool { true }

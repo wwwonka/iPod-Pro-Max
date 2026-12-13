@@ -1,8 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
 import Foundation
-import iPodKit
-import MediaKit
 
 /// Provides native library-backed dropdown suggestions below Metadata Editor text fields.
 @MainActor

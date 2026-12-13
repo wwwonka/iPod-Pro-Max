@@ -2,8 +2,6 @@
 import AppKit
 import AppKitBackend
 import Foundation
-import iPodKit
-import SwiftCrossUI
 
 /// `IPPM_SNAPSHOT=<file.png>`: saves the window as the app draws it, then quits. Lets the UI be
 /// checked without screen-recording permission. `IPPM_SNAPSHOT_COLLAPSED=1` hides the sidebar first.

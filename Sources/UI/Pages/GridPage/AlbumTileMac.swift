@@ -4,7 +4,6 @@ import AppKitBackend
 import AppLogic
 import Foundation
 import iPodKit
-import SwiftCrossUI
 
 final class AccessibleAlbumTileView: NSView {
     var onPress: () -> Void = {}

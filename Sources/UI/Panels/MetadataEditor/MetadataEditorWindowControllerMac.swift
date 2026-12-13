@@ -5,7 +5,7 @@ import AudioToolbox
 import AVFoundation
 import Foundation
 import iPodKit
-import MediaKit
+import PluginKit
 import UniformTypeIdentifiers
 
 // MARK: - Window Controller

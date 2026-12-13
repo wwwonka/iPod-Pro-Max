@@ -2,7 +2,6 @@
 import AppKit
 import AppKitBackend
 import Foundation
-import SwiftCrossUI
 
 /// The two thin lines around the name's pill: black outside, a faint white one just inside.
 final class LabelBorderView: NSView {

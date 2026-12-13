@@ -2,9 +2,6 @@
 import AppKit
 import AppKitBackend
 import Foundation
-import iPodKit
-import MediaKit
-import SwiftCrossUI
 
 /// Translucent table column header matching the frosted surface instead of an opaque system bar.
 final class TranslucentHeaderView: NSTableHeaderView {

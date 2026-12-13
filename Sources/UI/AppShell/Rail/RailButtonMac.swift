@@ -3,7 +3,6 @@ import AppKit
 import AppKitBackend
 import AppLogic
 import Foundation
-import SwiftCrossUI
 
 /// A rail button that behaves like a Mac toolbar item: a short pause under the pointer, then a grey
 /// plate fades in; while the mouse is held the glyph turns white and the plate deepens; released

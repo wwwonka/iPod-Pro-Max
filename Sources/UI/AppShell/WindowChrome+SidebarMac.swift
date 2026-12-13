@@ -2,8 +2,6 @@
 import AppKit
 import AppKitBackend
 import Foundation
-import iPodKit
-import SwiftCrossUI
 
 extension MacChrome {
     /// The sidebar's whole column: the highest ancestor of its list still as narrow as the sidebar.

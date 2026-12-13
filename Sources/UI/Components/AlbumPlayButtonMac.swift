@@ -2,8 +2,6 @@
 import AppKit
 import AppKitBackend
 import Foundation
-import iPodKit
-import SwiftCrossUI
 
 @MainActor final class AlbumPlayButton: NSVisualEffectView {
     private let tintOverlay = NSView()

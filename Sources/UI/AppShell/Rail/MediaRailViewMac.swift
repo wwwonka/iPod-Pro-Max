@@ -3,7 +3,6 @@ import AppKit
 import AppKitBackend
 import AppLogic
 import Foundation
-import SwiftCrossUI
 
 final class MediaRailView: NSView, NSMenuDelegate {
     var animateDeviceChanges = true

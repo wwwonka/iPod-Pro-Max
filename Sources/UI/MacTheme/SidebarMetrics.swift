@@ -1,6 +1,4 @@
 import Foundation
-import iPodKit
-import MediaKit
 import SwiftCrossUI
 
 /// macOS's source-list sidebar at the default ("Medium") sidebar icon size, measured from an

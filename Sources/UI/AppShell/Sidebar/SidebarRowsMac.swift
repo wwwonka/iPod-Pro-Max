@@ -1,9 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppKitBackend
-import iPodKit
-import MediaKit
-import SwiftCrossUI
 
 final class NeutralSidebarRow: NSTableRowView {
     /// Rows of a source-list table render through their layer (`updateLayer`) on recent macOS, which never

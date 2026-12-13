@@ -2,7 +2,6 @@
 import AppKit
 import AppKitBackend
 import AVFoundation
-import SwiftCrossUI
 
 final class WaveformView: NSView {
     var samples: [Float] = [] { didSet { needsDisplay = true } }

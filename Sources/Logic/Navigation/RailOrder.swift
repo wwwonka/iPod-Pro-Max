@@ -1,7 +1,5 @@
 import AppLogic
 import Foundation
-import iPodKit
-import MediaKit
 import SwiftCrossUI
 
 /// The rail's sections: their order, chosen by dragging them, and the main sections the user hid.

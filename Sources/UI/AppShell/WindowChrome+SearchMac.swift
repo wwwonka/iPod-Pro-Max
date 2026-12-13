@@ -3,7 +3,6 @@ import AppKit
 import AppKitBackend
 import Foundation
 import iPodKit
-import SwiftCrossUI
 
 extension MacChrome {
     /// AppKit lazily creates the window's focus-ring surface on first focus, which skips the

@@ -1,6 +1,5 @@
 #if canImport(AppKitBackend)
 import AppKit
-import MediaKit
 import SwiftCrossUI
 
 /// Two copies form a seamless leftward loop, with a short rest at the start.

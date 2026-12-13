@@ -1,8 +1,5 @@
 #if canImport(AppKitBackend)
 import AppKit
-import iPodKit
-import MediaKit
-import SwiftCrossUI
 
 /// Four bands of the existing cached stereo analysis, with no decoder or per-row timer.
 @MainActor final class SongAudioBars: NSView {

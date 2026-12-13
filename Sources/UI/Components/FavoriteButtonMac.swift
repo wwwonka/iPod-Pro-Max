@@ -2,9 +2,6 @@
 import AppKit
 import AppKitBackend
 import Foundation
-import iPodKit
-import MediaKit
-import SwiftCrossUI
 
 /// The favorite icon of a row, shared by the song lists: outlined and discreet, stronger under
 /// the pointer, filled in the accent color for a favorite. A click toggles the favorite and

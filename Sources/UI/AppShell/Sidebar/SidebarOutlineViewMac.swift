@@ -3,7 +3,6 @@ import AppKit
 import AppKitBackend
 import AppLogic
 import iPodKit
-import MediaKit
 import SwiftCrossUI
 
 private final class DropInsertionLineView: NSView {

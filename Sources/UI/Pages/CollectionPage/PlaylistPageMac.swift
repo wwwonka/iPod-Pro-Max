@@ -3,7 +3,6 @@ import AppKit
 import AppKitBackend
 import AppLogic
 import SwiftCrossUI
-import iPodKit
 
 /// Uses the album page itself, with the existing playlist action/reorder coordinator.
 struct PlaylistPage: NSViewRepresentable {

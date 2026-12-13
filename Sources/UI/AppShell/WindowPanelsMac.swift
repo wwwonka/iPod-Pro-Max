@@ -2,7 +2,6 @@
 import AppKit
 import AppKitBackend
 import Foundation
-import iPodKit
 import SwiftCrossUI
 
     /// A zero-size marker in the main view's content: its parent is the container that slides.

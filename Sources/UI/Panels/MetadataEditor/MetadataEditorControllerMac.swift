@@ -3,7 +3,6 @@ import AppKit
 import AppLogic
 import Foundation
 import iPodKit
-import MediaKit
 
 struct LibraryAutocompleteValues {
     var titles: [String] = []

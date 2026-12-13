@@ -1,7 +1,5 @@
 #if canImport(AppKitBackend)
 import AppKit
-import iPodKit
-import MediaKit
 import SwiftCrossUI
 
 @MainActor func albumSymbol(_ name: String, size: CGFloat = 13, weight: NSFont.Weight = .semibold) -> NSImage? {

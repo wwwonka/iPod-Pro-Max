@@ -3,7 +3,6 @@ import AppKit
 import CryptoKit
 import Foundation
 import iPodKit
-import MediaKit
 
 /// Interactive top-header artwork thumbnail: single-click highlights with an outer-to-inner accent frame,
 /// Backspace removes artwork, and double-click opens an image file picker.

@@ -3,8 +3,6 @@ import AppKit
 import AppKitBackend
 import CoreImage
 import Foundation
-import iPodKit
-import SwiftCrossUI
 
 @MainActor
 final class BlurredArtworkCache {

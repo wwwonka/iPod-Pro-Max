@@ -4,7 +4,6 @@ import AppKitBackend
 import AppLogic
 import Foundation
 import iPodKit
-import SwiftCrossUI
 
 @MainActor func checkNativeAlbumGrid() {
     let coordinator = AlbumBrowser.Coordinator()

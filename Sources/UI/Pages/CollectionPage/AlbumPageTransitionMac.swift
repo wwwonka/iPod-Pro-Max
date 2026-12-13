@@ -1,8 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
 import iPodKit
-import MediaKit
-import SwiftCrossUI
 
 /// A compositor-backed image, cropped proportionally to fill the viewport at every size.
 @MainActor final class AlbumBackdropArtwork: NSView {

@@ -2,7 +2,6 @@
 import AppKit
 import Foundation
 import iPodKit
-import MediaKit
 
 // MARK: - Draft Model
 

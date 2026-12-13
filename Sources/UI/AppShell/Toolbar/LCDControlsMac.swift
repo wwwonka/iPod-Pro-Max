@@ -1,7 +1,5 @@
 #if canImport(AppKitBackend)
 import AppKit
-import MediaKit
-import SwiftCrossUI
 
 @MainActor final class LCDModeButton: ToolbarPlaybackButton {
     override func hitTest(_ point: NSPoint) -> NSView? { alphaValue < 0.99 || !isEnabled ? nil : super.hitTest(point) }

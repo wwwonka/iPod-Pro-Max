@@ -2,8 +2,6 @@
 import AppKit
 import AppKitBackend
 import AppLogic
-import iPodKit
-import MediaKit
 import SwiftCrossUI
 
 /// On macOS the sidebar is a real source-list NSOutlineView, like the one SwiftUI's

@@ -1,6 +1,4 @@
 import Foundation
-import iPodKit
-import MediaKit
 import SwiftCrossUI
 
 /// SwiftUI's GroupBox on macOS: an optional title above a rounded, lightly filled box.

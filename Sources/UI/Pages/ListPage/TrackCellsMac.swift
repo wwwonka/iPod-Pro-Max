@@ -2,9 +2,6 @@
 import AppKit
 import AppKitBackend
 import Foundation
-import iPodKit
-import MediaKit
-import SwiftCrossUI
 
 /// Leading favorite column cell: holds only the centered `FavoriteButton`.
 final class FavoriteTrackCell: NSTableCellView {

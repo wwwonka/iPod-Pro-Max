@@ -2,8 +2,6 @@
 import AppKit
 import AppKitBackend
 import Foundation
-import iPodKit
-import MediaKit
 import SwiftCrossUI
 
 /// Squares off the main view's left corners: the panel is clipped by an ancestor layer whose

@@ -3,7 +3,6 @@ import AppKit
 import AppKitBackend
 import AppLogic
 import Foundation
-import SwiftCrossUI
 
 /// A row of the "…" menu: the section's icon and name, and a small pin button at the right. Drawn
 /// here (a menu item with a view loses the system's highlight), in the system's selection color.
