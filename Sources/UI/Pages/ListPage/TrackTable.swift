@@ -90,15 +90,6 @@ func favoriteSymbol(_ favorite: Bool) -> String {
     return favorite ? icon.filled : icon.outline
 }
 
-extension Array {
-    /// O(1) identity check: true when both arrays share one buffer (copies, not equal values).
-    /// Lets each native table skip reloading on redraws that didn't change its rows.
-    func sameStorage(as other: [Element]) -> Bool {
-        count == other.count
-            && withUnsafeBufferPointer { a in other.withUnsafeBufferPointer { a.baseAddress == $0.baseAddress } }
-    }
-}
-
 #if !canImport(AppKitBackend) && !canImport(GtkBackend) && !canImport(WinUIBackend)
     struct TrackTable: View {
         /// Not kept when nil yet: the generic Table rebuilds anyway.

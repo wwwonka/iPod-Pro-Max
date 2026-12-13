@@ -193,7 +193,7 @@ Permettre de réordonner n'importe quel élément de la sidebar par clic mainten
 Empêcher un élément de quitter son groupe d'origine lors d'un glissement (les items de `Music`/bibliothèque restent dans `Music`, les playlists restent dans `Playlists`).
 
 **FICHIERS EXISTANTS**  
-- `Sources/UI/AppShell/Sidebar/Sidebar.swift` (`SidebarSection` sépare déjà les groupes `"iPods"`, `"Music"`, `"Playlists"`, et la note de section `"Video Playlists"` pour les vidéos)
+- `Sources/Logic/Navigation/SidebarItem.swift` (`SidebarSection` sépare déjà les groupes `"iPods"`, `"Music"`, `"Playlists"`, et la note de section `"Video Playlists"` pour les vidéos)
 - `Sources/UI/AppShell/Sidebar/SidebarMac.swift` (`Node` connaît son parent/groupe ; lors du glissement dans `NSOutlineView`, restreindre les indices cibles valides aux enfants du même `Node` de groupe et bloquer les en-têtes de groupe)
 - `Sources/Platforms/Linux/Rendering/SidebarGtk.swift` (chaque section a déjà son propre `GtkListBox`, ce qui facilite le confinement au groupe)
 - `Sources/Platforms/Windows/Rendering/SidebarWinUI.swift` (chaque section a déjà son propre `ListView`, ce qui confine naturellement les cibles)
@@ -251,7 +251,7 @@ Sauvegarder l'ordre personnalisé des éléments de chaque groupe de la sidebar 
   - Pour les playlists (et dossiers de playlists), l'ordre du tableau `playlists` dans le cache portable reflète déjà l'ordre ; réordonner `cache.playlists` persiste automatiquement l'ordre des playlists.
   - Pour les éléments fixes du groupe `Music` (`recentMusic`, `artists`, `albums`, `favorites`, `music`), ajouter un champ dans `PortableSettings` (ex. ordre des identifiants `SidebarItem.rawValue`).
 - `Sources/Logic/Install/PortablePreferences.swift` (ajouter le staging et la sauvegarde de l'ordre des items de la bibliothèque dans `settings.json`)
-- `Sources/UI/AppShell/Sidebar/Sidebar.swift` (`sidebarSections(...)` doit trier les lignes de `Music` selon l'ordre sauvegardé, en ajoutant à la fin tout nouvel item non encore présent dans la liste sauvegardée)
+- `Sources/Logic/Navigation/SidebarItem.swift` (`sidebarSections(...)` doit trier les lignes de `Music` selon l'ordre sauvegardé, en ajoutant à la fin tout nouvel item non encore présent dans la liste sauvegardée)
 - `Sources/App/App.swift` (transmettre l'ordre sauvegardé à `Sidebar` et gérer le callback de réordonnancement : `PortablePreferences` pour les items fixes, `updatePlaylists` pour les playlists)
 
 **A CRÉER**  
@@ -511,7 +511,7 @@ Depuis le menu `+` de `Playlists`, créer un dossier de playlists vide à la fin
 **FICHIERS EXISTANTS**  
 - `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryPlaylist` n'a aujourd'hui que `id`, `name`, `trackIDs` : il faut modéliser les dossiers de playlists, par exemple un champ optionnel `isFolder` / `parentID` ou une liste hiérarchique rétrocompatible avec les `library.json` existants)
 - `Sources/Logic/Library/Library.swift` (`Playlist` doit exposer la structure dossier/hiérarchie à `Sidebar`)
-- `Sources/UI/AppShell/Sidebar/Sidebar.swift`, `Sources/UI/AppShell/Sidebar/SidebarMac.swift`, `Sources/Platforms/Linux/Rendering/SidebarGtk.swift`, `Sources/Platforms/Windows/Rendering/SidebarWinUI.swift` (afficher les dossiers avec icône dossier + chevron dépliable/repliable, et édition inline du nom à la création)
+- `Sources/Logic/Navigation/SidebarItem.swift`, `Sources/UI/AppShell/Sidebar/SidebarMac.swift`, `Sources/Platforms/Linux/Rendering/SidebarGtk.swift`, `Sources/Platforms/Windows/Rendering/SidebarWinUI.swift` (afficher les dossiers avec icône dossier + chevron dépliable/repliable, et édition inline du nom à la création)
 - `Sources/App/App.swift` (action de création de dossier et renommage/suppression)
 
 **A CRÉER**  
