@@ -415,7 +415,7 @@ private func checkSongListAppearance() {
     precondition(!appearance.hiddenColumns(for: .recentMusic).contains("artist"), "Toggling All Songs does not alter Recently Added")
     let menu = NSMenu()
     list.menuNeedsUpdate(menu)
-    precondition(menu.items.count == trackColumns.filter { $0.id != "status" && $0.id != "favorite" }.count)
+    precondition(menu.items.count == trackColumns.filter { $0.id != "status" && $0.id != "favorite" && $0.id != "sync" }.count)
     let item = { (id: String) in menu.items.first { $0.representedObject as? String == id }! }
     precondition(item("artist").state == .off && item("album").state == .on)
     precondition(item("title").state == .on && !item("title").isEnabled && item("album").isEnabled)

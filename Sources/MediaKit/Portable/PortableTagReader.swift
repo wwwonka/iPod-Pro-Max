@@ -13,9 +13,22 @@ import iPodKit
 
 public enum PortableTagReader {
     public static func read(_ url: URL) throws -> ExtractedMetadata {
+        try read(url, collectAdditionalArtworks: false)
+    }
+
+    public static func readArtworks(_ url: URL) -> [Data] {
+        guard let md = try? read(url, collectAdditionalArtworks: true) else { return [] }
+        var out: [Data] = []
+        if let primary = md.artworkData, !primary.isEmpty { out.append(primary) }
+        out.append(contentsOf: md.additionalArtworks.filter { !$0.isEmpty })
+        return out
+    }
+
+    private static func read(_ url: URL, collectAdditionalArtworks: Bool) throws -> ExtractedMetadata {
         let file = try RandomAccessFile(url: url)
         defer { file.close() }
         var md = ExtractedMetadata()
+        md.collectAdditionalArtworks = collectAdditionalArtworks
         let head = file.read(at: 0, count: 12)
         let ext = url.pathExtension.lowercased()
 
@@ -75,13 +88,20 @@ extension ExtractedMetadata {
         case "DISCTOTAL", "TOTALDISCS": if discCount == 0 { discCount = Int(v) ?? 0 }
         case "BPM": if bpm == 0 { bpm = Int(Double(v) ?? 0) }
         case "COMPILATION": compilation = (Int(v) ?? 0) != 0
+        case MusicSection.tagKey:
+            if section == nil { section = MusicSection(tagValue: v) }
         case "LYRICS", "UNSYNCEDLYRICS", "UNSYNCEDLYRIC": if !v.isEmpty { hasLyrics = true }
         case "METADATA_BLOCK_PICTURE":
-            if artworkData == nil, let raw = Data(base64Encoded: v, options: .ignoreUnknownCharacters) {
-                artworkData = FLACReader.pictureData(fromBlock: [UInt8](raw))
+            if let raw = Data(base64Encoded: v, options: .ignoreUnknownCharacters),
+               let img = FLACReader.pictureData(fromBlock: [UInt8](raw)) {
+                if artworkData == nil { artworkData = img }
+                else if collectAdditionalArtworks { additionalArtworks.append(img) }
             }
         case "COVERART":
-            if artworkData == nil, let raw = Data(base64Encoded: v, options: .ignoreUnknownCharacters), !raw.isEmpty { artworkData = raw }
+            if let raw = Data(base64Encoded: v, options: .ignoreUnknownCharacters), !raw.isEmpty {
+                if artworkData == nil { artworkData = raw }
+                else if collectAdditionalArtworks { additionalArtworks.append(raw) }
+            }
         default: break
         }
     }
@@ -284,8 +304,16 @@ enum ID3Reader {
         if md.comment == nil {
             md.comment = (comments.first { $0.desc.isEmpty } ?? comments.first { !$0.desc.hasPrefix("iTun") })?.text
         }
-        if md.artworkData == nil, let pic = pictures.first(where: { $0.type == 3 }) ?? pictures.first {
-            md.artworkData = Data(pic.data)
+        if !pictures.isEmpty {
+            let primaryIndex = pictures.firstIndex(where: { $0.type == 3 }) ?? 0
+            if md.artworkData == nil {
+                md.artworkData = Data(pictures[primaryIndex].data)
+            }
+            if md.collectAdditionalArtworks {
+                for (index, pic) in pictures.enumerated() where index != primaryIndex && !pic.data.isEmpty {
+                    md.additionalArtworks.append(Data(pic.data))
+                }
+            }
         }
         return true
     }
@@ -329,7 +357,16 @@ enum ID3Reader {
             let enc = data[0]
             let (_, textStart) = TagText.terminatorEnd(data, from: 4, encoding: enc)
             let lyrics = TagText.decode(data[min(textStart, data.count)...], encoding: enc)
-            if !lyrics.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\0", with: "").isEmpty { md.hasLyrics = true }
+            if LyricsText.isReal(lyrics) { md.hasLyrics = true }
+        case "TXXX", "TXX":
+            guard !data.isEmpty else { return }
+            let enc = data[0]
+            let (descEnd, textStart) = TagText.terminatorEnd(data, from: 1, encoding: enc)
+            let desc = TagText.decode(data[1..<descEnd], encoding: enc).trimmingCharacters(in: .whitespacesAndNewlines)
+            if desc.caseInsensitiveCompare(MusicSection.tagKey) == .orderedSame {
+                let value = TagText.decode(data[min(textStart, data.count)...], encoding: enc)
+                if md.section == nil { md.section = MusicSection(tagValue: value) }
+            }
         case "APIC":
             guard data.count > 3 else { return }
             let enc = data[0]
@@ -639,8 +676,27 @@ enum MP4Reader {
             case "tmpo": md.bpm = int()
             case "cpil": md.compilation = int() != 0
             case "pcst": md.isPodcast = int() != 0
-            case "\u{A9}lyr": if !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { md.hasLyrics = true }
-            case "covr": if md.artworkData == nil, !payload.isEmpty, kind == 13 || kind == 14 || kind == 0 || kind == 27 { md.artworkData = Data(payload) }
+            case "\u{A9}lyr": if LyricsText.isReal(string) { md.hasLyrics = true }
+            case "covr":
+                for dataPart in parts where dataPart.type == "data" && dataPart.data.count >= 8 {
+                    let imgKind = Bytes.be32(b, dataPart.data.lowerBound) & 0xFFFFFF
+                    let imgBytes = Array(b[(dataPart.data.lowerBound + 8)..<dataPart.data.upperBound])
+                    guard !imgBytes.isEmpty, imgKind == 13 || imgKind == 14 || imgKind == 0 || imgKind == 27 else { continue }
+                    let imgData = Data(imgBytes)
+                    if md.artworkData == nil {
+                        md.artworkData = imgData
+                    } else if md.collectAdditionalArtworks {
+                        md.additionalArtworks.append(imgData)
+                    }
+                }
+            case "----":
+                if let nameBox = parts.first(where: { $0.type == "name" }), nameBox.data.count >= 4 {
+                    let nameStr = String(decoding: b[(nameBox.data.lowerBound + 4)..<nameBox.data.upperBound], as: UTF8.self)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if nameStr.caseInsensitiveCompare(MusicSection.tagKey) == .orderedSame, md.section == nil {
+                        md.section = MusicSection(tagValue: string)
+                    }
+                }
             default: break
             }
         }
@@ -678,7 +734,10 @@ enum FLACReader {
             case 4:
                 VorbisComments.parse(file.read(at: start, count: length), into: &md)
             case 6:
-                if md.artworkData == nil, let d = pictureData(fromBlock: file.read(at: start, count: length)) { md.artworkData = d }
+                if let d = pictureData(fromBlock: file.read(at: start, count: length)) {
+                    if md.artworkData == nil { md.artworkData = d }
+                    else if md.collectAdditionalArtworks { md.additionalArtworks.append(d) }
+                }
             default: break
             }
         }

@@ -48,3 +48,21 @@ A plug-in that connects an online music service (for now Spotify and YouTube Mus
 
 **Host**:
 A computer the iPod is plugged into and that runs the app. The same iPod may meet many hosts on different platforms; its settings follow it unchanged.
+
+**Section**:
+Which of the three shelves a **Song** belongs to: **Pop**, **Soundtrack** or **Classical**. Every **Song** has exactly one, and Pop is the default — it means "neither of the other two", not a musical genre. A **Song**'s Section travels with its file, so it survives a copy and reads the same on every **Host**. It decides where the **Song** appears on the iPod, and which **Organized folder** holds its file. The user sets it in the Metadata Editor; no online lookup ever changes it. The Section is not a genre: a Classical **Song** may be tagged Baroque or Opera, a Soundtrack may be tagged Film Score.
+
+**Classical menu**:
+The iPod's own entry, added by the **iPod extension**, that lists the composers of the **Songs** in the Classical **Section**, then that composer's **Albums**, then their **Songs**. Composers are the only level above **Album**: a work is an **Album**. A **Song** outside the Classical Section never appears there, and no **Artist** of a Classical or Soundtrack **Song** appears in the iPod's Artists menu.
+
+**iPod extension**:
+The small program the project publishes for RepriseOS, the custom firmware, which adds the **Classical menu** to the iPod and keeps Classical and Soundtrack **Artists** out of its Artists menu. It is a separate deliverable from the app, and an iPod without it still plays everything the app sent.
+
+**On This iPod**:
+The list of the **Songs** one iPod holds, shown on that iPod's own page, read from the iPod rather than from the library. The user plays them from the app without copying anything, and may filter the list down to the **Songs** the **Host**'s library does not have — the ones an import would actually bring in.
+
+**Organized folders**:
+The three folders — Music, Soundtracks and Classical — that hold the library's files when the user lets the app organize them. A **Song**'s **Section** decides which folder holds its file and changing the **Section** moves the file. They are the library's source folders, not a second copy; files outside them are left alone and only reported as unorganized.
+
+**Review matches**:
+The list of changes an online lookup proposes but does not apply: a field whose current value differs from what the service returned, with both values side by side. A lookup over many **Songs** fills empty fields only and sends every conflict here.

@@ -16,8 +16,6 @@ import MediaKit
     private let reveal = ToolbarPlaybackButton()
     private let cover = LCDArtworkButton()
     private let more = ToolbarPlaybackButton()
-    private let backActivity = ToolbarPlaybackButton()
-    private let nextActivity = ToolbarPlaybackButton()
     private let cancel = ToolbarPlaybackButton()
     /// Beside the title of a running sync: stops it at once, without asking.
     private let stopSync = ToolbarPlaybackButton()
@@ -48,8 +46,6 @@ import MediaKit
             (mode as ToolbarPlaybackButton, "text.alignleft", "Display mode", #selector(cycleMode)),
             (reveal, "arrow.uturn.left", "Show in library", #selector(revealTrack)),
             (more, "ellipsis", "Track actions", #selector(showTrackMenu)),
-            (backActivity, "chevron.left", "Previous activity or playback", #selector(previousActivity)),
-            (nextActivity, "chevron.right", "Next activity or playback", #selector(followingActivity)),
             (cancel, "xmark", "Cancel or dismiss activity", #selector(cancelActivity)),
             (stopSync, PlayerLCDPresentation.inlineCancelSymbol, "Stop synchronizing", #selector(stopSynchronizing))] {
             button.setSymbol(symbol, size: 10); button.isBordered = false
@@ -82,7 +78,7 @@ import MediaKit
         hoverTime.layer?.masksToBounds = true; hoverTime.isHidden = true
         spinner.style = .spinning; spinner.controlSize = .mini; spinner.isDisplayedWhenStopped = false
         for view in [title, subtitle, plot, elapsed, remaining] { view.wantsLayer = true }
-        for view in [title, subtitle, elapsed, remaining, mode, reveal, cover, plot, more, backActivity, nextActivity, cancel, stopSync, indicator, spinner, hoverTime, progressOverlay] { addSubview(view) }
+        for view in [title, subtitle, elapsed, remaining, mode, reveal, cover, plot, more, cancel, stopSync, indicator, spinner, hoverTime, progressOverlay] { addSubview(view) }
         addSubview(plot, positioned: .below, relativeTo: title)
         for view in [previousMode, nextMode] { addSubview(view) }
         addSubview(progressOverlay, positioned: .above, relativeTo: nil)
@@ -92,13 +88,9 @@ import MediaKit
             guard let self else { return }
             let overTimeline = value != nil && (self.plot.isScrubbing || (self.plot.hoverPoint.y >= 0 && self.plot.hoverPoint.y <= 7))
             self.progressOverlay.setPointerX(overTimeline ? self.plot.hoverX : nil)
-            self.hoverTime.stringValue = value.map { (self.plot.hoverChapter.map { $0 + " · " } ?? "") + self.time($0) } ?? ""
             self.hoverTime.isHidden = !overTimeline || self.activities.list.selected != nil || self.display.resolvedMode == .spectrum
             self.needsLayout = true
-            if !self.hoverTime.isHidden {
-                self.layoutSubtreeIfNeeded()
-                self.hoverTime.layoutSubtreeIfNeeded()
-            }
+            self.hoverTime.stringValue = overTimeline ? value.map { (self.plot.hoverChapter.map { $0 + " · " } ?? "") + self.time($0) } ?? "" : ""
         }
         title.onClick = { [weak self] in
             guard self?.display.resolvedMode == .title else { return }; self?.revealTrack()
@@ -143,10 +135,9 @@ import MediaKit
     override func mouseEntered(with event: NSEvent) { hovered = true; refresh() }
     override func mouseExited(with event: NSEvent) {
         hovered = false
-        if !plot.isScrubbing {
-            hoverTime.isHidden = true
-            progressOverlay.setPointerX(nil)
-        }
+        plot.clearHover()
+        hoverTime.isHidden = true
+        progressOverlay.setPointerX(nil)
         refresh()
     }
     func refresh(preview: Double? = nil, force: Bool = false) {
@@ -201,7 +192,7 @@ import MediaKit
         elapsed.isHidden = shown.timeHidden
         remaining.isHidden = shown.timeHidden
         setSpinning(shown.spinning)
-        for view in [backActivity, nextActivity, cancel, indicator] { view.isHidden = shown.activityControlsHidden }
+        for view in [cancel, indicator] { view.isHidden = shown.activityControlsHidden }
         cancel.isHidden = shown.cancelHidden
         // Fades in with the sync and out when it ends, like the LCD's other controls.
         if shown.inlineCancelVisible { stopSync.isHidden = false; stopSync.isEnabled = true }
@@ -297,10 +288,11 @@ import MediaKit
         nextMode.frame = NSRect(x: width - 16, y: 4, width: 16, height: 16)
         let left = artEdge + 6, right: CGFloat = 19
         let availableWidth = max(0, width - left - right)
-        let titleWidth = min(max(0, availableWidth - 40), title.naturalWidth)
+        // A little room past the measured text, and whole-point positions: the last glyph is never clipped.
+        let titleWidth = min(max(0, availableWidth - 40), ceil(title.naturalWidth) + 4)
         // The stop button sits right of the title: center the pair, not the title alone.
         let stopWidth: CGFloat = stopSync.isEnabled ? 17 : 0
-        let start = left + (availableWidth - titleWidth - stopWidth) / 2
+        let start = (left + (availableWidth - titleWidth - stopWidth) / 2).rounded()
         title.frame = NSRect(x: start, y: height - 19.5, width: titleWidth, height: 15)
         // Long secondary metadata shares the lower row with the clocks: keep
         // its scrolling viewport between them so glyphs can never overlap.
@@ -311,10 +303,10 @@ import MediaKit
         elapsed.frame = NSRect(x: left, y: 4, width: playback.rate == 1 ? 54 : 84, height: 12)
         remaining.frame = NSRect(x: width - right - 54, y: 3, width: 54, height: 14)
         reveal.frame = .zero
-        more.frame = NSRect(x: title.frame.maxX + 2, y: height - 20.5, width: 18, height: 16)
+        // The dots sit at the middle of the title's lowercase letters, on the same line.
+        let dotsY = title.frame.minY + title.baselineFromBottom + title.xHeight / 2
+        more.frame = NSRect(x: title.frame.maxX, y: (dotsY * 2).rounded() / 2 - 8, width: 18, height: 16)
         stopSync.frame = NSRect(x: title.frame.maxX + 3, y: height - 19.5, width: 14, height: 14)
-        backActivity.frame = NSRect(x: width - 70, y: 20, width: 16, height: 16)
-        nextActivity.frame = NSRect(x: width - 52, y: 20, width: 16, height: 16)
         cancel.frame = NSRect(x: width - 52, y: 3, width: 16, height: 16)
         indicator.frame = NSRect(x: width - 72, y: 7, width: 26, height: 9)
         let expanded = display.resolvedMode == .waveform || display.resolvedMode == .spectrum
@@ -329,7 +321,41 @@ import MediaKit
 
     }
     override func scrollWheel(with event: NSEvent) { plot.scrollWheel(with: event) }
+    func checkReactiveWaveformPlayback() async -> Bool {
+        await playback.waitForAnalysis()
+        display.choose(.waveform)
+        window?.makeKeyAndOrderFront(nil)
+        refresh(force: true); layoutSubtreeIfNeeded()
+        let initial = plot.waveformSnapshot
+        var changed = false
+        for _ in 0..<20 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            if plot.waveformSnapshot != initial { changed = true; break }
+        }
+        guard changed, plot.isSpectrumAnimating else { log("FAIL: waveform must follow real audio while visible"); return false }
+        if let bitmap = bitmapImageRepForCachingDisplay(in: bounds) {
+            cacheDisplay(in: bounds, to: bitmap)
+            try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/ippm-reactive-waveform.png"))
+        }
+        playback.setPlaying(false)
+        for _ in 0..<100 {
+            if !plot.isSpectrumAnimating { break }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard !plot.isSpectrumAnimating, plot.waveformSnapshot.allSatisfy({ $0 == 0 }) else {
+            log("FAIL: paused waveform must settle to silence and stop its display link"); return false
+        }
+        playback.setPlaying(true)
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        guard plot.isSpectrumAnimating else { log("FAIL: waveform must resume with playback"); return false }
+        window?.orderOut(nil)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        guard !plot.isSpectrumAnimating else { log("FAIL: hidden waveform must stop its display link"); return false }
+        log("PASS: waveform follows real audio, rests and stops at pause, resumes and stops when hidden")
+        return true
+    }
     func checkScrollRouting() {
+        LCDWaveform().checkReactiveRendering()
         // Exercise both event entry points: a child hit and a hit elsewhere in
         // the LCD. Vertical scrolls and horizontal scrolls while idle are ignored.
         for horizontal: Int32 in [0, 12] {
@@ -367,6 +393,31 @@ import MediaKit
         precondition(seeks.isEmpty && plot.scrub.proposed == nil, "Escape prevents a seek until a new gesture")
         plot.mouseDown(with: down); plot.mouseUp(with: down)
         precondition(seeks.count == 1, "A fresh gesture works after cancellation")
+        plot.frame = NSRect(x: 0, y: 0, width: 600, height: 40)
+        plot.update(trackID: "scroll-check", position: 0, duration: 60, mode: .spectrum, samples: [], chapters: [])
+        var windowDrags = 0
+        plot.onWindowDrag = { _ in windowDrags += 1 }
+        let bars = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 300, y: 22), modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 2, clickCount: 1, pressure: 1)!
+        plot.mouseMoved(with: bars)
+        precondition(hoverTime.isHidden && hoverTime.stringValue.isEmpty, "Hovering spectrum bars must not show a timestamp")
+        let timeline = NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: 300, y: 4), modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 3, clickCount: 0, pressure: 0)!
+        plot.mouseMoved(with: timeline)
+        precondition(!hoverTime.isHidden && hoverTime.stringValue == "0:30", "Only the mini timeline previews the target time")
+        plot.mouseExited(with: bars)
+        precondition(hoverTime.isHidden && hoverTime.stringValue.isEmpty, "Leaving the plot clears the tooltip")
+        plot.mouseMoved(with: bars)
+        plot.mouseDown(with: bars); plot.mouseDragged(with: bars); plot.mouseUp(with: bars)
+        precondition(windowDrags == 1 && seeks.count == 1 && plot.scrub.proposed == nil, "Spectrum bars route to window dragging without seeking")
+        plot.mouseDown(with: down); plot.mouseUp(with: down)
+        precondition(seeks.count == 2, "The mini timeline remains seekable in spectrum mode")
+        plot.onWindowDrag = nil
+        for text in ["0:30", "12:34", "1:02:03"] {
+            hoverTime.stringValue = text
+            hoverTime.frame.size = NSSize(width: hoverTime.intrinsicContentSize.width + 10, height: 15)
+            hoverTime.layoutSubtreeIfNeeded()
+            hoverTime.checkTextFits()
+        }
+        log("PASS: hover time fits without ellipsis; spectrum bars drag the window, while its mini timeline still seeks")
         plot.onSeek = { PlaybackController.shared.seek($0) }
         plot.currentTrackID = { PlaybackController.shared.track?.id }
         log("PASS: Escape cancels the full scrub gesture; a new press restores seeking")
@@ -432,6 +483,11 @@ import MediaKit
         display.choose(.spectrum); hovered = true; refresh(force: true); layoutSubtreeIfNeeded()
         precondition(more.isHidden && title.isHidden && subtitle.isHidden && plot.alphaValue == 1, "Spectrum hover must preserve the visualization")
         snapshot("spectrum-hover")
+        let spectrumHover = NSEvent.mouseEvent(with: .mouseMoved, location: plot.convert(NSPoint(x: plot.bounds.midX, y: 22), to: nil), modifierFlags: [], timestamp: 0, windowNumber: window?.windowNumber ?? 0, context: nil, eventNumber: 3, clickCount: 0, pressure: 0)!
+        plot.mouseMoved(with: spectrumHover)
+        layoutSubtreeIfNeeded()
+        precondition(hoverTime.isHidden, "Hovering the spectrum never reveals the timestamp")
+        snapshot("spectrum-time")
         precondition(self.previousMode.alphaValue == 1 && nextMode.alphaValue == 1 && self.previousMode.isEnabled)
         previousLCDMode(); nextLCDMode()
         precondition(display.mode == .spectrum, "LCD chevrons cycle both ways")
@@ -453,16 +509,17 @@ import MediaKit
     @objc private func previousLCDMode() { changeLCDMode(-1) }
     @objc private func nextLCDMode() { changeLCDMode(1) }
     private func changeLCDMode(_ direction: Int) {
-        if activities.list.selected != nil { activities.cycle(direction); return }
-        let modes = PlayerLCDMode.allCases.filter { $0 != .lyrics || !display.lyrics.isEmpty }
-        let index = modes.firstIndex(of: display.mode) ?? 0
-        display.choose(modes[(index + direction + modes.count) % modes.count])
+        let current = activities.list.selected.map { PlayerLCDSection.activity($0.id) } ?? .playback(display.mode)
+        let next = PlayerLCDSection.next(from: current, direction: direction, hasLyrics: !display.lyrics.isEmpty,
+                                        activityIDs: activities.list.items.map(\.id))
+        switch next {
+        case .playback(let mode): activities.select(nil); display.choose(mode)
+        case .activity(let id): activities.select(id)
+        }
     }
     @objc private func cycleMode() { display.cycle() }
     @objc private func toggleTime() { display.toggleTime() }
     @objc private func revealTrack() { if let id = playback.track?.id, display.canReveal(id) { display.onReveal?(id) } }
-    @objc private func previousActivity() { activities.cycle(-1) }
-    @objc private func followingActivity() { activities.cycle(1) }
     @objc private func stopSynchronizing() {
         guard let activity = activities.list.selected, activity.kind == .sync, activity.state == .running else { return }
         activities.cancel(activity.id)
@@ -481,12 +538,20 @@ import MediaKit
         let menu = NSMenu(); menu.autoenablesItems = false
         for (index, value) in PlayerLCDMode.allCases.enumerated() {
             let item = NSMenuItem(title: value.rawValue.capitalized, action: #selector(pickMode(_:)), keyEquivalent: "")
-            item.tag = index; item.target = self; item.state = display.mode == value ? .on : .off
+            item.tag = index; item.target = self; item.state = activities.list.selected == nil && display.mode == value ? .on : .off
             item.isEnabled = playback.track != nil; menu.addItem(item)
+        }
+        if !activities.list.items.isEmpty { menu.addItem(.separator()) }
+        for activity in activities.list.items {
+            let item = NSMenuItem(title: activity.title, action: #selector(pickActivity(_:)), keyEquivalent: "")
+            item.target = self; item.representedObject = activity.id
+            item.state = activities.list.selectedID == activity.id ? .on : .off
+            menu.addItem(item)
         }
         return menu
     }
-    @objc private func pickMode(_ sender: NSMenuItem) { display.choose(PlayerLCDMode.allCases[sender.tag]) }
+    @objc private func pickMode(_ sender: NSMenuItem) { activities.select(nil); display.choose(PlayerLCDMode.allCases[sender.tag]) }
+    @objc private func pickActivity(_ sender: NSMenuItem) { activities.select(sender.representedObject as? String) }
     @objc private func showTrackMenu() {
         let menu = NSMenu(); menu.autoenablesItems = false
         let show = NSMenuItem(title: "Show in Library", action: #selector(revealTrack), keyEquivalent: ""); show.target = self
@@ -526,38 +591,38 @@ import MediaKit
 }
 
 @MainActor private final class LCDHoverLabel: NSView {
-    private let label = NSTextField(labelWithString: "")
-    var font: NSFont? { get { label.font } set { label.font = newValue; needsLayout = true } }
-    var alignment: NSTextAlignment { get { label.alignment } set { label.alignment = newValue } }
+    var font: NSFont? { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    var alignment: NSTextAlignment = .center { didSet { needsDisplay = true } }
     var drawsBackground = true { didSet { needsDisplay = true } }
     var backgroundColor: NSColor? { didSet { layer?.backgroundColor = backgroundColor?.cgColor } }
-    var stringValue: String {
-        get { label.stringValue }
-        set { guard label.stringValue != newValue else { return }; label.stringValue = newValue; needsLayout = true }
+    var stringValue = "" {
+        didSet {
+            guard stringValue != oldValue else { return }
+            invalidateIntrinsicContentSize(); needsDisplay = true
+        }
     }
-    override var intrinsicContentSize: NSSize { label.intrinsicContentSize }
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        label.lineBreakMode = .byTruncatingTail
-        label.usesSingleLineMode = true
-        addSubview(label)
-    }
+    private var textFont: NSFont { font ?? NSFont.systemFont(ofSize: 10) }
+    private var textSize: NSSize { (stringValue as NSString).size(withAttributes: [.font: textFont]) }
+    override var intrinsicContentSize: NSSize { NSSize(width: ceil(textSize.width) + 4, height: ceil(textSize.height)) }
     convenience init(labelWithString string: String) {
         self.init(frame: .zero)
         stringValue = string
     }
+    override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true }
     required init?(coder: NSCoder) { fatalError() }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func layout() {
-        super.layout()
-        layer?.backgroundColor = backgroundColor?.cgColor
-        let size = label.intrinsicContentSize
-        let width = min(bounds.width - 2, ceil(size.width) + 4)
-        let capOffset: CGFloat = -0.5
-        label.frame = NSRect(x: (bounds.width - width) / 2,
-                             y: (bounds.height - size.height) / 2 + capOffset,
-                             width: max(0, width), height: size.height)
+    func checkTextFits() {
+        precondition(bounds.width - 8 >= ceil(textSize.width), "The complete time must fit inside its label")
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        // Draw this tiny passive label directly: no NSTextField cell sizing or
+        // truncation state can turn a freshly updated timestamp into an ellipse.
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = alignment
+        paragraph.lineBreakMode = .byTruncatingMiddle
+        let rect = NSRect(x: 4, y: (bounds.height - textSize.height) / 2 - 0.5,
+                          width: max(0, bounds.width - 8), height: textSize.height)
+        (stringValue as NSString).draw(in: rect, withAttributes: [.font: textFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph])
     }
 }
 
@@ -718,6 +783,9 @@ import MediaKit
     }
     required init?(coder: NSCoder) { fatalError() }
     var naturalWidth: CGFloat { label.intrinsicContentSize.width }
+    /// Where the text's baseline is, from the bottom of this view, and its font's x-height.
+    var baselineFromBottom: CGFloat { bounds.height - label.firstBaselineOffsetFromTop }
+    var xHeight: CGFloat { label.font?.xHeight ?? 6 }
     func setText(_ text: String) {
         guard label.stringValue != text else { return }
         stop(); label.stringValue = text; continuation.stringValue = text; needsLayout = true

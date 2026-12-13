@@ -23,6 +23,7 @@ final class SpotifyWebBridge: NSObject {
 
     private var activeLoginSession: InteractiveLoginSession?
     private var activeSilentRefreshTask: Task<SpotifyWebAuthSession?, Never>?
+    private(set) var lastSilentRefreshDetectedExpiry = false
 
     var isSupportedOnPlatform: Bool { true }
 
@@ -51,9 +52,12 @@ final class SpotifyWebBridge: NSObject {
         if let existing = activeSilentRefreshTask {
             return await existing.value
         }
+        lastSilentRefreshDetectedExpiry = false
         let task = Task<SpotifyWebAuthSession?, Never> { @MainActor in
             let runner = SilentRefreshSession(preferredPlaylistID: preferredPlaylistID)
-            return await runner.run(timeoutSeconds: 15)
+            let session = await runner.run(timeoutSeconds: 15)
+            self.lastSilentRefreshDetectedExpiry = runner.detectedExpiry
+            return session
         }
         activeSilentRefreshTask = task
         let result = await task.value
@@ -573,6 +577,7 @@ private final class SilentRefreshSession: NSObject, WKNavigationDelegate, WKScri
     private var isAnonymousToken = true
     private var spDCCache: String?
     private var isFinished = false
+    private(set) var detectedExpiry = false
 
     init(preferredPlaylistID: String?) {
         self.preferredPlaylistID = preferredPlaylistID
@@ -685,6 +690,7 @@ private final class SilentRefreshSession: NSObject, WKNavigationDelegate, WKScri
         guard !isFinished else { return }
         if let host = webView.url?.host?.lowercased(), host.contains("accounts.spotify.com") {
             // Session cookie expired; stop silently without popping UI.
+            detectedExpiry = true
             complete(with: nil)
             return
         }
@@ -747,6 +753,7 @@ private final class SilentRefreshSession: NSObject, WKNavigationDelegate, WKScri
 final class SpotifyWebBridge {
     static let shared = SpotifyWebBridge()
     var isSupportedOnPlatform: Bool { false }
+    private(set) var lastSilentRefreshDetectedExpiry = false
     private init() {}
 
     func signInInteractively() async throws -> SpotifyWebAuthSession {

@@ -194,4 +194,32 @@ public enum RGB565 {
         }
         return out
     }
+
+    /// Unpacks 16-bit RGB565 bytes into RGBX bytes (`width * height * 4`).
+    public static func unpack(_ raw: [UInt8], width: Int, height: Int, bigEndian: Bool = false) -> PixelBuffer? {
+        guard width > 0, height > 0 else { return nil }
+        let expected = width * height * 2
+        guard raw.count >= expected else { return nil }
+        var out = [UInt8](repeating: 255, count: width * height * 4)
+        var i = 0
+        var o = 0
+        while o < out.count {
+            let p: UInt16
+            if bigEndian {
+                p = (UInt16(raw[i]) << 8) | UInt16(raw[i + 1])
+            } else {
+                p = UInt16(raw[i]) | (UInt16(raw[i + 1]) << 8)
+            }
+            let r5 = UInt8((p >> 11) & 0x1F)
+            let g6 = UInt8((p >> 5) & 0x3F)
+            let b5 = UInt8(p & 0x1F)
+            out[o] = (r5 << 3) | (r5 >> 2)
+            out[o + 1] = (g6 << 2) | (g6 >> 4)
+            out[o + 2] = (b5 << 3) | (b5 >> 2)
+            out[o + 3] = 255
+            i += 2
+            o += 4
+        }
+        return PixelBuffer(width: width, height: height, bytes: out)
+    }
 }

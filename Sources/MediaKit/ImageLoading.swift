@@ -92,6 +92,41 @@ public enum ImageLoading {
         #endif
     }
 
+    /// Encodes a decoded `PixelBuffer` (RGBX, width × height) into JPEG data without resizing.
+    public static func jpegData(from buffer: PixelBuffer, quality: Double = 0.85) -> Data? {
+        guard buffer.width > 0, buffer.height > 0, buffer.bytes.count == buffer.width * buffer.height * 4 else { return nil }
+        #if canImport(ImageIO)
+        let data = Data(buffer.bytes) as CFData
+        guard let provider = CGDataProvider(data: data),
+              let image = CGImage(
+                  width: buffer.width,
+                  height: buffer.height,
+                  bitsPerComponent: 8,
+                  bitsPerPixel: 32,
+                  bytesPerRow: buffer.width * 4,
+                  space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+                  provider: provider,
+                  decode: nil,
+                  shouldInterpolate: false,
+                  intent: .defaultIntent
+              ) else { return nil }
+        return jpegData(from: image, maxDimension: max(buffer.width, buffer.height), quality: quality)
+        #elseif canImport(ImageFormats)
+        var rgb = [UInt8](repeating: 0, count: buffer.width * buffer.height * 3)
+        var o = 0
+        for i in stride(from: 0, to: buffer.bytes.count, by: 4) {
+            rgb[o] = buffer.bytes[i]; rgb[o + 1] = buffer.bytes[i + 1]; rgb[o + 2] = buffer.bytes[i + 2]
+            o += 3
+        }
+        let compression = max(0, (1 - quality) * 2)
+        guard let jpeg = try? Image<RGB>(width: buffer.width, height: buffer.height, bytes: rgb).encodeToJPEG(compression: compression) else { return nil }
+        return Data(jpeg)
+        #else
+        return nil
+        #endif
+    }
+
     #if canImport(ImageIO)
     /// Decodes image data (JPEG/PNG/…) into a CGImage.
     public static func cgImage(from data: Data) -> CGImage? {

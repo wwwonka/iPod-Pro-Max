@@ -265,10 +265,10 @@ final class SubscriptionController {
         var errorDescription: String? {
             switch self {
             case .noLibrary: "Open or configure a library first."
-            case .unsupportedURL: "Unsupported URL — install a plug-in for this music service in Settings › Plug-ins."
+            case .unsupportedURL: "Unsupported URL — add a service for this URL in Settings › Accounts."
             case .pluginUnavailable(let name): "\(name) plug-in is unavailable on this computer."
             case .pluginDisabled(let p): "\(p.name) is currently disabled."
-            case .unauthorized(let name): "Sign in to \(name) in Settings › Plug-ins to browse your playlists."
+            case .unauthorized(let name): "Sign in to \(name) in Settings › Accounts to browse your playlists."
             case .fetchFailed(let msg): msg
             }
         }
@@ -960,7 +960,7 @@ final class SubscriptionController {
         } catch let err as PluginError where err.code == .unauthorized {
             setReorderNotice(
                 for: subscriptionID,
-                message: "Sign in to \(serviceName) in Settings › Plug-ins to add songs — only playlists that you own can be modified on \(serviceName)."
+                message: "Sign in to \(serviceName) in Settings › Accounts to add songs — only playlists that you own can be modified on \(serviceName)."
             )
             return
         } catch let err as PluginError {
@@ -1305,7 +1305,7 @@ final class SubscriptionController {
             let serviceName = subscription(id: subscriptionID)?.sourceName ?? "this service"
             setReorderNotice(
                 for: subscriptionID,
-                message: "\(failurePrefix). Sign in to \(serviceName) in Settings › Plug-ins to \(unauthAction) — only playlists that you own can be modified on \(serviceName)."
+                message: "\(failurePrefix). Sign in to \(serviceName) in Settings › Accounts to \(unauthAction) — only playlists that you own can be modified on \(serviceName)."
             )
             await onFailure?(err)
         } catch let err as PluginError {
@@ -1329,6 +1329,7 @@ final class SubscriptionController {
             if await PluginController.shared.refreshWebSessionIfPossible(pluginID: pluginID, preferredPlaylistID: preferredPlaylistID) {
                 return try await operation()
             }
+            PluginController.shared.markAccountSessionExpired(pluginID: pluginID)
             throw err
         }
     }
@@ -1465,7 +1466,13 @@ final class SubscriptionController {
             let created = SubscriptionEngine(host: RegistryPluginHost(
                 registry: registry,
                 onUnauthorized: { pluginID in
-                    await PluginController.shared.refreshWebSessionIfPossible(pluginID: pluginID, preferredPlaylistID: nil)
+                    let refreshed = await PluginController.shared.refreshWebSessionIfPossible(pluginID: pluginID, preferredPlaylistID: nil)
+                    if !refreshed {
+                        await MainActor.run {
+                            PluginController.shared.markAccountSessionExpired(pluginID: pluginID)
+                        }
+                    }
+                    return refreshed
                 }
             ))
             self.engine = created

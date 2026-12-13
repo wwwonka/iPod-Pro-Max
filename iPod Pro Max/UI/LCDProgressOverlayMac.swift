@@ -109,7 +109,7 @@ import MediaKit
         scrubbing = nextScrubbing
         let next: CGFloat = (hovered || scrubbing) ? 4 : 2
         let changed = next != thickness; thickness = next
-        let tintChanged = updateKnobHoverState()
+        let tintChanged = updateKnobHoverState(allowEntry: false)
         render(animated: changed || tintChanged, interpolateProgress: interpolate)
     }
     override func viewDidMoveToWindow() {
@@ -144,8 +144,10 @@ import MediaKit
         return changed
     }
     @discardableResult
-    private func updateKnobHoverState() -> Bool {
+    private func updateKnobHoverState(allowEntry: Bool = true) -> Bool {
         let overKnob = pointerX.map { abs($0 - knobCenter) <= knobWidth / 2 + 3 } ?? false
+        // Playback passing under a stationary pointer is not a new hover gesture.
+        if overKnob && !knobHovered && !allowEntry { return false }
         guard overKnob != knobHovered else { return false }
         knobHovered = overKnob
         hoverWork?.cancel(); hoverWork = nil
@@ -194,6 +196,9 @@ import MediaKit
         precondition(!knobHovered && !accented, "Leaving the gizmo clears its color tint even while still hovering the timeline")
         update(position: 45, duration: 60, activity: nil, proposed: nil, chapters: [])
         precondition(abs(knob.position.x - knobCenter) < 0.01 && knob.position.x > playbackCenter + 1, "The gizmo follows playback, not the pointer")
+        setPointerX(bounds.width / 2)
+        update(position: 30, duration: 60, activity: nil, proposed: nil, chapters: [], playing: true)
+        precondition(!knobHovered && !accented && hoverWork == nil, "Playback crossing a stationary pointer must not trigger a hover animation")
         setPointerX(nil)
         precondition(abs(knobGroup.opacity) < 0.01)
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {

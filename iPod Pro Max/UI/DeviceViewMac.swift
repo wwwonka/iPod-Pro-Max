@@ -36,17 +36,17 @@
     }
 
     final class RenameControlsView: NSView {
+        static let actionWidth: CGFloat = 20
+        static let actionStep: CGFloat = 20
+        static let textActionGap: CGFloat = 6
         var coordinator: MacRenameControls.Coordinator?
-        private lazy var edit = makeButton(outline: "pencil", filled: "pencil",
-                                           label: "Rename", action: #selector(editName(_:)))
-        private lazy var confirm = makeButton(outline: "checkmark.circle", filled: "checkmark.circle.fill",
-                                              label: "Confirm rename", action: #selector(confirmName(_:)))
-        private lazy var cancel = makeButton(outline: "xmark.circle", filled: "xmark.circle.fill",
-                                             label: "Cancel rename", action: #selector(cancelName(_:)))
+        private lazy var edit = makeButton(outline: "pencil", filled: "pencil", label: "Rename", action: #selector(editName(_:)))
+        private lazy var confirm = makeButton(outline: "checkmark.circle", filled: "checkmark.circle.fill", label: "Confirm rename", action: #selector(confirmName(_:)))
+        private lazy var cancel = makeButton(outline: "xmark.circle", filled: "xmark.circle.fill", label: "Cancel rename", action: #selector(cancelName(_:)))
         private var currentEditing: Bool?
         private var transitionRevision = 0
-        /// The top of the name's lowercase letters (its x-height), from this view's top.
-        var xHeightTop: CGFloat? { didSet { if xHeightTop != oldValue { needsLayout = true } } }
+        private var editLeading: CGFloat = 0
+        private var editingLeading: CGFloat = 0
 
         override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
@@ -54,56 +54,52 @@
             setEditing(false)
         }
         required init?(coder: NSCoder) { fatalError() }
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            let hit = super.hitTest(point)
+            return hit === self ? nil : hit
+        }
+        func placeActions(at leading: CGFloat, editing: Bool) {
+            if editing { editingLeading = leading } else { editLeading = leading }
+            needsLayout = true
+            layoutSubtreeIfNeeded()
+        }
         func setEditing(_ editing: Bool) {
             guard currentEditing != editing else { return }
             let initial = currentEditing == nil
             currentEditing = editing
             transitionRevision += 1
             let revision = transitionRevision
-            if initial {
-                edit.isHidden = editing
-                confirm.isHidden = !editing
-                cancel.isHidden = !editing
-            } else if editing {
-                edit.playDisappear { [weak self] in
-                    guard let self, self.transitionRevision == revision else { return }
-                    self.edit.isHidden = true
-                    self.confirm.isHidden = false; self.cancel.isHidden = false
-                    self.confirm.playAppear(); self.cancel.playAppear()
-                }
-            } else {
-                confirm.playDisappear { [weak self] in
-                    guard let self, self.transitionRevision == revision else { return }
-                    self.confirm.isHidden = true; self.cancel.isHidden = true
-                    self.edit.isHidden = false; self.edit.playAppear()
+            edit.isEnabled = !editing; confirm.isEnabled = editing; cancel.isEnabled = editing
+            let incoming = editing ? [confirm, cancel] : [edit]
+            let outgoing = editing ? [edit] : [confirm, cancel]
+            for button in incoming {
+                if !initial { button.prepareForAppearance() }
+                button.isHidden = false
+                if initial { button.alphaValue = 1 } else { button.playAppear() }
+            }
+            for button in outgoing {
+                if initial { button.alphaValue = 0; button.isHidden = true }
+                else {
+                    button.playDisappear { [weak self, weak button] in
+                        guard self?.transitionRevision == revision else { return }
+                        button?.isHidden = true
+                    }
                 }
             }
-            needsLayout = true
         }
         override func layout() {
             super.layout()
-            // The pencil glyph is optically top-heavy inside NSButton; lower it slightly so its
-            // visual centre matches the 26-point title rather than its bounding box.
-            // The pencil's top lines up with the top of the name's lowercase letters.
-            if let xHeightTop, #available(macOS 11, *),
-               let glyph = NSImage(systemSymbolName: "pencil", accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: 15, weight: .regular)) {
-                let boxTop = xHeightTop - (24 - glyph.size.height) / 2
-                edit.frame = NSRect(x: 0, y: (bounds.height - boxTop - 24).rounded(), width: 24, height: 24)
-            } else {
-                edit.frame = NSRect(x: 0, y: 2, width: 24, height: 24)
-            }
-            confirm.frame = NSRect(x: 0, y: (bounds.height - 24) / 2, width: 24, height: 24)
-            cancel.frame = NSRect(x: 32, y: confirm.frame.minY, width: 24, height: 24)
+            // Slightly below the title's ink center, per the optical review.
+            let y = (bounds.height - 24) / 2 + 0.5
+            edit.frame = NSRect(x: editLeading, y: y, width: Self.actionWidth, height: 24)
+            confirm.frame = NSRect(x: editingLeading, y: y, width: Self.actionWidth, height: 24)
+            cancel.frame = NSRect(x: editingLeading + Self.actionStep, y: y, width: Self.actionWidth, height: 24)
         }
-        private func makeButton(outline: String, filled: String, label: String,
-                                action: Selector) -> HoverSymbolButton {
+        private func makeButton(outline: String, filled: String, label: String, action: Selector) -> HoverSymbolButton {
             let button = HoverSymbolButton(outline: outline, filled: filled)
-            button.target = self
-            button.action = action
+            button.target = self; button.action = action
             button.setButtonType(.momentaryChange)
-            button.toolTip = label
-            button.setAccessibilityLabel(label)
+            button.toolTip = label; button.setAccessibilityLabel(label)
             return button
         }
         @objc private func editName(_ sender: Any?) { coordinator?.onEdit() }
@@ -113,41 +109,178 @@
 
     /// One native text control for both display and editing. Switching modes therefore cannot
     /// change the glyph origin, baseline or height; only editability and first responder change.
+    struct MacInlineNameEditor: NSViewRepresentable {
+        @Binding var text: String
+        var displayText: String
+        var textWidth: Int
+        var editing: Bool
+        var onEdit: () -> Void
+        var onSubmit: (String) -> Void
+        var onCancel: () -> Void
+        var inputRules: DeviceNameInputRules = .general
+
+        func makeCoordinator() -> Coordinator { Coordinator() }
+        func makeNSView(context: Context) -> InlineNameEditorView { context.coordinator.makeView() }
+        func updateNSView(_ view: InlineNameEditorView, context: Context) {
+            context.coordinator.update(view, text: text, displayText: displayText, textWidth: textWidth,
+                editing: editing, setText: { text = $0 }, onEdit: onEdit, onSubmit: onSubmit, onCancel: onCancel, inputRules: inputRules)
+        }
+        func sizeThatFits(_ proposal: ProposedViewSize, nsView: InlineNameEditorView, context: Context) -> ViewSize {
+            ViewSize(min(Double(max(320, textWidth) + 59), proposal.width ?? .infinity), 34)
+        }
+
+        final class Coordinator: NSObject, NSTextFieldDelegate {
+            weak var field: NSTextField?
+            private weak var view: InlineNameEditorView?
+            private let formatter = DeviceNameFormatter()
+            private var originalName = ""
+            private var outsideClickMonitor: Any?
+            var editing = false
+            let controls = MacRenameControls.Coordinator()
+            var setText: (String) -> Void = { _ in }
+            var onSubmit: (String) -> Void = { _ in }
+            var onCancel: () -> Void = {}
+
+            deinit { if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) } }
+
+            private func watchOutsideClicks() {
+                stopWatchingOutsideClicks()
+                outsideClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                    MainActor.assumeIsolated { self?.cancelIfOutside(event) }
+                    return event
+                }
+            }
+            private func stopWatchingOutsideClicks() {
+                if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
+                outsideClickMonitor = nil
+            }
+            func cancelIfOutside(_ event: NSEvent) {
+                guard editing, let view else { return }
+                if event.window === view.window {
+                    let point = view.convert(event.locationInWindow, from: nil)
+                    if view.bounds.contains(point) { return }
+                }
+                cancel()
+            }
+
+            func makeView() -> InlineNameEditorView {
+                let view = InlineNameEditorView()
+                field = view.field
+                self.view = view
+                view.field.formatter = formatter
+                view.field.delegate = self
+                view.field.target = self
+                view.field.action = #selector(submit)
+                view.field.cell?.sendsActionOnEndEditing = false
+                view.controls.coordinator = controls
+                return view
+            }
+
+            func update(_ view: InlineNameEditorView, text: String, displayText: String, textWidth: Int,
+                        editing: Bool, setText: @escaping (String) -> Void, onEdit: @escaping () -> Void,
+                        onSubmit: @escaping (String) -> Void, onCancel: @escaping () -> Void,
+                        inputRules: DeviceNameInputRules = .general) {
+                self.setText = setText; self.onSubmit = onSubmit; self.onCancel = onCancel
+                controls.onEdit = onEdit
+                controls.onConfirm = { [weak self] in self?.submit() }
+                controls.onCancel = { [weak self] in self?.cancel() }
+                formatter.rules = inputRules
+                if editing && !self.editing { originalName = displayText }
+                let field = view.field
+                let wanted = editing ? text : displayText
+                // AppKit owns the live draft, selection and horizontal scroll. A delayed body
+                // update must not put an older binding value back into the active field editor.
+                if !editing || !self.editing {
+                    if field.stringValue != wanted { field.stringValue = wanted }
+                }
+                view.update(textWidth: CGFloat(textWidth), editing: editing)
+                if field.isEditable != editing { field.isEditable = editing }
+                if field.isSelectable != editing { field.isSelectable = editing }
+                if editing != self.editing {
+                    self.editing = editing
+                    if editing {
+                        watchOutsideClicks()
+                        DispatchQueue.main.async { [weak self, weak field] in
+                            guard self?.editing == true, let field, let window = field.window else { return }
+                            window.makeFirstResponder(field)
+                            field.currentEditor()?.selectedRange = NSRange(location: 0, length: field.stringValue.utf16.count)
+                            NSCursor.arrow.set()
+                            if let editor = field.currentEditor() { window.invalidateCursorRects(for: editor) }
+                        }
+                    } else {
+                        stopWatchingOutsideClicks()
+                        if field.currentEditor() != nil { field.window?.makeFirstResponder(nil) }
+                    }
+                }
+            }
+
+            func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+                if commandSelector == #selector(NSResponder.cancelOperation(_:)) { cancel(); return true }
+                if commandSelector == #selector(NSResponder.insertNewline(_:)) { submit(); return true }
+                return false
+            }
+
+            func controlTextDidChange(_ notification: Notification) { view?.positionActions() }
+            private func cancel() {
+                guard editing, let field else { return }
+                editing = false
+                stopWatchingOutsideClicks()
+                field.window?.makeFirstResponder(nil)
+                field.stringValue = originalName
+                field.isEditable = false; field.isSelectable = false
+                view?.update(textWidth: CGFloat((originalName as NSString).size(withAttributes: [.font: field.font!]).width), editing: false)
+                onCancel()
+            }
+            // Publish once on submit; live typing only positions the native actions.
+            @objc func submit() {
+                guard editing, let field else { return }
+                let value = field.currentEditor()?.string ?? field.stringValue
+                if value.trimmingCharacters(in: .whitespaces) == originalName { cancel(); return }
+                setText(value)
+                onSubmit(value)
+            }
+        }
+    }
+
     final class InlineNameEditorView: NSView {
-        let field = NSTextField(frame: .zero)
+        let field = NameTextField(frame: .zero)
         let controls = RenameControlsView(frame: .zero)
-        private var textWidth: CGFloat = 0
+        private var textWidth: CGFloat = 320
         private var editing = false
 
         override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
+            field.cell = NameTextFieldCell(textCell: "")
             field.font = .systemFont(ofSize: 26, weight: .bold)
-            field.isBordered = false
-            field.drawsBackground = false
-            field.focusRingType = .none
-            field.lineBreakMode = .byClipping
-            field.maximumNumberOfLines = 1
-            field.cell?.wraps = false
-            field.cell?.isScrollable = true
+            field.isBordered = false; field.drawsBackground = false
+            field.focusRingType = .none; field.lineBreakMode = .byClipping
+            field.alignment = .left; field.maximumNumberOfLines = 1
+            field.cell?.wraps = false; field.cell?.isScrollable = true
             addSubview(field)
             addSubview(controls, positioned: .above, relativeTo: field)
         }
         required init?(coder: NSCoder) { fatalError() }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
         func update(textWidth: CGFloat, editing: Bool) {
-            self.textWidth = textWidth
-            self.editing = editing
+            let width = max(320, textWidth)
+            let resized = self.textWidth != width
+            self.textWidth = width; self.editing = editing
+            positionActions()
             controls.setEditing(editing)
-            needsLayout = true
+            if resized { needsLayout = true }
+        }
+        func positionActions() {
+            let text = field.currentEditor()?.string ?? field.stringValue
+            let measured = (text as NSString).size(withAttributes: [.font: field.font!]).width
+            let limit = max(0, min(textWidth, bounds.width - 59))
+            controls.placeActions(at: min(limit, max(12, ceil(measured) + RenameControlsView.textActionGap)), editing: editing)
         }
         override func layout() {
             super.layout()
-            field.frame = NSRect(x: 0, y: 0, width: textWidth, height: bounds.height)
-            controls.frame = NSRect(x: textWidth + 3, y: 0, width: editing ? 56 : 24, height: bounds.height)
-            if let font = field.font {
-                // Where the field draws its baseline, measured from the top of both views.
-                let baseline = field.cell?.drawingRect(forBounds: field.bounds).minY ?? 0
-                controls.xHeightTop = (field.isFlipped ? baseline : 0) + ceil(font.ascender) - font.xHeight - 0.5
-            }
+            let rect = NSRect(x: 0, y: 0, width: max(0, min(textWidth, bounds.width - 59)), height: bounds.height)
+            if field.frame != rect { field.frame = rect }
+            if controls.frame != bounds { controls.frame = bounds }
+            positionActions()
         }
     }
 
@@ -155,58 +288,75 @@
         private let outline: String
         private let filled: String
         private var tracking: NSTrackingArea?
-        private var hovered = false { didSet { if hovered != oldValue { refresh() } } }
+        private(set) var hovered = false
+        private var waitsForMovement = false
         private let glyphView = NSImageView()
 
         init(outline: String, filled: String) {
             self.outline = outline; self.filled = filled
             super.init(frame: .zero)
-            isBordered = false
-            imagePosition = .imageOnly
-            focusRingType = .none
+            isBordered = false; imagePosition = .imageOnly; focusRingType = .none
+            glyphView.wantsLayer = true
             addSubview(glyphView)
-            refresh()
+            refresh(animated: false)
         }
         required init?(coder: NSCoder) { fatalError() }
         override func layout() { super.layout(); glyphView.frame = bounds }
-        // The animated image view must never become the event target. AppKit has already established
-        // that the point lies in this subview before asking it to resolve the deepest hit.
-        override func hitTest(_ point: NSPoint) -> NSView? { self }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+        override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); window?.acceptsMouseMovedEvents = true }
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard isEnabled, alphaValue > 0.01, super.hitTest(point) != nil else { return nil }
+            return self
+        }
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
             if let tracking { removeTrackingArea(tracking) }
-            let next = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp], owner: self)
+            let next = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeInActiveApp], owner: self)
             addTrackingArea(next); tracking = next
         }
-        override func mouseEntered(with event: NSEvent) { hovered = true }
-        override func mouseExited(with event: NSEvent) { hovered = false }
-        func playAppear() {
-            if #available(macOS 14.0, *) {
-                glyphView.addSymbolEffect(.disappear, options: .default, animated: false)
-                DispatchQueue.main.async { [weak self] in self?.glyphView.addSymbolEffect(.appear) }
-            } else {
-                alphaValue = 0
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.25; animator().alphaValue = 1
-                }
-            }
+        override func mouseEntered(with event: NSEvent) {
+            guard !waitsForMovement, isEnabled else { return }
+            setHovered(true)
         }
-        func playDisappear(completion: @escaping () -> Void) {
-            if #available(macOS 14.0, *) {
-                glyphView.addSymbolEffect(.disappear)
-            } else {
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.25; animator().alphaValue = 0
-                }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { completion() }
+        override func mouseMoved(with event: NSEvent) {
+            guard isEnabled else { return }
+            waitsForMovement = false
+            setHovered(true)
         }
-        private func refresh() {
+        override func mouseExited(with event: NSEvent) { setHovered(false) }
+        private func setHovered(_ value: Bool) {
+            guard hovered != value else { return }
+            hovered = value
+            refresh(animated: true)
+        }
+        func prepareForAppearance() {
+            waitsForMovement = true
+            hovered = false
+            refresh(animated: false)
+        }
+        func playAppear() { fade(to: 1, completion: {}) }
+        func playDisappear(completion: @escaping () -> Void) { fade(to: 0, completion: completion) }
+        private func fade(to alpha: CGFloat, completion: @escaping () -> Void) {
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : alpha > 0 ? SymbolInteraction.hoverFadeIn : SymbolInteraction.hoverFadeOut
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                animator().alphaValue = alpha
+            }, completionHandler: completion)
+        }
+        private func refresh(animated: Bool) {
+            if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                let fade = CATransition(); fade.type = .fade
+                fade.duration = hovered ? SymbolInteraction.hoverFadeIn : SymbolInteraction.hoverFadeOut
+                fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                glyphView.layer?.add(fade, forKey: "symbolHover")
+            } else { glyphView.layer?.removeAnimation(forKey: "symbolHover") }
             if #available(macOS 11.0, *) {
                 glyphView.image = NSImage(systemSymbolName: hovered ? filled : outline, accessibilityDescription: nil)
                 glyphView.symbolConfiguration = .init(pointSize: 15, weight: .regular)
             }
-            glyphView.contentTintColor = hovered ? .white : .secondaryLabelColor
+            let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            glyphView.contentTintColor = hovered ? (dark ? .white : .black) : .secondaryLabelColor
         }
     }
 

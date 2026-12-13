@@ -357,6 +357,10 @@ public struct ITunesDBWriter: Sendable {
         str(MHODType.sortAlbum, t.sortAlbum)
         str(MHODType.sortAlbumArtist, t.sortAlbumArtist)
         str(MHODType.sortComposer, t.sortComposer)
+        if let section = t.section {
+            Self.writeIPPMSectionMHOD(&w, section: section)
+            mhods += 1
+        }
 
         w.fixTotalLength(headerStart: start)
         w.patchU32(mhods, at: start + 12)
@@ -389,6 +393,19 @@ public struct ITunesDBWriter: Sendable {
         w.u32(0)
         w.u32(0)
         w.append(bytes)
+    }
+
+    public static func writeIPPMSectionMHOD(_ w: inout ByteWriter, section: MusicSection) {
+        w.header("mhod")
+        w.u32(24)
+        w.u32(32)
+        w.u32(MHODType.ippmSection)
+        w.u32(0)
+        w.u32(0)
+        w.header("IPPM")
+        w.u8(MusicSection.privateMHODVersion)
+        w.u8(section.encodedCode)
+        w.u16(0)
     }
 
     private static func writePlaylistPositionMHOD(_ w: inout ByteWriter, position: UInt32) {

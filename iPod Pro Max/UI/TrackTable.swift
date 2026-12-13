@@ -31,12 +31,14 @@ let trackColumns: [TrackColumn] = [
     TrackColumn(id: "time", title: "Time", width: 56, value: \.duration),
     TrackColumn(id: "dateAdded", title: "Date Added", width: 96, value: \.addedText),
     TrackColumn(id: "status", title: "Status", width: 84, value: \.title),
+    TrackColumn(id: "sync", title: "", width: 18, value: \.title, locked: true),
 ]
 private let columns = trackColumns
 private let favoriteColumn = 0
 /// The title column carries the cover and the lyrics mark.
 private let titleColumn = 2
 private let statusColumn = 8
+private let syncColumn = 9
 
 func subscriptionStatusPresentation(for state: SubscribedTrackState) -> (text: String, tooltip: String, isError: Bool) {
     switch state {
@@ -56,7 +58,7 @@ func subscriptionStatusPresentation(for state: SubscribedTrackState) -> (text: S
     case .failed(let reason):
         return ("⚠ Failed", reason, true)
     case .noDownloadSource:
-        return ("⊘ No Source", "Enable a download plug-in in Settings › Plug-ins", true)
+        return ("⊘ No Source", "Enable a download source in Settings › Advanced", true)
     }
 }
 
@@ -167,6 +169,9 @@ extension Array {
             ListAppearance.shared.observe(context.coordinator) { [weak coordinator = context.coordinator] in
                 coordinator?.appearanceChanged()
             }
+            SyncSelectionController.shared.observe(context.coordinator) { [weak coordinator = context.coordinator] in
+                coordinator?.syncSelectionChanged()
+            }
 
             let scroll = TrackScrollView()
             scroll.documentView = table
@@ -274,6 +279,36 @@ extension Array {
                 onToggleFavorite(targets.map(\.id), favorite)
             }
 
+            private var showsSyncCheckboxes: Bool {
+                SyncSelectionController.shared.isConnected
+                    && [.allSongs, .recentMusic, .favorites, .playlist, .album].contains(listKind)
+            }
+
+            func toggleSync(row: Int) {
+                guard isActive, let table, showsSyncCheckboxes, rows.indices.contains(row) else { return }
+                let selected = table.selectedRowIndexes
+                let targets = (selected.contains(row) ? selected : IndexSet(integer: row))
+                    .compactMap { rows.indices.contains($0) && rows[$0].path != nil ? rows[$0].id : nil }
+                guard !targets.isEmpty else { return }
+                let shouldInclude = targets.contains { !SyncSelectionController.shared.isIncluded(trackID: $0) }
+                SyncSelectionController.shared.setIncluded(shouldInclude, trackIDs: targets)
+            }
+
+            func reloadSyncCells() {
+                guard let table else { return }
+                let column = table.column(withIdentifier: NSUserInterfaceItemIdentifier("\(syncColumn)"))
+                guard column >= 0 else { return }
+                let visible = table.rows(in: table.visibleRect)
+                guard visible.length > 0 else { return }
+                table.reloadData(forRowIndexes: IndexSet(integersIn: visible.location..<NSMaxRange(visible)), columnIndexes: IndexSet(integer: column))
+                table.needsDisplay = true
+            }
+
+            func syncSelectionChanged() {
+                applyColumns()
+                reloadSyncCells()
+            }
+
             /// Only the visible favorite cells are redrawn: selection and scroll position stay.
             func reloadFavoriteCells() {
                 guard let table else { return }
@@ -327,6 +362,8 @@ extension Array {
                         hide = (subscriptionPlaylistID == nil)
                     } else if columns[index].id == "favorite" {
                         hide = !showsFavorites
+                    } else if columns[index].id == "sync" {
+                        hide = !showsSyncCheckboxes
                     } else {
                         hide = !columns[index].locked && hidden.contains(columns[index].id)
                     }
@@ -343,7 +380,7 @@ extension Array {
             func menuNeedsUpdate(_ menu: NSMenu) {
                 menu.removeAllItems()
                 let hidden = ListAppearance.shared.hiddenColumns(for: listKind)
-                for column in columns where column.id != "status" && column.id != "favorite" {
+                for column in columns where column.id != "status" && column.id != "favorite" && column.id != "sync" {
                     let item = NSMenuItem(title: column.menuTitle, action: #selector(toggleColumn(_:)), keyEquivalent: "")
                     item.target = self
                     item.representedObject = column.id
@@ -368,7 +405,7 @@ extension Array {
             private var sort = TrackListSort()
             private func updateHeaderTitles(in table: NSTableView) {
                 for column in table.tableColumns {
-                    guard let i = Int(column.identifier.rawValue), columns.indices.contains(i), i != favoriteColumn else { continue }
+                    guard let i = Int(column.identifier.rawValue), columns.indices.contains(i), i != favoriteColumn, i != syncColumn else { continue }
                     column.title = sort.title(columns[i].title, column: i)
                 }
                 table.headerView?.needsDisplay = true
@@ -440,13 +477,16 @@ extension Array {
             func tableView(_ tableView: NSTableView, shouldReorderColumn columnIndex: Int, toColumn newColumnIndex: Int) -> Bool {
                 guard tableView.tableColumns.indices.contains(columnIndex),
                       let index = Int(tableView.tableColumns[columnIndex].identifier.rawValue),
-                      index != favoriteColumn else { return false }
+                      index != favoriteColumn, index != syncColumn else { return false }
                 let favCol = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier("\(favoriteColumn)"))
-                return favCol < 0 || newColumnIndex > favCol
+                let syncCol = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier("\(syncColumn)"))
+                if favCol >= 0, newColumnIndex <= favCol { return false }
+                if syncCol >= 0, newColumnIndex >= syncCol { return false }
+                return true
             }
 
             func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
-                guard let index = Int(tableColumn.identifier.rawValue), columns.indices.contains(index), index != favoriteColumn else { return }
+                guard let index = Int(tableColumn.identifier.rawValue), columns.indices.contains(index), index != favoriteColumn, index != syncColumn else { return }
                 sort.clickHeader(index, inPlaylist: currentPlaylistID != nil)
                 updateHeaderTitles(in: tableView)
                 applySort(in: tableView)
@@ -487,6 +527,7 @@ extension Array {
             private let cellID = NSUserInterfaceItemIdentifier("cell")
             private let titleCellID = NSUserInterfaceItemIdentifier("titleCell")
             private let favoriteCellID = NSUserInterfaceItemIdentifier("favoriteCell")
+            private let syncCellID = NSUserInterfaceItemIdentifier("syncCell")
 
             private var dragPayload: String?
             func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
@@ -532,6 +573,32 @@ extension Array {
                     }
                     return cell
                 }
+                if index == syncColumn {
+                    let cell = (tableView.makeView(withIdentifier: syncCellID, owner: nil) as? SyncTrackCell) ?? {
+                        let created = SyncTrackCell()
+                        created.identifier = syncCellID
+                        return created
+                    }()
+                    if showsSyncCheckboxes && !isUnavailable {
+                        let included = SyncSelectionController.shared.isIncluded(trackID: rowModel.id)
+                        cell.checkbox.isHidden = false
+                        cell.show(included) { [weak self, weak tableView, weak cell] in
+                            guard let self, let tableView, let cell else { return }
+                            self.toggleSync(row: tableView.row(for: cell))
+                        }
+                        if let musicTable = tableView as? MusicTrackTable {
+                            let rowView = musicTable.rowView(atRow: row, makeIfNecessary: false) as? RoundedTrackRowView
+                            cell.updateContext(
+                                hovered: row == musicTable.hoveredRow,
+                                selected: musicTable.selectedRowIndexes.contains(row),
+                                emphasized: rowView?.isEmphasized ?? true
+                            )
+                        }
+                    } else {
+                        cell.checkbox.isHidden = true
+                    }
+                    return cell
+                }
                 let isTitle = index == titleColumn
                 let id = isTitle ? titleCellID : cellID
                 let cell = (tableView.makeView(withIdentifier: id, owner: nil) as? CenteredTrackCell) ?? {
@@ -553,6 +620,8 @@ extension Array {
                     return cell
                 }
                 cell.toolTip = nil
+                let isTime = columns[index].id == "time"
+                cell.label.alignment = isTime ? .right : .left
                 let value = rowModel[keyPath: columns[index].value]
                 // A list without the clickable icon (an album's songs in the grid) still marks its favorites.
                 cell.label.stringValue = isTitle && !showsFavorites && rowModel.isFavorite
@@ -588,8 +657,37 @@ extension Array {
         }
         required init?(coder: NSCoder) { fatalError() }
 
-        override var isSelected: Bool { didSet { if isSelected != oldValue { updateCardAppearance() } } }
-        override var isEmphasized: Bool { didSet { if isEmphasized != oldValue { updateCardAppearance() } } }
+        override var isSelected: Bool {
+            didSet {
+                if isSelected != oldValue {
+                    updateCardAppearance()
+                    updateSyncCellContext()
+                }
+            }
+        }
+        var isHovered = false {
+            didSet {
+                if isHovered != oldValue {
+                    updateSyncCellContext()
+                }
+            }
+        }
+        override var isEmphasized: Bool {
+            didSet {
+                if isEmphasized != oldValue {
+                    updateCardAppearance()
+                    updateSyncCellContext()
+                }
+            }
+        }
+
+        private func updateSyncCellContext() {
+            for view in subviews {
+                if let syncCell = view as? SyncTrackCell {
+                    syncCell.updateContext(hovered: isHovered, selected: isSelected, emphasized: isEmphasized)
+                }
+            }
+        }
         override var selectionHighlightStyle: NSTableView.SelectionHighlightStyle {
             didSet { if selectionHighlightStyle != oldValue { updateCardAppearance() } }
         }
@@ -633,6 +731,42 @@ extension Array {
         override var isOpaque: Bool { false }
         override func drawBackground(inClipRect clipRect: NSRect) {}
         weak var coordinator: TrackTable.Coordinator?
+        private(set) var hoveredRow = -1
+        private var hoverTrackingArea: NSTrackingArea?
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+            let area = NSTrackingArea(
+                rect: bounds,
+                options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
+                owner: self
+            )
+            addTrackingArea(area)
+            hoverTrackingArea = area
+        }
+
+        override func mouseMoved(with event: NSEvent) {
+            let pt = convert(event.locationInWindow, from: nil)
+            setHoveredRow(row(at: pt))
+            super.mouseMoved(with: event)
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            setHoveredRow(-1)
+            super.mouseExited(with: event)
+        }
+
+        private func setHoveredRow(_ next: Int) {
+            guard next != hoveredRow else { return }
+            if hoveredRow >= 0, hoveredRow < numberOfRows {
+                (rowView(atRow: hoveredRow, makeIfNecessary: false) as? RoundedTrackRowView)?.isHovered = false
+            }
+            hoveredRow = next
+            if next >= 0, next < numberOfRows {
+                (rowView(atRow: next, makeIfNecessary: false) as? RoundedTrackRowView)?.isHovered = true
+            }
+        }
 
         override func mouseDown(with event: NSEvent) {
             let point = convert(event.locationInWindow, from: nil)
@@ -645,6 +779,16 @@ extension Array {
                !cell.favorite.isHidden,
                cell.favorite.bounds.insetBy(dx: -4, dy: -6).contains(cell.favorite.convert(point, from: self)) {
                 cell.favorite.performClick(nil)
+                return
+            }
+            if let button = hit as? SyncSelectionSymbolButton, !button.isHidden {
+                button.performClick(nil)
+                return
+            }
+            if let cell = hit as? SyncTrackCell ?? hit?.superview as? SyncTrackCell,
+               !cell.checkbox.isHidden,
+               cell.checkbox.bounds.insetBy(dx: -4, dy: -6).contains(cell.checkbox.convert(point, from: self)) {
+                cell.checkbox.performClick(nil)
                 return
             }
             super.mouseDown(with: event)
@@ -719,6 +863,11 @@ extension Array {
             reveal.target = self
             menu.addItem(reveal)
             if selectedRowIndexes.count >= 1 {
+                let rows = selectedRowIndexes.compactMap { coordinator.rows.indices.contains($0) ? coordinator.rows[$0] : nil }
+                if let batch = BatchLookupCommand.menuItem(for: rows) {
+                    menu.addItem(.separator())
+                    menu.addItem(batch)
+                }
                 let title = TrackInfoSelection.title(count: selectedRowIndexes.count)
                 let info = NSMenuItem(title: title, action: #selector(showTrackInfo), keyEquivalent: "")
                 info.target = self
@@ -833,12 +982,14 @@ extension Array {
                     guard !tableColumn.isHidden else { continue }
                     let rect = header.headerRect(ofColumn: col)
                     guard !rect.isEmpty, rect.intersects(dirtyRect) else { continue }
-                    if let index = Int(tableColumn.identifier.rawValue), columns.indices.contains(index), columns[index].id == "favorite" {
+                    if let index = Int(tableColumn.identifier.rawValue), columns.indices.contains(index),
+                       columns[index].id == "favorite" || columns[index].id == "sync" {
                         continue
                     }
                     let padded = rect.insetBy(dx: 6, dy: 0)
                     let font = tableColumn.headerCell.font ?? NSFont.systemFont(ofSize: 11, weight: .medium)
                     let textHeight = ceil(font.ascender - font.descender)
+                    paragraph.alignment = (Int(tableColumn.identifier.rawValue).flatMap { columns.indices.contains($0) ? columns[$0].id : nil } == "time") ? .right : .left
                     let centered = NSRect(x: padded.minX,
                                           y: rect.minY + ((rect.height - textHeight) / 2).rounded(),
                                           width: max(0, padded.width),
@@ -934,6 +1085,31 @@ extension Array {
         override func layout() {
             super.layout()
             favorite.frame = NSRect(x: ((bounds.width - 16) / 2).rounded(), y: ((bounds.height - 16) / 2).rounded(), width: 16, height: 16)
+        }
+    }
+
+    /// Sync selection symbol cell, visible when an iPod is connected.
+    final class SyncTrackCell: NSTableCellView {
+        let checkbox = SyncSelectionSymbolButton(symbolSize: 13, toolTip: "Sync to iPod")
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            addSubview(checkbox)
+        }
+        required init?(coder: NSCoder) { fatalError() }
+        func show(_ included: Bool, onToggle: @escaping () -> Void) {
+            checkbox.applyIncluded(included)
+            checkbox.onToggle = onToggle
+        }
+        func updateContext(hovered: Bool, selected: Bool, emphasized: Bool) {
+            checkbox.isContextHovered = hovered
+            checkbox.isContextSelected = selected
+            checkbox.isEmphasizedContext = emphasized
+        }
+        override func layout() {
+            super.layout()
+            let w: CGFloat = 16
+            let h: CGFloat = 16
+            checkbox.frame = NSRect(x: ((bounds.width - w) / 2).rounded(), y: ((bounds.height - h) / 2).rounded(), width: w, height: h)
         }
     }
 
@@ -1084,9 +1260,9 @@ extension Array {
                 guard !column.isHidden, let index = Int(column.identifier.rawValue), columns.indices.contains(index) else { return nil }
                 return (column, columns[index])
             }
-            let spacing = table.intercellSpacing.width * CGFloat(shown.count)
+            let spacing = table.intercellSpacing.width * CGFloat(max(0, shown.count - 1))
             let fixed = shown.filter { $0.spec.width >= 1 }.reduce(0) { $0 + $1.spec.width }
-            let flexible = max(0, contentView.bounds.width - spacing - fixed - 24).rounded(.down)
+            let flexible = max(0, contentView.bounds.width - spacing - fixed - 20).rounded(.down)
             // The shares of the flexible columns left on screen, so they still fill the width.
             let shares = shown.filter { $0.spec.width < 1 }.reduce(0) { $0 + $1.spec.width }
             // Rounding each flexible column down separately leaves up to a few points over, which moved the
@@ -1256,6 +1432,90 @@ extension Array {
         func makeNSView(context: Context) -> NSView { NSView() }
 
         func updateNSView(_ view: NSView, context: Context) {}
+    }
+
+    /// Discreet SF-symbol sync toggle (`checkmark.circle.fill`, `checkmark.circle`, `minus.circle`).
+    /// Always visible when an iPod is connected with neutral monochrome tint and no hover effect.
+    @MainActor final class SyncSelectionSymbolButton: NSButton {
+        private static var cachedImages: [String: NSImage] = [:]
+        var onToggle: () -> Void = {}
+        var isContextHovered = false
+        var isContextSelected = false { didSet { if isContextSelected != oldValue { updateAppearance() } } }
+        var isEmphasizedContext = false { didSet { if isEmphasizedContext != oldValue { updateAppearance() } } }
+        var showsIncludedAtRest = true
+        private var symbolSize: CGFloat = 14
+        private var currentSymbolName = ""
+
+        override var state: NSControl.StateValue {
+            didSet { updateAppearance() }
+        }
+
+        init(symbolSize: CGFloat = 14, toolTip: String = "Sync to iPod") {
+            self.symbolSize = symbolSize
+            super.init(frame: .zero)
+            allowsMixedState = false
+            isBordered = false
+            imagePosition = .imageOnly
+            imageScaling = .scaleNone
+            setButtonType(.momentaryChange)
+            focusRingType = .none
+            refusesFirstResponder = true
+            self.toolTip = toolTip
+            target = self
+            action = #selector(clicked)
+            updateAppearance()
+        }
+        required init?(coder: NSCoder) { fatalError() }
+
+        func applySyncState(_ syncState: SyncSelectionState) {
+            switch syncState {
+            case .all:
+                state = .on
+                toolTip = "Included in iPod Sync"
+            case .partial:
+                state = .mixed
+                toolTip = "Partially Included in iPod Sync"
+            case .none:
+                state = .off
+                toolTip = "Excluded from iPod Sync"
+            }
+        }
+
+        func applyIncluded(_ included: Bool) {
+            applySyncState(included ? .all : .none)
+        }
+
+        @objc private func clicked() { onToggle() }
+
+        private func updateAppearance() {
+            let name: String
+            switch state {
+            case .mixed: name = "minus.circle"
+            case .off: name = "checkmark.circle"
+            default: name = "checkmark.circle.fill"
+            }
+            let cacheKey = "\(name):\(Int(symbolSize))"
+            if currentSymbolName != cacheKey {
+                currentSymbolName = cacheKey
+                if Self.cachedImages[cacheKey] == nil {
+                    if #available(macOS 11, *) {
+                        let cfg = NSImage.SymbolConfiguration(pointSize: symbolSize, weight: .medium)
+                        Self.cachedImages[cacheKey] = NSImage(systemSymbolName: name, accessibilityDescription: toolTip)?
+                            .withSymbolConfiguration(cfg)
+                    }
+                }
+                image = Self.cachedImages[cacheKey]
+            }
+
+            alphaValue = 1.0
+            if isEmphasizedContext && isContextSelected {
+                contentTintColor = .alternateSelectedControlTextColor
+            } else if state == .on {
+                contentTintColor = .secondaryLabelColor
+            } else {
+                contentTintColor = .tertiaryLabelColor
+            }
+        }
     }
 #elseif canImport(GtkBackend)
     import CGtk

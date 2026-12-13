@@ -95,11 +95,16 @@ public struct LRCLIBProvider: LyricsLookupProvider {
         request.setValue("iPodProMax/1.0 (https://github.com/wwwonka/iPod-Pro-Max)", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await session.portableData(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        guard let http = response as? HTTPURLResponse else { return nil }
+        if http.statusCode == 429 {
+            let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init) ?? 10
+            throw PluginError(code: .rateLimited, message: "\(name) rate limited", retryAfterSeconds: retryAfter)
+        }
+        guard (200..<300).contains(http.statusCode) else {
             return nil
         }
         let entries = try JSONDecoder().decode([LRCLIBEntry].self, from: data)
-        guard let first = entries.first(where: { !($0.plainLyrics ?? "").isEmpty || !($0.syncedLyrics ?? "").isEmpty }) else {
+        guard let first = entries.first(where: { ($0.instrumental ?? false) || !($0.plainLyrics ?? "").isEmpty || !($0.syncedLyrics ?? "").isEmpty }) else {
             return nil
         }
         return LyricsMatch(
@@ -118,7 +123,12 @@ public struct LRCLIBProvider: LyricsLookupProvider {
         request.setValue("iPodProMax/1.0 (https://github.com/wwwonka/iPod-Pro-Max)", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await session.portableData(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        guard let http = response as? HTTPURLResponse else { return nil }
+        if http.statusCode == 429 {
+            let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init) ?? 10
+            throw PluginError(code: .rateLimited, message: "\(name) rate limited", retryAfterSeconds: retryAfter)
+        }
+        guard (200..<300).contains(http.statusCode) else {
             return nil
         }
         let entry = try JSONDecoder().decode(LRCLIBEntry.self, from: data)
@@ -128,7 +138,7 @@ public struct LRCLIBProvider: LyricsLookupProvider {
             syncedLyrics: entry.syncedLyrics,
             instrumental: entry.instrumental ?? false
         )
-        return match.bestText != nil ? match : nil
+        return (match.instrumental || match.bestText != nil) ? match : nil
     }
 }
 
@@ -166,8 +176,15 @@ public struct MusixmatchProvider: LyricsLookupProvider {
         components.queryItems = items
         guard let url = components.url else { return nil }
 
-        let (data, response) = try await session.portableData(for: URLRequest(url: url, timeoutInterval: 10))
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        var req = URLRequest(url: url, timeoutInterval: 10)
+        req.setValue("iPodProMax/1.0 (https://github.com/wwwonka/iPod-Pro-Max)", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await session.portableData(for: req)
+        guard let http = response as? HTTPURLResponse else { return nil }
+        if http.statusCode == 429 {
+            let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init) ?? 10
+            throw PluginError(code: .rateLimited, message: "\(name) rate limited", retryAfterSeconds: retryAfter)
+        }
+        guard (200..<300).contains(http.statusCode) else {
             return nil
         }
         let decoded = try JSONDecoder().decode(MusixmatchResponse.self, from: data)
@@ -204,15 +221,16 @@ public final class LyricsService: Sendable {
     private let providers: [any LyricsLookupProvider]
 
     public init(providers: [any LyricsLookupProvider] = [
-        LRCLIBProvider(),
         MusixmatchProvider(),
+        LRCLIBProvider(),
     ]) {
         self.providers = providers
     }
 
     public func fetchLyrics(query: LyricsQuery) async -> LyricsMatch? {
         for provider in providers {
-            if let match = try? await provider.fetchLyrics(query: query), match.bestText != nil {
+            if let match = try? await provider.fetchLyrics(query: query),
+               match.instrumental || match.bestText != nil {
                 return match
             }
         }

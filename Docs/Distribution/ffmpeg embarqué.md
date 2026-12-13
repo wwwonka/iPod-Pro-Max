@@ -33,3 +33,11 @@ Les binaires ne sont pas dans git : on les reconstruit (`Tools/FFmpeg/build.sh`,
 - **Licence** : OpenH264 compilé par nous n'est pas couvert par la licence de brevets que Cisco offre pour ses propres binaires ; à trancher avec la carte « Licence ffmpeg tranchée ».
 
 Voir [[MediaKit]], [[CLI ipodpromax]].
+
+## Correction du bundle Mac — 29 novembre 2026
+
+Une compilation locale pouvait produire l’app sans ffmpeg : le `clang` trouvé dans le `PATH` était celui de Homebrew, inutilisable en raison d’une bibliothèque z3 absente, et le build traitait cet échec comme un simple avertissement. `build_macos` utilise désormais explicitement le compilateur Apple et le SDK macOS fournis par `xcrun`, y compris pour les outils hôtes. Les journaux `configure.log` et `make.log` restent disponibles dans le cache de build ; leur fin est affichée en cas d’échec.
+
+Le build Mac échoue si ffmpeg ne peut pas être embarqué. Il vérifie également la présence des trois ressources Mac de téléchargement : yt-dlp, Deno arm64 et Deno x86_64. Leur préparation est faite sur la machine de build, jamais demandée à l’utilisateur de l’app. La réduction et la personnalisation supplémentaires des outils pourront suivre la finalisation des sections de l’app.
+
+Le ffmpeg universel reconstruit contient arm64 et x86_64, fait environ 12 Mo et ne lie que des bibliothèques et frameworks système macOS (`otool -L`), sans Homebrew. Le test `testBundledFFmpegWritesM4ALyricsWithoutReencodingAudio` crée un M4A temporaire, écrit des paroles accentuées avec `TagWriter`, puis les relit dans le fichier ; le remux conserve l’audio AAC. Les tests MP3 existants restent en place. Aucun morceau de la bibliothèque de l’utilisateur n’est modifié par ces contrôles.

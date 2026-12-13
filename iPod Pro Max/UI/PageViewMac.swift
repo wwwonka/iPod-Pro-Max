@@ -250,6 +250,7 @@
         private var name = ""
         private var detailSpecs: [PageDetail] = []
         private var editing = false
+        private let nameFormatter = DeviceNameFormatter()
 
         override init() {
             super.init()
@@ -277,7 +278,9 @@
         override func accepts(_ block: PageBlock) -> Bool { if case .header = block { return true }; return false }
         override func update(_ block: PageBlock) {
             guard case let .header(header) = block else { return }
-            icon.configure(volumeRoot: URL(fileURLWithPath: header.volumePath))
+            icon.configure(volumeRoot: URL(fileURLWithPath: header.volumePath), device: header.device)
+            nameFormatter.rules = header.nameRules
+            if editor.field.formatter !== nameFormatter { editor.field.formatter = nameFormatter }
             name = header.name
             editor.controls.isHidden = !header.renamable
             if !editing, editor.field.stringValue != name { editor.field.stringValue = name }
@@ -301,7 +304,7 @@
             let measured = (text as NSString).size(withAttributes: [.font: font]).width
             let width = max(72, min(520, ceil(measured) + 4))
             editor.update(textWidth: width, editing: editing)
-            editorWidth.constant = width + (editing ? 59 : 27)
+            editorWidth.constant = max(320, width) + 59
         }
 
         private func setEditing(_ on: Bool) {

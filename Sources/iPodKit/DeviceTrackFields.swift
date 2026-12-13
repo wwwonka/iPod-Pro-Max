@@ -4,10 +4,9 @@ import Foundation
 /// from the library values, never from what was read back from the device, so syncing twice gives
 /// the same result.
 ///
-/// RepriseOS (the patched firmware) leaves every track whose genre is exactly "Classical" out of
-/// Artists, browses its Classical menu by Composer, and shows the track's Artist (not the Album
-/// Artist) under each album in Cover Flow. So for a classical track the composer becomes the
-/// artist, and the performer moves into the album title.
+/// The track's `MusicSection` travels on its own private `mhod` (`IPPM_SECTION`), so `Artist`,
+/// `Album Artist`, `Album` and `Genre` remain untouched. `Composer` is written only for Classical
+/// so Soundtracks/Pop composers do not pollute the Classical menu.
 public struct DeviceTrackFields: Equatable, Sendable {
     public static let classicalGenre = "Classical"
 
@@ -16,7 +15,7 @@ public struct DeviceTrackFields: Equatable, Sendable {
     public var albumArtist: String?
     public var genre: String?
     public var composer: String?
-    /// Classical tracks are never compilations: RepriseOS would file them under Soundtracks.
+    /// Classical tracks are never compilations; Soundtracks set compilation when compatibility rules ask for it.
     public var compilation = false
 
     /// Key that groups tracks into one album the way the device does: (Album, Artist).
@@ -25,26 +24,32 @@ public struct DeviceTrackFields: Equatable, Sendable {
     public var sortArtist: String? { SortKey.articleAware(artist).flatMap { $0 == artist ? nil : $0 } }
     public var sortAlbumArtist: String? { SortKey.articleAware(albumArtist).flatMap { $0 == albumArtist ? nil : $0 } }
 
-    /// True when the track is tagged Classical (any case, surrounding spaces ignored) and has a composer.
+    /// True when the track's section is Classical.
     public static func isClassical(_ t: LibraryTrack) -> Bool {
-        guard let genre = t.genre?.trimmingCharacters(in: .whitespacesAndNewlines),
-              genre.caseInsensitiveCompare(classicalGenre) == .orderedSame else { return false }
-        return !(trimmed(t.composer) ?? "").isEmpty
+        t.resolvedSection == .classical
     }
 
     public static func make(for t: LibraryTrack, groupByAlbumArtist: Bool, rules: DeviceTagRules = .repriseOS) -> DeviceTrackFields {
-        if rules.classicalComposerAsArtist, isClassical(t), let composer = trimmed(t.composer) {
-            let performer = trimmed(t.albumArtist) ?? trimmed(t.artist)
-            var album = t.album
-            if rules.classicalPerformerInAlbum, let performer, performer != composer {
-                album = (album?.isEmpty == false) ? "\(album!) — \(performer)" : performer
-            }
-            return DeviceTrackFields(artist: composer, album: album, albumArtist: composer,
-                                     genre: classicalGenre, composer: composer, compilation: false)
-        }
+        let section = t.resolvedSection
         let albumArtist = resolvedAlbumArtist(for: t, groupByAlbumArtist: groupByAlbumArtist)
-        return DeviceTrackFields(artist: albumArtist ?? t.artist, album: t.album, albumArtist: albumArtist,
-                                 genre: t.genre, composer: t.composer, compilation: t.compilation && rules.compilationsInSoundtracks)
+        let composer = (section == .classical) ? trimmed(t.composer) : nil
+        let compilation: Bool
+        switch section {
+        case .classical:
+            compilation = false
+        case .soundtrack:
+            compilation = rules.compilationsInSoundtracks
+        case .pop:
+            compilation = t.compilation && rules.compilationsInSoundtracks
+        }
+        return DeviceTrackFields(
+            artist: albumArtist ?? t.artist,
+            album: t.album,
+            albumArtist: albumArtist,
+            genre: t.genre,
+            composer: composer,
+            compilation: compilation
+        )
     }
 
     /// True for the "7998 Album" sort keys earlier versions wrote (9999 minus the year, a space,
@@ -62,7 +67,7 @@ public struct DeviceTrackFields: Equatable, Sendable {
     static func resolvedAlbumArtist(for t: LibraryTrack, groupByAlbumArtist: Bool) -> String? {
         guard groupByAlbumArtist else { return nil }
         if let aa = t.albumArtist, !aa.isEmpty { return aa }
-        if t.compilation, let a = t.artist, !a.isEmpty { return "Various Artists" }
+        if t.compilation && t.resolvedSection != .classical, let a = t.artist, !a.isEmpty { return "Various Artists" }
         return nil
     }
 

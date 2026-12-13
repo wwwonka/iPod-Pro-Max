@@ -44,10 +44,16 @@ public struct ExtractedMetadata: Sendable {
     public var compilation = false
     public var bpm: Int = 0
     public var artworkData: Data?
+    /// Additional embedded artworks beyond the primary front cover (populated only when requested).
+    public var additionalArtworks: [Data] = []
+    /// Internal opt-in flag so normal library scans pay zero allocation cost for extra covers.
+    public var collectAdditionalArtworks = false
     public var isPodcast = false
     public var releaseDate: Date?
     /// Whether the file carries a lyrics tag (USLT / ©lyr / Vorbis LYRICS), so the iPod shows its Lyrics screen.
     public var hasLyrics = false
+    /// Library section stored in `IPPM_SECTION` (`nil` when not explicitly tagged).
+    public var section: MusicSection? = nil
 
     public init(title: String? = nil, artist: String? = nil, album: String? = nil, albumArtist: String? = nil, genre: String? = nil, composer: String? = nil, comment: String? = nil, grouping: String? = nil, year: Int = 0, trackNumber: Int = 0, trackCount: Int = 0, discNumber: Int = 0, discCount: Int = 0, durationMs: Int = 0, bitrate: Int = 0, sampleRate: Int = 44100, bpm: Int = 0, artworkData: Data? = nil, releaseDate: Date? = nil) {
         self.title = title

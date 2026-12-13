@@ -99,8 +99,15 @@ import iPodKit
             detailsTask?.cancel(); lyricDeadline?.cancel(); lyricDue = nil
             if let track = playback.track {
                 let id = track.id
+                let hostFolder = store?.hostFolder.url
                 let worker = Task.detached(priority: .utility) { () -> ([TimedLyric], [PlaybackChapter]) in
                     var lines = SynchronizedLyrics.parse(track.lyrics)
+                    if lines.isEmpty, let hostFolder {
+                        let key = track.audioFingerprint ?? id
+                        if let lrc = LyricsStorage.readLRC(fingerprint: key, hostFolder: hostFolder) {
+                            lines = SynchronizedLyrics.parse(lrc)
+                        }
+                    }
                     var chapters: [PlaybackChapter] = []
                     #if os(macOS)
                     if let path = track.path {

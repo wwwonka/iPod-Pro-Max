@@ -1,4 +1,5 @@
 import Foundation
+import iPodKit
 
 /// A page described once, as data, and drawn by each platform with its own native controls
 /// (AppKit on the Mac; WinUI and GTK renderers come with the port).
@@ -50,6 +51,10 @@ struct PageHeader: Equatable {
     var renamable: Bool
     var subtitle: String
     var details: [PageDetail]
+    /// The iPod shown, for its model's own picture when the volume has no custom icon.
+    var device: IPodDevice? = nil
+    /// What the name accepts (a FAT32 volume label is stricter than an iTunes name).
+    var nameRules: DeviceNameInputRules = .general
 }
 
 struct PageDetail: Equatable {

@@ -218,6 +218,10 @@ public struct ITunesDBReader: Sendable {
             } else if type == MHODType.podcastURL || type == MHODType.podcastRSS {
                 let str = r.utf8String(seek + hl, byteLength: mlen - hl).trimmingCharacters(in: CharacterSet(charactersIn: "\0"))
                 if type == MHODType.podcastURL { t.podcastURL = str } else { t.podcastRSS = str }
+            } else if type == MHODType.ippmSection, mlen >= hl + 8 {
+                if r.hasHeader("IPPM", at: seek + hl), r.u8(seek + hl + 4) == MusicSection.privateMHODVersion {
+                    t.section = MusicSection(encodedCode: r.u8(seek + hl + 5))
+                }
             }
             guard mlen > 0 else { break }
             seek += mlen

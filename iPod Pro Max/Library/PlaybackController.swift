@@ -17,12 +17,14 @@ import MediaKit
     func setRate(_ rate: Double)
     var currentPosition: Double? { get }
     var onPlaybackState: ((Bool) -> Void)? { get set }
+    func preloadNext(_ url: URL?)
 }
 extension AudioEngine {
     func seek(_ seconds: Double, completion: @escaping () -> Void) { seek(seconds); completion() }
     func setRate(_ rate: Double) {}
     var currentPosition: Double? { nil }
     var onPlaybackState: ((Bool) -> Void)? { get { nil } set {} }
+    func preloadNext(_ url: URL?) {}
 }
 
 /// Only the player subtree observes this object. Time updates never invalidate library state.
@@ -130,7 +132,7 @@ extension AudioEngine {
     /// The one way to change the queue outside a track load: the visible rows and the media
     /// session always follow, so no caller can forget either.
     private func mutateQueue(_ change: (inout PlaybackQueue) -> Void) {
-        change(&queue); refreshQueue(); publishSession()
+        change(&queue); refreshQueue(); publishSession(); schedulePreloadNext()
     }
     func enqueue(_ incoming: [TrackRow], next: Bool = false, at insertion: Int? = nil) {
         let valid = incoming.filter { $0.path != nil }
@@ -150,7 +152,7 @@ extension AudioEngine {
     func moveInQueue(_ ids: [String], to index: Int) { mutateQueue { $0.move(ids, to: index) } }
     func moveInQueue(_ id: String, to index: Int) { moveInQueue([id], to: index) }
     func clearUpcoming() { mutateQueue { $0.clearUpcoming() } }
-    func setRepeat(_ mode: PlaybackQueue.RepeatMode) { repeatMode = mode; queue.repeatMode = mode; publishSession() }
+    func setRepeat(_ mode: PlaybackQueue.RepeatMode) { repeatMode = mode; queue.repeatMode = mode; publishSession(); schedulePreloadNext() }
     func setRate(_ value: Double) {
         guard let track, PlaybackRules.canSetRate(value, spoken: track.playbackKind != .music) else { return }
         clock.setRate(value, at: now, enginePosition: engineStorage?.currentPosition); publishClock()
@@ -210,6 +212,7 @@ extension AudioEngine {
         guard error.isEmpty else { return }
         engine.setVolume(volume)
         engine.setRate(rate); engine.play(); publishSession()
+        schedulePreloadNext()
         analysis = Task { [weak self] in
             #if os(macOS)
             let result = await AudioAnalysis.read(URL(fileURLWithPath: path), onSpectrum: { [weak self] spectrum in
@@ -304,10 +307,21 @@ extension AudioEngine {
     func prepareForExit() async {
         let pending = analysis; close(); await pending?.value
     }
+    private func schedulePreloadNext() {
+        guard let engineStorage else { return }
+        let nextID = queue.upcoming.first ?? (queue.repeatMode == .all ? queue.ids.first : nil)
+        guard let nextID, nextID != track?.id, let nextPath = rows[nextID]?.path else {
+            engineStorage.preloadNext(nil)
+            return
+        }
+        engineStorage.preloadNext(URL(fileURLWithPath: nextPath))
+    }
+
     func close() {
         host.didReset()
         clock.reset()
         generation += 1; analysis?.cancel(); analysis = nil
+        engineStorage?.preloadNext(nil)
         engineStorage?.stop(); engineStorage = nil; queue.clear(); rows = [:]
         track = nil; samples = []; publishClock(); error = ""
         refreshQueue(); publishSession()

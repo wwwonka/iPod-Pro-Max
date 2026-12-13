@@ -24,6 +24,7 @@ final class PluginController {
         var mode: String = "auto" // "auto" or "account" (for autoIdentity plug-ins)
         var fields: [String: String] = [:]
         var errorMessage: String?
+        var sessionExpired = false
     }
 
     struct ActionUIState: Equatable {
@@ -45,6 +46,7 @@ final class PluginController {
     private(set) var store: PortableLibraryStore?
     private(set) var registry: PluginRegistry?
     private(set) var plugins: [DiscoveredPlugin] = []
+    private(set) var accounts: [DiscoveredAccount] = []
     private(set) var enabledIDs: Set<String> = []
     private(set) var resolverOrder: [String] = ["soulseek", "yt-dlp"]
     private(set) var developerMode = false
@@ -54,6 +56,7 @@ final class PluginController {
     private(set) var folderOverrides: [String: [String: String]] = [:]
     private(set) var missingFolderKeys: [String: Set<String>] = [:]
     private(set) var accountStates: [String: AccountUIState] = [:]
+    private(set) var accountStatesByAccountID: [String: AccountUIState] = [:]
     private(set) var actionStates: [String: ActionUIState] = [:]
     private(set) var logsByPlugin: [String: [PluginLogEntry]] = [:]
     private(set) var activeLogPluginID: String?
@@ -81,6 +84,19 @@ final class PluginController {
 
     func observe(_ key: String, _ handler: @escaping @MainActor () -> Void) {
         observers[key] = handler
+    }
+
+    /// Enabled external plug-ins implementing the `lyricsProvider` role (Spotify, Musixmatch, YouTube Music, …).
+    func activeLyricsProviders() -> [any LyricsLookupProvider] {
+        guard let registry else { return [] }
+        return plugins.compactMap { plugin in
+            guard enabledIDs.contains(plugin.id),
+                  plugin.manifest?.knownRoles.contains(.lyricsProvider) == true,
+                  let runtime = registry.runtime(for: plugin.id) else {
+                return nil
+            }
+            return runtime
+        }
     }
 
     func refreshObservers() {
@@ -113,6 +129,7 @@ final class PluginController {
         guard let store else {
             registry = nil
             plugins = []
+            accounts = []
             enabledIDs = []
             runtimeStates = [:]
             runtimeStatuses = [:]
@@ -120,6 +137,7 @@ final class PluginController {
             folderOverrides = [:]
             missingFolderKeys = [:]
             accountStates = [:]
+            accountStatesByAccountID = [:]
             actionStates = [:]
             notifyObservers()
             return
@@ -183,6 +201,29 @@ final class PluginController {
         }
     }
 
+    private func savedSecretValue(_ key: String, pluginID: String, registry: PluginRegistry) -> String? {
+        if let accID = accountID(for: pluginID),
+           let record = registry.accountStore().load(accountID: accID),
+           let fromAcc = record.credentials[key]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !fromAcc.isEmpty {
+            return fromAcc
+        }
+        if let fromPlugin = registry.settingsStore(for: pluginID).loadSecretsDict()[key]?.stringValue?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !fromPlugin.isEmpty {
+            return fromPlugin
+        }
+        return nil
+    }
+
+    private func hasSavedAccountCredentials(pluginID: String, registry: PluginRegistry) -> Bool {
+        if let accID = accountID(for: pluginID),
+           registry.accountStore().load(accountID: accID)?.hasCredentials == true {
+            return true
+        }
+        return registry.settingsStore(for: pluginID).hasAccountSecrets
+    }
+
     private func scheduleLaunchWebSessionRefreshes() {
         var pluginIDsToRefresh: [String] = []
         for pid in ["spotify", "youtube-music"] {
@@ -193,7 +234,7 @@ final class PluginController {
                   enabledIDs.contains(pid),
                   plugins.contains(where: { $0.id == pid && !$0.overriddenByUnpacked && $0.isEnabledEligible }),
                   let registry else { continue }
-            let hasSecrets = registry.settingsStore(for: pid).hasAccountSecrets
+            let hasSecrets = hasSavedAccountCredentials(pluginID: pid, registry: registry)
             let isSignedIn: Bool = {
                 if case .signedIn = accountStates[pid]?.phase { return true }
                 return false
@@ -228,23 +269,21 @@ final class PluginController {
             return
         }
         let pStore = registry.settingsStore(for: pluginID)
-        let secrets = pStore.loadSecretsDict()
+
         var fields: [String: String] = [:]
         if pluginID == "youtube-music",
-           let cookie = secrets["cookie"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !cookie.isEmpty {
+           let cookie = savedSecretValue("cookie", pluginID: pluginID, registry: registry) {
             fields["cookie"] = cookie
             for k in ["authUser", "delegatedSessionID", "displayName"] {
-                if let v = secrets[k]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty {
+                if let v = savedSecretValue(k, pluginID: pluginID, registry: registry) {
                     fields[k] = v
                 }
             }
         } else if pluginID == "spotify",
-                  let spDC = secrets["sp_dc"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !spDC.isEmpty {
+                  let spDC = savedSecretValue("sp_dc", pluginID: pluginID, registry: registry) {
             fields["sp_dc"] = spDC
             for k in ["displayName", "username", "clientToken"] {
-                if let v = secrets[k]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty {
+                if let v = savedSecretValue(k, pluginID: pluginID, registry: registry) {
                     fields[k] = v
                 }
             }
@@ -253,7 +292,7 @@ final class PluginController {
               let restored = try? await runtime.login(key: "account", fields: fields),
               restored.status == "signedIn",
               let plugin = plugins.first(where: { $0.id == pluginID && !$0.overriddenByUnpacked }),
-              let setting = plugin.manifest?.settings?.first(where: { $0.type == .account }) else {
+              let setting = plugin.manifest?.accountSettingDefinition else {
             return
         }
         applyAccountResult(pluginID: pluginID, status: restored, setting: setting, pStore: pStore)
@@ -287,6 +326,7 @@ final class PluginController {
         var missingFolders: [String: Set<String>]
         var cachedAccountNames: [String: String]
         var hasAccountSecrets: [String: Bool]
+        var storedAccounts: [String: StoredAccountRecord]
         var warnings: [(String, String)]
     }
 
@@ -300,6 +340,7 @@ final class PluginController {
         var missing: [String: Set<String>] = [:]
         var cachedNames: [String: String] = [:]
         var hasSecrets: [String: Bool] = [:]
+        var storedAccounts: [String: StoredAccountRecord] = [:]
         var warnings: [(String, String)] = []
 
         let hostFolders = host?.pluginFolders ?? [:]
@@ -348,12 +389,46 @@ final class PluginController {
             }
             hasSecrets[plugin.id] = pStore.hasAccountSecrets
         }
+
+        // Load or migrate shared account records (`Persistent Data/Accounts/<accountID>.json`)
+        let accountStore = registry.accountStore()
+        for account in DiscoveredAccount.group(from: discovered) {
+            if let existing = accountStore.load(accountID: account.id) {
+                storedAccounts[account.id] = existing
+                continue
+            }
+            var migratedCreds: [String: String] = [:]
+            var migratedName: String?
+            for pid in account.pluginIDs {
+                let pStore = registry.settingsStore(for: pid)
+                let secrets = pStore.loadSecretsDict()
+                for (k, v) in secrets {
+                    if let s = v.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+                        migratedCreds[k] = s
+                    }
+                }
+                if migratedName == nil, let cached = cachedNames[pid], !cached.isEmpty {
+                    migratedName = cached
+                }
+            }
+            if !migratedCreds.isEmpty || migratedName != nil {
+                let record = StoredAccountRecord(
+                    accountID: account.id,
+                    displayName: migratedName,
+                    credentials: migratedCreds
+                )
+                try? accountStore.save(record)
+                storedAccounts[account.id] = record
+            }
+        }
+
         return SettingsSnapshot(
             values: values,
             folderOverrides: overrides,
             missingFolders: missing,
             cachedAccountNames: cachedNames,
             hasAccountSecrets: hasSecrets,
+            storedAccounts: storedAccounts,
             warnings: warnings
         )
     }
@@ -364,6 +439,7 @@ final class PluginController {
         snapshot: SettingsSnapshot
     ) {
         self.plugins = discovered
+        self.accounts = DiscoveredAccount.group(from: discovered)
         self.enabledIDs = Set(regState.enabledIDs)
         self.resolverOrder = regState.resolverOrder
         self.developerMode = regState.developerMode
@@ -385,6 +461,26 @@ final class PluginController {
             }
             accountStates[plugin.id] = acc
         }
+
+        for account in self.accounts {
+            var state = accountStatesByAccountID[account.id] ?? AccountUIState()
+            if case .signedOut = state.phase {
+                let storedName = snapshot.storedAccounts[account.id]?.displayName
+                    ?? account.pluginIDs.compactMap { snapshot.cachedAccountNames[$0] }.first
+                if let storedName, !storedName.isEmpty {
+                    state.phase = .signedIn(storedName)
+                }
+            }
+            accountStatesByAccountID[account.id] = state
+            for pid in account.pluginIDs {
+                var pState = accountStates[pid] ?? AccountUIState()
+                if case .signedOut = pState.phase, case .signedIn(let name) = state.phase {
+                    pState.phase = .signedIn(name)
+                    accountStates[pid] = pState
+                }
+            }
+        }
+
         notifyObservers()
     }
 
@@ -410,19 +506,24 @@ final class PluginController {
     /// Refreshes account status ONLY for plug-ins already running or with saved account secrets,
     /// without launching any dormant process just to render Preferences (PLG-10).
     func onPluginsTabOpened() {
+        onAccountsTabOpened()
+    }
+
+    func onAccountsTabOpened() {
         guard let registry else { return }
         for plugin in plugins where !plugin.overriddenByUnpacked && enabledIDs.contains(plugin.id) {
             guard let manifest = plugin.manifest,
-                  (manifest.settings ?? []).contains(where: { $0.type == .account }),
+                  manifest.accountSettingDefinition != nil,
                   let runtime = registry.runtime(for: plugin.id) else { continue }
             let hasSecrets = registry.settingsStore(for: plugin.id).hasAccountSecrets
+            let hasStoredAccount = manifest.account.flatMap { registry.accountStore().load(accountID: $0.id)?.hasCredentials } ?? false
             let hasCachedAccount: Bool = {
                 if case .signedIn = accountStates[plugin.id]?.phase { return true }
                 return false
             }()
             Task {
                 let running = await runtime.isRunning()
-                guard running || hasSecrets || hasCachedAccount else { return }
+                guard running || hasSecrets || hasStoredAccount || hasCachedAccount else { return }
                 if let status = try? await runtime.accountStatus() {
                     handleAccountStatusUpdate(pluginID: plugin.id, status: status)
                     if status.status == "signedIn" && Self.needsWebAccountNameResolution(status.displayName, pluginID: plugin.id) {
@@ -624,12 +725,163 @@ final class PluginController {
         }
     }
 
-    // MARK: - Accounts & OAuth (PLG-10)
+    // MARK: - Accounts & OAuth (ADR-008 + PLG-10)
+
+    func accountID(for pluginID: String) -> String? {
+        plugins.first(where: { $0.id == pluginID && !$0.overriddenByUnpacked })?.manifest?.account?.id
+    }
+
+    func plugins(forAccount accountID: String) -> [DiscoveredPlugin] {
+        plugins.filter { !$0.overriddenByUnpacked && $0.manifest?.account?.id == accountID }
+    }
+
+    func accountState(for accountID: String) -> AccountUIState {
+        if let state = accountStatesByAccountID[accountID] {
+            return state
+        }
+        if let primary = plugins(forAccount: accountID).first {
+            return accountStates[primary.id] ?? AccountUIState()
+        }
+        return AccountUIState()
+    }
+
+    func pluginsNeedingConsent(forAccount account: DiscoveredAccount) -> [(plugin: DiscoveredPlugin, consent: PluginConsentType)] {
+        plugins(forAccount: account.id).compactMap { plugin in
+            guard let consent = needsConsent(for: plugin) else { return nil }
+            return (plugin, consent)
+        }
+    }
+
+    func consentPrompt(forAccount account: DiscoveredAccount) -> (title: String, message: String)? {
+        let pending = pluginsNeedingConsent(forAccount: account)
+        guard !pending.isEmpty else { return nil }
+
+        let title = "Connect \(account.name)?"
+        var lines: [String] = []
+        let primaryPlugin = pending[0].plugin
+        let primaryConsent = pending[0].consent
+        lines.append(primaryConsent.alertMessage(
+            pluginName: account.serviceNames.first ?? primaryPlugin.name,
+            serviceName: primaryPlugin.manifest?.serviceName ?? account.name
+        ))
+
+        if !account.sections.isEmpty {
+            lines.append("Sections: \(account.sections.map(\.displayName).joined(separator: ", "))")
+        }
+        let authors = Set(pending.compactMap { $0.plugin.manifest?.author?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+        let authorText = authors.isEmpty ? "Unknown" : authors.joined(separator: ", ")
+        let trustText = account.hasCommunityPlugin ? "Unverified community plug-in" : "Built-in"
+        lines.append("Author: \(authorText) (\(trustText))")
+        if !account.hosts.isEmpty {
+            lines.append("Domains: \(account.hosts.joined(separator: ", "))")
+        }
+        return (title, lines.joined(separator: "\n\n"))
+    }
+
+    func grantConsentAndEnable(forAccount account: DiscoveredAccount) {
+        for plugin in plugins(forAccount: account.id) where plugin.isEnabledEligible {
+            let consent = needsConsent(for: plugin)
+            if consent != nil || !isEnabled(plugin.id) {
+                enableWithConsent(pluginID: plugin.id, consent: consent)
+            }
+        }
+    }
+
+    private func ensureAccountPluginsEnabled(_ account: DiscoveredAccount) {
+        for plugin in plugins(forAccount: account.id) where plugin.isEnabledEligible && !isEnabled(plugin.id) && needsConsent(for: plugin) == nil {
+            enableWithConsent(pluginID: plugin.id, consent: nil)
+        }
+    }
+
+    func updateAccountField(accountID: String, key: String, value: String) {
+        var acc = accountState(for: accountID)
+        acc.fields[key] = value
+        setSharedAccountState(acc, forAccountID: accountID)
+        notifyObservers()
+    }
+
+    func signIn(account: DiscoveredAccount) {
+        ensureAccountPluginsEnabled(account)
+        signIn(pluginID: account.primaryPluginID, setting: account.accountSettingDefinition)
+    }
+
+    func importAccountFromBrowser(account: DiscoveredAccount) {
+        ensureAccountPluginsEnabled(account)
+        importAccountFromBrowser(pluginID: account.primaryPluginID, setting: account.accountSettingDefinition)
+    }
+
+    func cancelSignIn(account: DiscoveredAccount) {
+        cancelSignIn(pluginID: account.primaryPluginID)
+    }
+
+    func signOut(account: DiscoveredAccount) {
+        guard let registry else { return }
+        cancelBrowserImportChoices()
+        let accountPlugins = plugins(forAccount: account.id)
+        let accStore = registry.accountStore()
+        Task {
+            if account.id == "spotify" || account.pluginIDs.contains("spotify") {
+                await SpotifyWebBridge.shared.signOut()
+            }
+            if account.id == "google" || account.pluginIDs.contains("youtube-music") {
+                await YouTubeMusicWebBridge.shared.signOut()
+            }
+            try? accStore.clear(accountID: account.id)
+            for plugin in accountPlugins {
+                _ = try? await registry.runtime(for: plugin.id)?.logout()
+                try? registry.settingsStore(for: plugin.id).clearAccountSecrets()
+                SubscriptionController.shared.clearCachedUserPlaylists(for: plugin.id)
+            }
+            var acc = accountState(for: account.id)
+            acc.phase = .signedOut
+            acc.errorMessage = nil
+            acc.sessionExpired = false
+            setSharedAccountState(acc, forAccountID: account.id)
+            notifyObservers()
+        }
+    }
+
+    func removeCommunityPlugins(forAccount account: DiscoveredAccount, deleteData: Bool) {
+        guard let registry else { return }
+        let communityIDs = plugins(forAccount: account.id)
+            .filter { !PluginManifest.isBuiltIn($0.id) && !$0.isUnpacked }
+            .map(\.id)
+        let unpackedPlugins = plugins(forAccount: account.id).filter { $0.isUnpacked }
+        let remainingBuiltIn = plugins(forAccount: account.id).filter { PluginManifest.isBuiltIn($0.id) }
+        Task {
+            for pid in communityIDs {
+                try? await registry.uninstall(pluginID: pid, deleteSettings: deleteData)
+            }
+            for unpacked in unpackedPlugins {
+                removeUnpackedPlugin(unpacked)
+            }
+            if deleteData && remainingBuiltIn.isEmpty {
+                try? registry.accountStore().clear(accountID: account.id)
+                accountStatesByAccountID.removeValue(forKey: account.id)
+            }
+            refreshDiscovery()
+        }
+    }
+
+    private func setSharedAccountState(_ state: AccountUIState, forAccountID accountID: String) {
+        accountStatesByAccountID[accountID] = state
+        for plugin in plugins(forAccount: accountID) {
+            accountStates[plugin.id] = state
+        }
+    }
+
+    private func setAccountStateForPlugin(_ state: AccountUIState, pluginID: String) {
+        if let accID = accountID(for: pluginID) {
+            setSharedAccountState(state, forAccountID: accID)
+        } else {
+            accountStates[pluginID] = state
+        }
+    }
 
     func updateAccountField(pluginID: String, key: String, value: String) {
         var acc = accountStates[pluginID] ?? AccountUIState()
         acc.fields[key] = value
-        accountStates[pluginID] = acc
+        setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
     }
 
@@ -637,7 +889,7 @@ final class PluginController {
         var acc = accountStates[pluginID] ?? AccountUIState()
         acc.mode = mode
         acc.errorMessage = nil
-        accountStates[pluginID] = acc
+        setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
     }
 
@@ -653,7 +905,7 @@ final class PluginController {
         acc.phase = .signingIn
         acc.errorMessage = nil
         let submittedFields = acc.fields
-        accountStates[pluginID] = acc
+        setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
 
         let pStore = registry.settingsStore(for: pluginID)
@@ -667,7 +919,7 @@ final class PluginController {
                     if pluginID == "spotify" && SpotifyWebBridge.shared.isSupportedOnPlatform {
                         var state = self.accountStates[pluginID] ?? AccountUIState()
                         state.phase = .waitingForBrowser(url, openFailed: false)
-                        self.accountStates[pluginID] = state
+                        self.setAccountStateForPlugin(state, pluginID: pluginID)
                         self.notifyObservers()
 
                         let webSession = try await SpotifyWebBridge.shared.signInInteractively()
@@ -675,12 +927,12 @@ final class PluginController {
                         let fields = Self.loginFields(from: webSession)
                         let finalStatus = try await runtime.login(key: setting.key, fields: fields)
                         guard !Task.isCancelled else { return }
-                        Self.persistWebSecretsIfPresent(pluginID: pluginID, fields: fields, pStore: pStore)
+                        self.persistAccountAndPluginSecrets(pluginID: pluginID, fields: fields, pStore: pStore)
                         self.applyAccountResult(pluginID: pluginID, status: finalStatus, setting: setting, pStore: pStore)
                     } else if pluginID == "youtube-music" && YouTubeMusicWebBridge.shared.isSupportedOnPlatform {
                         var state = self.accountStates[pluginID] ?? AccountUIState()
                         state.phase = .waitingForBrowser(url, openFailed: false)
-                        self.accountStates[pluginID] = state
+                        self.setAccountStateForPlugin(state, pluginID: pluginID)
                         self.notifyObservers()
 
                         let webSession = try await YouTubeMusicWebBridge.shared.signInInteractively()
@@ -688,13 +940,13 @@ final class PluginController {
                         let fields = Self.loginFields(from: webSession)
                         let finalStatus = try await runtime.login(key: setting.key, fields: fields)
                         guard !Task.isCancelled else { return }
-                        Self.persistWebSecretsIfPresent(pluginID: pluginID, fields: fields, pStore: pStore)
+                        self.persistAccountAndPluginSecrets(pluginID: pluginID, fields: fields, pStore: pStore)
                         self.applyAccountResult(pluginID: pluginID, status: finalStatus, setting: setting, pStore: pStore)
                     } else {
                         let opened = SafeStorage.openURL(url)
                         var state = self.accountStates[pluginID] ?? AccountUIState()
                         state.phase = .waitingForBrowser(url, openFailed: !opened)
-                        self.accountStates[pluginID] = state
+                        self.setAccountStateForPlugin(state, pluginID: pluginID)
                         self.notifyObservers()
 
                         let finalStatus = try await self.waitForOAuthCompletion(pluginID: pluginID, timeoutSeconds: 300)
@@ -702,7 +954,7 @@ final class PluginController {
                         self.applyAccountResult(pluginID: pluginID, status: finalStatus, setting: setting, pStore: pStore)
                     }
                 } else {
-                    Self.persistWebSecretsIfPresent(pluginID: pluginID, fields: submittedFields, pStore: pStore)
+                    self.persistAccountAndPluginSecrets(pluginID: pluginID, fields: submittedFields, pStore: pStore)
                     if pluginID == "spotify",
                        let spDC = submittedFields["sp_dc"]?.trimmingCharacters(in: .whitespacesAndNewlines),
                        !spDC.isEmpty,
@@ -752,7 +1004,7 @@ final class PluginController {
             return
         }
         guard let plugin = plugins.first(where: { $0.id == pluginID && !$0.overriddenByUnpacked }),
-              let setting = plugin.manifest?.settings?.first(where: { $0.type == .account }),
+              let setting = plugin.manifest?.accountSettingDefinition,
               let pStore = registry?.settingsStore(for: pluginID) else {
             return
         }
@@ -766,26 +1018,48 @@ final class PluginController {
         pStore: PluginSettingsStore
     ) {
         var acc = accountStates[pluginID] ?? AccountUIState()
+        let accID = accountID(for: pluginID)
+        let accStore = registry?.accountStore()
         switch status.status {
         case "signedIn":
             let name = status.displayName ?? "Account"
             acc.phase = .signedIn(name)
             acc.errorMessage = nil
+            acc.sessionExpired = false
             // Clear password fields from temporary input memory
             for field in setting.fields ?? [] where field.isSecret {
                 acc.fields.removeValue(forKey: field.key)
             }
-            accountStates[pluginID] = acc
-            Task.detached(priority: .utility) { try? pStore.setCachedAccountDisplayName(name) }
+            setAccountStateForPlugin(acc, pluginID: pluginID)
+            Task.detached(priority: .utility) {
+                try? pStore.setCachedAccountDisplayName(name)
+                if let accID, let accStore {
+                    var record = accStore.load(accountID: accID) ?? StoredAccountRecord(accountID: accID)
+                    record.displayName = name
+                    record.updatedAt = Date()
+                    try? accStore.save(record)
+                }
+            }
         case "error":
             failAccountSignIn(pluginID: pluginID, message: status.message ?? "Sign in failed.", setting: setting)
             return
         default:
             acc.phase = .signedOut
             acc.errorMessage = status.message
-            accountStates[pluginID] = acc
-            Task.detached(priority: .utility) { try? pStore.setCachedAccountDisplayName(nil) }
+            acc.sessionExpired = false
+            setAccountStateForPlugin(acc, pluginID: pluginID)
+            Task.detached(priority: .utility) {
+                try? pStore.setCachedAccountDisplayName(nil)
+            }
         }
+        notifyObservers()
+    }
+
+    func markAccountSessionExpired(pluginID: String) {
+        var acc = accountStates[pluginID] ?? AccountUIState()
+        acc.sessionExpired = true
+        acc.errorMessage = "Session expired — sign in again."
+        setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
     }
 
@@ -797,7 +1071,7 @@ final class PluginController {
         for field in setting.fields ?? [] where field.isSecret {
             acc.fields.removeValue(forKey: field.key)
         }
-        accountStates[pluginID] = acc
+        setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
     }
 
@@ -815,11 +1089,16 @@ final class PluginController {
         }
         var acc = accountStates[pluginID] ?? AccountUIState()
         acc.phase = .signedOut
-        accountStates[pluginID] = acc
+        setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
     }
 
     func signOut(pluginID: String) {
+        if let accID = accountID(for: pluginID),
+           let account = accounts.first(where: { $0.id == accID }) {
+            signOut(account: account)
+            return
+        }
         guard let registry else { return }
         cancelBrowserImportChoices()
         let pStore = registry.settingsStore(for: pluginID)
@@ -836,7 +1115,7 @@ final class PluginController {
             var acc = accountStates[pluginID] ?? AccountUIState()
             acc.phase = .signedOut
             acc.errorMessage = nil
-            accountStates[pluginID] = acc
+            setAccountStateForPlugin(acc, pluginID: pluginID)
             notifyObservers()
         }
     }
@@ -852,7 +1131,7 @@ final class PluginController {
         var acc = accountStates[pluginID] ?? AccountUIState()
         acc.phase = .signingIn
         acc.errorMessage = nil
-        accountStates[pluginID] = acc
+        setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
 
         accountTasks[pluginID] = Task {
@@ -886,7 +1165,7 @@ final class PluginController {
             var signedOutAcc = self.accountStates[pluginID] ?? AccountUIState()
             signedOutAcc.phase = .signedOut
             signedOutAcc.errorMessage = nil
-            self.accountStates[pluginID] = signedOutAcc
+            self.setAccountStateForPlugin(signedOutAcc, pluginID: pluginID)
             self.browserImportChoices = scanResult.candidates
             self.browserImportPluginID = pluginID
             self.browserImportSetting = setting
@@ -908,7 +1187,7 @@ final class PluginController {
         var acc = accountStates[pluginID] ?? AccountUIState()
         acc.phase = .signingIn
         acc.errorMessage = nil
-        accountStates[pluginID] = acc
+        setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
 
         let pStore = registry.settingsStore(for: pluginID)
@@ -923,7 +1202,7 @@ final class PluginController {
                 switch service {
                 case .spotify:
                     let spdcFields = ["sp_dc": payload]
-                    Self.persistWebSecretsIfPresent(pluginID: pluginID, fields: spdcFields, pStore: pStore)
+                    self.persistAccountAndPluginSecrets(pluginID: pluginID, fields: spdcFields, pStore: pStore)
                     if SpotifyWebBridge.shared.isSupportedOnPlatform {
                         await SpotifyWebBridge.shared.seedSpDCCookie(payload)
                         if await self.refreshSpotifyWebSessionIfPossible(preferredPlaylistID: nil) {
@@ -936,7 +1215,7 @@ final class PluginController {
 
                 case .youtubeMusic:
                     let cookieFields = ["cookie": payload]
-                    Self.persistWebSecretsIfPresent(pluginID: pluginID, fields: cookieFields, pStore: pStore)
+                    self.persistAccountAndPluginSecrets(pluginID: pluginID, fields: cookieFields, pStore: pStore)
                     if YouTubeMusicWebBridge.shared.isSupportedOnPlatform {
                         await YouTubeMusicWebBridge.shared.seedCookies(fromHeader: payload)
                     }
@@ -979,11 +1258,13 @@ final class PluginController {
             return false
         }
         if (await SpotifyWebBridge.readSpDCCookie())?.isEmpty != false,
-           let savedSpDC = registry.settingsStore(for: "spotify").loadSecretsDict()["sp_dc"]?.stringValue,
-           !savedSpDC.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+           let savedSpDC = savedSecretValue("sp_dc", pluginID: "spotify", registry: registry) {
             await SpotifyWebBridge.shared.seedSpDCCookie(savedSpDC)
         }
         guard let webSession = await SpotifyWebBridge.shared.refreshSilently(preferredPlaylistID: preferredPlaylistID) else {
+            if SpotifyWebBridge.shared.lastSilentRefreshDetectedExpiry {
+                markAccountSessionExpired(pluginID: "spotify")
+            }
             return false
         }
         return await commitRefreshedWebLogin(pluginID: "spotify", fields: Self.loginFields(from: webSession), runtime: runtime, registry: registry)
@@ -995,9 +1276,7 @@ final class PluginController {
               YouTubeMusicWebBridge.shared.isSupportedOnPlatform else {
             return false
         }
-        let savedCookie = registry.settingsStore(for: "youtube-music")
-            .loadSecretsDict()["cookie"]?.stringValue?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let savedCookie = savedSecretValue("cookie", pluginID: "youtube-music", registry: registry)
 
         let hadLiveCookies = await YouTubeMusicWebBridge.readCookieSessionFromStore().hasAuth
         if !hadLiveCookies, let savedCookie, !savedCookie.isEmpty {
@@ -1013,6 +1292,9 @@ final class PluginController {
                 return await commitRefreshedWebLogin(pluginID: "youtube-music", fields: Self.loginFields(from: webSession), runtime: runtime, registry: registry)
             }
         }
+        if YouTubeMusicWebBridge.shared.lastSilentRefreshDetectedExpiry {
+            markAccountSessionExpired(pluginID: "youtube-music")
+        }
         return false
     }
 
@@ -1023,15 +1305,52 @@ final class PluginController {
         registry: PluginRegistry
     ) async -> Bool {
         let pStore = registry.settingsStore(for: pluginID)
-        Self.persistWebSecretsIfPresent(pluginID: pluginID, fields: fields, pStore: pStore)
+        persistAccountAndPluginSecrets(pluginID: pluginID, fields: fields, pStore: pStore)
         guard let status = try? await runtime.login(key: "account", fields: fields) else {
             return false
         }
         if let plugin = plugins.first(where: { $0.id == pluginID && !$0.overriddenByUnpacked }),
-           let setting = plugin.manifest?.settings?.first(where: { $0.type == .account }) {
+           let setting = plugin.manifest?.accountSettingDefinition {
             applyAccountResult(pluginID: pluginID, status: status, setting: setting, pStore: pStore)
         }
         return status.status == "signedIn"
+    }
+
+    private func persistAccountAndPluginSecrets(
+        pluginID: String,
+        fields: [String: String],
+        pStore: PluginSettingsStore
+    ) {
+        Self.persistWebSecretsIfPresent(pluginID: pluginID, fields: fields, pStore: pStore)
+        guard let registry, let accID = accountID(for: pluginID) else { return }
+        let accStore = registry.accountStore()
+        var record = accStore.load(accountID: accID) ?? StoredAccountRecord(accountID: accID)
+        var changed = false
+        for (k, v) in fields {
+            let trimmed = v.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            if k == "displayName" {
+                if record.displayName != trimmed {
+                    record.displayName = trimmed
+                    changed = true
+                }
+            } else if k != "accessToken" && k != "expiresAtMs" && k != "pathfinderHashesJSON" {
+                if record.credentials[k] != trimmed {
+                    record.credentials[k] = trimmed
+                    changed = true
+                }
+            }
+        }
+        if changed {
+            record.updatedAt = Date()
+            try? accStore.save(record)
+        }
+        // Propagate only this account's credentials to sibling plug-ins sharing `accID`
+        let siblingIDs = plugins(forAccount: accID).map(\.id).filter { $0 != pluginID }
+        for siblingID in siblingIDs {
+            let siblingStore = registry.settingsStore(for: siblingID)
+            Self.persistWebSecretsIfPresent(pluginID: siblingID, fields: fields, pStore: siblingStore)
+        }
     }
 
     private nonisolated static func persistWebSecretsIfPresent(

@@ -257,8 +257,8 @@
         func install(on window: NSWindow) {
             guard self.window !== window else { return }
             self.window = window
-            // Retained pages (the iPod page) keep their last layout during a live resize; once it ends,
-            // lay the content out for the final size, or the page stays at its old size, cropped.
+            // Settle the final viewport after AppKit ends a live resize. The visible
+            // iPod page also lays itself out during the resize, without a frozen tree.
             liveResizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didEndLiveResizeNotification, object: window, queue: .main) { [weak window] _ in
                 MainActor.assumeIsolated {
                     guard let window else { return }

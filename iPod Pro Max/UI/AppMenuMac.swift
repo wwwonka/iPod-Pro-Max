@@ -18,6 +18,7 @@ final class AppMenuMac: NSObject, NSMenuItemValidation {
             MainActor.assumeIsolated {
                 self?.addFileMenuItems()
                 self?.addViewMenu()
+                self?.addTrackMenu()
             }
         }
     }
@@ -27,6 +28,7 @@ final class AppMenuMac: NSObject, NSMenuItemValidation {
         addSettingsItem()
         addFileMenuItems()
         addViewMenu()
+        addTrackMenu()
     }
 
     private func addPlaybackMenu() {
@@ -68,19 +70,68 @@ final class AppMenuMac: NSObject, NSMenuItemValidation {
         spotifyPlaylistItem.target = self
         let ytMusicPlaylistItem = NSMenuItem(title: "New YouTube Music Playlist…", action: #selector(newYouTubeMusicPlaylist(_:)), keyEquivalent: "")
         ytMusicPlaylistItem.target = self
-        let infoItem = NSMenuItem(title: "Track Info", action: #selector(openTrackInfo(_:)), keyEquivalent: "i")
-        infoItem.keyEquivalentModifierMask = [.command]
-        infoItem.target = self
         fileMenu.insertItem(playlistItem, at: 0)
         fileMenu.insertItem(folderItem, at: 1)
         fileMenu.insertItem(subscriptionItem, at: 2)
         fileMenu.insertItem(importPlaylistsItem, at: 3)
         fileMenu.insertItem(spotifyPlaylistItem, at: 4)
         fileMenu.insertItem(ytMusicPlaylistItem, at: 5)
-        fileMenu.insertItem(infoItem, at: 6)
-        if fileMenu.items.count > 7 {
-            fileMenu.insertItem(.separator(), at: 7)
+        if fileMenu.items.count > 6 {
+            fileMenu.insertItem(.separator(), at: 6)
         }
+    }
+
+    private func addTrackMenu() {
+        guard let mainMenu = NSApp.mainMenu,
+              !mainMenu.items.contains(where: { $0.title == "Track" || $0.submenu?.title == "Track" }) else { return }
+
+        let root = NSMenuItem(title: "Track", action: nil, keyEquivalent: "")
+        let trackMenu = NSMenu(title: "Track")
+
+        let infoItem = NSMenuItem(title: "Get Info", action: #selector(openTrackInfo(_:)), keyEquivalent: "i")
+        infoItem.keyEquivalentModifierMask = [.command]
+        infoItem.target = self
+        trackMenu.addItem(infoItem)
+
+        let fetchItem = NSMenuItem(title: "Fetch Metadata & Album Art", action: #selector(fetchTrackMetadata(_:)), keyEquivalent: "")
+        fetchItem.target = self
+        trackMenu.addItem(fetchItem)
+
+        trackMenu.addItem(.separator())
+
+        let favItem = NSMenuItem(title: "Favorite", action: #selector(toggleTrackFavorite(_:)), keyEquivalent: "")
+        favItem.target = self
+        trackMenu.addItem(favItem)
+
+        trackMenu.addItem(.separator())
+
+        let playNextItem = NSMenuItem(title: "Play Next", action: #selector(playNextSelected(_:)), keyEquivalent: "")
+        playNextItem.target = self
+        trackMenu.addItem(playNextItem)
+
+        let queueItem = NSMenuItem(title: "Add to Queue", action: #selector(addToQueueSelected(_:)), keyEquivalent: "")
+        queueItem.target = self
+        trackMenu.addItem(queueItem)
+
+        trackMenu.addItem(.separator())
+
+        let revealItem = NSMenuItem(title: "Show in Finder", action: #selector(revealTrackInFinder(_:)), keyEquivalent: "r")
+        revealItem.keyEquivalentModifierMask = [.command, .shift]
+        revealItem.target = self
+        trackMenu.addItem(revealItem)
+
+        root.submenu = trackMenu
+        let insertIndex: Int
+        if let editIdx = mainMenu.items.firstIndex(where: { $0.title == "Edit" || $0.submenu?.title == "Edit" }) {
+            insertIndex = editIdx + 1
+        } else if let viewIdx = mainMenu.items.firstIndex(where: { $0.title == "View" || $0.submenu?.title == "View" }) {
+            insertIndex = viewIdx
+        } else if let controlsIdx = mainMenu.items.firstIndex(where: { $0.title == "Controls" }) {
+            insertIndex = controlsIdx
+        } else {
+            insertIndex = mainMenu.items.count
+        }
+        mainMenu.insertItem(root, at: insertIndex)
     }
 
     private func addSettingsItem() {
@@ -118,6 +169,11 @@ final class AppMenuMac: NSObject, NSMenuItemValidation {
 
     @objc private func openSettings(_ sender: Any?) { AppCommands.openSettings?() }
     @objc private func openTrackInfo(_ sender: Any?) { AppCommands.openTrackInfo?() }
+    @objc private func fetchTrackMetadata(_ sender: Any?) { AppCommands.fetchTrackMetadata?() }
+    @objc private func toggleTrackFavorite(_ sender: Any?) { AppCommands.toggleTrackFavorite?() }
+    @objc private func playNextSelected(_ sender: Any?) { AppCommands.enqueueSelectedNext?() }
+    @objc private func addToQueueSelected(_ sender: Any?) { AppCommands.enqueueSelectedLast?() }
+    @objc private func revealTrackInFinder(_ sender: Any?) { AppCommands.revealSelectedTracks?() }
     @objc private func toggleSidebar(_ sender: Any?) { MacChrome.shared.toggleSidebar() }
     @objc private func newPlaylist(_ sender: Any?) { AppCommands.createPlaylist?(false) }
     @objc private func newPlaylistFolder(_ sender: Any?) { AppCommands.createPlaylist?(true) }
@@ -137,6 +193,20 @@ final class AppMenuMac: NSObject, NSMenuItemValidation {
         }
         if item.action == #selector(openTrackInfo(_:)) {
             return AppCommands.canOpenTrackInfo?() ?? false
+        }
+        if item.action == #selector(fetchTrackMetadata(_:)) {
+            return (AppCommands.canOpenTrackInfo?() ?? false) && AppCommands.fetchTrackMetadata != nil
+        }
+        if item.action == #selector(toggleTrackFavorite(_:)) {
+            let fav = AppCommands.isSelectionFavorited?() ?? false
+            item.state = fav ? .on : .off
+            return (AppCommands.canOpenTrackInfo?() ?? false) && AppCommands.toggleTrackFavorite != nil
+        }
+        if item.action == #selector(playNextSelected(_:)) || item.action == #selector(addToQueueSelected(_:)) {
+            return AppCommands.canEnqueueSelected?() ?? false
+        }
+        if item.action == #selector(revealTrackInFinder(_:)) {
+            return AppCommands.canRevealSelectedTracks?() ?? false
         }
         if item.action == #selector(newPlaylist(_:)) || item.action == #selector(newPlaylistFolder(_:)) {
             return AppCommands.createPlaylist != nil

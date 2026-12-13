@@ -26,6 +26,8 @@ Plan directeur pour faire d'iPod Pro Max une app qui **vit sur l'iPod**, se lanc
 - [[Renommer un volume FAT32]] : résultats des essais et piste de renommage différé à l’éjection
 - [[Package Swift]] : ce qui est en place, comment compiler et tester sur les 3 OS, mesures
 - [[CLI ipodpromax]] : synchroniser un iPod en ligne de commande, sur les 3 OS
+- [[Sync musicale portable]] : sélection par iPod, transfert miroir multi-hôtes, lots et reprise
+- [[feature-lyrics]] : pipeline paroles, chaîne de fournisseurs, validation, cache négatif et séparation LRC/texte
 
 ## Données
 - [[Sur l'hôte]] : la bibliothèque et les caches restent sur l'ordi
@@ -38,6 +40,7 @@ Plan directeur pour faire d'iPod Pro Max une app qui **vit sur l'iPod**, se lanc
 
 ## Fonctionnalités
 - [[Onglet iPod]] : parcourir, modifier, supprimer ce qui est sur l'iPod, façon iTunes
+- [[Soundtracks, Classical et tags sur l'iPod]] : champ `Section`, `IPPM_SECTION`, `mhod` privé et compatibilité firmware
 
 ## Interface
 
@@ -51,6 +54,7 @@ Plan directeur pour faire d'iPod Pro Max une app qui **vit sur l'iPod**, se lanc
 - [[Barre de titre 44 pt macOS]] : barre de 44 pt, recentrage des boutons, tailles des contrôles de la barre d'outils
 - [[Symboles personnalisés SVG]] : icônes hors SF Symbols (Apple Music) traitées comme des symboles, largeur du rail normalisée
 - [[Fenêtre des préférences]] : ⌘,, verre de la fenêtre principale, onglets natifs, dossiers de la bibliothèque et cohérence
+- [[Réglages - doctrine et emplacements]] : répartition stricte entre `settings.json`, `known_hosts.json`, `device.json` et l'iPod
 - [[Captures d'écran en développement]] : variables de capture, mesures sur image, et ce qu'une capture ne montre pas
 - [[Sidebar translucide sous Linux]] : verre (compositeur), teinte du fond d'écran (GNOME) ou opaque, sans rien installer
 - [[Section Musique et interactions natives macOS]] : dossiers/ordre de playlists, éditeur de métadonnées, `ListAppearance`, Force Click et renommage en ligne façon Finder
@@ -71,3 +75,6 @@ Plan directeur pour faire d'iPod Pro Max une app qui **vit sur l'iPod**, se lanc
 - [[0008-Plug-ins hors processus]]
 - [[0009-Comptes, sections et plug-ins]]
 - [[0010-Sync selection stockée sur chaque iPod]]
+- [[0011-Canal de métadonnées privé entre l'app et l'iPod]]
+- [[0012-Extension RVX comme livrable séparé]]
+- [[0013-Organisation des fichiers de la bibliothèque]]

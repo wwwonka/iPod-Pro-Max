@@ -27,7 +27,7 @@ enum SettingsTab: String, CaseIterable {
     case playback = "Playback"
     case syncing = "Syncing"
     case devices = "Devices"
-    case plugins = "Plug-ins"
+    case accounts = "Accounts"
     case advanced = "Advanced"
 
     var symbol: String {
@@ -37,7 +37,7 @@ enum SettingsTab: String, CaseIterable {
         case .playback: "play.circle"
         case .syncing: "ipod"
         case .devices: "desktopcomputer"
-        case .plugins: "puzzlepiece.extension"
+        case .accounts: "person.crop.circle"
         case .advanced: "wrench.and.screwdriver"
         }
     }
@@ -65,13 +65,14 @@ struct SettingsView: View {
                     case .syncing: syncing
                     case .playback: empty("Playback settings will appear here.")
                     case .devices: empty("Settings for each connected iPod will appear here.")
-                    case .plugins: PluginsSettingsTabView()
+                    case .accounts: AccountsSettingsTabView()
                     case .advanced:
-                        #if canImport(AppKitBackend)
-                        temporaryFiles
-                        #else
-                        empty("No advanced settings yet.")
-                        #endif
+                        VStack(alignment: .leading, spacing: 26) {
+                            #if canImport(AppKitBackend)
+                            temporaryFiles
+                            #endif
+                            PluginsSettingsTabView()
+                        }
                     }
                 }
                 .padding(.horizontal, 20)
@@ -84,7 +85,7 @@ struct SettingsView: View {
         .settingsWindowChrome(title: tab.rawValue)
         .pluginPackageDropTarget()
         .onChange(of: tab) {
-            PluginController.shared.settingsPluginsTabActive = (tab == .plugins)
+            PluginController.shared.settingsPluginsTabActive = (tab == .accounts || tab == .advanced)
         }
         .sheet(
             isPresented: Binding(
@@ -101,7 +102,14 @@ struct SettingsView: View {
             SettingsController.shared.onChange = { revision += 1 }
             PluginController.shared.observe("settings-sheet") { revision += 1 }
             TemporaryCacheController.shared.onChange = { revision += 1 }
-            if ProcessInfo.processInfo.environment["IPPM_SETTINGS_SNAPSHOT"] != nil { tab = .advanced; await TemporaryCacheController.shared.refresh() }
+            if ProcessInfo.processInfo.environment["IPPM_SETTINGS_SNAPSHOT"] != nil {
+                if ProcessInfo.processInfo.environment["IPPM_SETTINGS_SNAPSHOT_TAB"] == "accounts" {
+                    tab = .accounts
+                } else {
+                    tab = .advanced
+                    await TemporaryCacheController.shared.refresh()
+                }
+            }
         }
     }
 
@@ -154,7 +162,37 @@ struct SettingsView: View {
             if !SettingsController.shared.hasLibrary {
                 Caption("Open an iPod library to see its folders.")
             }
-            group("Music") { folders(kind: "music", picker: "Choose Music Folder") }
+            group("Music") {
+                VStack(alignment: .leading, spacing: 0) {
+                    folders(kind: "music", picker: "Choose Music Folder")
+                    Divider()
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Keep Music folders organized")
+                            Caption("Files into Music/, Soundtracks/, and Classical/ according to tags and Section (preview before moving).")
+                        }
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { SettingsController.shared.keepMusicFoldersOrganized },
+                            set: { SettingsController.shared.setKeepMusicFoldersOrganized($0) }
+                        ))
+                        .toggleStyle(.switch)
+                        .disabled(!SettingsController.shared.hasLibrary || SettingsController.shared.sources.filter { $0.kind == "music" }.isEmpty)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    if SettingsController.shared.canUndoOrganization {
+                        Divider()
+                        HStack {
+                            Spacer()
+                            Button("Undo Last Move Batch…") {
+                                SettingsController.shared.undoOrganization()
+                            }
+                            .disabled(!SettingsController.shared.hasLibrary)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                    }
+                }
+            }
             group("Podcasts") {
                 note("Subscriptions and downloads are kept with the library.")
             }

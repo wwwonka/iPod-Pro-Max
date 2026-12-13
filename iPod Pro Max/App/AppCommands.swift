@@ -9,6 +9,14 @@ enum AppCommands {
     static var openSettings: (() -> Void)?
     static var openTrackInfo: (() -> Void)?
     static var canOpenTrackInfo: (() -> Bool)?
+    static var fetchTrackMetadata: (() -> Void)?
+    static var toggleTrackFavorite: (() -> Void)?
+    static var isSelectionFavorited: (() -> Bool)?
+    static var enqueueSelectedNext: (() -> Void)?
+    static var enqueueSelectedLast: (() -> Void)?
+    static var canEnqueueSelected: (() -> Bool)?
+    static var revealSelectedTracks: (() -> Void)?
+    static var canRevealSelectedTracks: (() -> Bool)?
     static var createPlaylist: ((_ isFolder: Bool) -> Void)?
     static var newSubscription: (() -> Void)?
     static var importRemotePlaylists: (() -> Void)?

@@ -22,6 +22,7 @@ let package = Package(
         .library(name: "MediaKit", targets: ["MediaKit"]),
         .library(name: "DeviceKit", targets: ["DeviceKit"]),
         .executable(name: "ipodpromax", targets: ["ipodpromax"]),
+        .executable(name: "FAT32LabelHelper", targets: ["FAT32LabelHelper"]),
         .executable(name: "SpotifyPlugin", targets: ["SpotifyPlugin"]),
         .executable(name: "YouTubeMusicPlugin", targets: ["YouTubeMusicPlugin"]),
         .executable(name: "SoulseekPlugin", targets: ["SoulseekPlugin"]),
@@ -46,7 +47,7 @@ let package = Package(
         ),
         .systemLibrary(name: "GStreamer", pkgConfig: "gstreamer-1.0", providers: [.apt(["libgstreamer1.0-dev"])]),
         .target(name: "CGStreamerPlayback", dependencies: ["GStreamer"]),
-        .target(name: "iPodKit"),
+        .target(name: "iPodKit", resources: [.copy("Resources/DeviceIcons")]),
         .target(name: "PluginKit"),
         .target(
             name: "MediaKit",
@@ -59,12 +60,23 @@ let package = Package(
         ),
         // Plug and Play (cfgmgr32) helpers in C for DeviceKit on Windows. Empty elsewhere.
         .target(name: "CWinDevices"),
+        // Native macOS AuthorizationExecuteWithPrivileges bridge for DeviceKit. Empty elsewhere.
+        .target(name: "CMacAuth", linkerSettings: [
+            .linkedFramework("Security", .when(platforms: [.macOS])),
+        ]),
         .target(
             name: "DeviceKit",
-            dependencies: ["iPodKit", .target(name: "CWinDevices", condition: .when(platforms: [.windows]))],
+            dependencies: [
+                "iPodKit",
+                .target(name: "CWinDevices", condition: .when(platforms: [.windows])),
+                .target(name: "CMacAuth", condition: .when(platforms: [.macOS])),
+            ],
             linkerSettings: [
                 .linkedFramework("DiskArbitration", .when(platforms: [.macOS])),
                 .linkedFramework("IOKit", .when(platforms: [.macOS])),
+                .linkedFramework("LocalAuthentication", .when(platforms: [.macOS])),
+                .linkedFramework("Security", .when(platforms: [.macOS])),
+                .linkedFramework("ServiceManagement", .when(platforms: [.macOS])),
                 .linkedLibrary("cfgmgr32", .when(platforms: [.windows])),
                 // SwiftCrossUI lays views out recursively on the main thread: Windows gives it 1 MB
                 // of stack (macOS and Linux 8 MB), which the iPod page overflows.
@@ -72,6 +84,7 @@ let package = Package(
             ]
         ),
         .executableTarget(name: "ipodpromax", dependencies: ["iPodKit", "PluginKit", "MediaKit", "DeviceKit"]),
+        .executableTarget(name: "FAT32LabelHelper", dependencies: ["DeviceKit"]),
         .target(name: "CSockets", linkerSettings: [
             .linkedLibrary("ws2_32", .when(platforms: [.windows])),
         ]),

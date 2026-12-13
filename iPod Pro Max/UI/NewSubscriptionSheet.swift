@@ -91,7 +91,7 @@ struct NewSubscriptionSheet: View {
                 }
                 .disabled(isSubmitting)
 
-                Button("Plug-in Settings…") {
+                Button("Accounts…") {
                     isPresented = false
                     AppCommands.openSettings?()
                 }
@@ -240,7 +240,7 @@ struct NewRemotePlaylistSheet: View {
                         pointSize: 12,
                         tint: .color(SystemColor(light: 0xB87300, dark: 0xF5B82E))
                     )
-                    Text("Sign in to your \(serviceName) account in Plug-in Settings first.")
+                    Text("Sign in to your \(serviceName) account in Settings › Accounts first.")
                         .font(.system(size: 12))
                         .foregroundColor(MacColor.secondaryText)
                 }
@@ -253,7 +253,7 @@ struct NewRemotePlaylistSheet: View {
             }
 
             HStack(spacing: 10) {
-                Button("Plug-in Settings…") {
+                Button("Accounts…") {
                     isPresented = false
                     AppCommands.openSettings?()
                 }
@@ -341,7 +341,7 @@ struct ImportRemotePlaylistsSheet: View {
             !plugin.overriddenByUnpacked
                 && plugin.isEnabledEligible
                 && (plugin.manifest?.knownRoles.contains(.playlistSource) ?? false)
-                && (plugin.manifest?.settings?.contains(where: { $0.type == .account }) ?? false)
+                && plugin.manifest?.accountSettingDefinition != nil
         }
     }
 
@@ -518,7 +518,7 @@ struct ImportRemotePlaylistsSheet: View {
             }
 
             HStack(spacing: 10) {
-                Button("Plug-in Settings…") {
+                Button("Accounts…") {
                     isPresented = false
                     AppCommands.openSettings?()
                 }
@@ -563,7 +563,7 @@ struct ImportRemotePlaylistsSheet: View {
                 Spacer()
                 Text("No account-capable playlist plug-ins are installed.")
                     .font(.system(size: 13, weight: .medium))
-                Text("Install a playlist plug-in (such as Spotify or YouTube Music) in Settings › Plug-ins.")
+                Text("Install a service plug-in (such as Spotify or YouTube Music) in Settings › Accounts.")
                     .font(.system(size: 12))
                     .foregroundColor(MacColor.secondaryText)
                 Spacer()
@@ -634,7 +634,7 @@ struct ImportRemotePlaylistsSheet: View {
                             .foregroundColor(Color(red: 0.85, green: 0.25, blue: 0.20))
                     }
                     HStack(spacing: 10) {
-                        if let accountSetting = plugin.manifest?.settings?.first(where: { $0.type == .account }) {
+                        if let accountSetting = plugin.manifest?.accountSettingDefinition {
                             Button("Sign In to \(activeServiceName)…") {
                                 PluginController.shared.signIn(pluginID: plugin.id, setting: accountSetting)
                             }

@@ -1059,18 +1059,10 @@
                     (cell as? SidebarCell)?.customIcon = composite
                     cell.imageView?.image = composite
                 } else if let icon = node.icon {
-                    // Source lists resize native SF Symbols to 11/13/15 pt. A custom image
-                    // keeps its original size, so match the effective row style explicitly.
-                    let soundtrackSize: Double
-                    switch outlineView.effectiveRowSizeStyle {
-                    case .small: soundtrackSize = 11
-                    case .large: soundtrackSize = 15
-                    default: soundtrackSize = 13
-                    }
-                    let image = systemSymbol(icon, pointSize: icon == "film.music" ? soundtrackSize : nil)
+                    let image = systemSymbol(icon, pointSize: nil)
                     // AppKit automatically substitutes filled variants in source lists. Keep the
                     // TV Shows glyph on the explicitly requested outline `tv`, selected or not.
-                    (cell as? SidebarCell)?.customIcon = customSymbols[icon] != nil || icon == "film.music" || icon == "tv" || icon == "microphone.dynamic.on.stand" ? image : nil
+                    (cell as? SidebarCell)?.customIcon = customSymbols[icon] != nil || icon == "tv" || icon == "microphone.dynamic.on.stand" ? image : nil
                     cell.imageView?.image = image
                 }
                 if let sidebarCell = cell as? SidebarCell {
@@ -1300,7 +1292,26 @@
             return view
         }()
 
+        /// The row whose context menu is open wears the accent ring, as in the Finder's sidebar.
+        private var ringedRow: NeutralSidebarRow?
         override func menu(for event: NSEvent) -> NSMenu? {
+            let menu = contextMenu(for: event)
+            let row = row(at: convert(event.locationInWindow, from: nil))
+            if menu != nil, row >= 0, let view = rowView(atRow: row, makeIfNecessary: false) as? NeutralSidebarRow {
+                ringedRow = view
+            }
+            return menu
+        }
+        override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+            super.willOpenMenu(menu, with: event)
+            ringedRow?.isContextTarget = true
+        }
+        override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) {
+            super.didCloseMenu(menu, with: event)
+            ringedRow?.isContextTarget = false
+            ringedRow = nil
+        }
+        private func contextMenu(for event: NSEvent) -> NSMenu? {
             let point = convert(event.locationInWindow, from: nil)
             let clickedRow = row(at: point)
             guard clickedRow >= 0, let node = item(atRow: clickedRow) as? Sidebar.Node else { return super.menu(for: event) }
@@ -1858,6 +1869,7 @@
         var isMusicDropTarget = false { didSet { refreshFeedback() } }
         var isPressed = false { didSet { if oldValue != isPressed { refreshFeedback() } } }
         var suppressSelection = false { didSet { refreshFeedback() } }
+        var isContextTarget = false { didSet { if oldValue != isContextTarget { needsDisplay = true } } }
         private var dropActive: Bool { isMusicDropTarget || isTargetForDropOperation }
         override var isEmphasized: Bool { get { false } set {} }
         override var isTargetForDropOperation: Bool { didSet { refreshFeedback() } }
@@ -1888,10 +1900,24 @@
         override func drawDraggingDestinationFeedback(in dirtyRect: NSRect) {
             if dropActive { drawHighlight(.controlAccentColor) }
         }
+        private static let highlightInset = NSSize(width: 10, height: 1)
+        private static let highlightRadius = 6.0
         private func drawHighlight(_ color: NSColor) {
             color.setFill()
             // The system's own selection is inset 10 pt on each side of the row: same shape, whatever draws it.
-            NSBezierPath(roundedRect: bounds.insetBy(dx: 10, dy: 1), xRadius: 6, yRadius: 6).fill()
+            let rect = bounds.insetBy(dx: Self.highlightInset.width, dy: Self.highlightInset.height)
+            NSBezierPath(roundedRect: rect, xRadius: Self.highlightRadius, yRadius: Self.highlightRadius).fill()
+        }
+        override func draw(_ dirtyRect: NSRect) {
+            super.draw(dirtyRect)
+            guard isContextTarget else { return }
+            // The ring follows the highlight's shape, its line kept inside it.
+            let w = ContextMenuRing.lineWidth
+            let rect = bounds.insetBy(dx: Self.highlightInset.width + w / 2, dy: Self.highlightInset.height + w / 2)
+            let ring = NSBezierPath(roundedRect: rect, xRadius: Self.highlightRadius - w / 2, yRadius: Self.highlightRadius - w / 2)
+            ring.lineWidth = w
+            NSColor.controlAccentColor.setStroke()
+            ring.stroke()
         }
     }
 

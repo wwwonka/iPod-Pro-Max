@@ -1,21 +1,27 @@
 import Foundation
 import SwiftCrossUI
 import iPodKit
+import MediaKit
 #if canImport(AppKit)
     import AppKit
 #endif
 
 /// The iPod page, copied from the SwiftUI app's `DeviceView`: header, support banner, capacity bar,
 /// sync panel, sync options and actions. Read from the iPod itself with iPodKit (name, contents,
-/// space). Options are saved on the device. Full Sync, Import and Forget remain deferred;
-/// music can be added by dropping a selection onto the sidebar device.
+/// space). Options are saved on the device. Music can also be browsed, played directly, filtered by
+/// library membership, and imported from the Music tab.
 struct DeviceView: View {
     var device: IPodDevice
     var library: Library
+    var libraryTracks: [LibraryTrack] = []
     var revision: Int = 0
     var isBusy: Bool = false
+    var isImporting: Bool = false
     var onEject: () -> Void
+    var onSync: (() -> Void)? = nil
     var onRename: (String) -> Void = { _ in }
+    var onImportSongs: (([OnDeviceMusicService.OnDeviceTrack]) -> Void)? = nil
+    var onPlayTrack: ((TrackRow, [TrackRow], URL?) -> Void)? = nil
     /// The iPod's contents changed outside a sync (songs deleted from the Music tab).
     var onContentsChanged: () -> Void = {}
 
@@ -50,9 +56,17 @@ struct DeviceView: View {
     }
     @State var tab: Tab = .summary
     /// The iPod's songs, read when the Music tab opens; nil until then.
+    @State var onDeviceTracks: [OnDeviceMusicService.OnDeviceTrack]?
+    /// The other tabs' lists (podcasts, audiobooks, videos).
     @State var songs: [TrackRow]?
+    @State var deviceArtworkFolder: URL?
+    @State var onlyNotInLibrary = false
+    @State var selectedSongIDs: [String] = []
     @State var songsKey = ""
     @State var isDeleting = false
+    @State private var selectionRevision = 0
+    private final class SelectionObserverToken {}
+    @State private var selectionObserverToken = SelectionObserverToken()
 
     /// One publication when changing devices: no cascade of per-option view updates.
     struct PageState {
@@ -62,6 +76,28 @@ struct DeviceView: View {
         var isRenaming = false
         var newName = ""
         var renamed: String?
+        var renameInProgress = false
+        var nameInputRules: DeviceNameInputRules = .general
+        var displayName: String {
+            if renameInProgress { return newName }
+            if let renamed { return renamed }
+            if let name = contents?.name, !name.isEmpty { return name }
+            return device.displayName
+        }
+        mutating func beginRename(to name: String) {
+            newName = name
+            renameInProgress = true
+            isRenaming = false
+        }
+        mutating func completeRename(to name: String) {
+            renamed = name
+            renameInProgress = false
+        }
+        mutating func restoreRenameDraft(_ name: String) {
+            newName = name
+            isRenaming = true
+            renameInProgress = false
+        }
         var musicChoice: MusicChoice? = .entireLibrary
         var selectedPlaylists: Set<String> = []
         var syncPodcasts = true
@@ -71,11 +107,13 @@ struct DeviceView: View {
         var removeUnknownTracks = false
         var albumArtistGrouping = true
         var tagRules = DeviceTagRules.repriseOS
+        var manualSyncSelection = false
 
         init(device: IPodDevice, snapshot: DevicePageCache.Snapshot?) {
             self.device = device
             contents = snapshot?.contents
             savedOptions = snapshot?.options
+            nameInputRules = snapshot?.nameInputRules ?? (device.isSimulated ? .general : .fat)
             let o = snapshot?.options ?? DeviceOptions()
             musicChoice = o.syncAllMusic ? .entireLibrary : .selectedPlaylists
             selectedPlaylists = Set(o.selectedPlaylistIDs)
@@ -84,14 +122,16 @@ struct DeviceView: View {
             removeUnknownTracks = o.removeUnknownTracks
             albumArtistGrouping = o.useAlbumArtistForGrouping
             tagRules = o.tagRules ?? .repriseOS
+            manualSyncSelection = o.isManualSyncSelection
         }
     }
     @State var page: PageState
     typealias DeviceContents = DeviceContentsSummary
 
-    init(device: IPodDevice, library: Library, revision: Int = 0, isBusy: Bool = false, onEject: @escaping () -> Void, onRename: @escaping (String) -> Void = { _ in }, onContentsChanged: @escaping () -> Void = {}) {
-        self.device = device; self.library = library; self.revision = revision
-        self.onEject = onEject; self.onRename = onRename; self.isBusy = isBusy
+    init(device: IPodDevice, library: Library, libraryTracks: [LibraryTrack] = [], revision: Int = 0, isBusy: Bool = false, isImporting: Bool = false, onEject: @escaping () -> Void, onSync: (() -> Void)? = nil, onRename: @escaping (String) -> Void = { _ in }, onImportSongs: (([OnDeviceMusicService.OnDeviceTrack]) -> Void)? = nil, onPlayTrack: ((TrackRow, [TrackRow], URL?) -> Void)? = nil, onContentsChanged: @escaping () -> Void = {}) {
+        self.device = device; self.library = library; self.libraryTracks = libraryTracks; self.revision = revision
+        self.onEject = onEject; self.onSync = onSync; self.onRename = onRename; self.isBusy = isBusy; self.isImporting = isImporting
+        self.onImportSongs = onImportSongs; self.onPlayTrack = onPlayTrack
         self.onContentsChanged = onContentsChanged
         _page = State(wrappedValue: PageState(device: device, snapshot: DevicePageCache.shared.cached(for: device)))
     }
@@ -115,20 +155,56 @@ struct DeviceView: View {
             case .photos:
                 VStack(spacing: 0) { tabBar; DevicePhotoGrid(device: device, revision: revision).padding(.top, Self.contentGap) }
             default:
-                VStack(spacing: 0) { tabBar; musicTab.padding(.top, Self.contentGap) }
+                VStack(spacing: 0) { tabBar; listTab.padding(.top, Self.contentGap) }
             }
             #else
             VStack(spacing: 0) {
                 tabBar
                 switch tab {
                 case .summary: devicePage
-                default: musicTab
+                case .music: musicTab
+                default: kindTab
                 }
             }
             #endif
         }
-        .task(id: device.id + "-\(revision)") { await loadContents() }
-        .task(id: device.id + "-\(revision)-\(tab.rawValue)") { if let kind = tab.kind { await loadSongs(kind) } }
+        .disabled(page.renameInProgress)
+        .task(id: device.id + "-\(revision)") {
+            SyncSelectionController.shared.observe(selectionObserverToken) {
+                selectionRevision &+= 1
+                if let cached = DevicePageCache.shared.cached(for: device) {
+                    page.manualSyncSelection = cached.options.isManualSyncSelection
+                } else if SyncSelectionController.shared.activeDevice == device {
+                    page.manualSyncSelection = SyncSelectionController.shared.isManual
+                }
+            }
+            await loadContents()
+        }
+        .task(id: device.id + "-\(revision)-\(tab.rawValue)") {
+            if tab == .music { await loadSongs() } else if let kind = tab.kind { await loadKindSongs(kind) }
+        }
+    }
+
+    private var displayedTracks: [OnDeviceMusicService.OnDeviceTrack] {
+        let base = onDeviceTracks ?? []
+        return onlyNotInLibrary ? base.filter { !$0.inLibrary } : base
+    }
+
+    private var displayedRows: [TrackRow] {
+        displayedTracks.map { t in
+            TrackRow(id: t.id, title: t.title, artist: t.artist, album: t.album,
+                     number: t.trackNumber > 0 ? "\(t.trackNumber)" : "",
+                     year: t.year > 0 ? "\(t.year)" : "",
+                     duration: formatDuration(Int(t.durationMs)),
+                     path: t.filePath,
+                     artworkKey: t.artworkKey,
+                     dateAdded: t.dateAdded)
+        }
+    }
+
+    private var selectedTracks: [OnDeviceMusicService.OnDeviceTrack] {
+        let byID = Dictionary(displayedTracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return selectedSongIDs.compactMap { byID[$0] }
     }
 
     private var tabBar: some View {
@@ -161,7 +237,13 @@ struct DeviceView: View {
     /// Every song on the iPod in one list. Delete (or the row menu) removes the selection
     /// from the iPod at once, after a confirmation.
     @ViewBuilder
-    private var musicTab: some View {
+    private var listTab: some View {
+        if tab == .music { musicTab } else { kindTab }
+    }
+
+    /// Podcasts, audiobooks and videos on the iPod: one list each, deletable.
+    @ViewBuilder
+    private var kindTab: some View {
         if let songs {
             VStack(alignment: .leading, spacing: 0) {
                 Text(tab.count(songs.count))
@@ -172,6 +254,40 @@ struct DeviceView: View {
                 TrackTable(rows: songs, isActive: tab.kind != nil,
                            currentPlaylistID: isBusy || isDeleting ? nil : Self.musicListID,
                            onRemoveFromPlaylist: { ids, _ in deleteSongs(ids) },
+                           viewKey: songsKey, sortScope: songsKey, listKind: .ipod,
+                           removeTitle: "Delete from iPod")
+            }
+        } else {
+            VStack { Spacer(); Text("Reading the iPod…").foregroundColor(MacColor.secondaryText); Spacer() }
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// Every song on the iPod in one list (Music tab), importable.
+    @ViewBuilder
+    private var musicTab: some View {
+        if let onDeviceTracks {
+            let visible = displayedRows
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 12) {
+                    Text(onlyNotInLibrary
+                         ? "\(visible.count) of \(onDeviceTracks.count) song\(onDeviceTracks.count == 1 ? "" : "s") not in this library"
+                         : "\(onDeviceTracks.count) song\(onDeviceTracks.count == 1 ? "" : "s") on this iPod")
+                        .font(.system(size: 11))
+                        .foregroundColor(MacColor.secondaryText)
+                    Spacer()
+                    Toggle("Only songs not in this library", isOn: $onlyNotInLibrary)
+                    Button("Import Selected…") { importSelectedSongs() }
+                        .disabled(selectedSongIDs.isEmpty || isBusy || isDeleting || isImporting || onImportSongs == nil)
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 6)
+                TrackTable(rows: visible, isActive: tab == .music,
+                           onPlay: { row, queue in onPlayTrack?(row, queue, deviceArtworkFolder) },
+                           artworkFolder: deviceArtworkFolder,
+                           currentPlaylistID: isBusy || isDeleting ? nil : Self.musicListID,
+                           onRemoveFromPlaylist: { ids, _ in deleteSongs(ids) },
+                           onSelectionChange: { ids in selectedSongIDs = ids },
                            viewKey: songsKey, sortScope: songsKey, listKind: .ipod,
                            removeTitle: "Delete from iPod")
             }
@@ -214,7 +330,8 @@ struct DeviceView: View {
         DeviceOptions(syncAllMusic: page.musicChoice != .selectedPlaylists, selectedPlaylistIDs: page.selectedPlaylists.sorted(),
                       syncPodcasts: page.syncPodcasts, syncVideos: page.syncVideos, syncAudiobooks: page.syncAudiobooks,
                       syncPhotos: page.syncPhotos, removeUnknownTracks: page.removeUnknownTracks,
-                      useAlbumArtistForGrouping: page.albumArtistGrouping, tagRules: page.tagRules)
+                      useAlbumArtistForGrouping: page.albumArtistGrouping, tagRules: page.tagRules,
+                      manualSyncSelection: page.manualSyncSelection)
     }
 
     /// The connection-owned cache saves a burst once, even if this page disappears meanwhile.
@@ -232,11 +349,7 @@ struct DeviceView: View {
         })
     }
 
-    private var displayName: String {
-        if let renamed = page.renamed { return renamed }
-        if let n = page.contents?.name, !n.isEmpty { return n }
-        return device.displayName
-    }
+    private var displayName: String { page.displayName }
 
     private func nameFieldWidth(_ text: String) -> Int {
         #if canImport(AppKitBackend)
@@ -254,7 +367,7 @@ struct DeviceView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 18) {
             #if canImport(AppKitBackend)
-                MacVolumeIcon(volumeRoot: device.mountPoint)
+                MacVolumeIcon(device: device)
             #else
                 Symbol(name: "ipod", size: 80, pointSize: 56, tint: .accent)
                     .background(RoundedRectangle(cornerRadius: 16).fill(MacColor.accent.opacity(0.1)))
@@ -299,6 +412,7 @@ struct DeviceView: View {
             }
             Spacer()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var unsupportedBanner: some View {
@@ -384,22 +498,54 @@ struct DeviceView: View {
     }
 
     private var syncPanel: some View {
-        GroupBox {
+        let _ = selectionRevision
+        let isManual = SyncSelectionController.shared.activeDevice == device
+            ? SyncSelectionController.shared.isManual
+            : page.manualSyncSelection
+        return GroupBox {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Ready to sync").font(.system(size: 13, weight: .bold))
                     Text(planSummary).foregroundColor(MacColor.secondaryText).font(.system(size: 12)).lineLimit(2)
+                    HStack(spacing: 8) {
+                        Text(isManual ? "Selection: Manual (new songs stay unchecked)" : "Selection: Automatic (all songs)")
+                            .font(.system(size: 11))
+                            .foregroundColor(MacColor.secondaryText)
+                        if isManual {
+                            Button("Switch to Automatic…") {
+                                switchToAutomaticSelection()
+                            }
+                            .buttonStyle(.borderless)
+                            .font(.system(size: 11))
+                            .foregroundColor(MacColor.accent)
+                            .disabled(isBusy)
+                        }
+                    }
                 }
                 Spacer()
-                ProminentButton(title: "Sync", icon: "arrow.triangle.2.circlepath", enabled: false) {}
-                    .help("Full sync will be available with song checkboxes. Drag songs onto the iPod to add them.")
+                ProminentButton(
+                    title: isBusy ? "Syncing…" : "Sync",
+                    icon: "arrow.triangle.2.circlepath",
+                    enabled: !isBusy && !isDeleting && device.supportLevel != .unsupported && page.savedOptions != nil && onSync != nil
+                ) {
+                    saveOptions()
+                    onSync?()
+                }
+                .help(isBusy ? "Synchronization in progress (use the player LCD to cancel)." : "Synchronize this iPod according to your checked songs and options.")
             }
         }
     }
 
     private var planSummary: String {
-        let songs = library.allRows.count
-        var parts = ["\(songs) song\(songs == 1 ? "" : "s")"]
+        let _ = selectionRevision
+        let allRows = library.allRows
+        let selectedCount: Int
+        if SyncSelectionController.shared.activeDevice == device {
+            selectedCount = allRows.reduce(0) { $0 + (SyncSelectionController.shared.isIncluded(trackID: $1.id) ? 1 : 0) }
+        } else {
+            selectedCount = allRows.count
+        }
+        var parts = ["\(selectedCount) of \(allRows.count) song\(allRows.count == 1 ? "" : "s")"]
         if page.syncPhotos && device.generation.supportsPhotos { parts.append("photos from your whole library") }
         let playlists = page.musicChoice == .selectedPlaylists ? page.selectedPlaylists.count : library.playlists.count
         if playlists > 0 { parts.append("\(playlists) playlist\(playlists == 1 ? "" : "s")") }
@@ -415,22 +561,29 @@ struct DeviceView: View {
             subtitle: [device.displayModelName, device.capacityLabel].compactMap { $0 }.joined(separator: " · "),
             details: [device.serialNumber.map { PageDetail(text: "Serial \($0)") },
                       device.isSimulated ? PageDetail(icon: "folder", text: "Simulated iPod folder") : nil,
-                      PageDetail(text: "Never synced with iPod Pro Max")].compactMap { $0 }))]
+                      PageDetail(text: "Never synced with iPod Pro Max")].compactMap { $0 }, device: device, nameRules: page.nameInputRules))]
         if device.supportLevel == .unsupported {
             blocks.append(.banner(id: "unsupported", tone: .red, icon: "xmark.octagon.fill", title: unsupportedTitle, text: unsupportedText))
         } else if device.supportLevel == .experimental {
             blocks.append(.banner(id: "experimental", tone: .orange, icon: "flask.fill", title: "Experimental support", text: experimentalText))
         }
         blocks.append(.storage(storageSpec))
-        blocks.append(.status(id: "sync", title: "Ready to sync", text: planSummary,
-                              button: PageButton(id: "sync", title: "Sync", icon: "arrow.triangle.2.circlepath", enabled: false, prominent: true,
-                                                 help: "Full sync will be available with song checkboxes. Drag songs onto the iPod to add them.")))
+        let _ = selectionRevision
+        let isManual = SyncSelectionController.shared.activeDevice == device
+            ? SyncSelectionController.shared.isManual : page.manualSyncSelection
+        let selection = isManual ? "Selection: Manual (new songs stay unchecked)" : "Selection: Automatic (all songs)"
+        blocks.append(.status(id: "sync", title: isBusy ? "Syncing…" : "Ready to sync", text: planSummary + "\n" + selection,
+                              button: PageButton(id: "sync", title: isBusy ? "Syncing…" : "Sync", icon: "arrow.triangle.2.circlepath",
+                                                 enabled: !isBusy && !isDeleting && device.supportLevel != .unsupported && page.savedOptions != nil && onSync != nil,
+                                                 prominent: true,
+                                                 help: isBusy ? "Synchronization in progress (use the player LCD to cancel)." : "Synchronize this iPod according to your checked songs and options.")))
         blocks.append(.card(id: "options", title: "Sync Options", rows: optionRows, enabled: page.savedOptions != nil))
         blocks.append(.buttons(id: "actions", leading: [
             PageButton(id: "eject", title: device.isSimulated ? "Detach Folder" : "Eject", icon: "eject", enabled: !isBusy),
-            PageButton(id: "import", title: "Import Songs from iPod…", icon: "square.and.arrow.down", enabled: false, help: "Importing isn't available yet"),
+            PageButton(id: "import", title: "Import Songs from iPod…", icon: "square.and.arrow.down",
+                       enabled: !(device.supportLevel == .unsupported || isBusy || isDeleting || isImporting || onImportSongs == nil)),
             PageButton(id: "reveal", title: "Show in \(fileManagerName)", icon: "folder"),
-        ], trailing: [PageButton(id: "forget", title: "Forget iPod", enabled: false)]))
+        ], trailing: (isManual ? [PageButton(id: "automatic", title: "Switch to Automatic…", enabled: !isBusy)] : []) + [PageButton(id: "forget", title: "Forget iPod", enabled: false)]))
         return PageSpec(blocks: blocks)
     }
 
@@ -505,6 +658,9 @@ struct DeviceView: View {
         case let .pressed(id):
             switch id {
             case "eject": onEject()
+            case "sync": saveOptions(); onSync?()
+            case "import": handleImportButtonClick()
+            case "automatic": switchToAutomaticSelection()
             case "reveal": showInFileManager(device.mountPoint)
             default: break
             }
@@ -536,6 +692,20 @@ struct DeviceView: View {
             }
             saveOptions()
         }
+    }
+
+    private func switchToAutomaticSelection() {
+        #if canImport(AppKit)
+        let alert = NSAlert()
+        alert.messageText = "Switch to Automatic Sync Selection?"
+        alert.informativeText = "All songs in your library will be checked for \"\(displayName)\", and new songs added later will be selected automatically."
+        alert.addButton(withTitle: "Switch to Automatic")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        #endif
+        page.manualSyncSelection = false
+        SyncSelectionController.shared.resetToAutomatic(for: device)
+        saveOptions()
     }
 
     private var optionsPanel: some View {
@@ -598,9 +768,10 @@ struct DeviceView: View {
         HStack(spacing: 12) {
             LabelButton(title: device.isSimulated ? "Detach Folder" : "Eject", icon: "eject") { onEject() }
                 .disabled(isBusy)
-            LabelButton(title: "Import Songs from iPod…", icon: "square.and.arrow.down") {}
-                .disabled(true)
-                .help("Importing isn't available yet")
+            LabelButton(title: "Import Songs from iPod…", icon: "square.and.arrow.down") {
+                handleImportButtonClick()
+            }
+            .disabled(device.supportLevel == .unsupported || isBusy || isDeleting || isImporting || onImportSongs == nil)
             LabelButton(title: "Show in \(fileManagerName)", icon: "folder") { showInFileManager(device.mountPoint) }
             Spacer()
             Button("Forget iPod") {}
@@ -610,7 +781,7 @@ struct DeviceView: View {
 
     // MARK: Actions
 
-    private func loadSongs(_ kind: DeviceTrackRemoval.Kind) async {
+    private func loadKindSongs(_ kind: DeviceTrackRemoval.Kind) async {
         let dev = device
         let shown = tab
         if songsKey.hasSuffix("-" + shown.rawValue) == false { songs = nil }
@@ -626,6 +797,42 @@ struct DeviceView: View {
         guard !Task.isCancelled, device == dev, tab == shown else { return }
         songs = rows ?? []
         songsKey = dev.id + "-\(revision)-" + shown.rawValue
+    }
+
+    private func handleImportButtonClick() {
+        if tab != .music {
+            tab = .music
+            if selectedSongIDs.isEmpty {
+                PlayerActivityController.shared.notice("Select songs in Music on this iPod to import.")
+            }
+            return
+        }
+        importSelectedSongs()
+    }
+
+    private func importSelectedSongs() {
+        let targets = selectedTracks
+        guard !targets.isEmpty else {
+            PlayerActivityController.shared.notice("Select songs in the list to import.")
+            return
+        }
+        onImportSongs?(targets)
+    }
+
+    private func loadSongs() async {
+        let dev = device
+        let tracks = libraryTracks
+        if let cached = DevicePageCache.shared.refreshMusicMembership(for: dev, libraryTracks: tracks) {
+            onDeviceTracks = cached.tracks
+            deviceArtworkFolder = cached.artworkFolder
+            songsKey = dev.id + "-\(revision)"
+            return
+        }
+        let snapshot = await DevicePageCache.shared.loadMusic(for: dev, libraryTracks: tracks)
+        guard !Task.isCancelled, device == dev else { return }
+        onDeviceTracks = snapshot?.tracks ?? []
+        deviceArtworkFolder = snapshot?.artworkFolder
+        songsKey = dev.id + "-\(revision)"
     }
 
     private func deleteSongs(_ ids: [String]) {
@@ -648,6 +855,7 @@ struct DeviceView: View {
             isDeleting = false
             MusicTransfer.shared.endEdit(dev)
             PlayerActivityController.shared.finish(activityID, error: failure.map { "Couldn't delete from the iPod: \($0)" })
+            if failure == nil { onDeviceTracks = onDeviceTracks?.filter { !dbids.contains($0.dbid) } }
             if failure == nil { songs = songs?.filter { !dbids.contains(UInt64($0.id) ?? 0) } }
             onContentsChanged()
         }
@@ -658,31 +866,49 @@ struct DeviceView: View {
             page = PageState(device: device, snapshot: DevicePageCache.shared.cached(for: device))
         }
         guard let snapshot = await DevicePageCache.shared.load(device), !Task.isCancelled else { return }
-        page = PageState(device: device, snapshot: snapshot)
+        var refreshed = PageState(device: device, snapshot: snapshot)
+        if page.device == device, page.isRenaming || page.renameInProgress {
+            refreshed.isRenaming = page.isRenaming
+            refreshed.renameInProgress = page.renameInProgress
+            refreshed.newName = page.newName
+            refreshed.renamed = page.renamed
+        }
+        page = refreshed
     }
 
     /// Written to the iPod at once, as the app does, so the new name shows even without a sync.
     private func rename(_ proposedName: String? = nil) {
         let name = (proposedName ?? page.newName).trimmingCharacters(in: .whitespaces)
-        page.isRenaming = false
-        guard !name.isEmpty else { return }
-        page.renamed = name
+        guard !isBusy, !page.renameInProgress else { return }
+        if name == displayName { page.isRenaming = false; page.newName = displayName; return }
         let dev = device
+        do { _ = try DeviceName.validate(name) }
+        catch { PlayerActivityController.shared.notice(error.localizedDescription); return }
+        // One publication: never leave editing with the old title before exposing the pending name.
+        var submitted = page
+        submitted.beginRename(to: name)
+        page = submitted
+        let activity = "rename-" + dev.id
+        PlayerActivityController.shared.begin(activity, kind: .sync, title: "Renaming \(displayName)")
         Task {
-            let written = await Task.detached(priority: .utility) { () -> Bool in
-                do {
-                    var db = try dev.readDatabase()
-                    db.name = name
-                    let out = try ITunesDBWriter(database: db, checksum: dev.checksumType, firewireID: dev.firewireIDBytes,
-                                                   artistAlbumsByYear: DeviceTagRules.stored(atMountPoint: dev.mountPoint).artistAlbumsByYear).write()
-                    try FileOps.writeReplacing(out.data, to: dev.iTunesDBURL)
-                    return true
-                } catch { return false }
-            }.value
-            if written {
-                DevicePageCache.shared.renamed(dev, to: name)
+            do {
+                try await DeviceRenameController.shared.rename(dev, to: name)
+                if page.device == dev {
+                    var completed = page
+                    completed.completeRename(to: name)
+                    page = completed
+                }
                 onRename(name)
-            } else if page.device == dev { page.renamed = nil }
+                PlayerActivityController.shared.finish(activity)
+                PlayerActivityController.shared.notice("Renamed to \(name)")
+            } catch {
+                if page.device == dev {
+                    var failed = page
+                    failed.restoreRenameDraft(name)
+                    page = failed
+                }
+                PlayerActivityController.shared.finish(activity, error: error.localizedDescription)
+            }
         }
     }
 }

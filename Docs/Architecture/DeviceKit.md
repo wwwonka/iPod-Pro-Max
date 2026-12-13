@@ -40,3 +40,9 @@ Le **FireWire GUID** est maintenant repris du numéro de série USB quand SysInf
 **Pas encore testé avec un vrai iPod hors Mac** : dans les VM, la détection d'iPods simulés, la compilation et l'absence d'erreur sans iPod ont été vérifiées, pas la lecture du numéro de série ni l'éjection. C'est le prochain test réel (passage USB de l'iPod à la VM).
 
 **Événements vérifiés sur les 3 OS (2026-10-30)**, avec le prototype SwiftCrossUI qui affiche maintenant ses iPods par DeviceKit : un faux iPod (disque FAT32 avec `iPod_Control/Device/SysInfo`) apparaît dans la sidebar au montage et disparaît au démontage, sans relancer l'app. Disque : image `hdiutil` sur macOS, périphérique loop monté avec l'uid de l'utilisateur sous Fedora (monté par root sans `uid=`, le volume est illisible pour l'app et donc ignoré), VHD attaché et détaché par `diskpart` sous Windows.
+
+## Renommage et illustrations — 28 novembre 2026
+
+Le renommage macOS de la page de détails coordonne maintenant le nom iTunes et le label du volume. La conservation de casse FAT32 utilise un auxiliaire ponctuel, autorisé par macOS, après démontage sans forcer. La logique de label et de base reste dans iPodKit ; voir [[Renommer un volume FAT32]] pour le parcours exact, les tests sur image et les limites d’exécution depuis l’iPod.
+
+Les illustrations officielles et la sélection par génération/couleur sont également partagées dans iPodKit. Une icône personnalisée présente sur le volume garde la priorité. Voir [[Icônes des appareils iPod]] pour la provenance, le packaging et le cache.

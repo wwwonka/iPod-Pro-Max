@@ -62,4 +62,8 @@ struct DeviceOptions: Codable, Equatable, Sendable {
     var useAlbumArtistForGrouping = true
     /// Naming and ordering rules for this iPod's firmware; nil reads as RepriseOS.
     var tagRules: DeviceTagRules?
+    /// False/nil: automatic (all songs included, new songs join automatically). True: manual (first uncheck flips this on; new songs arrive unchecked).
+    var manualSyncSelection: Bool? = nil
+
+    var isManualSyncSelection: Bool { manualSyncSelection ?? false }
 }

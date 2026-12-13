@@ -25,6 +25,10 @@ public struct KnownHost: Codable, Equatable, Sendable {
     public var autoAddedDownloadFolders: [String]?
     /// The main window's frame on this computer (x, y, width, height in screen points): screens differ per host.
     public var windowFrame: [Double]?
+    /// Whether this host automatically keeps music folders organized (ADR 0013, off by default).
+    public var keepMusicFoldersOrganized: Bool?
+
+    public var isMusicFolderOrganized: Bool { keepMusicFoldersOrganized ?? false }
     public init(
         id: String,
         name: String,
@@ -43,7 +47,7 @@ public struct KnownHost: Codable, Equatable, Sendable {
         self.autoAddedDownloadFolders = autoAddedDownloadFolders
     }
     private enum CodingKeys: String, CodingKey {
-        case id, name, sources, pluginFolders, unpackedPlugins, downloadFolder, autoAddedDownloadFolders, windowFrame
+        case id, name, sources, pluginFolders, unpackedPlugins, downloadFolder, autoAddedDownloadFolders, windowFrame, keepMusicFoldersOrganized
     }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -55,6 +59,7 @@ public struct KnownHost: Codable, Equatable, Sendable {
         downloadFolder = try values.decodeIfPresent(String.self, forKey: .downloadFolder)
         autoAddedDownloadFolders = try values.decodeIfPresent([String].self, forKey: .autoAddedDownloadFolders)
         windowFrame = try values.decodeIfPresent([Double].self, forKey: .windowFrame)
+        keepMusicFoldersOrganized = try values.decodeIfPresent(Bool.self, forKey: .keepMusicFoldersOrganized)
     }
 }
 

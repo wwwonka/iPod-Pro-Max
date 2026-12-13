@@ -21,6 +21,8 @@ struct Track: Decodable {
     var hasLyrics: Bool? = nil
     var dateAdded: Date? = nil
     var isFavorite: Bool? = nil
+    var section: MusicSection? = nil
+    var audioFingerprint: String? = nil
 }
 
 struct Playlist: Decodable, Identifiable, Equatable {
@@ -68,6 +70,7 @@ struct TrackRow: Equatable {
     var isFavorite = false
     /// Non-nil only for rows belonging to a subscribed playlist (`SUB-6`).
     var subscriptionKey: String? = nil
+    var audioFingerprint: String? = nil
 }
 
 struct NamedGroup: Identifiable {
@@ -127,6 +130,17 @@ struct BrowseIndex {
 enum AlbumShelf: CaseIterable {
     case soundtracks, classical
 
+    static func of(section: MusicSection?, genre: String?) -> AlbumShelf? {
+        if let section {
+            switch section {
+            case .soundtrack: return .soundtracks
+            case .classical: return .classical
+            case .pop: return nil
+            }
+        }
+        return of(genre: genre)
+    }
+
     static func of(genre: String?) -> AlbumShelf? {
         guard let genre = genre?.lowercased(), !genre.isEmpty else { return nil }
         let soundtrack = ["soundtrack", "score", "bande originale", "bande-originale", "ost", "film", "movie", "musical", "video game"]
@@ -143,6 +157,7 @@ struct AlbumInfo: Identifiable {
     /// "" when unknown.
     var year: String
     var genre: String?
+    var section: MusicSection? = nil
     var artworkKey: String?
     var rows: [TrackRow]
     var durationMs: Int
@@ -287,7 +302,7 @@ struct Library {
         let tracks = cache.tracks.filter { $0.kind == nil || $0.kind == .song }.map {
             Track(id: $0.id.uuidString, title: $0.title, path: $0.path, artist: $0.artist, album: $0.album,
                   albumArtist: $0.albumArtist, year: $0.year, trackNumber: $0.trackNumber,
-                  discNumber: $0.discNumber, durationMs: $0.durationMs, genre: $0.genre, artworkKey: $0.artworkKey, lyrics: $0.lyrics, hasLyrics: $0.hasLyrics, dateAdded: $0.dateAdded, isFavorite: $0.isFavorite)
+                  discNumber: $0.discNumber, durationMs: $0.durationMs, genre: $0.genre, artworkKey: $0.artworkKey, lyrics: $0.lyrics, hasLyrics: $0.hasLyrics, dateAdded: $0.dateAdded, isFavorite: $0.isFavorite, section: $0.section, audioFingerprint: $0.audioFingerprint)
         }
         let playlists = cache.playlists.map {
             Playlist(
@@ -362,14 +377,11 @@ struct Library {
             copy.trackNumber = edited.trackNumber > 0 ? edited.trackNumber : nil
             copy.discNumber = edited.discNumber > 0 ? edited.discNumber : nil
             copy.genre = edited.genre
+            copy.section = edited.section
             copy.lyrics = edited.lyrics
             copy.hasLyrics = edited.hasLyrics
             copy.isFavorite = edited.isFavorite
-            if let savedArtworkKey {
-                copy.artworkKey = savedArtworkKey
-            } else if let key = edited.artworkKey {
-                copy.artworkKey = key
-            }
+            copy.artworkKey = savedArtworkKey ?? edited.artworkKey
             return copy
         }
         let doc = LibraryDocument(
@@ -539,7 +551,7 @@ struct Library {
                 return album
             }
         }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        library.shelfAlbums = Dictionary(grouping: library.albums.filter { AlbumShelf.of(genre: $0.genre) != nil }) { AlbumShelf.of(genre: $0.genre)! }
+        library.shelfAlbums = Dictionary(grouping: library.albums.filter { AlbumShelf.of(section: $0.section, genre: $0.genre) != nil }) { AlbumShelf.of(section: $0.section, genre: $0.genre)! }
         library.shelfBrowse = library.shelfAlbums.mapValues { BrowseIndex(albums: $0, artists: library.artists) }
         // Compute recency once during indexing, never while the view renders.
         var datedAlbums: [(index: Int, album: AlbumInfo, latest: Date)] = library.albums.enumerated().map { index, album in
@@ -567,10 +579,11 @@ struct Library {
             return AlbumInfo(
                 id: name, title: name.isEmpty ? "Unknown Album" : name, year: year.map(String.init) ?? "",
                 genre: songs.compactMap(\.genre).first { !$0.isEmpty },
+                section: songs.compactMap(\.section).first,
                 artworkKey: songs.compactMap(\.artworkKey).first,
                 rows: songs.map { t in
                     TrackRow(id: t.id, title: t.title, artist: t.artist ?? "Unknown Artist", album: t.album ?? "Unknown Album",
-                             number: (t.trackNumber ?? 0) > 0 ? "\(t.trackNumber!)" : "", year: "", duration: formatDuration(t.durationMs ?? 0), path: t.path, lyrics: t.lyrics, hasLyrics: t.hasLyrics ?? false, artworkKey: t.artworkKey, dateAdded: t.dateAdded, isFavorite: t.isFavorite ?? false)
+                             number: (t.trackNumber ?? 0) > 0 ? "\(t.trackNumber!)" : "", year: "", duration: formatDuration(t.durationMs ?? 0), path: t.path, lyrics: t.lyrics, hasLyrics: t.hasLyrics ?? false, artworkKey: t.artworkKey, dateAdded: t.dateAdded, isFavorite: t.isFavorite ?? false, audioFingerprint: t.audioFingerprint)
                 },
                 durationMs: songs.reduce(0) { $0 + ($1.durationMs ?? 0) })
         }

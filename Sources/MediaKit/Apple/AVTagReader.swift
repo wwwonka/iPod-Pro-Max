@@ -132,6 +132,7 @@ enum AVTagReader {
                     case "DISCTOTAL", "TOTALDISCS": if md.discCount == 0, let n = await num() { md.discCount = n }
                     case "BPM": if md.bpm == 0, let n = await num() { md.bpm = n }
                     case "COMPILATION": if let n = await num() { md.compilation = n != 0 }
+                    case MusicSection.tagKey: if md.section == nil { md.section = MusicSection(tagValue: await str()) }
                     case "METADATA_BLOCK_PICTURE", "COVERART":
                         if md.artworkData == nil, let d = try? await item.load(.dataValue), !d.isEmpty { md.artworkData = d }
                     case "LYRICS", "UNSYNCEDLYRICS", "UNSYNCEDLYRIC":
@@ -149,6 +150,11 @@ enum AVTagReader {
                     else if raw.hasSuffix("pcst"), let n = await num() { md.isPodcast = n != 0 }
                     else if raw.hasSuffix("TPE2"), md.albumArtist == nil { md.albumArtist = await str() }
                     else if raw.hasSuffix("TSOA") || raw.hasSuffix("soal") { /* sort album: ignored */ }
+                    else if raw.localizedCaseInsensitiveContains(MusicSection.tagKey)
+                        || (item.key as? String)?.caseInsensitiveCompare(MusicSection.tagKey) == .orderedSame
+                        || (item.extraAttributes?[.info] as? String)?.caseInsensitiveCompare(MusicSection.tagKey) == .orderedSame {
+                        if md.section == nil { md.section = MusicSection(tagValue: await str()) }
+                    }
                 }
             }
         }

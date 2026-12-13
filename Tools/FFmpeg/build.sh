@@ -95,16 +95,19 @@ build_native() {
 # macOS: arm64 and x86_64, then one universal binary for the universal app.
 build_macos() {
     local note="H.264 is encoded by macOS's VideoToolbox."
+    local apple_clang apple_sdk
+    apple_clang=$(/usr/bin/xcrun --find clang)
+    apple_sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
     for arch in arm64 x64; do
         local carch=arm64; [ $arch = x64 ] && carch=x86_64
         local work=$CACHE/build-macos-$arch out=$OUTPUT/macos-$arch
         mkdir -p "$work" "$out"
         unpack_ffmpeg "$work/ffmpeg"
         local cross=(); [ "$carch" != "$(uname -m)" ] && cross=(--enable-cross-compile --arch=$carch)
-        (cd "$work/ffmpeg" && ./configure --prefix="$work/prefix" "${COMMON[@]}" ${cross[@]+"${cross[@]}"} --cc="clang -arch $carch" \
+        (cd "$work/ffmpeg" && ./configure --prefix="$work/prefix" "${COMMON[@]}" ${cross[@]+"${cross[@]}"} --cc="$apple_clang -arch $carch" --host-cc="$apple_clang -isysroot $apple_sdk" \
             --enable-videotoolbox --enable-audiotoolbox --enable-encoder=h264_videotoolbox,aac_at --enable-decoder=alac_at \
-            --extra-cflags=-mmacosx-version-min=10.15 --extra-ldflags=-mmacosx-version-min=10.15 >/dev/null \
-            && make -s -j"$JOBS" >/dev/null 2>&1)
+            --extra-cflags="-isysroot $apple_sdk -mmacosx-version-min=10.15" --extra-ldflags="-isysroot $apple_sdk -mmacosx-version-min=10.15" > "$work/configure.log" 2>&1 \
+            && make -s -j"$JOBS" > "$work/make.log" 2>&1) || { tail -40 "$work/configure.log" "$work/make.log" 2>/dev/null; return 1; }
         cp "$work/ffmpeg/ffmpeg" "$out/ffmpeg"
         strip "$out/ffmpeg"
         license "$out" "$note"

@@ -61,3 +61,14 @@ Les règles ci-dessus sont réglables pour chaque iPod, dans la page de l'iPod, 
 - Un iPod sans réglage enregistré est traité comme RepriseOS, ce qui était le comportement avant cette option.
 - Les changements s'appliquent à la sync suivante ; les fichiers de la bibliothèque ne sont jamais modifiés.
 - Quelques comportements ne sont pas réglables, parce que ce sont des corrections : pas de tag de paroles vide, effacement des anciennes clés de tri « 7998 Album », tags calculés depuis la bibliothèque.
+
+## Révision décidée le 2026-12-07
+
+Ce qui est décrit ci-dessus est ce qui est **implémenté**. Les décisions suivantes le remplacent ; voir [[0011-Canal de métadonnées privé entre l'app et l'iPod]] et [[0012-Extension RVX comme livrable séparé]].
+
+- La **Section** (Pop, Soundtrack, Classical) devient un champ à elle : un tag dédié `IPPM_SECTION` dans le fichier, un type de `mhod` privé sur l'iPod. `MusicSection.none` est renommé `pop`. Le genre cesse de porter la section et redevient libre (Baroque, Opera, Film Score…).
+- Un sync écrit **les deux encodages** : le `mhod` privé pour l'extension, et la traduction actuelle (genre `Classical`, compilation) pour un iPod sans extension — c'est ce que règlent les options de `DeviceTagRules`.
+- Pour un iPod à extension, **l'Artist n'est plus écrasé par le compositeur** et le titre d'album perd son suffixe `« — interprète »` : l'interprète redevient l'Artist, donc il est visible dans Now Playing, et le compositeur n'existe que comme niveau du menu Classical, écrit `Nom, Prénom` pour être rangé à la bonne lettre.
+- Le **compositeur n'est écrit que pour la Section Classical**, vide partout ailleurs : le menu reste pur, et les compositeurs de bandes originales (Zimmer, Uematsu) restent dans Soundtracks, où le propriétaire les veut.
+- La hiérarchie du menu Classical est **Compositeur → Albums → Pistes**. Les tags Work / Movement (`©wrk`, `MVNM`, `MVIN`) sont écartés : le niveau « œuvre » reste l'album.
+- Écartés aussi : le drapeau `skipWhenShuffling`, les playlists par section, le renommage de Compilations depuis l'extension (le script de patch du propriétaire le fait), et le compositeur dans Now Playing.
