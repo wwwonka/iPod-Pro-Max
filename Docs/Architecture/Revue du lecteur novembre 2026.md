@@ -52,7 +52,7 @@ Correction à prévoir : isoler les fichiers de travail par session/processus et
 
 ### R5 P2 Une fenêtre auxiliaire peut réactiver la progression du lecteur masqué
 
-Sources : `Sources/Platforms/AudioEngine.swift:34–39,89–97` et `Sources/UI/AppShell/Toolbar/PlayerLCDContentMac.swift:104–108`.
+Sources : `Sources/Platforms/Mac/System/AudioEngineMac.swift:34–39,89–97` et `Sources/UI/AppShell/Toolbar/PlayerLCDContentMac.swift:104–108`.
 
 La visibilité du lecteur a deux propriétaires. Le LCD transmet la visibilité de sa propre fenêtre, tandis que le moteur la remplace sur les notifications par la présence de n’importe quelle fenêtre visible de l’application. Pendant une lecture avec fenêtre principale masquée et Préférences visibles, ce second chemin peut remettre `visible=true` et réinstaller l’observateur de progression à 250 ms. L’état « lecteur invisible » ne suffit donc pas à garantir l’arrêt de cette horloge.
 

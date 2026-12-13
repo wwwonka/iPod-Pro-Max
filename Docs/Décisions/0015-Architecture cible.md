@@ -53,7 +53,6 @@ AppShell comprend Rail, Toolbar (LCD, Transport, Search) et Sidebar. Pages compr
 Les étapes 1 à 3 sont faites pour tous les dossiers. Placements retenus pendant le déménagement, là où l'arborescence ne tranchait pas :
 
 - `Sources/App/Checks/` : contrôles intégrés à l'app (`IPPM_CHECK_*`).
-- `Sources/Platforms/AudioEngine.swift` : contient encore les trois moteurs audio dans un seul fichier ; à séparer par OS.
 - `Sources/UI/Rendering/PageSpec.swift` : description de page dessinée par chaque OS ; son rendu Mac est dans `Platforms/Mac/Rendering/`.
 - `Sources/Logic/Plugins/` et `Sources/Logic/Settings/` : choix du propriétaire.
 - `Tools/Vendor/import-device-icons.swift` : import ponctuel des icônes d'iPod ; choix du propriétaire.

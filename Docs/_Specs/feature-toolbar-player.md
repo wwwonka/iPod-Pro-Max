@@ -20,7 +20,7 @@ Remplacer le lecteur flottant du bas de la fenêtre par un lecteur intégré à 
 |---|---|---|
 | Lecteur flottant actuel | `Sources/UI/AppShell/Toolbar/MusicPlayerMac.swift` (`NativePlayerDock`, `GlassPlayerView`, `WaveformView`) | À retirer sur macOS |
 | État de lecture | `Sources/Logic/Playback/PlaybackController.swift` | Possède file, volume, aléatoire, répétition, waveform |
-| Moteur | `Sources/Platforms/AudioEngine.swift` (protocole `AudioEngine`, `AVPlayer` sur Mac) | Pas de réglage de vitesse aujourd'hui |
+| Moteur | `Sources/Platforms/Mac/System/AudioEngineMac.swift` (protocole `AudioEngine`, `AVPlayer` sur Mac) | Pas de réglage de vitesse aujourd'hui |
 | File | `Sources/Kits/MediaKit/PlaybackQueue.swift` | Pas d'insertion ni de réordonnancement aujourd'hui |
 | Waveform | `Sources/Logic/Playback/AudioWaveform.swift`, `MacWaveform.swift` | 1 024 pics, cache **en mémoire seulement** (`NSCache`, 4 Mo) |
 | Barre d'outils | `Sources/UI/AppShell/WindowChromeMac.swift` (`MacChrome`, `NSToolbar` `unifiedCompact`, 44 pt) | Contient déjà le bouton de sidebar et la recherche |
