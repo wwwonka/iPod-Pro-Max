@@ -24,7 +24,7 @@ Sans FireWire GUID, un iPod classic ou nano 3G/4G est `.unsupported` (`Device/IP
 `IPodDevice.load` (lecture de SysInfo et SysInfoExtended) et `IPodModelTable` sont du Foundation pur et vont dans iPodKit tels quels. Voir [[Modules]].
 
 ## Mise en œuvre (2026-10-30)
-API commune (`Sources/DeviceKit/DeviceKit.swift`) : `DeviceScanner.scan()` et `device(at:)`, `USBIdentification.identify(volume:)`, `VolumeWatcher` (rappel ou `AsyncStream`), `Ejector.eject(_:)`. Les protocoles imaginés plus haut sont devenus ces types concrets, avec un fichier par OS :
+API commune (`Sources/Kits/DeviceKit/DeviceKit.swift`) : `DeviceScanner.scan()` et `device(at:)`, `USBIdentification.identify(volume:)`, `VolumeWatcher` (rappel ou `AsyncStream`), `Ejector.eject(_:)`. Les protocoles imaginés plus haut sont devenus ces types concrets, avec un fichier par OS :
 
 | | macOS | Linux | Windows |
 |---|---|---|---|

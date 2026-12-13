@@ -4,7 +4,7 @@ Ajout du 28 novembre 2026. Le but est de garder l’icône personnalisée d’un
 
 ## Provenance et stockage
 
-Les **138 fichiers ICNS** directement présents dans `/System/Library/PrivateFrameworks/AMPDevices.framework/Versions/A/Resources/` ont été copiés dans `Sources/iPodKit/Resources/DeviceIcons/Originals/`. Toutes les variantes sont conservées, y compris les icônes de sidebar et celles d’autres appareils Apple du même répertoire.
+Les **138 fichiers ICNS** directement présents dans `/System/Library/PrivateFrameworks/AMPDevices.framework/Versions/A/Resources/` ont été copiés dans `Sources/Kits/iPodKit/Resources/DeviceIcons/Originals/`. Toutes les variantes sont conservées, y compris les icônes de sidebar et celles d’autres appareils Apple du même répertoire.
 
 `Tools/Assets/import-device-icons.swift` reproduit l’import depuis la racine du dépôt. Il conserve les originaux et produit dans `PNG/` une version de chaque icône, sans fond ajouté, à **256 pixels au maximum** ; les sources plus petites gardent leur résolution native. `Manifest.json` donne la provenance, la version de macOS de l’import, les dimensions PNG et le SHA-256 de chaque original. Ce sont des ressources provenant d’Apple, pas des illustrations créées par le projet.
 

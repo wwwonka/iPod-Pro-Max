@@ -29,7 +29,7 @@ Le nom vient d'un fork d'un projet beaucoup moins ambitieux. On le garde pour l'
   - 3 menus contextuels de chanson écrits à la main ;
   - un dossier de playlists qui s'ouvre en grille ou en page selon le chemin.
 - **Des décisions se cachent dans les fichiers Mac** (par exemple, quel indicateur afficher sur une ligne). C'est la cause de la future triple écriture.
-- **Un contre-exemple réussi existe** : le LCD. `Sources/MediaKit/PlayerLCDPresentation.swift` décide et il est testé ; `PlayerLCDContentMac.swift` ne fait que dessiner.
+- **Un contre-exemple réussi existe** : le LCD. `Sources/Kits/MediaKit/PlayerLCDPresentation.swift` décide et il est testé ; `PlayerLCDContentMac.swift` ne fait que dessiner.
 - **Les tests** n'importent que les Kits, jamais l'app. Les règles qui vivent dans l'app ne sont donc pas testées.
 - **La taille de l'app Mac est de 106 Mo** :
   - le binaire fait 63 Mo et n'est **pas strippé** (36 Mo une fois strippé ; il est universel Intel + ARM, ce qu'on garde) ;

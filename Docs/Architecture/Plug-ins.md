@@ -4,7 +4,7 @@ Décision : [[0008-Plug-ins hors processus]]. Contrat de référence : [[feature
 
 Chaque service externe (Spotify, Soulseek, yt-dlp, YouTube Music, Deezer…) est un exécutable séparé qui dialogue avec l'application en **JSON-RPC 2.0** (un message JSON UTF-8 par ligne) sur `stdin`/`stdout`. L'application n'embarque aucune logique propre à un service : le cœur (`PluginKit` et les moteurs applicatifs) ne connaît que des **rôles** indépendants.
 
-## Composants dans `Sources/PluginKit/`
+## Composants dans `Sources/Kits/PluginKit/`
 
 | Fichier | Rôle |
 |---|---|

@@ -47,8 +47,8 @@ let package = Package(
         ),
         .systemLibrary(name: "GStreamer", pkgConfig: "gstreamer-1.0", providers: [.apt(["libgstreamer1.0-dev"])]),
         .target(name: "CGStreamerPlayback", dependencies: ["GStreamer"]),
-        .target(name: "iPodKit", resources: [.copy("Resources/DeviceIcons")]),
-        .target(name: "PluginKit"),
+        .target(name: "iPodKit", path: "Sources/Kits/iPodKit", resources: [.copy("Resources/DeviceIcons")]),
+        .target(name: "PluginKit", path: "Sources/Kits/PluginKit"),
         .target(
             name: "MediaKit",
             dependencies: [
@@ -56,7 +56,8 @@ let package = Package(
                 "PluginKit",
                 .product(name: "ImageFormats", package: "swift-image-formats",
                          condition: .when(platforms: [.linux, .windows])),
-            ]
+            ],
+            path: "Sources/Kits/MediaKit"
         ),
         // Plug and Play (cfgmgr32) helpers in C for DeviceKit on Windows. Empty elsewhere.
         .target(name: "CWinDevices"),
@@ -71,6 +72,7 @@ let package = Package(
                 .target(name: "CWinDevices", condition: .when(platforms: [.windows])),
                 .target(name: "CMacAuth", condition: .when(platforms: [.macOS])),
             ],
+            path: "Sources/Kits/DeviceKit",
             linkerSettings: [
                 .linkedFramework("DiskArbitration", .when(platforms: [.macOS])),
                 .linkedFramework("IOKit", .when(platforms: [.macOS])),

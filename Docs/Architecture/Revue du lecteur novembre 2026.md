@@ -40,7 +40,7 @@ Correction à prévoir : une réconciliation centrale du chrome à partir du sty
 
 ### R4 P2 Un deuxième lancement peut supprimer un Scratch encore utilisé
 
-Source : `Sources/MediaKit/TemporaryMediaCache.swift:84–96` ; utilisateurs concernés : `MacAudioAnalysis`, `TagWriter` et `FFmpegTranscoder.posterFrame`.
+Source : `Sources/Kits/MediaKit/TemporaryMediaCache.swift:84–96` ; utilisateurs concernés : `MacAudioAnalysis`, `TagWriter` et `FFmpegTranscoder.posterFrame`.
 
 Le dossier est partagé entre instances pour une même racine temporaire. Le nettoyage de lancement considère tout Scratch créé avant son propre lancement comme abandonné. Il n’existe ni propriétaire de fichier ni verrou interprocessus ; le verrou récursif protège uniquement un objet cache. Lancer un autre build pendant une analyse ou une opération utilisant Scratch peut supprimer un fichier encore actif.
 

@@ -11,7 +11,7 @@
   <div class="l3"><b>Dessiner</b> — poser des vues natives à l'écran et les animer. Une fois par OS.</div>
 </div>
 <p>La règle d'or : <b>tout ce qui peut être décidé sans savoir sur quel OS on est doit vivre dans le code partagé.</b> Seul le dessin reste natif, et il reste <i>bête</i> : il exécute, il ne décide rien. Martin Fowler appelle ça une <a href="https://martinfowler.com/bliki/HumbleObject.html">Humble Object</a>.</p>
-<p>Tu as déjà un exemple réussi dans le dépôt : le LCD. <code>Sources/MediaKit/PlayerLCDPresentation.swift</code> décide tout (titre, ⓧ visible ou non, activité) et est testé. <code>PlayerLCDContentMac.swift</code> ne fait que dessiner. Quand on a changé le comportement du ⓧ hier, on a modifié une ligne de règle (<code>inlineCancelVisible</code>) : elle vaudra pour Windows et Linux sans y toucher.</p>
+<p>Tu as déjà un exemple réussi dans le dépôt : le LCD. <code>Sources/Kits/MediaKit/PlayerLCDPresentation.swift</code> décide tout (titre, ⓧ visible ou non, activité) et est testé. <code>PlayerLCDContentMac.swift</code> ne fait que dessiner. Quand on a changé le comportement du ⓧ hier, on a modifié une ligne de règle (<code>inlineCancelVisible</code>) : elle vaudra pour Windows et Linux sans y toucher.</p>
 
 <h2>Pourquoi tu vois des triples écritures</h2>
 <p>Une décision qui se cache dans le dessin doit être recopiée dans chaque dessin. C'est ce qu'a montré le rapport : la règle « voile + ▶ sur la pochette » vit dans <code>AlbumPageMac.swift</code> ; elle n'existe donc ni dans Songs, ni sur Windows. Et même sur Mac seul, elle a déjà été recopiée trois fois, différemment.</p>

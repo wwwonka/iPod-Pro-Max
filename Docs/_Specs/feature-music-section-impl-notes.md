@@ -42,7 +42,7 @@ Remplacer la grille d'albums actuellement affichée pour `Recently Added` par la
 Remplacer le préfixe texte `"★  "` actuellement figé dans les cellules par une vraie icône SF Symbol cliquable (`heart` / `heart.fill` par défaut) permettant de basculer l'état favori sans changer la sélection ni lancer la lecture.
 
 **FICHIERS EXISTANTS**  
-- `Sources/iPodKit/LibraryModels.swift` (`LibraryTrack.isFavorite` existe déjà en `Bool?`, persisté dans le cache portable et réconcilié via `PortableFavoriteReference` dans `Sources/iPodKit/PortableLibrary.swift`)
+- `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryTrack.isFavorite` existe déjà en `Bool?`, persisté dans le cache portable et réconcilié via `PortableFavoriteReference` dans `Sources/Kits/iPodKit/PortableLibrary.swift`)
 - `iPod Pro Max/Library/Library.swift` (`Track.isFavorite` et `TrackRow.isFavorite` existent déjà)
 - `iPod Pro Max/App/App.swift` (`setFavorite(_:)` et `enqueueLibraryWrite("favorites")` existent déjà ; attention : ligne 681 efface `selectedSongIDs = []` après écriture, ce qui contredit la règle « sans modifier la sélection » ; également revoir les boutons temporaires `Favorite` / `Remove Favorite` de la barre de titre)
 - `iPod Pro Max/UI/TrackTable.swift` (remplacer le `"★  "` textuel dans `CenteredTrackCell` sur macOS, dans `setupCell`/`bindCell` sur GTK et dans `TrackTable` sur WinUI par un contrôle icône cliquable avec état survol, contour vs plein couleur d'accent, et gestion de la sélection multiple ou mixte)
@@ -75,7 +75,7 @@ Remplacer le préfixe texte `"★  "` actuellement figé dans les cellules par u
 Ajouter dans les Préférences un réglage permettant de choisir l'icône de favori entre `heart` et `star`, appliqué immédiatement dans toute l'interface et persisté entre les sessions.
 
 **FICHIERS EXISTANTS**  
-- `Sources/iPodKit/PortableLibrary.swift` (ajouter le champ de préférence dans `PortableSettings`, avec valeur par défaut cœur)
+- `Sources/Kits/iPodKit/PortableLibrary.swift` (ajouter le champ de préférence dans `PortableSettings`, avec valeur par défaut cœur)
 - `iPod Pro Max/Platforms/PortablePreferences.swift` (ajouter `stageFavoriteIcon` dans `Pending` et `Writer.write` pour persister dans `settings.json`)
 - `iPod Pro Max/Library/SettingsController.swift` (exposer l'état courant du symbole favori, lire depuis `settings.json` dans `attach(_:)`, mettre à jour via `PortablePreferences` et notifier via `onChange` / un observateur partagé avec la fenêtre principale)
 - `iPod Pro Max/UI/SettingsView.swift` (ajouter le sélecteur visuel cœur vs étoile avec aperçu des icônes dans l'onglet `General` ou `Playback`)
@@ -136,7 +136,7 @@ Permettre un clic droit n'importe où sur la barre d'en-têtes de `TrackTable` (
 Partager l'ensemble des colonnes visibles entre toutes les vues liste (`Songs`, `Recently Added`, `Favorites`, playlists, etc.) et le sauvegarder entre les lancements.
 
 **FICHIERS EXISTANTS**  
-- `Sources/iPodKit/PortableLibrary.swift` (ajouter le réglage des colonnes visibles dans `PortableSettings`, par exemple une liste d'identifiants de colonnes masquées ou visibles)
+- `Sources/Kits/iPodKit/PortableLibrary.swift` (ajouter le réglage des colonnes visibles dans `PortableSettings`, par exemple une liste d'identifiants de colonnes masquées ou visibles)
 - `iPod Pro Max/Platforms/PortablePreferences.swift` (ajouter le staging et l'écriture de la liste des colonnes dans `settings.json`)
 - `iPod Pro Max/UI/TrackTable.swift` (remplacer le tableau statique `columns` par la lecture de l'état global ; masquer/afficher les `NSTableColumn` sur macOS, les `GtkColumnViewColumn` sur GTK, et reconstruire/masquer les colonnes du `Grid` sous WinUI sans perdre la position de défilement)
 - `iPod Pro Max/App/App.swift` (charger et appliquer les préférences de colonnes au chargement de la bibliothèque dans `loadPortable` et propager aux instances `TrackTable`)
@@ -247,7 +247,7 @@ Animer le réordonnancement de la sidebar comme dans le Finder : élément gliss
 Sauvegarder l'ordre personnalisé des éléments de chaque groupe de la sidebar et le restaurer au lancement suivant, en plaçant tout nouvel élément à la fin de son groupe.
 
 **FICHIERS EXISTANTS**  
-- `Sources/iPodKit/PortableLibrary.swift` :
+- `Sources/Kits/iPodKit/PortableLibrary.swift` :
   - Pour les playlists (et dossiers de playlists), l'ordre du tableau `playlists` dans le cache portable reflète déjà l'ordre ; réordonner `cache.playlists` persiste automatiquement l'ordre des playlists.
   - Pour les éléments fixes du groupe `Music` (`recentMusic`, `artists`, `albums`, `favorites`, `music`), ajouter un champ dans `PortableSettings` (ex. ordre des identifiants `SidebarItem.rawValue`).
 - `iPod Pro Max/Platforms/PortablePreferences.swift` (ajouter le staging et la sauvegarde de l'ordre des items de la bibliothèque dans `settings.json`)
@@ -461,7 +461,7 @@ Depuis le menu `+` de `Playlists`, ouvrir un sélecteur de dossier, ajouter le d
 **FICHIERS EXISTANTS**  
 - `iPod Pro Max/App/App.swift` (`chooseAndAdd(.music, title: ...)` et `addSource(kind: SourceKind.music.rawValue, folder: ...)` existent déjà et appellent `refreshAfterSourceChange` pour rescanner !)
 - `iPod Pro Max/Library/PortableLoading.swift` (vérifier la détection de dossier déjà présent ou sous-dossier d'une source existante afin d'informer l'utilisateur plutôt que de dupliquer silencieusement)
-- `Sources/MediaKit/FolderImporter.swift` (import parallèle existant des fichiers audio)
+- `Sources/Kits/MediaKit/FolderImporter.swift` (import parallèle existant des fichiers audio)
 
 **A CRÉER**  
 - Un message d'alerte/retour utilisateur clair si le dossier choisi est déjà suivi, est un sous-dossier d'un dossier déjà suivi, ou ne contient aucun fichier audio lisible.
@@ -509,13 +509,13 @@ Depuis le menu `+` de `Playlists`, créer une nouvelle playlist vide à la fin d
 Depuis le menu `+` de `Playlists`, créer un dossier de playlists vide à la fin du groupe `Playlists` avec édition inline immédiate du nom.
 
 **FICHIERS EXISTANTS**  
-- `Sources/iPodKit/LibraryModels.swift` (`LibraryPlaylist` n'a aujourd'hui que `id`, `name`, `trackIDs` : il faut modéliser les dossiers de playlists, par exemple un champ optionnel `isFolder` / `parentID` ou une liste hiérarchique rétrocompatible avec les `library.json` existants)
+- `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryPlaylist` n'a aujourd'hui que `id`, `name`, `trackIDs` : il faut modéliser les dossiers de playlists, par exemple un champ optionnel `isFolder` / `parentID` ou une liste hiérarchique rétrocompatible avec les `library.json` existants)
 - `iPod Pro Max/Library/Library.swift` (`Playlist` doit exposer la structure dossier/hiérarchie à `Sidebar`)
 - `iPod Pro Max/UI/Sidebar.swift`, `iPod Pro Max/UI/SidebarMac.swift`, `iPod Pro Max/UI/SidebarGtk.swift`, `iPod Pro Max/UI/SidebarWinUI.swift` (afficher les dossiers avec icône dossier + chevron dépliable/repliable, et édition inline du nom à la création)
 - `iPod Pro Max/App/App.swift` (action de création de dossier et renommage/suppression)
 
 **A CRÉER**  
-- Extension rétrocompatible de `LibraryPlaylist` (et/ou nouveau type `PlaylistFolder`) dans `Sources/iPodKit/LibraryModels.swift` avec décodage tolérant l'absence de champs dans les anciennes bibliothèques.
+- Extension rétrocompatible de `LibraryPlaylist` (et/ou nouveau type `PlaylistFolder`) dans `Sources/Kits/iPodKit/LibraryModels.swift` avec décodage tolérant l'absence de champs dans les anciennes bibliothèques.
 
 **DEPENDANCES**  
 - MUS-16 (menu `+`).
@@ -642,12 +642,12 @@ Structurer le corps du Metadata Editor autour d'une barre de six onglets (`Detai
 Construire le formulaire `Details` calqué sur iTunes 12 : `song`, `artist`, `album`, `album artist`, `composer` (+ case « Show composer in all views »), `grouping`, `genre` (avec suggestions), `year`, `track` (numéro/total), `disc number` (numéro/total), `compilation`, `rating` (5 étoiles + icône favori), `bpm`, `play count` (lecture seule + date + bouton `Reset`), et `comments`.
 
 **FICHIERS EXISTANTS**  
-- `Sources/iPodKit/LibraryModels.swift` (`LibraryTrack` possède déjà `title`, `artist`, `album`, `albumArtist`, `composer`, `grouping`, `genre`, `year`, `trackNumber`, `trackCount`, `discNumber`, `discCount`, `compilation`, `rating`, `isFavorite`, `bpm`, `playCount`, `lastPlayed`, `comment` ; ajouter un champ pour « Show composer in all views » si persisté)
-- `Sources/MediaKit/Metadata.swift` (`ID3Genres.names` fournit déjà la liste de genres pour l'autocomplétion/suggestions)
-- `Sources/MediaKit/MetadataExtractor.swift`, `Sources/MediaKit/Apple/AVTagReader.swift`, `Sources/MediaKit/Portable/PortableTagReader.swift` (lecture actuelle des tags — **il n'existe aujourd'hui aucun écrivain de tags dans `MediaKit`** hormis `LyricsTagFixup.swift` pour le downgrade ID3v2.4→2.3 et `AudiobookMuxer.swift` via ffmpeg)
+- `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryTrack` possède déjà `title`, `artist`, `album`, `albumArtist`, `composer`, `grouping`, `genre`, `year`, `trackNumber`, `trackCount`, `discNumber`, `discCount`, `compilation`, `rating`, `isFavorite`, `bpm`, `playCount`, `lastPlayed`, `comment` ; ajouter un champ pour « Show composer in all views » si persisté)
+- `Sources/Kits/MediaKit/Metadata.swift` (`ID3Genres.names` fournit déjà la liste de genres pour l'autocomplétion/suggestions)
+- `Sources/Kits/MediaKit/MetadataExtractor.swift`, `Sources/Kits/MediaKit/Apple/AVTagReader.swift`, `Sources/Kits/MediaKit/Portable/PortableTagReader.swift` (lecture actuelle des tags — **il n'existe aujourd'hui aucun écrivain de tags dans `MediaKit`** hormis `LyricsTagFixup.swift` pour le downgrade ID3v2.4→2.3 et `AudiobookMuxer.swift` via ffmpeg)
 
 **A CRÉER**  
-- Service transverse d'écriture de tags audio hors thread principal dans `Sources/MediaKit/` (support MP3/ID3v2, M4A/MP4 atoms, FLAC/Vorbis, WAV/AIFF — via écriture pure Swift ou `FFmpeg`, en évitant toute perte de qualité ou ré-encodage audio).
+- Service transverse d'écriture de tags audio hors thread principal dans `Sources/Kits/MediaKit/` (support MP3/ID3v2, M4A/MP4 atoms, FLAC/Vorbis, WAV/AIFF — via écriture pure Swift ou `FFmpeg`, en évitant toute perte de qualité ou ré-encodage audio).
 - Vue de l'onglet `Details` avec validation numérique (`year`, `track`, `disc number`, `bpm`), contrôle 5 étoiles interactif, et bouton `Reset` différé jusqu'à `OK`.
 
 **DEPENDANCES**  
@@ -715,7 +715,7 @@ Ajouter les boutons `Cancel` (`Échap`) et `OK` (`Entrée`) en bas à droite, po
 Construire l'onglet `Artwork` affichant la pochette en grand sous le titre « Album Artwork », avec un bouton `Add Artwork` dans la barre du bas ouvrant un sélecteur d'image et mettant à jour l'en-tête en direct.
 
 **FICHIERS EXISTANTS**  
-- `Sources/MediaKit/FolderImporter.swift` / `iPod Pro Max/Platforms/PortableRoot.swift` (stockage des pochettes dans `store.artwork/<artworkKey>.jpg` et calcul du `artworkKey`)
+- `Sources/Kits/MediaKit/FolderImporter.swift` / `iPod Pro Max/Platforms/PortableRoot.swift` (stockage des pochettes dans `store.artwork/<artworkKey>.jpg` et calcul du `artworkKey`)
 
 **A CRÉER**  
 - Vue de l'onglet `Artwork` dans le Metadata Editor, avec sélecteur de fichier image (`@Environment(\.chooseFile)`), prévisualisation redimensionnée hors thread principal, et écriture dans le tag du fichier + mise à jour du cache `Artwork/`.
@@ -739,9 +739,9 @@ Construire l'onglet `Artwork` affichant la pochette en grand sous le titre « Al
 Construire l'onglet `Lyrics` avec une grande zone de texte défilante et la case `Custom Lyrics` dans la barre du bas qui active l'édition et enregistre les paroles avec le morceau.
 
 **FICHIERS EXISTANTS**  
-- `Sources/iPodKit/LibraryModels.swift` (`LibraryTrack.hasLyrics` existe déjà ; le texte complet des paroles n'est pas stocké dans `library.json`, il doit être lu à la demande depuis le fichier audio)
-- `Sources/iPodKit/LyricsTagFixup.swift` (rappel important : les iPods classiques ne lisent que les paroles USLT en ID3v2.3 pour les MP3)
-- `Sources/MediaKit/Portable/PortableTagReader.swift` / `Sources/MediaKit/Apple/AVTagReader.swift` (actuellement seul `hasLyrics: Bool` est remonté dans `ExtractedMetadata`, il faudra lire le texte complet des paroles à l'ouverture de l'onglet)
+- `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryTrack.hasLyrics` existe déjà ; le texte complet des paroles n'est pas stocké dans `library.json`, il doit être lu à la demande depuis le fichier audio)
+- `Sources/Kits/iPodKit/LyricsTagFixup.swift` (rappel important : les iPods classiques ne lisent que les paroles USLT en ID3v2.3 pour les MP3)
+- `Sources/Kits/MediaKit/Portable/PortableTagReader.swift` / `Sources/Kits/MediaKit/Apple/AVTagReader.swift` (actuellement seul `hasLyrics: Bool` est remonté dans `ExtractedMetadata`, il faudra lire le texte complet des paroles à l'ouverture de l'onglet)
 
 **A CRÉER**  
 - Méthode de lecture du texte des paroles dans `MediaKit` (à la demande pour le morceau ouvert) + écriture des paroles (`USLT` / `©lyr` / `LYRICS`) dans le futur écrivain de tags.
@@ -765,9 +765,9 @@ Construire l'onglet `Lyrics` avec une grande zone de texte défilante et la case
 Construire l'onglet `Options` : `media kind` (menu), `start` et `stop` (case à cocher + temps), `Remember playback position` et `Skip when shuffling` (cases à cocher), `volume adjust` (curseur −100 % à +100 %), et `equalizer` (menu).
 
 **FICHIERS EXISTANTS**  
-- `Sources/iPodKit/LibraryModels.swift` (`LibraryTrack` a déjà `kind: MediaKind?`, mais pas encore `startTimeMs`, `stopTimeMs`, `rememberPlaybackPosition`, `skipWhenShuffling`, `volumeAdjust`, `eqPreset`)
-- `Sources/iPodKit/ITunesDBModel.swift` et `Sources/iPodKit/ITunesDBWriter.swift` (`IPodTrack` possède déjà `volume`, `startTime`, `stopTime`, `skipWhenShuffling`, `rememberPlaybackPosition`, et le format iTunesDB supporte l'EQ !)
-- `Sources/iPodKit/SyncEngine.swift` (propager ces options de `LibraryTrack` vers `IPodTrack` lors de la synchronisation)
+- `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryTrack` a déjà `kind: MediaKind?`, mais pas encore `startTimeMs`, `stopTimeMs`, `rememberPlaybackPosition`, `skipWhenShuffling`, `volumeAdjust`, `eqPreset`)
+- `Sources/Kits/iPodKit/ITunesDBModel.swift` et `Sources/Kits/iPodKit/ITunesDBWriter.swift` (`IPodTrack` possède déjà `volume`, `startTime`, `stopTime`, `skipWhenShuffling`, `rememberPlaybackPosition`, et le format iTunesDB supporte l'EQ !)
+- `Sources/Kits/iPodKit/SyncEngine.swift` (propager ces options de `LibraryTrack` vers `IPodTrack` lors de la synchronisation)
 - `iPod Pro Max/Library/PlaybackController.swift` (vérifier si la lecture locale dans l'app respecte `start`/`stop`/`volumeAdjust`)
 
 **A CRÉER**  
@@ -791,10 +791,10 @@ Construire l'onglet `Options` : `media kind` (menu), `start` et `stop` (case à 
 Construire l'onglet `Sorting` avec cinq paires de champs (`name`, `album`, `album artist`, `artist`, `composer`) et leur champ `sort as` associé affichant la valeur du champ de nom en grisé lorsqu'il est vide.
 
 **FICHIERS EXISTANTS**  
-- `Sources/iPodKit/LibraryModels.swift` (ajouter `sortTitle`, `sortAlbum`, `sortAlbumArtist`, `sortArtist`, `sortComposer` sur `LibraryTrack`)
-- `Sources/iPodKit/ITunesDBModel.swift` et `Sources/iPodKit/ITunesDBWriter.swift` (`IPodTrack` et les `MHODType` `sortTitle`, `sortArtist`, `sortAlbum`, `sortAlbumArtist`, `sortComposer` existent déjà et sont déjà utilisés par `LibraryIndexSort` !)
-- `Sources/iPodKit/SyncEngine.swift` (transmettre les champs `sort*` de `LibraryTrack` vers `IPodTrack`)
-- `Sources/MediaKit/Portable/PortableTagReader.swift` et `Sources/MediaKit/Apple/AVTagReader.swift` (lire les frames/atoms de tri existants `TSOT`, `TSOP`, `TSOA`, `TSO2`, `TSOC` / `sonm`, `soar`, `soal`, `soaa`, `soco`)
+- `Sources/Kits/iPodKit/LibraryModels.swift` (ajouter `sortTitle`, `sortAlbum`, `sortAlbumArtist`, `sortArtist`, `sortComposer` sur `LibraryTrack`)
+- `Sources/Kits/iPodKit/ITunesDBModel.swift` et `Sources/Kits/iPodKit/ITunesDBWriter.swift` (`IPodTrack` et les `MHODType` `sortTitle`, `sortArtist`, `sortAlbum`, `sortAlbumArtist`, `sortComposer` existent déjà et sont déjà utilisés par `LibraryIndexSort` !)
+- `Sources/Kits/iPodKit/SyncEngine.swift` (transmettre les champs `sort*` de `LibraryTrack` vers `IPodTrack`)
+- `Sources/Kits/MediaKit/Portable/PortableTagReader.swift` et `Sources/Kits/MediaKit/Apple/AVTagReader.swift` (lire les frames/atoms de tri existants `TSOT`, `TSOP`, `TSOA`, `TSO2`, `TSOC` / `sonm`, `soar`, `soal`, `soaa`, `soco`)
 
 **A CRÉER**  
 - Vue de l'onglet `Sorting` liée de façon bidirectionnelle avec les champs de nom de `Details` (MUS-24) et avec placeholder grisé dynamique.
@@ -817,8 +817,8 @@ Construire l'onglet `Sorting` avec cinq paires de champs (`name`, `album`, `albu
 Construire l'onglet `File` affichant les informations techniques en lecture seule (`kind`, `duration`, `size`, `bit rate`, `sample rate`, `channels`, `volume`, `id3 tag`, `encoded with`, `format`, `date modified`, `date added`, `location`), en masquant les champs non applicables au format.
 
 **FICHIERS EXISTANTS**  
-- `Sources/iPodKit/LibraryModels.swift` (`LibraryTrack` a déjà `durationMs`, `bitrate`, `sampleRate`, `fileSize`, `fileExtension`, `dateAdded`, `dateModified`, `path`)
-- `Sources/MediaKit/Portable/PortableTagReader.swift` (lit déjà les en-têtes MP3/ID3/M4A/FLAC : étendre une inspection technique à la demande pour remonter `channels`, `id3 tag` version, `encoded with`, `format` détaillé, `volume`/SoundCheck)
+- `Sources/Kits/iPodKit/LibraryModels.swift` (`LibraryTrack` a déjà `durationMs`, `bitrate`, `sampleRate`, `fileSize`, `fileExtension`, `dateAdded`, `dateModified`, `path`)
+- `Sources/Kits/MediaKit/Portable/PortableTagReader.swift` (lit déjà les en-têtes MP3/ID3/M4A/FLAC : étendre une inspection technique à la demande pour remonter `channels`, `id3 tag` version, `encoded with`, `format` détaillé, `volume`/SoundCheck)
 
 **A CRÉER**  
 - Struct d'informations techniques détaillées lue de manière asynchrone à l'ouverture de l'onglet `File` (pour ne pas alourdir `LibraryTrack` ni la RAM pour toute la bibliothèque).

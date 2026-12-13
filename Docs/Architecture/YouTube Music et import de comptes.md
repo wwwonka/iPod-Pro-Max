@@ -11,7 +11,7 @@ Le plug-in dialogue sans clé Google Cloud ni compte Premium grâce au client we
 - **`YouTubeMusicURL.swift`** : normalise les URL et URI (`music.youtube.com/playlist?list=…`, `youtube.com/playlist?list=…`, `music.youtube.com/browse/VL…` / `MPREb_…`, `youtu.be/…?list=…`, `ytmusic:playlist:…` / `ytmusic:album:…`). L'auto-playlist des titres aimés est normalisée vers `list=LM` (`browseId: VLLM`).
 - **`InnerTube.swift`** :
   - extrait depuis le HTML `ytcfg.set({...})` les paramètres dynamiques (`INNERTUBE_API_KEY`, `INNERTUBE_CLIENT_VERSION`, `VISITOR_DATA`, `SESSION_INDEX`, `DELEGATED_SESSION_ID` / `DATASYNC_ID`, `LOGGED_IN`) ;
-  - signe les appels authentifiés par `SAPISIDHASH` / `SAPISID1PHASH` / `SAPISID3PHASH` via `PluginKit.PluginSHA1` (`Sources/PluginKit/SHA1.swift`), sans dépendance `CryptoKit` ;
+  - signe les appels authentifiés par `SAPISIDHASH` / `SAPISID1PHASH` / `SAPISID3PHASH` via `PluginKit.PluginSHA1` (`Sources/Kits/PluginKit/SHA1.swift`), sans dépendance `CryptoKit` ;
   - attache `X-Goog-AuthUser` (`authUser` ou `SESSION_INDEX`) et **`X-Goog-PageId`** + `context.user.onBehalfOfUser` lorsque le compte utilise une chaîne/identifiant délégué (`DELEGATED_SESSION_ID`). Sans `X-Goog-PageId`, InnerTube cible le profil racine sans bibliothèque YouTube.
 - **`YTMusicParsers.swift`** :
   - lit les réponses JSON `browse` initiales et par continuation jusqu'à 100 pages / 10 000 pistes ;
@@ -26,10 +26,10 @@ Le plug-in dialogue sans clé Google Cloud ni compte Premium grâce au client we
 
 Lorsqu'une piste d'une playlist YouTube Music est une vidéo non issue d'un album (`isVideo == true`), toute la chaîne de résolution préserve son identité exacte :
 
-1. **`LibraryTrackMatcher`** (`Sources/MediaKit/Subscriptions/LibraryTrackMatcher.swift`) : vérifie uniquement l'identifiant lié ou la correspondance exacte `(source, sourceID)` (`youtube-music:<videoId>`). Il ne substitue plus un fichier album local de même titre/artiste.
-2. **`SubscriptionEngine`** (`Sources/MediaKit/Subscriptions/SubscriptionEngine.swift`) : contourne `Soulseek` et route ces pistes directement vers `yt-dlp` (même si l'option globale de repli YouTube est désactivée), et les exclut des mises à niveau qualité (*Refresh*) afin qu'un album studio ne vienne jamais écraser la version vidéo téléchargée.
+1. **`LibraryTrackMatcher`** (`Sources/Kits/MediaKit/Subscriptions/LibraryTrackMatcher.swift`) : vérifie uniquement l'identifiant lié ou la correspondance exacte `(source, sourceID)` (`youtube-music:<videoId>`). Il ne substitue plus un fichier album local de même titre/artiste.
+2. **`SubscriptionEngine`** (`Sources/Kits/MediaKit/Subscriptions/SubscriptionEngine.swift`) : contourne `Soulseek` et route ces pistes directement vers `yt-dlp` (même si l'option globale de repli YouTube est désactivée), et les exclut des mises à niveau qualité (*Refresh*) afin qu'un album studio ne vienne jamais écraser la version vidéo téléchargée.
 3. **`YtDlpHandler`** (`Plug-ins/yt-dlp/Sources/YtDlpPlugin/YtDlpHandler.swift`) : pour une piste `youtube-music`, effectue une interrogation directe `yt-dlp --dump-json --no-playlist` sur `https://www.youtube.com/watch?v=<videoId>` (pour les vidéos) ou `https://music.youtube.com/watch?v=<videoId>` avant toute recherche textuelle.
-4. **`CandidateScorer`** (`Sources/MediaKit/Subscriptions/CandidateScorer.swift`) : accepte directement le candidat `yt-dlp` correspondant exactement au `sourceID` d'une piste `isVideo == true`, même si le titre YouTube contient `(Live)` ou diffère de la version album.
+4. **`CandidateScorer`** (`Sources/Kits/MediaKit/Subscriptions/CandidateScorer.swift`) : accepte directement le candidat `yt-dlp` correspondant exactement au `sourceID` d'une piste `isVideo == true`, même si le titre YouTube contient `(Live)` ou diffère de la version album.
 
 ## 3. Navigation de compte, cache et persistance de session
 
