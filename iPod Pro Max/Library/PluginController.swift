@@ -83,6 +83,19 @@ final class PluginController {
         observers[key] = handler
     }
 
+    /// Enabled external plug-ins implementing the `lyricsProvider` role (Spotify, Musixmatch, YouTube Music, …).
+    func activeLyricsProviders() -> [any LyricsLookupProvider] {
+        guard let registry else { return [] }
+        return plugins.compactMap { plugin in
+            guard enabledIDs.contains(plugin.id),
+                  plugin.manifest?.knownRoles.contains(.lyricsProvider) == true,
+                  let runtime = registry.runtime(for: plugin.id) else {
+                return nil
+            }
+            return runtime
+        }
+    }
+
     func refreshObservers() {
         notifyObservers()
     }

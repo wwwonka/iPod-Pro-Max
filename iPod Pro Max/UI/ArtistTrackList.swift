@@ -273,6 +273,26 @@ struct ArtistTrackList: NSViewRepresentable {
             syncClipMask()
             header.contentWidth = scroll.contentView.bounds.width
         }
+
+        override func mouseDown(with event: NSEvent) {
+            if let table = scroll.documentView as? NSTableView {
+                table.deselectAll(nil)
+                window?.makeFirstResponder(table)
+            }
+            super.mouseDown(with: event)
+        }
+
+        override func keyDown(with event: NSEvent) {
+            if event.keyCode == 53, let table = scroll.documentView as? NSTableView {
+                table.deselectAll(nil)
+                return
+            }
+            super.keyDown(with: event)
+        }
+
+        override func cancelOperation(_ sender: Any?) {
+            (scroll.documentView as? NSTableView)?.deselectAll(nil)
+        }
     }
 
     private final class ArtistQueueTable: NSTableView {
@@ -663,10 +683,21 @@ struct ArtistTrackList: NSViewRepresentable {
                     return
                 }
             }
-            if point.x < ArtistLayoutMetrics.trackColumnLeft(for: bounds.width) - 8 {
+            let trackLeft = ArtistLayoutMetrics.trackColumnLeft(for: bounds.width) - 8
+            let trackRight = bounds.width - ArtistLayoutMetrics.rightMargin
+            if clicked < 0 || point.x < trackLeft || point.x > trackRight {
+                deselectAll(nil)
+                window?.makeFirstResponder(self)
                 return
             }
-            super.mouseDown(with: event)
+            if let c = artistCoordinator, c.entries.indices.contains(clicked) {
+                if case .song = c.entries[clicked] {
+                    super.mouseDown(with: event)
+                    return
+                }
+            }
+            deselectAll(nil)
+            window?.makeFirstResponder(self)
         }
 
         private func beginAlbumDrag(panel: AlbumArtworkPanel, event: NSEvent) {
@@ -751,9 +782,12 @@ struct ArtistTrackList: NSViewRepresentable {
                 reveal.target = self
                 menu.addItem(reveal)
             }
-            if let info = TrackInfoCommand.menuItem(for: targets) {
+            let info = TrackInfoCommand.menuItem(for: targets)
+            let batch = BatchLookupCommand.menuItem(for: targets)
+            if info != nil || batch != nil {
                 menu.addItem(.separator())
-                menu.addItem(info)
+                if let batch { menu.addItem(batch) }
+                if let info { menu.addItem(info) }
             }
             return menu
         }
@@ -769,8 +803,16 @@ struct ArtistTrackList: NSViewRepresentable {
             return super.becomeFirstResponder()
         }
         override func keyDown(with event: NSEvent) {
+            if event.keyCode == 53 {
+                deselectAll(nil)
+                return
+            }
             if TrackInfoCommand.handle(event, selectedSongs) { return }
             super.keyDown(with: event)
+        }
+
+        override func cancelOperation(_ sender: Any?) {
+            deselectAll(nil)
         }
         @objc private func playMenuTarget() {
             guard let first = (menuSongs ?? selectedSongs()).first, let c = artistCoordinator else { return }
@@ -1448,6 +1490,8 @@ struct ArtistTrackList: NSViewRepresentable {
     private let play = CircleButton(symbolName: "play.fill", size: 11, tint: .controlAccentColor)
     private let shuffle = CircleButton(symbolName: "shuffle", size: 11, tint: .controlAccentColor)
     private let more = CircleButton(symbolName: "ellipsis", size: 13, tint: .controlAccentColor)
+    private var albumRows: [TrackRow] = []
+    private var albumTrackIDs: [String] = []
     private var devices: [String] = []
     private var busy: Set<String> = []
     private var onPlay: () -> Void = {}
@@ -1507,7 +1551,12 @@ struct ArtistTrackList: NSViewRepresentable {
         let playable = album.rows.contains { $0.path != nil }
         play.isEnabled = playable
         shuffle.isEnabled = playable
+        albumRows = album.rows
+        albumTrackIDs = album.rows.map(\.id)
+        refreshSyncState()
     }
+
+    func refreshSyncState() {}
 
     override func layout() {
         CATransaction.begin()
@@ -1543,6 +1592,13 @@ struct ArtistTrackList: NSViewRepresentable {
             let item = NSMenuItem(title: label, action: sel, keyEquivalent: "")
             item.target = self
             menu.addItem(item)
+        }
+        let info = TrackInfoCommand.menuItem(for: albumRows)
+        let batch = BatchLookupCommand.menuItem(for: albumRows)
+        if info != nil || batch != nil {
+            menu.addItem(.separator())
+            if let batch { menu.addItem(batch) }
+            if let info { menu.addItem(info) }
         }
         if !devices.isEmpty {
             menu.addItem(.separator())
@@ -1605,7 +1661,7 @@ private final class FlippedHeaderContentView: NSView {
     required init?(coder: NSCoder) { fatalError() }
     private var cardRect: NSRect {
         let left = ArtistLayoutMetrics.trackColumnLeft(for: bounds.width) - 8
-        let right = bounds.width - ArtistLayoutMetrics.rightMargin + 4
+        let right = bounds.width - ArtistLayoutMetrics.rightMargin
         return right > left ? NSRect(x: left, y: 0, width: right - left, height: bounds.height) : .zero
     }
     override func layout() {
@@ -1647,7 +1703,7 @@ private final class FlippedHeaderContentView: NSView {
     let number = NSTextField(labelWithString: "")
     let play = NSImageView()
     let bars = SongAudioBars()
-    let title = NSTextField(labelWithString: "")
+        let title = NSTextField(labelWithString: "")
     let duration = NSTextField(labelWithString: "")
     let more = NSButton()
     var isCurrent = false { didSet { if isCurrent != oldValue { refresh(animated: window != nil) } } }
@@ -1750,7 +1806,7 @@ private final class FlippedHeaderContentView: NSView {
         bars.frame = NSRect(x: left + 22, y: (mid - 7).rounded(), width: 14, height: 14)
         let moreX = max(left + 54, right - 25)
         more.frame = NSRect(x: moreX, y: (mid - 11).rounded(), width: 22, height: 22)
-        let timeRight = max(left + 90, moreX - 10)
+        let timeRight = max(left + 90, more.frame.minX - 10)
         let durH = ceil(duration.intrinsicContentSize.height)
         duration.frame = NSRect(x: timeRight - 56, y: (mid - durH / 2).rounded(), width: 56, height: durH)
         let titleX = left + 46

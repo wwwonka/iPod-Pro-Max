@@ -8,18 +8,24 @@ import MediaKit
     private var cancellations: [String: () -> Void] = [:]
     private var deadlines: [String: Task<Void, Never>] = [:]
     private var pending: [String: PlayerActivity] = [:]
-    func begin(_ id: String, kind: PlayerActivity.Kind, title: String, cancel: (() -> Void)? = nil) {
+    func begin(_ id: String, kind: PlayerActivity.Kind, title: String, immediate: Bool = false, cancel: (() -> Void)? = nil) {
         guard pending[id] == nil, !list.items.contains(where: { $0.id == id }) else { return }
-        pending[id] = PlayerActivity(id: id, kind: kind, title: title, cancellable: cancel != nil)
+        let activity = PlayerActivity(id: id, kind: kind, title: title, cancellable: cancel != nil)
         cancellations[id] = cancel
+        if immediate {
+            list.update(activity)
+            return
+        }
+        pending[id] = activity
         deadlines[id] = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             guard !Task.isCancelled, let self, let activity = self.pending.removeValue(forKey: id) else { return }
             self.list.update(activity); self.deadlines[id] = nil
         }
     }
-    func progress(_ id: String, detail: String, fraction: Double? = nil) {
+    func progress(_ id: String, title: String? = nil, detail: String, fraction: Double? = nil) {
         guard var value = pending[id] ?? list.items.first(where: { $0.id == id }) else { return }
+        if let title { value.title = title }
         value.detail = detail; value.fraction = fraction.map { $0.isFinite ? min(1, max(0, $0)) : 0 }
         if pending[id] != nil { pending[id] = value } else { list.update(value) }
     }

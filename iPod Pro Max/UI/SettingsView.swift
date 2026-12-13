@@ -154,7 +154,37 @@ struct SettingsView: View {
             if !SettingsController.shared.hasLibrary {
                 Caption("Open an iPod library to see its folders.")
             }
-            group("Music") { folders(kind: "music", picker: "Choose Music Folder") }
+            group("Music") {
+                VStack(alignment: .leading, spacing: 0) {
+                    folders(kind: "music", picker: "Choose Music Folder")
+                    Divider()
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Keep Music folders organized")
+                            Caption("Files into Music/, Soundtracks/, and Classical/ according to tags and Section (preview before moving).")
+                        }
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { SettingsController.shared.keepMusicFoldersOrganized },
+                            set: { SettingsController.shared.setKeepMusicFoldersOrganized($0) }
+                        ))
+                        .toggleStyle(.switch)
+                        .disabled(!SettingsController.shared.hasLibrary || SettingsController.shared.sources.filter { $0.kind == "music" }.isEmpty)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    if SettingsController.shared.canUndoOrganization {
+                        Divider()
+                        HStack {
+                            Spacer()
+                            Button("Undo Last Move Batch…") {
+                                SettingsController.shared.undoOrganization()
+                            }
+                            .disabled(!SettingsController.shared.hasLibrary)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                    }
+                }
+            }
             group("Podcasts") {
                 note("Subscriptions and downloads are kept with the library.")
             }

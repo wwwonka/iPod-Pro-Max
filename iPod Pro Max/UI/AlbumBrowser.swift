@@ -349,7 +349,8 @@ struct AlbumBrowser: NSViewRepresentable {
                 }
             }
             let isSelected = selectedIDs.contains(album.id) || album.id == selectedID
-            tile.compact = onOpen == nil && artworkAspect == 1
+            let showsSync = onOpen == nil && artworkAspect == 1
+            tile.compact = showsSync
             tile.ringAllowed = showsSelectionRing
             tile.ringEmphasized = MainActor.assumeIsolated { selectionRingEmphasized }
             tile.onHoverChange = { [weak self] tile, hovered, animated in
@@ -1265,6 +1266,7 @@ private final class AccessibleAlbumTileView: NSView {
 private final class AlbumTile: NSCollectionViewItem {
     var onActivate: () -> Void = {}
     var onPlayAlbum: () -> Void = {}
+    var onToggleSync: () -> Void = {}
     var onHoverChange: (AlbumTile, Bool, Bool) -> Void = { _, _, _ in }
     private let selectionRing = NSView()
     private let shadow = NSView()

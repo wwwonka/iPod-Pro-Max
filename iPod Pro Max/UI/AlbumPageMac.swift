@@ -436,10 +436,11 @@ func updateTrackLeadingIndicator(
         line(number, x: card.minX + PageMetrics.numberCenter - 14, width: 28)
         play.frame = NSRect(x: card.minX + PageMetrics.numberCenter - 8, y: mid - 8, width: 16, height: 16)
         bars.frame = NSRect(x: card.minX + PageMetrics.numberCenter - 7, y: mid - 7, width: 14, height: 14)
-        let timeRight = card.maxX - PageMetrics.timeTrailing
+        let trailingMoreX = card.maxX - PageMetrics.moreCenterTrailing - 11
+        more.frame = NSRect(x: trailingMoreX, y: mid - 11, width: 22, height: 22)
+        let timeRight = more.frame.minX - 10
         line(time, x: timeRight - 60, width: 60)
         line(name, x: card.minX + PageMetrics.titleX, width: timeRight - 70 - (card.minX + PageMetrics.titleX))
-        more.frame = NSRect(x: card.maxX - PageMetrics.moreCenterTrailing - 11, y: mid - 11, width: 22, height: 22)
         favorite.frame = NSRect(x: PageMetrics.favoriteCenter - 10, y: mid - 10, width: 20, height: 20)
     }
 
@@ -554,15 +555,15 @@ func updateTrackLeadingIndicator(
         cell.isPlaying = cell.isCurrent && PlaybackController.shared.playing
         cell.entranceContent.joinsAbove = (row > 0 && selectedRowIndexes.contains(row - 1))
         cell.entranceContent.joinsBelow = selectedRowIndexes.contains(row + 1)
-        cell.onFavorite = { [weak self, weak cell] in
-            guard let self, let cell else { return }
-            let index = self.row(for: cell)
-            guard self.rows.indices.contains(index) else { return }
-            let now = !ListAppearance.shared.isFavorite(self.rows[index])
-            cell.isFavorite = now
-            self.onToggleFavorite?([self.rows[index].id], now)
-        }
-        cell.onMore = { [weak self, weak cell] anchor in
+            cell.onFavorite = { [weak self, weak cell] in
+                guard let self, let cell else { return }
+                let index = self.row(for: cell)
+                guard self.rows.indices.contains(index) else { return }
+                let now = !ListAppearance.shared.isFavorite(self.rows[index])
+                cell.isFavorite = now
+                self.onToggleFavorite?([self.rows[index].id], now)
+            }
+            cell.onMore = { [weak self, weak cell] anchor in
             guard let self, let cell else { return }
             let index = self.row(for: cell)
             guard index >= 0 else { return }
@@ -672,7 +673,13 @@ func updateTrackLeadingIndicator(
         for (title, action) in [("Play Next", #selector(playNext)), ("Add to Queue", #selector(addToQueue))] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item)
         }
-        if let info = TrackInfoCommand.menuItem(for: targets) { menu.addItem(.separator()); menu.addItem(info) }
+        let info = TrackInfoCommand.menuItem(for: targets)
+        let batch = BatchLookupCommand.menuItem(for: targets)
+        if info != nil || batch != nil {
+            menu.addItem(.separator())
+            if let batch { menu.addItem(batch) }
+            if let info { menu.addItem(info) }
+        }
         return menu
     }
     @objc private func playNext() { enqueue(next: true) }

@@ -1,16 +1,21 @@
 import Foundation
 import iPodKit
+import MediaKit
 
 /// Connection-scoped page data and pending preferences survive navigation without disk work.
 @MainActor
 final class DevicePageCache {
     static let shared = DevicePageCache()
+    static var deviceArtworkCacheRoot: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("ippm-device-artwork", isDirectory: true)
+    }
     struct Snapshot: Sendable {
         var contents: DeviceContentsSummary
         var options: DeviceOptions
     }
     private var lastKnown: [IPodDevice: Snapshot] = [:]
     private let snapshots = DeviceSnapshotCache<Snapshot>()
+    private let musicSnapshots = DeviceSnapshotCache<OnDeviceMusicService.Snapshot>()
     private var pending: [IPodDevice: DeviceOptions] = [:]
     private var writes: [IPodDevice: Task<Void, Never>] = [:]
     private let writer = OptionsWriter()
@@ -42,8 +47,50 @@ final class DevicePageCache {
             for await _ in group { next() }
         }
     }
+    func cachedMusic(for device: IPodDevice) -> OnDeviceMusicService.Snapshot? {
+        musicSnapshots.cached(for: device)
+    }
+
+    func loadMusic(for device: IPodDevice, libraryTracks: [LibraryTrack]) async -> OnDeviceMusicService.Snapshot? {
+        if let existing = musicSnapshots.cached(for: device) {
+            let refreshed = OnDeviceMusicService.Snapshot(
+                tracks: OnDeviceMusicService.recomputingMembership(
+                    existing.tracks,
+                    device: device,
+                    libraryTracks: libraryTracks
+                ),
+                artworkFolder: existing.artworkFolder
+            )
+            musicSnapshots.store(refreshed, for: device)
+            return refreshed
+        }
+        let cacheRoot = Self.deviceArtworkCacheRoot
+        return await musicSnapshots.load(for: device) { dev in
+            (try? OnDeviceMusicService.loadSnapshot(
+                device: dev,
+                libraryTracks: libraryTracks,
+                artworkCacheRoot: cacheRoot
+            )) ?? OnDeviceMusicService.Snapshot(tracks: [], artworkFolder: nil)
+        }
+    }
+
+    func refreshMusicMembership(for device: IPodDevice, libraryTracks: [LibraryTrack]) -> OnDeviceMusicService.Snapshot? {
+        guard let existing = musicSnapshots.cached(for: device) else { return nil }
+        let refreshed = OnDeviceMusicService.Snapshot(
+            tracks: OnDeviceMusicService.recomputingMembership(
+                existing.tracks,
+                device: device,
+                libraryTracks: libraryTracks
+            ),
+            artworkFolder: existing.artworkFolder
+        )
+        musicSnapshots.store(refreshed, for: device)
+        return refreshed
+    }
+
     func invalidate(_ device: IPodDevice) {
         snapshots.invalidate(device)
+        musicSnapshots.invalidate(device)
         PlayerDisplayController.shared.invalidateIdleSpace(for: device.id)
     }
     func forget(_ device: IPodDevice) {
@@ -62,6 +109,7 @@ final class DevicePageCache {
         if snapshots.cached(for: device) != nil { snapshots.store(value, for: device) }
     }
     func stage(_ options: DeviceOptions, for device: IPodDevice) {
+        SyncSelectionController.shared.reloadOptionsFromCache(for: device, options: options)
         if var value = cached(for: device) {
             value.options = options
             lastKnown[device] = value

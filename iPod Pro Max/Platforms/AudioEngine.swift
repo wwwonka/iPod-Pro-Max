@@ -21,6 +21,9 @@ import AppKit
     private var awaitingPlayback = false
     private var active = false
     private var generation = 0
+    private var preloadTask: Task<Void, Never>?
+    private var preloadedNext: (source: URL, localFile: URL, asset: AVURLAsset)?
+    private var activePreloadedFile: URL?
     /// The LCD owns visibility. Auxiliary windows must never reactivate this clock.
     var isProgressObserverInstalled: Bool { timeObserver != nil }
     init() {
@@ -41,13 +44,79 @@ import AppKit
     deinit {
         if let token = timeObserver { player.removeTimeObserver(token) }
         if let token = endObserver { NotificationCenter.default.removeObserver(token) }
+        preloadTask?.cancel()
+        if let local = preloadedNext?.localFile { try? FileManager.default.removeItem(at: local) }
+        if let activeLocal = activePreloadedFile { try? FileManager.default.removeItem(at: activeLocal) }
         let player = player
         Task { @MainActor in player.pause() }
     }
+    func preloadNext(_ url: URL?) {
+        if let url, preloadedNext?.source == url { return }
+        preloadTask?.cancel()
+        preloadTask = nil
+        if let existing = preloadedNext?.localFile, existing != activePreloadedFile {
+            try? FileManager.default.removeItem(at: existing)
+        }
+        preloadedNext = nil
+        guard let url else { return }
+        let shouldCacheLocally = url.path.contains("/iPod_Control/")
+            || ((try? url.resourceValues(forKeys: [.volumeIsInternalKey]).volumeIsInternal) == false)
+        guard shouldCacheLocally else { return }
+        preloadTask = Task { @MainActor [weak self] in
+            let prepared = await Task.detached(priority: .utility) { () -> (URL, AVURLAsset)? in
+                guard !Task.isCancelled else { return nil }
+                let ext = url.pathExtension.isEmpty ? "audio" : url.pathExtension
+                let dest = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("ippm-preload-\(UUID().uuidString).\(ext)", isDirectory: false)
+                do {
+                    try FileManager.default.copyItem(at: url, to: dest)
+                    if Task.isCancelled {
+                        try? FileManager.default.removeItem(at: dest)
+                        return nil
+                    }
+                    let asset = AVURLAsset(url: dest)
+                    if #available(macOS 12, *) {
+                        _ = try? await asset.load(.isPlayable, .duration)
+                    } else {
+                        await withCheckedContinuation { continuation in
+                            asset.loadValuesAsynchronously(forKeys: ["playable", "duration"]) {
+                                continuation.resume()
+                            }
+                        }
+                    }
+                    if Task.isCancelled {
+                        try? FileManager.default.removeItem(at: dest)
+                        return nil
+                    }
+                    return (dest, asset)
+                } catch {
+                    try? FileManager.default.removeItem(at: dest)
+                    return nil
+                }
+            }.value
+            guard let prepared else { return }
+            guard let self, !Task.isCancelled else {
+                try? FileManager.default.removeItem(at: prepared.0)
+                return
+            }
+            if let stale = self.preloadedNext?.localFile, stale != self.activePreloadedFile {
+                try? FileManager.default.removeItem(at: stale)
+            }
+            self.preloadedNext = (source: url, localFile: prepared.0, asset: prepared.1)
+        }
+    }
     func load(_ url: URL) {
+        let matchedPreload = (preloadedNext?.source == url) ? preloadedNext : nil
+        if matchedPreload != nil { preloadedNext = nil }
         stop()
         let revision = generation
-        let item = AVPlayerItem(url: url)
+        let item: AVPlayerItem
+        if let matchedPreload, FileManager.default.fileExists(atPath: matchedPreload.localFile.path) {
+            activePreloadedFile = matchedPreload.localFile
+            item = AVPlayerItem(asset: matchedPreload.asset)
+        } else {
+            item = AVPlayerItem(url: url)
+        }
         statusObserver = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             if item.status == .readyToPlay {
                 let duration = item.duration.seconds
@@ -96,6 +165,10 @@ import AppKit
         generation += 1; pause(); statusObserver = nil
         if let token = endObserver { NotificationCenter.default.removeObserver(token); endObserver = nil }
         player.replaceCurrentItem(with: nil)
+        if let activeLocal = activePreloadedFile {
+            try? FileManager.default.removeItem(at: activeLocal)
+            activePreloadedFile = nil
+        }
     }
 }
 #elseif os(Windows)

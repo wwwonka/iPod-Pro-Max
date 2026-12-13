@@ -34,6 +34,7 @@ struct ContentView: View {
     }
     var playlistSaving: Bool { session.saving }
     @State var busyDevices: Set<String> = []
+    @State private var importingFromDeviceIDs: Set<String> = []
     @State var transferStatus = ""
     @State var scanning = false
     @State var selectedSongIDs: [String] = []
@@ -301,6 +302,7 @@ struct ContentView: View {
             session.onReindexed = {
                 applyArtistPhotos()
                 ShareController.shared.update(tracks: portableLibrary?.cache.tracks ?? [], connectedDevice: ipods.first)
+                SyncSelectionController.shared.updateLibrary(portableLibrary)
                 #if canImport(AppKitBackend)
                 configureMetadataEditor()
                 #endif
@@ -413,6 +415,8 @@ struct ContentView: View {
                 }
                 ipods = found
                 devices = names
+                let preferredDeviceID: String? = { if case .device(let id) = selection { return id }; return nil }()
+                SyncSelectionController.shared.setConnectedDevices(found, preferredDeviceID: preferredDeviceID)
                 if let tracks = portableLibrary?.cache.tracks {
                     ShareController.shared.update(tracks: tracks, connectedDevice: found.first)
                 }
@@ -589,6 +593,9 @@ struct ContentView: View {
                 if selectedArtists.isEmpty { selectedArtists = [NamedGroup.allArtistsID] }
             }
             else { selection = item; if item == .music { mode = .allSongs } }
+            if case .device(let id) = item {
+                SyncSelectionController.shared.setConnectedDevices(ipods, preferredDeviceID: id)
+            }
             if case .playlist(let id) = item {
                 SubscriptionController.shared.onPlaylistSelected(id)
             }
@@ -657,6 +664,7 @@ struct ContentView: View {
         try await PortablePreferences.shared.flush()
         try await PodcastController.shared.flush()
         await PhotoChoices.shared.flush()
+        try await SyncSelectionController.shared.flush()
         try await DevicePageCache.shared.flushAll()
     }
 
@@ -674,6 +682,140 @@ struct ContentView: View {
 
     private func ipod(named name: String) -> IPodDevice? {
         ipods.first { $0.id == name }
+    }
+
+    private func syncDevice(_ device: IPodDevice) {
+        guard let loaded = portableLibrary else {
+            PlayerActivityController.shared.notice("Open a music library before syncing.")
+            return
+        }
+        guard device.supportLevel != .unsupported else {
+            PlayerActivityController.shared.notice("This iPod's database signature is not supported yet.")
+            return
+        }
+        Task {
+            try? await SyncSelectionController.shared.flush()
+            let options = DeviceDataFolder(mountPoint: device.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName) ?? DeviceOptions()
+            let (doc, manual) = (try? await SyncSelectionController.shared.selectionState(for: device)) ?? (SyncSelectionDocument(), options.isManualSyncSelection)
+            let photoSelection = loaded.store.loadPhotoSelection()
+            MusicTransfer.shared.enqueueFullSync(
+                device: device,
+                loaded: loaded,
+                options: options,
+                shows: PodcastController.shared.shows,
+                syncSelection: doc,
+                manualSyncSelection: manual,
+                photoSelection: photoSelection
+            )
+        }
+    }
+
+    private func playDeviceTrack(_ row: TrackRow, displayed: [TrackRow], artworkFolder: URL?, deviceID: String) {
+        PlayerArtwork.folder = artworkFolder
+        PlaybackController.shared.start(row, in: displayed)
+        PlayerDisplayController.shared.registerSource(displayed.map(\.id)) { _ in
+            selection = .device(deviceID)
+        }
+    }
+
+    private func importSongsFromDevice(_ tracks: [OnDeviceMusicService.OnDeviceTrack], device: IPodDevice) {
+        guard !tracks.isEmpty else {
+            PlayerActivityController.shared.notice("Select songs on this iPod to import.")
+            return
+        }
+        guard !importingFromDeviceIDs.contains(device.id) else {
+            PlayerActivityController.shared.notice("An import from \(device.displayName) is already in progress.")
+            return
+        }
+        guard let loaded = portableLibrary else {
+            PlayerActivityController.shared.notice("Open a music library before importing songs.")
+            return
+        }
+        guard let primaryMusicSource = SettingsController.shared.sources.first(where: { $0.kind == "music" }) else {
+            PlayerActivityController.shared.notice("Add a Music folder in Settings before importing songs from an iPod.")
+            return
+        }
+
+        let musicRoot = URL(fileURLWithPath: primaryMusicSource.path, isDirectory: true)
+        let keepOrganized = SettingsController.shared.keepMusicFoldersOrganized
+        let existingTracks = loaded.cache.tracks
+        let artworkDir = loaded.store.artwork
+        let activityID = "ipod-import-" + device.id
+        let deviceName = device.displayName
+
+        importingFromDeviceIDs.insert(device.id)
+        PlayerActivityController.shared.begin(activityID, kind: .importing, title: "Importing from \(deviceName)")
+
+        let reportLock = NSLock()
+        nonisolated(unsafe) var lastReportAt = ProcessInfo.processInfo.systemUptime
+
+        Task {
+            let result = await OnDeviceMusicService.importTracks(
+                tracks,
+                musicRoot: musicRoot,
+                keepOrganized: keepOrganized,
+                existingTracks: existingTracks,
+                artworkDir: artworkDir
+            ) { progress in
+                let now = ProcessInfo.processInfo.systemUptime
+                reportLock.lock()
+                let shouldEmit = progress.completed >= progress.total || (now - lastReportAt) >= 0.5
+                if shouldEmit { lastReportAt = now }
+                reportLock.unlock()
+                guard shouldEmit else { return }
+                let fraction = Double(progress.completed) / Double(max(1, progress.total))
+                let detail = "Importing \(progress.completed)/\(progress.total): \(progress.currentTitle)"
+                Task { @MainActor in
+                    PlayerActivityController.shared.progress(activityID, detail: detail, fraction: fraction)
+                }
+            }
+
+            if !result.imported.isEmpty {
+                await withCheckedContinuation { continuation in
+                    session.write("Import songs from \(deviceName)", scope: .full, completion: { _ in
+                        continuation.resume()
+                    }) { cache, _ in
+                        let existingPaths = Set(cache.tracks.map {
+                            URL(fileURLWithPath: $0.path).standardizedFileURL.path
+                        })
+                        for track in result.imported {
+                            let stdPath = URL(fileURLWithPath: track.path).standardizedFileURL.path
+                            if !existingPaths.contains(stdPath) {
+                                cache.tracks.append(track)
+                            }
+                        }
+                    }
+                }
+            }
+
+            importingFromDeviceIDs.remove(device.id)
+            _ = DevicePageCache.shared.refreshMusicMembership(
+                for: device,
+                libraryTracks: session.loaded?.cache.tracks ?? existingTracks
+            )
+            contentRevision += 1
+
+            let count = result.imported.count
+            if count > 0 {
+                PlayerActivityController.shared.finish(activityID)
+                var suffix = "Imported \(count) song\(count == 1 ? "" : "s") from \(deviceName)"
+                if result.skippedExisting > 0 {
+                    suffix += " (\(result.skippedExisting) already in library)"
+                }
+                if result.failedCount > 0 {
+                    suffix += " (\(result.failedCount) failed)"
+                }
+                PlayerActivityController.shared.notice(suffix)
+            } else if result.skippedExisting > 0 && result.failedCount == 0 {
+                PlayerActivityController.shared.finish(activityID)
+                PlayerActivityController.shared.notice("All selected songs are already in this library.")
+            } else {
+                PlayerActivityController.shared.finish(
+                    activityID,
+                    error: "Couldn't import songs from \(deviceName)."
+                )
+            }
+        }
     }
 
     /// The sidebar's eject buttons and the iPod page's Eject. The volume watcher then removes the
@@ -1037,55 +1179,440 @@ struct ContentView: View {
         return Array(Set(genres.filter { !$0.isEmpty })).sorted()
     }
 
+    private func availableMetadataSuggestions() -> LibraryAutocompleteValues {
+        func uniqueSorted<T>(_ items: [T], _ extract: (T) -> String?) -> [String] {
+            var seen = Set<String>()
+            var result: [String] = []
+            for item in items {
+                guard let raw = extract(item)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !raw.isEmpty else { continue }
+                let key = raw.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+                if seen.insert(key).inserted {
+                    result.append(raw)
+                }
+            }
+            return result.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        }
+        if let tracks = portableLibrary?.cache.tracks {
+            return LibraryAutocompleteValues(
+                titles: uniqueSorted(tracks) { $0.title },
+                artists: uniqueSorted(tracks) { $0.artist },
+                albums: uniqueSorted(tracks) { $0.album },
+                albumArtists: uniqueSorted(tracks) { $0.albumArtist },
+                composers: uniqueSorted(tracks) { $0.composer },
+                groupings: uniqueSorted(tracks) { $0.grouping },
+                genres: uniqueSorted(tracks) { $0.genre }
+            )
+        }
+        let rows = library?.allRows ?? []
+        return LibraryAutocompleteValues(
+            titles: uniqueSorted(rows) { $0.title },
+            artists: uniqueSorted(rows) { $0.artist },
+            albums: uniqueSorted(rows) { $0.album },
+            albumArtists: [],
+            composers: [],
+            groupings: [],
+            genres: []
+        )
+    }
+
+    private func currentCommandRows() -> [TrackRow] {
+        let active = TrackInfoCommand.currentSelection()
+        if !active.isEmpty { return active }
+        guard !selectedSongIDs.isEmpty, let rows = library?.allRows else { return [] }
+        let ids = Set(selectedSongIDs)
+        return rows.filter { ids.contains($0.id) }
+    }
+
     private func configureMetadataEditor() {
         MetadataEditorController.shared.configure(
             artworkFolder: portableLibrary?.store.artwork ?? library?.artworkFolder,
             trackLookup: { [self] id in lookupLibraryTrack(id: id) },
             genreProvider: { [self] in availableMetadataGenres() },
-            onSaveTracks: { [self] updatedTracks, customArtworkData, completion in
-                saveTracksMetadata(updatedTracks, customArtworkData: customArtworkData, completion: completion)
+            suggestionsProvider: { [self] in availableMetadataSuggestions() },
+            onSaveTracks: { [self] updatedTracks, customArtworkData, additionalArtworkData, perTrackArtworkData, completion in
+                saveTracksMetadata(
+                    updatedTracks,
+                    customArtworkData: customArtworkData,
+                    additionalArtworkData: additionalArtworkData,
+                    perTrackArtworkData: perTrackArtworkData,
+                    completion: completion
+                )
             }
         )
+        BatchLookupCommand.onLookup = { [self] rows in
+            runBatchLookup(for: rows)
+        }
+        AppCommands.fetchTrackMetadata = { [self] in
+            let targets = currentCommandRows()
+            if !targets.isEmpty { runBatchLookup(for: targets) }
+        }
+        AppCommands.isSelectionFavorited = { [self] in
+            let targets = currentCommandRows()
+            return !targets.isEmpty && targets.allSatisfy { ListAppearance.shared.isFavorite($0) }
+        }
+        AppCommands.toggleTrackFavorite = { [self] in
+            let targets = currentCommandRows()
+            guard !targets.isEmpty else { return }
+            let nextFav = targets.contains { !ListAppearance.shared.isFavorite($0) }
+            setFavorite(nextFav, ids: targets.map(\.id))
+        }
+        AppCommands.canEnqueueSelected = { [self] in
+            currentCommandRows().contains { $0.path != nil }
+        }
+        AppCommands.enqueueSelectedNext = { [self] in
+            let targets = currentCommandRows().filter { $0.path != nil }
+            guard !targets.isEmpty else { return }
+            PlayerArtwork.folder = library?.artworkFolder
+            PlaybackController.shared.enqueue(targets, next: true)
+        }
+        AppCommands.enqueueSelectedLast = { [self] in
+            let targets = currentCommandRows().filter { $0.path != nil }
+            guard !targets.isEmpty else { return }
+            PlayerArtwork.folder = library?.artworkFolder
+            PlaybackController.shared.enqueue(targets, next: false)
+        }
+        AppCommands.canRevealSelectedTracks = { [self] in
+            currentCommandRows().contains { $0.path != nil }
+        }
+        AppCommands.revealSelectedTracks = { [self] in
+            let urls = currentCommandRows().compactMap { $0.path.map { URL(fileURLWithPath: $0) } }
+            if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
+        }
+        SettingsController.shared.onSetKeepMusicFoldersOrganized = { [self] enabled in
+            setKeepMusicFoldersOrganized(enabled)
+        }
+        SettingsController.shared.onUndoOrganization = { [self] in
+            undoLastOrganizationBatch()
+        }
+    }
+
+    private func persistKeepMusicFoldersOrganized(_ enabled: Bool, store: PortableLibraryStore) async {
+        await Task.detached(priority: .utility) {
+            guard var registry = try? store.data.readChecked(KnownHosts.self, from: "known_hosts.json"),
+                  let idx = registry.hosts.firstIndex(where: { $0.id == store.hostID }) else { return }
+            registry.hosts[idx].keepMusicFoldersOrganized = enabled
+            try? store.data.write(registry, to: "known_hosts.json")
+        }.value
+        let hasLog = !LibraryOrganizer.loadMoveLog(hostFolder: store.hostFolder.url).entries.isEmpty
+        SettingsController.shared.updateOrganizationState(enabled: enabled, canUndo: hasLog)
+    }
+
+    private func setKeepMusicFoldersOrganized(_ enabled: Bool) {
+        guard let loaded = portableLibrary else { return }
+        if !enabled {
+            Task { @MainActor [self] in
+                await persistKeepMusicFoldersOrganized(false, store: loaded.store)
+                PlayerActivityController.shared.notice("Folder organization turned off.")
+            }
+            return
+        }
+        let org = currentOrganizerConfig()
+        guard !org.roots.isEmpty else { return }
+        let tracks = loaded.cache.tracks
+        Task { @MainActor [self] in
+            let moves = await Task.detached(priority: .utility) {
+                LibraryOrganizer.planMoves(for: tracks, musicRoots: org.roots)
+            }.value
+            if moves.isEmpty {
+                await persistKeepMusicFoldersOrganized(true, store: loaded.store)
+                PlayerActivityController.shared.notice("Music folders are already organized.")
+                return
+            }
+            OrganizePreviewController.shared.show(moves: moves) { [self] choice in
+                Task { @MainActor [self] in
+                    switch choice {
+                    case .cancel:
+                        let hasLog = !LibraryOrganizer.loadMoveLog(hostFolder: loaded.store.hostFolder.url).entries.isEmpty
+                        SettingsController.shared.updateOrganizationState(enabled: false, canUndo: hasLog)
+                    case .enableOnly:
+                        await persistKeepMusicFoldersOrganized(true, store: loaded.store)
+                        PlayerActivityController.shared.notice("Folder organization enabled.")
+                    case .enableAndMove:
+                        await persistKeepMusicFoldersOrganized(true, store: loaded.store)
+                        let activityID = "organize-folders-\(UUID().uuidString)"
+                        PlayerActivityController.shared.begin(activityID, kind: .importing, title: "Organizing Music Folders")
+                        let hostFolder = loaded.store.hostFolder.url
+                        let moveResult = await Task.detached(priority: .utility) {
+                            LibraryOrganizer.applyMoves(moves, hostFolder: hostFolder)
+                        }.value
+                        if !moveResult.movedTrackPaths.isEmpty {
+                            session.write("organize-enable") { cache, _ in
+                                for idx in cache.tracks.indices {
+                                    if let newPath = moveResult.movedTrackPaths[cache.tracks[idx].id] {
+                                        cache.tracks[idx].path = newPath
+                                    }
+                                }
+                            }
+                        }
+                        let hasLog = !LibraryOrganizer.loadMoveLog(hostFolder: hostFolder).entries.isEmpty
+                        SettingsController.shared.updateOrganizationState(enabled: true, canUndo: hasLog)
+                        PlayerActivityController.shared.progress(
+                            activityID,
+                            detail: "Moved \(moveResult.movedCount) file\(moveResult.movedCount == 1 ? "" : "s")",
+                            fraction: 1
+                        )
+                        PlayerActivityController.shared.finish(
+                            activityID,
+                            error: moveResult.failed.isEmpty ? nil : moveResult.failed.joined(separator: " · ")
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private func undoLastOrganizationBatch() {
+        guard let loaded = portableLibrary else { return }
+        let org = currentOrganizerConfig()
+        let hostFolder = loaded.store.hostFolder.url
+        let alert = NSAlert()
+        alert.messageText = "Undo the last folder organization moves?"
+        alert.informativeText = "Files moved in the most recent batch will be returned to their previous paths."
+        alert.addButton(withTitle: "Undo Moves")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        Task { @MainActor [self] in
+            let res = await Task.detached(priority: .utility) {
+                LibraryOrganizer.undoLastBatch(hostFolder: hostFolder, musicRoots: org.roots)
+            }.value
+            if !res.restored.isEmpty {
+                session.write("organize-undo") { cache, _ in
+                    for idx in cache.tracks.indices {
+                        if let oldPath = res.restored[cache.tracks[idx].path] {
+                            cache.tracks[idx].path = oldPath
+                        }
+                    }
+                }
+            }
+            let hasLog = !LibraryOrganizer.loadMoveLog(hostFolder: hostFolder).entries.isEmpty
+            SettingsController.shared.updateOrganizationState(enabled: org.enabled, canUndo: hasLog)
+            if res.failed.isEmpty {
+                PlayerActivityController.shared.notice("Restored \(res.restored.count) file\(res.restored.count == 1 ? "" : "s").")
+            } else {
+                PlayerActivityController.shared.notice("Undo incomplete: " + res.failed.joined(separator: "; "))
+            }
+        }
+    }
+
+    private func currentOrganizerConfig() -> (enabled: Bool, roots: [URL], hostFolder: URL?) {
+        guard let loaded = portableLibrary else { return (false, [], nil) }
+        let hosts = loaded.store.data.read(KnownHosts.self, from: "known_hosts.json")?.hosts ?? []
+        let host = hosts.first(where: { $0.id == loaded.store.hostID })
+        let enabled = host?.isMusicFolderOrganized ?? false
+        let roots = (host?.sources ?? []).filter { $0.kind == .music }.map { URL(fileURLWithPath: $0.path) }
+        return (enabled, roots, loaded.store.hostFolder.url)
+    }
+
+    private func runBatchLookup(for rows: [TrackRow]) {
+        guard let loaded = portableLibrary else {
+            PlayerActivityController.shared.notice("Open a music library before looking up metadata.")
+            return
+        }
+        let selectedIDs = Set(rows.compactMap { UUID(uuidString: $0.id) })
+        let tracks = loaded.cache.tracks.filter { selectedIDs.contains($0.id) }
+        guard !tracks.isEmpty else { return }
+
+        let activityID = "batch-meta-" + UUID().uuidString
+        let resolver = LyricsResolver(providers: LyricsResolver.defaultChain(externalProviders: PluginController.shared.activeLyricsProviders()))
+        let hostFolder = loaded.store.hostFolder.url
+
+        var task: Task<Void, Never>?
+        PlayerActivityController.shared.begin(activityID, kind: .sync, title: "Auto-Filling Metadata", immediate: true) {
+            task?.cancel()
+        }
+        PlayerActivityController.shared.progress(
+            activityID,
+            detail: "Checking \(tracks.count) track\(tracks.count == 1 ? "" : "s")…",
+            fraction: 0
+        )
+        task = Task { @MainActor [self] in
+            let proposals = await BatchMetadataCoordinator.fetchProposals(
+                for: tracks,
+                lyricsResolver: resolver,
+                hostFolder: hostFolder
+            ) { progress in
+                Task { @MainActor in
+                    let scaled = progress.fraction.map { $0 * 0.60 }
+                    PlayerActivityController.shared.progress(activityID, detail: progress.detail, fraction: scaled)
+                }
+            }
+            if Task.isCancelled {
+                PlayerActivityController.shared.finish(activityID, cancelled: true)
+                return
+            }
+            let anyActionable = proposals.contains { $0.trackProposals.contains(where: \.hasAnyPendingWork) }
+            if !anyActionable {
+                PlayerActivityController.shared.progress(activityID, detail: "No new metadata or album art found.", fraction: 1)
+                PlayerActivityController.shared.finish(activityID)
+                return
+            }
+            await applyBatchProposals(proposals, activityID: activityID)
+        }
+    }
+
+    private func applyBatchProposals(_ proposals: [BatchMetadataCoordinator.AlbumProposal], activityID: String) async {
+        guard let loaded = portableLibrary else {
+            PlayerActivityController.shared.finish(activityID)
+            return
+        }
+        let org = currentOrganizerConfig()
+        PlayerActivityController.shared.progress(activityID, title: "Applying Metadata & Art", detail: "Writing tags & covers…", fraction: 0.62)
+        let applyResult = await BatchMetadataCoordinator.apply(
+            proposals: proposals,
+            store: loaded.store,
+            musicRoots: org.roots,
+            organizeFolders: org.enabled
+        ) { progress in
+            Task { @MainActor in
+                let scaled = progress.fraction.map { 0.62 + $0 * 0.38 }
+                PlayerActivityController.shared.progress(activityID, detail: progress.detail, fraction: scaled)
+            }
+        }
+        if Task.isCancelled {
+            PlayerActivityController.shared.finish(activityID, cancelled: true)
+            return
+        }
+        if !applyResult.updatedTracks.isEmpty {
+            let updatedIDs = Set(applyResult.updatedTracks.map { $0.id.uuidString })
+            let byID = Dictionary(uniqueKeysWithValues: applyResult.updatedTracks.map { ($0.id, $0) })
+            session.write("batch-metadata", completion: { [self] _ in
+                if let updatedRows = self.library?.allRows.filter({ updatedIDs.contains($0.id) }) {
+                    PlaybackController.shared.refreshMetadata(updatedRows)
+                }
+                if !applyResult.plannedMoves.isEmpty {
+                    confirmAndApplyMoves(applyResult.plannedMoves)
+                }
+            }) { cache, _ in
+                for idx in cache.tracks.indices {
+                    if let u = byID[cache.tracks[idx].id] {
+                        cache.tracks[idx] = u
+                    }
+                }
+            }
+        }
+        let errorText = applyResult.failed.isEmpty ? nil : applyResult.failed.joined(separator: " · ")
+        if errorText == nil {
+            let count = applyResult.updatedTracks.count
+            let detail = "\(count) track\(count == 1 ? "" : "s") updated · \(applyResult.lyricsUpdated) lyrics"
+            PlayerActivityController.shared.progress(activityID, detail: detail, fraction: 1)
+        }
+        PlayerActivityController.shared.finish(activityID, error: errorText)
+    }
+
+    private func confirmAndApplyMoves(_ moves: [LibraryOrganizer.PlannedMove]) {
+        guard !moves.isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = "Move \(moves.count) file\(moves.count == 1 ? "" : "s") to match updated tags?"
+        let sample = moves.prefix(5).map { "• \($0.fromURL.lastPathComponent) → \($0.toURL.deletingLastPathComponent().lastPathComponent)/\($0.toURL.lastPathComponent)" }.joined(separator: "\n")
+        let more = moves.count > 5 ? "\n…and \(moves.count - 5) more" : ""
+        alert.informativeText = sample + more
+        alert.addButton(withTitle: "Move Files")
+        alert.addButton(withTitle: "Keep Current Locations")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let hostFolder = portableLibrary?.store.hostFolder.url
+        Task { @MainActor [self] in
+            let moveResult = await Task.detached(priority: .utility) {
+                LibraryOrganizer.applyMoves(moves, hostFolder: hostFolder)
+            }.value
+            guard !moveResult.movedTrackPaths.isEmpty else {
+                if !moveResult.failed.isEmpty {
+                    PlayerActivityController.shared.notice("Move failed: " + moveResult.failed.joined(separator: "; "))
+                }
+                return
+            }
+            session.write("organize-moves", completion: { _ in
+                PlayerActivityController.shared.notice("Moved \(moveResult.movedCount) file\(moveResult.movedCount == 1 ? "" : "s").")
+            }) { cache, _ in
+                for idx in cache.tracks.indices {
+                    if let newPath = moveResult.movedTrackPaths[cache.tracks[idx].id] {
+                        cache.tracks[idx].path = newPath
+                    }
+                }
+            }
+        }
     }
 
     private func saveTracksMetadata(
         _ updatedTracks: [LibraryTrack],
         customArtworkData: Data?,
+        additionalArtworkData: [Data]? = nil,
+        perTrackArtworkData: [UUID: Data]? = nil,
         completion: @escaping @MainActor (Result<Void, Error>) -> Void
     ) {
         Task { @MainActor [self] in
             do {
                 // Write audio file tags + artwork off the main thread via MediaKit.TagWriter.
-                try await Task.detached(priority: .utility) {
-                    for track in updatedTracks where track.source == .file && FileManager.default.fileExists(atPath: track.path) {
+                let persistedTracks = try await Task.detached(priority: .utility) { () -> [LibraryTrack] in
+                    var result = updatedTracks
+                    for index in result.indices where result[index].source == .file && FileManager.default.fileExists(atPath: result[index].path) {
                         do {
-                            try await TagWriter.writeTags(for: track, customArtworkData: customArtworkData)
+                            let trackArtData = customArtworkData ?? perTrackArtworkData?[result[index].id]
+                            try await TagWriter.writeTags(
+                                for: result[index],
+                                customArtworkData: trackArtData,
+                                additionalArtworkData: additionalArtworkData
+                            )
+                            let fileURL = URL(fileURLWithPath: result[index].path)
+                            result[index].fileFingerprint = try? FileFingerprint.read(fileURL)
+                            if result[index].audioFingerprint == nil {
+                                result[index].audioFingerprint = try? AudioFingerprint.read(fileURL)
+                            }
+                            if let attrs = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) {
+                                if let size = attrs.fileSize { result[index].fileSize = Int64(size) }
+                                if let modified = attrs.contentModificationDate { result[index].dateModified = modified }
+                            }
                         } catch let error as IPodDBError {
                             if case .unsupported = error {
-                                log("[metadata] skipping audio file tag write for \(URL(fileURLWithPath: track.path).lastPathComponent): ffmpeg unavailable")
+                                log("[metadata] skipping audio file tag write for \(URL(fileURLWithPath: result[index].path).lastPathComponent): ffmpeg unavailable")
                                 continue
                             }
                             throw error
                         }
                     }
+                    return result
                 }.value
 
-                let editedIDs = Set(updatedTracks.map { $0.id.uuidString })
+                let editedIDs = Set(persistedTracks.map { $0.id.uuidString })
+                let org = currentOrganizerConfig()
+                let plannedMoves = org.enabled ? LibraryOrganizer.planMoves(for: persistedTracks, musicRoots: org.roots) : []
                 if portableLibrary != nil {
                     session.write("metadata", completion: { result in
                         if case .success = result, let updatedRows = self.library?.allRows.filter({ editedIDs.contains($0.id) }) {
                             PlaybackController.shared.refreshMetadata(updatedRows)
                         }
+                        if case .success = result, !plannedMoves.isEmpty {
+                            self.confirmAndApplyMoves(plannedMoves)
+                        }
                         completion(result)
                     }) { cache, artworkFolder in
-                        let savedArtworkKey = customArtworkData.flatMap {
+                        let clearedArtwork = customArtworkData?.isEmpty == true
+                        let savedArtworkKey = clearedArtwork ? nil : customArtworkData.flatMap {
                             MetadataArtworkSaver.saveCustomArtwork($0, into: artworkFolder)
                         }
-                        let byID = Dictionary(uniqueKeysWithValues: updatedTracks.map { ($0.id, $0) })
+                        var savedPerTrackKeys: [UUID: String] = [:]
+                        if !clearedArtwork, let perTrackArtworkData {
+                            var keyByData: [Data: String] = [:]
+                            for (id, data) in perTrackArtworkData where !data.isEmpty {
+                                if let existing = keyByData[data] {
+                                    savedPerTrackKeys[id] = existing
+                                } else if let key = MetadataArtworkSaver.saveCustomArtwork(data, into: artworkFolder) {
+                                    keyByData[data] = key
+                                    savedPerTrackKeys[id] = key
+                                }
+                            }
+                        }
+                        let byID = Dictionary(uniqueKeysWithValues: persistedTracks.map { ($0.id, $0) })
                         for idx in cache.tracks.indices {
                             if var updated = byID[cache.tracks[idx].id] {
-                                if let savedArtworkKey {
+                                if clearedArtwork {
+                                    updated.artworkKey = nil
+                                } else if let savedArtworkKey {
                                     updated.artworkKey = savedArtworkKey
+                                } else if let perTrackKey = savedPerTrackKeys[updated.id] {
+                                    updated.artworkKey = perTrackKey
                                 }
                                 cache.tracks[idx] = updated
                             }
@@ -1093,11 +1620,32 @@ struct ContentView: View {
                     }
                 } else {
                     let artworkFolder = library?.artworkFolder
-                    let savedArtworkKey = await Task.detached(priority: .utility) {
-                        guard let customArtworkData, let artworkFolder else { return nil as String? }
-                        return MetadataArtworkSaver.saveCustomArtwork(customArtworkData, into: artworkFolder)
+                    let clearedArtwork = customArtworkData?.isEmpty == true
+                    let (savedArtworkKey, savedPerTrackKeys) = await Task.detached(priority: .utility) { () -> (String?, [UUID: String]) in
+                        guard !clearedArtwork, let artworkFolder else { return (nil, [:]) }
+                        let primaryKey = customArtworkData.flatMap { MetadataArtworkSaver.saveCustomArtwork($0, into: artworkFolder) }
+                        var perTrack: [UUID: String] = [:]
+                        if let perTrackArtworkData {
+                            var keyByData: [Data: String] = [:]
+                            for (id, data) in perTrackArtworkData where !data.isEmpty {
+                                if let existing = keyByData[data] {
+                                    perTrack[id] = existing
+                                } else if let key = MetadataArtworkSaver.saveCustomArtwork(data, into: artworkFolder) {
+                                    keyByData[data] = key
+                                    perTrack[id] = key
+                                }
+                            }
+                        }
+                        return (primaryKey, perTrack)
                     }.value
-                    session.updateInMemory { $0.updatingMetadata(updatedTracks, savedArtworkKey: savedArtworkKey) }
+                    let adjustedTracks = persistedTracks.map { track -> LibraryTrack in
+                        var copy = track
+                        if let key = savedPerTrackKeys[copy.id] {
+                            copy.artworkKey = key
+                        }
+                        return copy
+                    }
+                    session.updateInMemory { $0.updatingMetadata(adjustedTracks, savedArtworkKey: savedArtworkKey) }
                     if let updatedRows = library?.allRows.filter({ editedIDs.contains($0.id) }) {
                         PlaybackController.shared.refreshMetadata(updatedRows)
                     }
@@ -1113,7 +1661,10 @@ struct ContentView: View {
     private func reorderSidebarSection(_ section: String, items: [SidebarItem]) {
         if section == "Playlists" {
             session.reorderPlaylists(items.compactMap { item -> String? in
-                if case .playlist(let id) = item { return id }
+                if case .device(let id) = item {
+                SyncSelectionController.shared.setConnectedDevices(ipods, preferredDeviceID: id)
+            }
+            if case .playlist(let id) = item { return id }
                 return nil
             })
         } else if section == "Video Playlists" {
@@ -1275,6 +1826,7 @@ struct ContentView: View {
             let loaded = try await PortableLoading.load(folder: configuredFolder, audiobooksFolder: audiobooksFolder, refresh: refresh, removedKind: removedKind, removedSourcePath: removedSourcePath)
             let indexed = await Task.detached(priority: .userInitiated) { Library.portable(loaded.cache, source: loaded.store.hostFolder.url.path, artworkFolder: loaded.store.artwork) }.value
             session.install(loaded, indexed: indexed)
+            SyncSelectionController.shared.updateLibrary(loaded)
             SettingsController.shared.attach(loaded.store)
             #if canImport(AppKitBackend)
             configureMetadataEditor()
@@ -1454,6 +2006,7 @@ struct ContentView: View {
                     if let browse = library.browse(for: selection, mode: mode), !browse.groups.isEmpty {
                         ArtistList(artists: browse.groups, tracksByArtist: browse.rowsByGroup,
                                    showsAllArtists: selection == .music && mode == .byArtist,
+                                   showsSyncCheckboxes: true,
                                    artworkFolder: library.artworkFolder,
                                    onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: library) },
                                    selection: browseSelection)
@@ -1528,11 +2081,21 @@ struct ContentView: View {
                         }
                         ForEach(ipods, id: \.id) { device in
                             RetainedPage(active: selection == .device(device.id)) {
-                            DeviceView(device: device, library: library, revision: contentRevision, isBusy: busyDevices.contains(device.id),
-                                onEject: { eject(.device(device.id)) }, onRename: { name in
+                            DeviceView(device: device, library: library, libraryTracks: session.loaded?.cache.tracks ?? [], revision: contentRevision, isBusy: busyDevices.contains(device.id),
+                                isImporting: importingFromDeviceIDs.contains(device.id),
+                                onEject: { eject(.device(device.id)) },
+                                onSync: { syncDevice(device) },
+                                onRename: { name in
                                     ConnectedDeviceTitles.names[device.id] = name
                                     contentRevision += 1
-                                }, onContentsChanged: {
+                                },
+                                onImportSongs: { tracks in
+                                    importSongsFromDevice(tracks, device: device)
+                                },
+                                onPlayTrack: { row, rows, artworkFolder in
+                                    playDeviceTrack(row, displayed: rows, artworkFolder: artworkFolder, deviceID: device.id)
+                                },
+                                onContentsChanged: {
                                     DevicePageCache.shared.invalidate(device)
                                     contentRevision += 1
                                 })

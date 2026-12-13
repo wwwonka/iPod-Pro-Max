@@ -27,6 +27,7 @@ import SwiftCrossUI
         var artists: [NamedGroup]
         var tracksByArtist: [String: [TrackRow]]
         var showsAllArtists = false
+        var showsSyncCheckboxes = false
         var multipleSelection = true
         var artworkFolder: URL? = nil
         var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
@@ -69,6 +70,7 @@ import SwiftCrossUI
             guard let table = scroll.documentView as? NSTableView else { return }
             let coordinator = context.coordinator
             coordinator.onSelect = { selection = $0 }
+            coordinator.showsSyncCheckboxes = showsSyncCheckboxes
             coordinator.tracksByArtist = tracksByArtist
             coordinator.artworkFolder = artworkFolder
             coordinator.onPlay = onPlay
@@ -99,6 +101,7 @@ import SwiftCrossUI
             override var isOpaque: Bool { false }
             override func drawBackground(inClipRect clipRect: NSRect) {}
             weak var coordinator: Coordinator?
+
             func selectedSongs() -> [TrackRow] {
                 coordinator?.tracks(for: selectedRowIndexes) ?? []
             }
@@ -135,6 +138,7 @@ import SwiftCrossUI
         final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
             var sourceArtists: [NamedGroup] = []
             var showsAllArtists = false
+            var showsSyncCheckboxes = false
             var artists: [NamedGroup] = []
             var tracksByArtist: [String: [TrackRow]] = [:]
             var artworkFolder: URL?
@@ -198,7 +202,8 @@ import SwiftCrossUI
             func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
                 let id = NSUserInterfaceItemIdentifier("artistCell")
                 let cell = tableView.makeView(withIdentifier: id, owner: nil) as? ArtistCell ?? ArtistCell(id: id)
-                cell.showGroup(artists[row])
+                let group = artists[row]
+                cell.showGroup(group)
                 return cell
             }
 
@@ -435,6 +440,7 @@ import SwiftCrossUI
         var artists: [NamedGroup]
         var tracksByArtist: [String: [TrackRow]]
         var showsAllArtists = false
+        var showsSyncCheckboxes = false
         var multipleSelection = true
         @Binding var selection: Set<String>
 
@@ -477,6 +483,7 @@ import SwiftCrossUI
         func updateGtkWidget(_ widget: Gtk.Widget, context: Context) {
             let coordinator = context.coordinator
             coordinator.onSelect = { selection = $0 }
+            coordinator.showsSyncCheckboxes = showsSyncCheckboxes
             coordinator.tracksByArtist = tracksByArtist
             coordinator.show(artists)
             let visible = coordinator.artists
@@ -642,6 +649,7 @@ import SwiftCrossUI
         var artists: [NamedGroup]
         var tracksByArtist: [String: [TrackRow]]
         var showsAllArtists = false
+        var showsSyncCheckboxes = false
         var multipleSelection = true
         @SwiftCrossUI.Binding var selection: Set<String>
 
@@ -672,6 +680,7 @@ import SwiftCrossUI
         func updateWinUIElement(_ list: ListView, context: Context) {
             let coordinator = context.coordinator
             coordinator.onSelect = { selection = $0 }
+            coordinator.showsSyncCheckboxes = showsSyncCheckboxes
             coordinator.tracksByArtist = tracksByArtist
             if !coordinator.artists.sameStorage(as: artists) {
                 coordinator.artists = artists
