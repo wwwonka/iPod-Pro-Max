@@ -92,3 +92,5 @@ La sélection Installed ou Portable est indépendante de la plateforme. Les moda
 - **0003** : remplacée quant au backend et à l'apparence : WinUI sur Windows, GTK 4 sur Linux, identité Mac stricte partout.
 - **0008** : complétée quant à la place de PluginKit et des plug-ins. Son statut proposé et ses autres décisions restent inchangés.
 - **0014** : prolongée : logique, valeurs et apparence sont écrites une fois ; le contrat de dessin est réalisé par chaque OS. Les vues Mac existantes peuvent rester en AppKit direct pendant la transition. PageSpec et le rendu actuel continuent de fonctionner pendant le déménagement.
+
+**Précision du 14 décembre 2026.** Tout ce qui va tel quel à la racine de l'iPod est réuni dans `Resources/iPod Root Template/` : lanceur, icônes du volume et fichiers système. Ce dossier remplace `Tools/Packaging/`, `Sources/Launcher/` et `Resources/VolumeIcon/`.

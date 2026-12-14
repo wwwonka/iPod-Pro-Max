@@ -90,7 +90,7 @@ let package = Package(
         .target(name: "CGStreamerPlayback", dependencies: ["GStreamer"], path: "Sources/Platforms/Linux/CGStreamerPlayback"),
         // Every asset lives in Resources/; this target only bundles the ones read at run time.
         .target(name: "AppAssets", path: "Resources",
-                exclude: ["AppIcon.appiconset", "AppIcon-Dark.icns", "Symbols", "VolumeIcon"],
+                exclude: ["AppIcon.appiconset", "AppIcon-Dark.icns", "Symbols", "iPod Root Template"],
                 sources: ["AppAssets.swift"], resources: [.copy("DeviceIcons")]),
         .target(name: "LibraryKit", path: "Sources/Kits/LibraryKit"),
         .target(name: "iPodKit", dependencies: ["LibraryKit", "AppAssets"], path: "Sources/Kits/iPodKit"),

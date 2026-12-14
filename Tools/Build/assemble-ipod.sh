@@ -6,10 +6,8 @@
 #   Tools/Build/assemble-ipod.sh --clean    # starts Build/ over, those two included
 #
 # Build/
-#   LAUNCHER.bat                            one polyglot file (Sources/Launcher/LAUNCHER.bat)
 #   iPod_Control/                           generated when missing, then never touched
-#   <Tools/Packaging/iPod Root/>               copied as is
-#   .VolumeIcon.*                           from Resources/VolumeIcon/
+#   <Resources/iPod Root Template/>         copied as is: the launcher, the volume icons, and the rest
 #   iPod Pro Max/
 #     Applications/macOS/iPod Pro Max.app, Applications/Windows/<x64|arm64>/, Applications/Linux/<x86_64|aarch64>/
 #     Command Line/macOS/, Command Line/Windows/<arch>/, Command Line/Linux/<arch>/
@@ -19,6 +17,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 WORK=.build-work
 OUT=Build
+TEMPLATE="Resources/iPod Root Template"
 APP="$OUT/iPod Pro Max"
 
 # Unlock only distribution-owned files before replacing them, including repeat builds.
@@ -38,9 +37,8 @@ mkdir -p "$APP"
 # What the build put in Build/ before it became an iPod root.
 rm -rf "$OUT/LAUNCHER.cmd" "$OUT/mac" "$OUT/linux" "$OUT/windows" "$OUT/icons" "$OUT/FFmpeg" "$OUT"/*.log "$OUT"/windows-vm.*
 
-# Assets: added and updated, never deleted (Build/ is an iPod: what the app syncs there stays).
-rsync -a --exclude .DS_Store --exclude /iPod_Control/ "Tools/Packaging/iPod Root/" "$OUT/"
-for ext in icns ico png; do rsync -a "Resources/VolumeIcon/VolumeIcon.$ext" "$OUT/.VolumeIcon.$ext"; done
+# The template: added and updated, never deleted (Build/ is an iPod: what the app syncs there stays).
+rsync -a --exclude .DS_Store --exclude /iPod_Control/ "$TEMPLATE/" "$OUT/"
 
 # The applications and the command-line tool: mirrors of .build-work, one folder per OS and architecture.
 place() { # <.build-work folder> <folder under iPod Pro Max/>
@@ -68,18 +66,17 @@ for arch in x86_64 aarch64; do
 done
 place "plugins" "Plug-ins"
 
-# One polyglot launcher on all three platforms. Remove aliases from earlier builds.
+# LAUNCHER.bat is the one launcher on all three platforms. Remove aliases from earlier builds.
 rm -f "$OUT/LAUNCHER.command" "$OUT/LAUNCHER.desktop" "$OUT/iPod Pro Max.desktop"
-cp Sources/Launcher/LAUNCHER.bat "$OUT/LAUNCHER.bat"
 chmod +x "$OUT/LAUNCHER.bat"
 { git rev-parse --short HEAD 2>/dev/null || echo unknown; date -u +%Y-%m-%dT%H:%M:%SZ; } > "$APP/version.txt"
 mkdir -p "$APP/Persistent Data"
 
 # The iPod's own folder: generated once, then left alone, so what is synced to Build/ stays.
 if [ ! -d "$OUT/iPod_Control" ]; then
-    if [ -d "Tools/Packaging/iPod Root/iPod_Control" ]; then
-        rsync -a --exclude .DS_Store "Tools/Packaging/iPod Root/iPod_Control/" "$OUT/iPod_Control/"
-        echo "iPod_Control: copied from Tools/Packaging/iPod Root"
+    if [ -d "$TEMPLATE/iPod_Control" ]; then
+        rsync -a --exclude .DS_Store "$TEMPLATE/iPod_Control/" "$OUT/iPod_Control/"
+        echo "iPod_Control: copied from $TEMPLATE"
     elif [ -x "$WORK/mac/cli/ipodpromax" ]; then
         "$WORK/mac/cli/ipodpromax" init-sim "$OUT" --name "iPod Pro Max" >/dev/null
         echo "iPod_Control: generated (simulated iPod)"
@@ -97,6 +94,4 @@ done
 if [ "$(uname -s)" = Darwin ] && [ -d "$OUT/iPod_Control" ]; then
     chflags hidden "$OUT/iPod_Control"
 fi
-# Linux file managers honor .hidden for the names that do not start with a dot.
-printf '%s\n' autorun.inf iPod_Control > "$OUT/.hidden"
 echo "OK: $(pwd)/$OUT"

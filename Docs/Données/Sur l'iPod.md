@@ -7,7 +7,7 @@ Ce qui concerne **l'iPod lui-même** voyage avec lui. Décision : [[0001-Bibliot
 ```
 <iPod>/
 ├─ LAUNCHER.bat             lanceur polyglotte sh + cmd (Windows : double-clic ; Linux : sh LAUNCHER.bat)
-├─ LISEZMOI.txt             et tout ce que contient Tools/Packaging/iPod Root/
+├─ LISEZMOI.txt             et tout ce que contient Resources/iPod Root Template/
 ├─ iPod_Control/            (inchangé : iTunesDB, ArtworkDB, Music/F00…F49)
 └─ iPod Pro Max/
    ├─ Applications/
@@ -35,9 +35,9 @@ ffmpeg est posé à côté de chaque exécutable (là où `FFmpeg.binaryPath()` 
 
 ## `Build/`, un iPod simulé
 `Tools/Build/build.sh` (ou `Build.command`) compile chaque OS dans `.build-work/`, puis `Tools/Build/assemble-ipod.sh` remplit `Build/` :
-- `Tools/Packaging/iPod Root/` est copié tel quel à la racine (ajouts et mises à jour, jamais de suppression : ce qu'on synchronise dans `Build/` reste) ;
+- `Resources/iPod Root Template/` est copié tel quel à la racine (ajouts et mises à jour, jamais de suppression : ce qu'on synchronise dans `Build/` reste) ;
 - `Applications/` et `Command Line/` sont des miroirs de `.build-work/` ;
-- `iPod_Control/` est **généré s'il est absent** (`ipodpromax init-sim`, ou copié depuis `Tools/Packaging/iPod Root/iPod_Control/`), **puis jamais touché** ;
+- `iPod_Control/` est **généré s'il est absent** (`ipodpromax init-sim`, ou copié depuis `Resources/iPod Root Template/iPod_Control/`), **puis jamais touché** ;
 - `Persistent Data/` n'est jamais touché ;
 - `--clean` repart de zéro, ces deux dossiers compris.
 

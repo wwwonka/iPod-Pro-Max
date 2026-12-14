@@ -20,11 +20,11 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | `Sources/UI/` | À quoi l'app ressemble : MacTheme, AppShell, Pages, Panels, Components, Rendering (contrat de dessin) |
 | `Sources/Platforms/` | Mac, Windows, Linux : Rendering (dessin natif), System (lien avec l'OS) et ponts C |
 | `Sources/App/` | Point d'entrée : les fenêtres et le menu de l'app |
-| `Sources/Launcher/`, `CLI/` | Lanceur portable et outil `ipodpromax` |
+| `Sources/CLI/` | Outil `ipodpromax` |
 | `Plugins/` | Sources des plug-ins livrés, avec les bibliothèques C qu'ils sont seuls à utiliser (sur l'iPod, ils s'installent dans `iPod Pro Max/Plug-ins/`) |
-| `Resources/` | Tous les assets de l'app : icône, symboles, icônes d'iPod et de volume ; `Local/` (polices privées) n'est pas dans Git |
+| `Resources/` | Tous les assets de l'app : icône, symboles, icônes d'iPod ; `iPod Root Template/` : tout ce qui va tel quel à la racine de l'iPod (lanceur, icônes du volume…) ; `Local/` (polices privées) n'est pas dans Git |
 | `Tests/` | `LogicTests/` et un dossier par Kit |
-| `Tools/` | Build, Packaging (ce qui va à la racine de l'iPod), Checks, Benchmarks, Vendor (ffmpeg, yt-dlp), Site |
+| `Tools/` | Build, Checks, Benchmarks, Vendor (ffmpeg, yt-dlp), Site |
 | `Docs/` | Documentation de l'app (vault Obsidian) ; le Journal reste hors du dépôt |
 
 **Les Kits.** Un Kit fait un seul métier, marcherait dans une autre app et cache beaucoup de travail derrière quelques commandes. Sinon, le code va dans `Logic` (ce que l'app décide) ou `UI` (ce qu'on voit).
@@ -104,7 +104,7 @@ Tools/Build/run-mac.sh            # lancement de développement
 IPPM_PORTABLE_ROOT='/Users/julien/Desktop/Coding/iPod-Pro-Max/Build' Tools/Build/run-mac.sh # debug d'un worktree sur la bibliothèque de référence
 ```
 
-`iPod_Control/` et `iPod Pro Max/Persistent Data/` (réglages partagés par les 3 OS) sont conservés d’un build à l’autre. Ce qu’on veut simplement retrouver sur l’iPod va dans `Tools/Packaging/iPod Root/`. Disposition : [Sur l’iPod](Docs/Données/Sur%20l'iPod.md).
+`iPod_Control/` et `iPod Pro Max/Persistent Data/` (réglages partagés par les 3 OS) sont conservés d’un build à l’autre. Ce qu’on veut simplement retrouver sur l’iPod va dans `Resources/iPod Root Template/` (plusieurs fichiers y sont cachés : ⌘⇧. dans le Finder). Disposition : [Sur l’iPod](Docs/Données/Sur%20l'iPod.md).
 
 Les scripts résolvent les dépendances et appliquent les correctifs SwiftCrossUI avant de compiler. Les exécutables s’appellent `iPodProMaxApp` (interface) et `ipodpromax` (CLI), pour éviter une collision sur les disques insensibles à la casse.
 
