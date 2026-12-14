@@ -106,7 +106,6 @@ struct AlbumBrowser: NSViewRepresentable {
         var artworkSize = AlbumArtworkStyle.defaultGridSize
         var selectedIndex: Int? { overlay.selectedID.flatMap { id in albums.firstIndex { $0.id == id } } }
         var columns = 0
-        var dragPayload: String?
         private var draggedTileIDs: Set<String> = []
         private var revealedAlbumIDs: Set<String> = []
         private var scrollRevealArmed = false
@@ -117,7 +116,7 @@ struct AlbumBrowser: NSViewRepresentable {
         private var playbackSubscription: ChangeObservation?
         private var currentPlayingTrackID: String?
         private var isPlaybackPlaying = false
-        @MainActor override init() {
+        override init() {
             super.init()
             currentPlayingTrackID = AppModel.shared.playback.track?.id
             isPlaybackPlaying = AppModel.shared.playback.playing
@@ -222,6 +221,7 @@ struct AlbumBrowser: NSViewRepresentable {
                 layout.itemSize = NSSize(width: grid.tileWidth, height: grid.tileHeight)
                 layout.minimumInteritemSpacing = grid.columnGap
                 layout.minimumLineSpacing = grid.rowGap
+                let reflowTiming = CAMediaTimingFunction(controlPoints: Float(AlbumGridStyle.reflowCurve.0), Float(AlbumGridStyle.reflowCurve.1), Float(AlbumGridStyle.reflowCurve.2), Float(AlbumGridStyle.reflowCurve.3))
                 if columnChanged, collection.window != nil, zoomActive,
                    !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                     // Mid-pinch, covers hop to their new row as in Launchpad: quick, and never
@@ -229,7 +229,7 @@ struct AlbumBrowser: NSViewRepresentable {
                     covers.retain(in: collection)
                     NSAnimationContext.runAnimationGroup { context in
                         context.duration = AlbumGridStyle.pinchReflow
-                        context.timingFunction = CAMediaTimingFunction(controlPoints: Float(AlbumGridStyle.reflowCurve.0), Float(AlbumGridStyle.reflowCurve.1), Float(AlbumGridStyle.reflowCurve.2), Float(AlbumGridStyle.reflowCurve.3))
+                        context.timingFunction = reflowTiming
                         context.allowsImplicitAnimation = true
                         collection.animator().performBatchUpdates(nil)
                     }
@@ -239,7 +239,7 @@ struct AlbumBrowser: NSViewRepresentable {
                     pendingReflowAfterBatch = false
                     NSAnimationContext.runAnimationGroup({ context in
                         context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : AlbumGridStyle.windowReflow
-                        context.timingFunction = CAMediaTimingFunction(controlPoints: Float(AlbumGridStyle.reflowCurve.0), Float(AlbumGridStyle.reflowCurve.1), Float(AlbumGridStyle.reflowCurve.2), Float(AlbumGridStyle.reflowCurve.3))
+                        context.timingFunction = reflowTiming
                         collection.animator().performBatchUpdates(nil)
                     }, completionHandler: { [weak self, weak collection] in
                         Task { @MainActor [weak self, weak collection] in
@@ -336,7 +336,7 @@ struct AlbumBrowser: NSViewRepresentable {
             let showsSync = onOpen == nil && artworkAspect == 1
             tile.compact = showsSync
             tile.ringAllowed = showsSelectionRing
-            tile.ringEmphasized = MainActor.assumeIsolated { selectionRingEmphasized }
+            tile.ringEmphasized = selectionRingEmphasized
             tile.onHoverChange = { [weak self] tile, hovered, animated in
                 self?.setHovered(hovered, tile: tile, animated: animated)
             }
@@ -473,7 +473,6 @@ struct AlbumBrowser: NSViewRepresentable {
             let index = indexPath.item
             guard albums.indices.contains(index) else { return nil }
             guard let payload = TrackDrag.begin(albums[index].rows.map(\.id)) else { return nil }
-            dragPayload = payload
             let item = NSPasteboardItem()
             item.setString(payload, forType: .string)
             return item
@@ -488,8 +487,7 @@ struct AlbumBrowser: NSViewRepresentable {
         func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
             endDragSession()
         }
-        @MainActor private func endDragSession() {
-            dragPayload = nil
+        private func endDragSession() {
             TrackDrag.end()
             draggedTileIDs.removeAll()
             interactionBlocked = false
@@ -511,7 +509,6 @@ struct AlbumBrowser: NSViewRepresentable {
             let trackIDs = draggedAlbums.flatMap { $0.rows.map(\.id) }
             // Games have no tracks: their ids are the archives' paths.
             guard let payload = onOpen != nil ? TrackDrag.beginGames(draggedAlbums.map(\.id)) : TrackDrag.begin(trackIDs) else { return }
-            dragPayload = payload
             interactionBlocked = true
             draggedTileIDs = Set(draggedAlbums.map(\.id))
             for item in collectionView.visibleItems() {
