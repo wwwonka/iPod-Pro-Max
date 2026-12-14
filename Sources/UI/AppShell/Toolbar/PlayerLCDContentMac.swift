@@ -1,6 +1,7 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppLogic
+import MacTheme
 import MediaKit
 import SwiftCrossUI
 
@@ -9,12 +10,10 @@ import SwiftCrossUI
     private let display = AppModel.shared.player
     private let activities = AppModel.shared.activity
     private let title = LCDMarquee()
-    private let subtitle = LCDMarquee(fontSize: 10, weight: .regular, color: .secondaryLabelColor)
+    private let subtitle = LCDMarquee(fontSize: PlayerLCDStyle.subtitleSize, weight: .regular, color: .secondaryLabelColor)
     private let elapsed = PassiveLCDLabel(labelWithString: "")
     private let remaining = ToolbarPlaybackButton()
-    private let mode = LCDModeButton()
     private let previousMode = LCDModeButton(), nextMode = LCDModeButton()
-    private let reveal = ToolbarPlaybackButton()
     private let cover = LCDArtworkButton()
     private let more = ToolbarPlaybackButton()
     private let cancel = ToolbarPlaybackButton()
@@ -44,42 +43,39 @@ import SwiftCrossUI
         super.init(frame: frame)
         wantsLayer = true
         for (button, symbol, label, action) in [
-            (mode as ToolbarPlaybackButton, "text.alignleft", "Display mode", #selector(cycleMode)),
-            (reveal, "arrow.uturn.left", "Show in library", #selector(revealTrack)),
-            (more, "ellipsis", "Track actions", #selector(showTrackMenu)),
-            (cancel, "xmark", "Cancel or dismiss activity", #selector(cancelActivity)),
-            (stopSync, PlayerLCDPresentation.inlineCancelSymbol, "Cancel", #selector(cancelActivity))] {
-            button.setSymbol(symbol, size: 10); button.isBordered = false
+            (more, "ellipsis", PlayerLCDMenu.trackActionsLabel, #selector(showTrackMenu)),
+            (cancel, "xmark", PlayerLCDMenu.cancelActivityLabel, #selector(cancelActivity)),
+            (stopSync, PlayerLCDPresentation.inlineCancelSymbol, PlayerLCDMenu.cancelLabel, #selector(cancelActivity))] {
+            button.setSymbol(symbol, size: PlayerLCDStyle.buttonSize); button.isBordered = false
             button.target = self; button.action = action; button.toolTip = label; button.setAccessibilityLabel(label)
         }
         more.usesAccentTint = true
         stopSync.wantsLayer = true; stopSync.alphaValue = 0; stopSync.isHidden = true
-        for (button, symbol, label, selector) in [(previousMode, "chevron.up", "Previous LCD view", #selector(previousLCDMode)), (nextMode, "chevron.down", "Next LCD view", #selector(nextLCDMode))] {
-            button.setSymbol(symbol, size: 8); button.isBordered = false; button.target = self; button.action = selector
+        for (button, symbol, label, selector) in [(previousMode, "chevron.up", PlayerLCDMenu.previousViewLabel, #selector(previousLCDMode)), (nextMode, "chevron.down", PlayerLCDMenu.nextViewLabel, #selector(nextLCDMode))] {
+            button.setSymbol(symbol, size: PlayerLCDStyle.chevronSize); button.isBordered = false; button.target = self; button.action = selector
             button.toolTip = label; button.setAccessibilityLabel(label)
             button.makeMenu = { [weak self] in self?.modeMenu() ?? NSMenu() }
             button.wantsLayer = true; button.alphaValue = 0
         }
-        mode.makeMenu = { [weak self] in self?.modeMenu() ?? NSMenu() }
         remaining.textOnlyHover = true
         (remaining.cell as? NSButtonCell)?.highlightsBy = []
         remaining.alignment = .right
         remaining.title = ""
-        remaining.isBordered = false; remaining.font = .monospacedDigitSystemFont(ofSize: 9, weight: .regular)
+        remaining.isBordered = false; remaining.font = .monospacedDigitSystemFont(ofSize: PlayerLCDStyle.clockSize, weight: .regular)
         remaining.target = self; remaining.action = #selector(toggleTime)
-        remaining.setAccessibilityLabel("Remaining or total time")
+        remaining.setAccessibilityLabel(PlayerLCDMenu.clockLabel)
         cover.title = ""; cover.imagePosition = .imageOnly
         cover.isBordered = false; cover.imageScaling = .scaleNone
-        cover.target = self; cover.action = #selector(revealTrack); cover.setAccessibilityLabel("Show playing track in library")
-        elapsed.font = .monospacedDigitSystemFont(ofSize: 9, weight: .regular); elapsed.textColor = .secondaryLabelColor
-        indicator.font = .systemFont(ofSize: 7); indicator.alignment = .center
-        hoverTime.font = .monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+        cover.target = self; cover.action = #selector(revealTrack); cover.setAccessibilityLabel(PlayerLCDMenu.revealLabel)
+        elapsed.font = .monospacedDigitSystemFont(ofSize: PlayerLCDStyle.clockSize, weight: .regular); elapsed.textColor = .secondaryLabelColor
+        indicator.font = .systemFont(ofSize: PlayerLCDStyle.indicatorSize); indicator.alignment = .center
+        hoverTime.font = .monospacedDigitSystemFont(ofSize: PlayerLCDStyle.hoverSize, weight: .medium)
         hoverTime.alignment = .center; hoverTime.drawsBackground = true
-        hoverTime.backgroundColor = .controlBackgroundColor; hoverTime.wantsLayer = true; hoverTime.layer?.cornerRadius = 3
+        hoverTime.backgroundColor = .controlBackgroundColor; hoverTime.wantsLayer = true; hoverTime.layer?.cornerRadius = PlayerLCDStyle.hoverRadius
         hoverTime.layer?.masksToBounds = true; hoverTime.isHidden = true
         spinner.style = .spinning; spinner.controlSize = .mini; spinner.isDisplayedWhenStopped = false
         for view in [title, subtitle, plot, elapsed, remaining] { view.wantsLayer = true }
-        for view in [title, subtitle, elapsed, remaining, mode, reveal, cover, plot, more, cancel, stopSync, indicator, spinner, hoverTime, progressOverlay] { addSubview(view) }
+        for view in [title, subtitle, elapsed, remaining, cover, plot, more, cancel, stopSync, indicator, spinner, hoverTime, progressOverlay] { addSubview(view) }
         addSubview(plot, positioned: .below, relativeTo: title)
         for view in [previousMode, nextMode] { addSubview(view) }
         addSubview(progressOverlay, positioned: .above, relativeTo: nil)
@@ -87,7 +83,7 @@ import SwiftCrossUI
         plot.onSpectrumReleaseFinished = { [weak self] in self?.refresh() }
         plot.onHover = { [weak self] value in
             guard let self else { return }
-            let overTimeline = value != nil && (self.plot.isScrubbing || (self.plot.hoverPoint.y >= 0 && self.plot.hoverPoint.y <= 7))
+            let overTimeline = value != nil && (self.plot.isScrubbing || (self.plot.hoverPoint.y >= 0 && self.plot.hoverPoint.y <= PlayerLCDStyle.timelineHeight))
             self.progressOverlay.setPointerX(overTimeline ? self.plot.hoverX : nil)
             self.hoverTime.isHidden = !overTimeline || self.activities.list.selected != nil || self.display.resolvedMode == .spectrum
             self.needsLayout = true
@@ -106,10 +102,11 @@ import SwiftCrossUI
                 }
             })
         }
-        setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Now Playing")
+        setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel(PlayerLCDMenu.nowPlayingLabel)
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { tokens.forEach(NotificationCenter.default.removeObserver) }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         // Keep the centered hover label outside the LCD's clipping mask so it
@@ -118,6 +115,7 @@ import SwiftCrossUI
         else { hoverTime.removeFromSuperview() }
         refresh(force: true); visibilityChanged()
     }
+
     private func visibilityChanged() {
         playback.setVisible(isDisplayVisible)
         display.setVisible(isDisplayVisible)
@@ -127,12 +125,14 @@ import SwiftCrossUI
         if !isDisplayVisible { hoverTime.isHidden = true; setSpinning(false); title.stop(); subtitle.stop(); plot.suspendSpectrum() }
         else { refresh(); title.scrollOnce(); subtitle.scrollOnce() }
     }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
         let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow], owner: self)
         addTrackingArea(area); tracking = area
     }
+
     override func mouseEntered(with event: NSEvent) { hovered = true; refresh() }
     override func mouseExited(with event: NSEvent) {
         hovered = false
@@ -141,6 +141,7 @@ import SwiftCrossUI
         progressOverlay.setPointerX(nil)
         refresh()
     }
+
     func refresh(preview: Double? = nil, force: Bool = false) {
         guard (force || isDisplayVisible || capturesHiddenWindow), !rendering else { return }
         rendering = true; defer { rendering = false }
@@ -169,25 +170,19 @@ import SwiftCrossUI
             // remain stable when moving between tracks with identical artwork.
             if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                 for view in [title, subtitle] {
-                    let fade = CATransition(); fade.type = .fade; fade.duration = 0.16
+                    let fade = CATransition(); fade.type = .fade; fade.duration = PlayerLCDStyle.contentFade
                     view.layer?.add(fade, forKey: "trackContent")
                 }
             }
             lastPresentation = shown.contentKey
         }
-        mode.isEnabled = track != nil
-        mode.isHidden = true
         for view in [previousMode, nextMode] {
             fade(view, to: hovered && shown.canChangeView ? 1 : 0, animated: hoverChanged)
             view.isEnabled = shown.canChangeView
         }
-        mode.setSymbol(shown.modeSymbol, size: 10)
-        mode.toolTip = shown.modeToolTip
         let available = shown.available
         cover.isHidden = shown.coverHidden
-        reveal.isHidden = true
-        reveal.isEnabled = track.map { display.canReveal($0.id) } ?? false
-        cover.isEnabled = reveal.isEnabled
+        cover.isEnabled = track.map { display.canReveal($0.id) } ?? false
         more.isHidden = shown.moreHidden
         more.isEnabled = !shown.moreHidden
         elapsed.isHidden = shown.timeHidden
@@ -207,14 +202,14 @@ import SwiftCrossUI
         if activity != nil {
             plot.needsDisplay = true
             cancel.isEnabled = shown.cancelEnabled
-            cancel.setSymbol(shown.cancelSymbol, size: 10)
+            cancel.setSymbol(shown.cancelSymbol, size: PlayerLCDStyle.buttonSize)
         }
         let canLoopText = track != nil && activity == nil && (effective == .title || effective == .lyrics) && isDisplayVisible
         title.canAnimate = canLoopText
         let trackOpacity = CGFloat(shown.metadataOpacity)
         let spectrumOverlay = (available || plot.isReleasingSpectrum) && effective == .spectrum
         let active = MacWindowLifecycle.shared.isWindowVisuallyActive(window)
-        let metadataOpacity: CGFloat = spectrumOverlay ? 0 : trackOpacity * (active ? 1 : 0.45)
+        let metadataOpacity: CGFloat = spectrumOverlay ? 0 : trackOpacity * (active ? 1 : PlayerLCDStyle.inactiveMetadata)
         fade(title, to: metadataOpacity, animated: hoverChanged && spectrumOverlay)
         fade(subtitle, to: metadataOpacity, animated: hoverChanged && spectrumOverlay)
         fade(more, to: shown.moreVisible ? 1 : 0, animated: hoverChanged)
@@ -223,7 +218,7 @@ import SwiftCrossUI
             let nextRemaining = shown.remainingText
             if timeTrackID != track?.id, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                 for view in [elapsed, remaining] {
-                    let fade = CATransition(); fade.type = .fade; fade.duration = 0.18
+                    let fade = CATransition(); fade.type = .fade; fade.duration = PlayerLCDStyle.timeFade
                     view.layer?.add(fade, forKey: "timeContent")
                 }
             }
@@ -231,7 +226,7 @@ import SwiftCrossUI
             timeTrackID = track?.id
         }
         elapsed.alphaValue = 1; remaining.alphaValue = 1
-        elapsed.textColor = active ? .secondaryLabelColor : NSColor.labelColor.withAlphaComponent(0.3)
+        elapsed.textColor = active ? .secondaryLabelColor : NSColor.labelColor.withAlphaComponent(PlayerLCDStyle.inactiveClock)
         remaining.refreshTextTint()
         subtitle.canAnimate = title.canAnimate
         title.isPaused = !playback.playing
@@ -249,23 +244,23 @@ import SwiftCrossUI
                 if cover.displayedArtworkKey != key {
                     let id = track.id
                     artworkTask = Task { [weak self] in
-                        let image = await ThumbnailStore.shared.image(file, pixels: 128)
+                        let image = await ThumbnailStore.shared.image(file, pixels: PlayerLCDStyle.artworkPixels)
                         guard !Task.isCancelled, self?.trackID == id else { return }
                         self?.cover.showArtwork(image, key: key)
                     }
                 }
             } else { cover.showArtwork(nil, key: nil) }
-
         }
         setAccessibilityValue(shown.accessibilityValue)
         if presentationChanged || hoverChanged { needsLayout = true; layoutSubtreeIfNeeded() }
-
     }
+
     private func setSpinning(_ value: Bool) {
         guard spinning != value else { return }
         spinning = value
         if value { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
     }
+
     private func fade(_ view: NSView, to opacity: CGFloat, animated: Bool) {
         guard abs(view.alphaValue - opacity) > 0.001 else { return }
         let start = view.layer?.presentation()?.opacity ?? Float(view.alphaValue)
@@ -273,56 +268,42 @@ import SwiftCrossUI
         if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let animation = CABasicAnimation(keyPath: "opacity")
             animation.fromValue = start; animation.toValue = Float(opacity)
-            animation.duration = hovered ? 0.13 : 0.16
+            animation.duration = hovered ? PlayerLCDStyle.hoverIn : PlayerLCDStyle.hoverOut
             animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             view.layer?.add(animation, forKey: "metadataHover")
         }
     }
+
     override func layout() {
         super.layout()
-        let width = bounds.width, height = bounds.height
-        cover.frame = NSRect(x: 0, y: 0, width: height, height: height)
-        let hasCover = !cover.isHidden
-        let artEdge: CGFloat = hasCover ? height : 0
-        mode.frame = .zero
-        previousMode.frame = NSRect(x: width - 16, y: height - 18, width: 16, height: 16)
-        nextMode.frame = NSRect(x: width - 16, y: 4, width: 16, height: 16)
-        let left = artEdge + 6, right: CGFloat = 19
-        let availableWidth = max(0, width - left - right)
-        // A little room past the measured text, and whole-point positions: the last glyph is never clipped.
-        let titleWidth = min(max(0, availableWidth - 40), ceil(title.naturalWidth) + 4)
-        // The stop button sits right of the title: center the pair, not the title alone.
-        let stopWidth: CGFloat = stopSync.isEnabled ? 14 : 0
-        let start = (left + (availableWidth - titleWidth - stopWidth) / 2).rounded()
-        title.frame = NSRect(x: start, y: height - 19.5, width: titleWidth, height: 15)
-        // Long secondary metadata shares the lower row with the clocks: keep
-        // its scrolling viewport between them so glyphs can never overlap.
-        let clockClearance: CGFloat = playback.rate == 1 ? 60 : 90
-        subtitle.frame = NSRect(x: left + clockClearance, y: height - 31.5,
-                                width: max(0, availableWidth - clockClearance - 60), height: 12)
-        if playback.track == nil && activities.list.selected == nil { title.frame.origin.y = 14 }
-        elapsed.frame = NSRect(x: left, y: 4, width: playback.rate == 1 ? 54 : 84, height: 12)
-        remaining.frame = NSRect(x: width - right - 54, y: 3, width: 54, height: 14)
-        reveal.frame = .zero
-        // The dots sit at the middle of the title's lowercase letters, on the same line.
-        let dotsY = title.frame.minY + title.baselineFromBottom + title.xHeight / 2
-        more.frame = NSRect(x: title.frame.maxX, y: (dotsY * 2).rounded() / 2 - 8, width: 18, height: 16)
-        // The ⓧ hangs on the end of the title, centred on its lowercase letters like the dots.
-        stopSync.frame = NSRect(x: title.frame.maxX, y: (dotsY * 2).rounded() / 2 - 7, width: 14, height: 14)
-        cancel.frame = NSRect(x: width - 52, y: 3, width: 16, height: 16)
-        indicator.frame = NSRect(x: width - 72, y: 7, width: 26, height: 9)
-        let expanded = display.resolvedMode == .waveform || display.resolvedMode == .spectrum
-        plot.frame = NSRect(x: artEdge, y: 0, width: max(0, width - artEdge), height: expanded && activities.list.selected == nil ? height - 3 : 7)
-        progressOverlay.frame = NSRect(x: artEdge, y: 0, width: max(0, width - artEdge), height: 7)
-        spinner.frame = NSRect(x: width - 72, y: 3, width: 12, height: 12)
-        let tooltipWidth = min(220, max(44, ceil(hoverTime.intrinsicContentSize.width) + 14))
+        let frames = PlayerLCDLayout(width: bounds.width, height: bounds.height, hasCover: !cover.isHidden,
+                                     naturalTitleWidth: title.naturalWidth, baseline: title.baselineFromBottom,
+                                     xHeight: title.xHeight, canStop: stopSync.isEnabled, rate: playback.rate,
+                                     idle: playback.track == nil && activities.list.selected == nil,
+                                     expanded: display.resolvedMode == .waveform || display.resolvedMode == .spectrum,
+                                     hasActivity: activities.list.selected != nil)
+        cover.frame = frames.cover
+        previousMode.frame = frames.previousMode
+        nextMode.frame = frames.nextMode
+        title.frame = frames.title
+        subtitle.frame = frames.subtitle
+        elapsed.frame = frames.elapsed
+        remaining.frame = frames.remaining
+        more.frame = frames.more
+        stopSync.frame = frames.stopSync
+        cancel.frame = frames.cancel
+        indicator.frame = frames.indicator
+        plot.frame = frames.plot
+        progressOverlay.frame = frames.progressOverlay
+        spinner.frame = frames.spinner
         let handle = convert(progressOverlay.hoverHandleRect, from: progressOverlay)
         // Match the 3 pt bottom clearance of the LCD inside the toolbar.
-        let tooltip = NSRect(x: handle.midX - tooltipWidth / 2, y: handle.maxY + 3, width: tooltipWidth, height: 15)
+        let tooltip = PlayerLCDLayout.tooltip(handle: handle, textWidth: hoverTime.intrinsicContentSize.width)
         hoverTime.frame = convert(tooltip, to: hoverTime.superview)
-
     }
+
     override func scrollWheel(with event: NSEvent) { plot.scrollWheel(with: event) }
+
     #if APP_CHECKS
     func checkReactiveWaveformPlayback() async -> Bool {
         await playback.waitForAnalysis()
@@ -357,6 +338,7 @@ import SwiftCrossUI
         log("PASS: waveform follows real audio, rests and stops at pause, resumes and stops when hidden")
         return true
     }
+
     func checkScrollRouting() {
         LCDWaveform().checkReactiveRendering()
         // Exercise both event entry points: a child hit and a hit elsewhere in
@@ -430,9 +412,7 @@ import SwiftCrossUI
         progressOverlay.checkHoverRendering()
         log("PASS: LCD vertical/horizontal scroll and click/drag without responder recursion; idle title hidden")
     }
-    #endif
 
-    #if APP_CHECKS
     func checkInactiveAppearance() {
         guard let window, !window.isKeyWindow else { preconditionFailure("Inactive appearance requires a background window") }
         let oldMode = display.mode
@@ -453,9 +433,7 @@ import SwiftCrossUI
         display.choose(oldMode); refresh(force: true)
         log("PASS: inactive LCD metadata, both clocks and sidebar headings share restrained emphasis")
     }
-    #endif
 
-    #if APP_CHECKS
     func checkComposition() {
         LCDArtworkButton.checkTransitions(in: self, behind: cover)
         guard playback.track != nil, activities.list.selected == nil else { return }
@@ -525,66 +503,63 @@ import SwiftCrossUI
         case .activity(let id): activities.select(id)
         }
     }
-    @objc private func cycleMode() { display.cycle() }
     @objc private func toggleTime() { display.toggleTime() }
     @objc private func revealTrack() { if let id = playback.track?.id, display.canReveal(id) { display.onReveal?(id) } }
     @objc private func cancelActivity() {
         guard let activity = activities.list.selected else { return }
-        if activity.state != .running { activities.dismiss(activity.id); return }
-        if activity.kind == .sync {
-            let alert = NSAlert(); alert.messageText = "Cancel iPod synchronization?"
-            alert.addButton(withTitle: "Keep Synchronizing"); alert.addButton(withTitle: "Cancel Synchronization")
+        switch PlayerLCDMenu.cancellation(activity) {
+        case .dismiss: activities.dismiss(activity.id)
+        case .cancel: activities.cancel(activity.id)
+        case .confirm:
+            let question = PlayerLCDMenu.cancelSync
+            let alert = NSAlert(); alert.messageText = question.title
+            alert.addButton(withTitle: question.cancel); alert.addButton(withTitle: question.action)
             guard let window else { return }
             alert.beginSheetModal(for: window) { result in if result == .alertSecondButtonReturn { Task { @MainActor in self.activities.cancel(activity.id) } } }
-        } else { activities.cancel(activity.id) }
+        }
     }
+
     private func modeMenu() -> NSMenu {
-        let menu = NSMenu(); menu.autoenablesItems = false
-        for (index, value) in PlayerLCDMode.allCases.enumerated() {
-            let item = NSMenuItem(title: value.rawValue.capitalized, action: #selector(pickMode(_:)), keyEquivalent: "")
-            item.tag = index; item.target = self; item.state = activities.list.selected == nil && display.mode == value ? .on : .off
-            item.isEnabled = playback.track != nil; menu.addItem(item)
-        }
-        if !activities.list.items.isEmpty { menu.addItem(.separator()) }
-        for activity in activities.list.items {
-            let item = NSMenuItem(title: activity.title, action: #selector(pickActivity(_:)), keyEquivalent: "")
-            item.target = self; item.representedObject = activity.id
-            item.state = activities.list.selectedID == activity.id ? .on : .off
-            menu.addItem(item)
-        }
-        return menu
+        menu(PlayerLCDMenu.modes(mode: display.mode, hasTrack: playback.track != nil, activities: activities.list))
     }
-    @objc private func pickMode(_ sender: NSMenuItem) { activities.select(nil); display.choose(PlayerLCDMode.allCases[sender.tag]) }
-    @objc private func pickActivity(_ sender: NSMenuItem) { activities.select(sender.representedObject as? String) }
+
+    private func menu(_ items: [PlayerLCDMenu.Item]) -> NSMenu {
+        let result = NSMenu(); result.autoenablesItems = false
+        for value in items {
+            if value.title.isEmpty { result.addItem(.separator()); continue }
+            let item = NSMenuItem(title: value.title, action: value.action == nil ? nil : #selector(performMenuAction(_:)), keyEquivalent: "")
+            item.target = self; item.representedObject = value.action
+            item.state = value.checked ? .on : .off; item.isEnabled = value.enabled
+            if !value.children.isEmpty { item.submenu = menu(value.children) }
+            result.addItem(item)
+        }
+        return result
+    }
+
+    @objc private func performMenuAction(_ sender: NSMenuItem) {
+        guard let action = sender.representedObject as? PlayerLCDMenu.Action else { return }
+        switch action {
+        case .mode(let mode): activities.select(nil); display.choose(mode)
+        case .activity(let id): activities.select(id)
+        case .reveal: revealTrack()
+        case .info: showTrackInfo()
+        case .favorite: toggleFavorite()
+        case .rate(let value): playback.setRate(value)
+        }
+    }
+
     @objc private func showTrackMenu() {
-        let menu = NSMenu(); menu.autoenablesItems = false
-        let show = NSMenuItem(title: "Show in Library", action: #selector(revealTrack), keyEquivalent: ""); show.target = self
-        show.isEnabled = playback.track.map { display.canReveal($0.id) } ?? false
-        menu.addItem(show)
-        if let track = playback.track {
-            let info = NSMenuItem(title: "Track Info…", action: #selector(showTrackInfo), keyEquivalent: "")
-            info.target = self; info.isEnabled = show.isEnabled; menu.addItem(info)
-            if let favorite = display.favoriteValue(track.id) {
-                let item = NSMenuItem(title: favorite ? "Remove Favorite" : "Favorite", action: #selector(toggleFavorite), keyEquivalent: "")
-                item.target = self; item.state = favorite ? .on : .off; menu.addItem(item)
-            }
-            if track.playbackKind != .music {
-                let root = NSMenuItem(title: "Playback Speed", action: nil, keyEquivalent: ""), speeds = NSMenu()
-                for speed in [0.75, 1.0, 1.25, 1.5, 2.0] {
-                    let item = NSMenuItem(title: "\(speed)×", action: #selector(changeRate(_:)), keyEquivalent: "")
-                    item.target = self; item.representedObject = speed; item.state = playback.rate == speed ? .on : .off; speeds.addItem(item)
-                }
-                root.submenu = speeds; menu.addItem(root)
-            }
-        }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.maxY), in: more)
+        let track = playback.track
+        menu(PlayerLCDMenu.track(hasTrack: track != nil, canReveal: track.map { display.canReveal($0.id) } ?? false,
+                                 favorite: track.flatMap { display.favoriteValue($0.id) },
+                                 spoken: track.map { $0.playbackKind != .music } ?? false, rate: playback.rate))
+            .popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.maxY), in: more)
     }
+
     @objc private func showTrackInfo() { if let track = playback.track { MetadataEditorController.shared.open(rows: [track], index: 0) } }
     @objc private func toggleFavorite() {
         guard let track = playback.track, let current = display.favoriteValue(track.id) else { return }
         display.onFavorite?(track.id, !current)
     }
-    @objc private func changeRate(_ item: NSMenuItem) { if let value = item.representedObject as? Double { playback.setRate(value) } }
-
 }
 #endif

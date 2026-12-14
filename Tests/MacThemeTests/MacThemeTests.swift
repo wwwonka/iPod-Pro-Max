@@ -1,3 +1,7 @@
+import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import Testing
 @testable import MacTheme
 
@@ -70,5 +74,51 @@ import Testing
         #expect(TransportSymbolStyle.firstWaveX < TransportSymbolStyle.secondWaveX)
         #expect(TransportSymbolStyle.secondWaveX < TransportSymbolStyle.thirdWaveX)
         #expect(TransportSymbolStyle.maskHalfExtent > TransportSymbolStyle.wipeSpan)
+    }
+}
+
+@Suite struct PlayerLCDLayoutTests {
+    private func layout(width: CGFloat = 400, rate: Double = 1, stop: Bool = false,
+                        cover: Bool = true, idle: Bool = false, expanded: Bool = false,
+                        activity: Bool = false) -> PlayerLCDLayout {
+        PlayerLCDLayout(width: width, height: 42, hasCover: cover, naturalTitleWidth: 120,
+                        baseline: 3, xHeight: 6, canStop: stop, rate: rate, idle: idle,
+                        expanded: expanded, hasActivity: activity)
+    }
+
+    @Test func textClearsBothClocksAcrossWidthsAndRates() {
+        for width: CGFloat in [240, 400, 600] {
+            for rate in [1.0, 1.25, 2] {
+                let frames = layout(width: width, rate: rate)
+                #expect(frames.subtitle.origin.x >= frames.elapsed.origin.x + frames.elapsed.size.width)
+                #expect(frames.subtitle.origin.x + frames.subtitle.size.width <= frames.remaining.origin.x || frames.subtitle.size.width == 0)
+                #expect(frames.cover.size.width == 42 && frames.cover.size.height == 42)
+                #expect(frames.progressOverlay.origin.x == frames.cover.origin.x + frames.cover.size.width)
+                #expect(frames.progressOverlay.origin.x + frames.progressOverlay.size.width == width)
+            }
+        }
+    }
+
+    @Test func inlineCancelCentersWithTitleAndActivityKeepsMiniTimeline() {
+        let ordinary = layout(), cancellable = layout(stop: true)
+        #expect(cancellable.title.origin.x == ordinary.title.origin.x - 7)
+        #expect(cancellable.stopSync.origin.x == cancellable.title.origin.x + cancellable.title.size.width)
+        #expect(layout(expanded: true).plot.size.height == 39)
+        #expect(layout(expanded: true, activity: true).plot.size.height == 7)
+        #expect(layout(cover: false, idle: true).title.origin.y == 14)
+        #expect(layout(cover: false).progressOverlay.origin.x == 0)
+    }
+
+    @Test func tooltipCentersOverHandleAndClampsWidth() {
+        let handle = CGRect(origin: CGPoint(x: 98, y: 2), size: CGSize(width: 4, height: 4))
+        let handleMidX = handle.origin.x + handle.size.width / 2
+        let handleMaxY = handle.origin.y + handle.size.height
+        let narrow = PlayerLCDLayout.tooltip(handle: handle, textWidth: 10)
+        #expect(narrow.size.width == PlayerLCDStyle.tooltipMinWidth)
+        #expect(abs((narrow.origin.x + narrow.size.width / 2) - handleMidX) < 0.001)
+        #expect(narrow.origin.y == handleMaxY + PlayerLCDStyle.tooltipGap)
+        let wide = PlayerLCDLayout.tooltip(handle: handle, textWidth: 400)
+        #expect(wide.size.width == PlayerLCDStyle.tooltipMaxWidth)
+        #expect(abs((wide.origin.x + wide.size.width / 2) - handleMidX) < 0.001)
     }
 }
