@@ -677,21 +677,6 @@ final class SubscriptionController {
         )
     }
 
-    private static func reorderFailureMessage(_ detail: String) -> String {
-        failureNoticeMessage(detail, prefix: "Order changed manually (local only)")
-    }
-
-    private static func failureNoticeMessage(_ detail: String, prefix: String) -> String {
-        let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.localizedCaseInsensitiveContains("only playlists") && trimmed.localizedCaseInsensitiveContains("own") {
-            return trimmed
-        }
-        if trimmed.isEmpty {
-            return prefix
-        }
-        return "\(prefix) — \(trimmed)"
-    }
-
     private func clearReorderError(for subscriptionID: UUID) {
         guard let idx = subscriptions.firstIndex(where: { $0.id == subscriptionID }),
               subscriptions[idx].lastError != nil else { return }
@@ -799,7 +784,7 @@ final class SubscriptionController {
         guard let runtime = PluginController.shared.registry?.runtime(for: pluginID) else {
             setReorderNotice(
                 for: subscriptionID,
-                message: "Cannot add tracks upstream — plug-in '\(pluginID)' is not running. Only playlists that you own can be modified on \(serviceName)."
+                message: SubscriptionFailureMessages.addMissingRuntimeMessage(pluginID: pluginID, serviceName: serviceName)
             )
             return
         }
@@ -814,17 +799,11 @@ final class SubscriptionController {
                     try await runtime.addTracksToPlaylist(request: plan.request)
                 }
             )
-        } catch let err as PluginError where err.code == .unauthorized {
+        } catch {
             setReorderNotice(
                 for: subscriptionID,
-                message: "Sign in to \(serviceName) in Settings › Accounts to add songs — only playlists that you own can be modified on \(serviceName)."
+                message: SubscriptionFailureMessages.addFailureMessage(for: error, serviceName: serviceName)
             )
-            return
-        } catch let err as PluginError {
-            setReorderNotice(for: subscriptionID, message: Self.addFailureMessage(err.message, serviceName: serviceName))
-            return
-        } catch {
-            setReorderNotice(for: subscriptionID, message: Self.addFailureMessage(error.localizedDescription, serviceName: serviceName))
             return
         }
 
@@ -850,10 +829,6 @@ final class SubscriptionController {
             }
         }
         await refreshAfterMutation(subscriptionID: subscriptionID, pluginID: pluginID, runtime: runtime)
-    }
-
-    private static func addFailureMessage(_ detail: String, serviceName: String) -> String {
-        failureNoticeMessage(detail, prefix: "Couldn't add song(s) to \(serviceName)")
     }
 
     // MARK: - Remove Tracks Upstream
@@ -1034,21 +1009,19 @@ final class SubscriptionController {
                     try await runtime.setPlaylistArtwork(request: request)
                 },
                 onFailure: { error in
-                    let msg = error.localizedDescription
-                    let needsPhoneVerification = pluginID == "youtube-music"
-                        && (msg.localizedCaseInsensitiveContains("phone")
-                            || msg.localizedCaseInsensitiveContains("verify"))
-                    guard needsPhoneVerification else { return }
+                    guard let notice = SubscriptionFailureMessages.coverVerificationNotice(pluginID: pluginID, error: error) else {
+                        return
+                    }
                     await MainActor.run {
                         if let idx = self.subscriptions.firstIndex(where: { $0.id == subID }) {
                             self.subscriptions[idx].artworkKey = previousArtworkKey
-                            self.subscriptions[idx].lastError = "YouTube requires verifying your phone number before custom playlist covers can be set."
+                            self.subscriptions[idx].lastError = notice.lastError
                         }
                         self.verifiedArtworkKeys.remove(prepared.key)
                         self.remoteOverrides.clearCoverKey(for: subID)
                         try? FileManager.default.removeItem(at: store.artwork.appendingPathComponent("\(prepared.key).jpg"))
-                        self.pendingCoverVerificationMessage = "YouTube Phone Verification Required\n\nYouTube requires verifying your phone number before adding custom playlist thumbnails.\n\nConfirm your number on YouTube first (youtube.com/verify or directly inside YouTube Music), then try changing the cover again."
-                        self.pendingCoverVerificationURL = URL(string: "https://www.youtube.com/verify")
+                        self.pendingCoverVerificationMessage = notice.alertMessage
+                        self.pendingCoverVerificationURL = notice.helpURL
                         self.saveSubscriptionsAsync()
                         self.notify()
                     }
@@ -1073,7 +1046,10 @@ final class SubscriptionController {
     ) async {
         defer { endActivity(subscriptionID) }
         guard let runtime = PluginController.shared.registry?.runtime(for: pluginID) else {
-            setReorderNotice(for: subscriptionID, message: "\(failurePrefix) (plug-in '\(pluginID)' is not running).")
+            setReorderNotice(
+                for: subscriptionID,
+                message: SubscriptionFailureMessages.missingRuntimeMessage(prefix: failurePrefix, pluginID: pluginID)
+            )
             return
         }
 
@@ -1100,18 +1076,17 @@ final class SubscriptionController {
                     expectedArtworkKey: expectedArtworkKey
                 )
             }
-        } catch let err as PluginError where err.code == .unauthorized {
+        } catch {
             let serviceName = subscription(id: subscriptionID)?.sourceName ?? "this service"
             setReorderNotice(
                 for: subscriptionID,
-                message: "\(failurePrefix). Sign in to \(serviceName) in Settings › Accounts to \(unauthAction) — only playlists that you own can be modified on \(serviceName)."
+                message: SubscriptionFailureMessages.mutationFailureMessage(
+                    for: error,
+                    prefix: failurePrefix,
+                    serviceName: serviceName,
+                    unauthAction: unauthAction
+                )
             )
-            await onFailure?(err)
-        } catch let err as PluginError {
-            setReorderNotice(for: subscriptionID, message: Self.failureNoticeMessage(err.message, prefix: failurePrefix))
-            await onFailure?(err)
-        } catch {
-            setReorderNotice(for: subscriptionID, message: Self.failureNoticeMessage(error.localizedDescription, prefix: failurePrefix))
             await onFailure?(error)
         }
     }
