@@ -72,6 +72,7 @@ let package = Package(
         .executable(name: "YouTubeMusicPlugin", targets: ["YouTubeMusicPlugin"]),
         .executable(name: "SoulseekPlugin", targets: ["SoulseekPlugin"]),
         .executable(name: "YtDlpPlugin", targets: ["YtDlpPlugin"]),
+        .executable(name: "TemplatePlugin", targets: ["TemplatePlugin"]),
     ],
     dependencies: [
         .package(url: "https://github.com/moreSwift/swift-cross-ui", exact: "0.10.0"),
@@ -203,12 +204,17 @@ let package = Package(
             dependencies: ["PluginKit"],
             path: "Plugins/yt-dlp/Sources/YtDlpPlugin"
         ),
+        .executableTarget(
+            name: "TemplatePlugin",
+            dependencies: ["PluginKit"],
+            path: "Plugins/Template/Sources/TemplatePlugin"
+        ),
         .testTarget(name: "AppLogicTests", dependencies: ["AppLogic", "MediaKit", "PlaybackKit", "iPodKit"], path: "Tests/LogicTests"),
         .testTarget(name: "MacThemeTests", dependencies: ["MacTheme"]),
         .testTarget(name: "iPodKitTests", dependencies: ["iPodKit"]),
         .testTarget(name: "DeviceKitTests", dependencies: ["DeviceKit"]),
         .testTarget(name: "HashingTests", dependencies: ["Hashing"]),
-        .testTarget(name: "PluginKitTests", dependencies: ["PluginKit", "SpotifyPlugin", "YouTubeMusicPlugin", "SoulseekPlugin", "YtDlpPlugin"]),
+        .testTarget(name: "PluginKitTests", dependencies: ["PluginKit", "SpotifyPlugin", "YouTubeMusicPlugin", "SoulseekPlugin", "YtDlpPlugin", "TemplatePlugin"]),
         .testTarget(name: "PlaybackKitTests", dependencies: ["PlaybackKit", "MediaKit", "iPodKit"], path: "Tests/PlaybackKitTests"),
         .testTarget(name: "MediaKitTests", dependencies: ["MediaKit", "iPodKit"]),
         .testTarget(name: "MetadataKitTests", dependencies: ["MetadataKit", "MediaKit", "PluginKit", "iPodKit"], path: "Tests/MetadataKitTests"),

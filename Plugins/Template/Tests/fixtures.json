@@ -1,0 +1,98 @@
+{
+  "playlistSource": {
+    "url": "https://example.com/playlists/morning-focus",
+    "offlineResponse": {
+      "playlist": {
+        "source": "template",
+        "sourceID": "morning-focus",
+        "title": "Morning Focus",
+        "owner": "Template",
+        "revision": "050a7d397af6ed2e7a4fff93bfc59e17825bebc066ce7cca339eb63ff5aacd98"
+      },
+      "tracks": [
+        {
+          "source": "template",
+          "sourceID": "trk-1",
+          "title": "Paper Lanterns",
+          "artists": ["Northbound Quartet"],
+          "album": "Quiet Hours",
+          "albumArtist": "Northbound Quartet",
+          "trackNumber": 1,
+          "discNumber": 1,
+          "durationMs": 212000,
+          "releaseDate": "2024-03-15",
+          "explicit": false
+        },
+        {
+          "source": "template",
+          "sourceID": "trk-2",
+          "title": "Cedar Rain",
+          "artists": ["Maren Sol"],
+          "album": "Still Water",
+          "albumArtist": "Maren Sol",
+          "trackNumber": 4,
+          "discNumber": 1,
+          "durationMs": 185000,
+          "releaseDate": "2023-11-02",
+          "explicit": false
+        }
+      ]
+    }
+  },
+  "resolver": {
+    "track": {
+      "source": "template",
+      "sourceID": "trk-1",
+      "title": "Paper Lanterns",
+      "artists": ["Northbound Quartet"],
+      "album": "Quiet Hours",
+      "durationMs": 212000
+    },
+    "policy": {
+      "preferredFormats": ["flac", "alac", "mp3-320", "aac-256", "mp3-v0", "other"],
+      "minimumBitrateKbps": 192,
+      "acceptYouTubeFallback": true
+    },
+    "offlineResponse": [
+      {
+        "resolver": "template",
+        "token": "catalog:trk-1:flac",
+        "displayName": "Northbound Quartet - Paper Lanterns.flac",
+        "title": "Paper Lanterns",
+        "artist": "Northbound Quartet",
+        "album": "Quiet Hours",
+        "durationMs": 212000,
+        "container": "flac",
+        "codec": "flac",
+        "bitrateKbps": 920,
+        "sampleRateHz": 44100,
+        "bitDepth": 16,
+        "availability": {
+          "freeSlot": true,
+          "queueLength": 0,
+          "speedBytesPerSec": 1048576
+        },
+        "hint": 0.95
+      },
+      {
+        "resolver": "template",
+        "token": "catalog:trk-1:mp3",
+        "displayName": "Northbound Quartet - Paper Lanterns.mp3",
+        "title": "Paper Lanterns",
+        "artist": "Northbound Quartet",
+        "album": "Quiet Hours",
+        "durationMs": 212000,
+        "container": "mp3",
+        "codec": "mp3",
+        "bitrateKbps": 320,
+        "sampleRateHz": 44100,
+        "availability": {
+          "freeSlot": true,
+          "queueLength": 0,
+          "speedBytesPerSec": 1048576
+        },
+        "hint": 0.8
+      }
+    ]
+  }
+}

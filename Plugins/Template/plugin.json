@@ -1,0 +1,34 @@
+{
+  "id": "template",
+  "name": "Template",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "Minimal offline example plug-in providing a sample playlist source and resolver.",
+  "author": "iPod Pro Max",
+  "license": "MIT",
+  "serviceName": "Template",
+  "roles": ["playlistSource", "resolver"],
+  "executable": {
+    "macos": "bin/macos/template-plugin",
+    "windows-x64": "bin/windows-x64/template-plugin.exe",
+    "windows-arm64": "bin/windows-arm64/template-plugin.exe",
+    "linux-x86_64": "bin/linux-x86_64/template-plugin",
+    "linux-aarch64": "bin/linux-aarch64/template-plugin"
+  },
+  "urlPatterns": [
+    "^template://playlist/[a-z0-9-]+$",
+    "^https?://example\\.com/playlists/[a-z0-9-]+(?:[/?#].*)?$"
+  ],
+  "badge": "badge.svg",
+  "provides": ["music.playlists"],
+  "settings": [
+    {
+      "key": "includeBonusTracks",
+      "type": "bool",
+      "label": "Include bonus tracks",
+      "default": false,
+      "help": "Appends a bonus track to sample playlists to demonstrate settings and live settings/changed updates."
+    }
+  ],
+  "config": {}
+}
