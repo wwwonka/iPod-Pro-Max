@@ -122,3 +122,19 @@ import Testing
         #expect(abs((wide.origin.x + wide.size.width / 2) - handleMidX) < 0.001)
     }
 }
+
+@Suite struct PlayerQueueStyleTests {
+    @Test func rowFramesFitInsidePopoverWithoutNegativeSizes() {
+        #expect(PlayerQueueStyle.scrollFrame.size.height < PlayerQueueStyle.size.height)
+        let narrow = PlayerQueueStyle.titleFrame(width: 40)
+        #expect(narrow.size.width == 0 && PlayerQueueStyle.artistFrame(width: 40).size.width == 0)
+        for width: CGFloat in [200, 390] {
+            let title = PlayerQueueStyle.titleFrame(width: width)
+            let artist = PlayerQueueStyle.artistFrame(width: width)
+            let duration = PlayerQueueStyle.durationFrame(width: width)
+            #expect(title.size.width > 0 && artist.size.width > 0)
+            #expect(title.origin.x + title.size.width <= duration.origin.x)
+            #expect(title.origin.y >= artist.origin.y + artist.size.height)
+        }
+    }
+}

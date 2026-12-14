@@ -30,6 +30,7 @@ let macTheme = [
     "PageControlStyle.swift",
     "PlayerLCDLayout.swift",
     "PlayerLCDStyle.swift",
+    "PlayerQueueStyle.swift",
     "TransportSymbolStyle.swift",
     "ViewTransitionTiming.swift",
 ]

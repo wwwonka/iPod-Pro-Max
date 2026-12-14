@@ -55,21 +55,23 @@ func trackSelectionColor(emphasized: Bool) -> NSColor {
     let play = NSImageView()
     let bars = SongAudioBars()
     private let cover = NSImageView()
+    private let artworkOnly: Bool
     /// Between the cover and the ▶ or bars, as in Apple Music: a translucent black veil.
     private let veil = NSView()
     private var coverURL: URL?
     private var coverSongID: String?
     private var coverTask: Task<Void, Never>?
 
-    init(_ style: Style) {
+    init(_ style: Style, artworkOnly: Bool = false) {
         self.style = style
+        self.artworkOnly = artworkOnly
         super.init(frame: .zero)
         number.font = .monospacedDigitSystemFont(ofSize: PageMetrics.rowFontSize, weight: .regular)
         number.alignment = .center
         cover.imageScaling = .scaleProportionallyUpOrDown
         for view in [number, play, bars, cover, veil] as [NSView] { view.wantsLayer = true }
         cover.layer?.masksToBounds = true
-        for view in [cover, veil] { view.layer?.cornerCurve = .continuous }
+        for view in [cover, veil] { view.layer?.cornerCurve = artworkOnly ? .circular : .continuous }
         veil.layer?.backgroundColor = NSColor.black.withAlphaComponent(PageMetrics.thumbVeilOpacity).cgColor
         veil.layer?.opacity = 0
         for view in [cover, veil, number, play, bars] as [NSView] { addSubview(view) }
@@ -89,12 +91,12 @@ func trackSelectionColor(emphasized: Bool) -> NSColor {
 
     /// Cached and downscaled. The same song whose cover changed keeps it on screen until the new one
     /// is ready, and fades only if the picture differs; another song starts with the placeholder.
-    func showCover(_ url: URL?, songID: String) {
+    func showCover(_ url: URL?, songID: String, pixels: Int? = nil) {
         guard url != coverURL || songID != coverSongID || cover.image == nil else { return }
-        let sameSong = songID == coverSongID && cover.image != nil && !AlbumArtwork.isPlaceholder(cover.image)
+        let sameSong = !artworkOnly && songID == coverSongID && cover.image != nil && !AlbumArtwork.isPlaceholder(cover.image)
         coverTask?.cancel(); coverURL = url; coverSongID = songID
-        let pixels = Int(PageMetrics.thumbSize * 2)
-        if let url, let cached = ThumbnailStore.shared.cached(url, pixels: pixels) {
+        let targetPixels = pixels ?? Int(PageMetrics.thumbSize * 2)
+        if let url, let cached = ThumbnailStore.shared.cached(url, pixels: targetPixels) {
             if sameSong, cached.tiffRepresentation != cover.image?.tiffRepresentation { ImageDrop.crossfade(cover.layer) }
             cover.image = cached
             return
@@ -102,7 +104,7 @@ func trackSelectionColor(emphasized: Bool) -> NSColor {
         if !sameSong || url == nil { cover.image = AlbumArtwork.placeholder(for: self) }
         guard let url else { return }
         coverTask = Task { [weak self] in
-            let image = await ThumbnailStore.shared.image(url, pixels: pixels)
+            let image = await ThumbnailStore.shared.image(url, pixels: targetPixels)
             guard !Task.isCancelled, let self, self.coverURL == url, let image else { return }
             if sameSong { ImageDrop.crossfade(self.cover.layer) }
             self.cover.image = image
@@ -128,6 +130,11 @@ func trackSelectionColor(emphasized: Bool) -> NSColor {
     }
 
     private func refresh(animated: Bool) {
+        if artworkOnly {
+            number.isHidden = true; play.isHidden = true; bars.isHidden = true; veil.isHidden = true
+            cover.isHidden = false
+            return
+        }
         let isCover = style != .number
         let showsBars = !isUnavailable && isCurrent && isPlaying && !hovered
         let showsPlay = !isUnavailable && hovered
