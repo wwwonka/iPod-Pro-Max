@@ -27,18 +27,20 @@ import Foundation
 
 @MainActor final class ArtistSongCard: NSView {
     let text = NSView()
+    private let cardLayer = CALayer()
     private let hoverLayer = CALayer()
-    var isCard = false { didSet { needsDisplay = true } }
+    var isCard = false { didSet { if isCard != oldValue { syncCard() } } }
     var hovered = false { didSet { if hovered != oldValue { syncHover(animated: window != nil) } } }
-    var selected = false { didSet { if selected != oldValue { syncHover(animated: false); needsDisplay = true } } }
-    var emphasized = false { didSet { if emphasized != oldValue { needsDisplay = true } } }
-    var joinsAbove = false { didSet { needsDisplay = true } }
-    var joinsBelow = false { didSet { needsDisplay = true } }
+    var selected = false { didSet { if selected != oldValue { syncHover(animated: false); syncCard() } } }
+    var emphasized = false { didSet { if emphasized != oldValue { syncCard() } } }
+    var joinsAbove = false { didSet { if joinsAbove != oldValue { syncCard() } } }
+    var joinsBelow = false { didSet { if joinsBelow != oldValue { syncCard() } } }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         hoverLayer.opacity = 0
+        layer?.addSublayer(cardLayer)
         layer?.addSublayer(hoverLayer)
         text.wantsLayer = true
         addSubview(text)
@@ -52,12 +54,13 @@ import Foundation
     override func layout() {
         super.layout()
         text.frame = bounds
+        syncCard()
         syncHoverCardLayer(hoverLayer, in: self, rect: cardRect, cornerRadius: ArtistLayoutMetrics.cardRadius,
                            hovered: hovered, selected: selected, animated: false)
     }
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
+        syncCard()
         syncHoverCardLayer(hoverLayer, in: self, rect: cardRect, cornerRadius: ArtistLayoutMetrics.cardRadius,
                            hovered: hovered, selected: selected, animated: false)
     }
@@ -66,19 +69,9 @@ import Foundation
                            hovered: hovered, selected: selected, animated: animated)
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        var rect = cardRect
-        guard rect.width > 0 else { return }
-        let color: NSColor
-        if selected { color = trackSelectionColor(emphasized: emphasized) }
-        else { color = NSColor.labelColor.withAlphaComponent(isCard ? 0.035 : 0) }
-        color.setFill()
-        NSBezierPath(rect: bounds).addClip()
-        if selected {
-            if joinsAbove { rect.size.height += ArtistLayoutMetrics.cardRadius }
-            if joinsBelow { rect.origin.y -= ArtistLayoutMetrics.cardRadius; rect.size.height += ArtistLayoutMetrics.cardRadius }
-        }
-        NSBezierPath(roundedRect: rect, xRadius: ArtistLayoutMetrics.cardRadius, yRadius: ArtistLayoutMetrics.cardRadius).fill()
+    private func syncCard() {
+        syncSongCardLayer(cardLayer, in: self, rect: cardRect, cornerRadius: ArtistLayoutMetrics.cardRadius, isCard: isCard,
+                          selected: selected, emphasized: emphasized, joinsAbove: joinsAbove, joinsBelow: joinsBelow)
     }
 }
 

@@ -201,7 +201,6 @@ extension ArtistTrackList {
                 enumerateAvailableRowViews { view, _ in
                     if let cell = view.view(atColumn: 0) as? ArtistSongCell {
                         cell.needsLayout = true
-                        cell.contentCard.needsDisplay = true
                     } else if let cell = view.view(atColumn: 0) as? AlbumHeaderCell {
                         cell.needsLayout = true
                     }

@@ -34,6 +34,46 @@ func trackSelectionColor(emphasized: Bool) -> NSColor {
         : .labelColor.withAlphaComponent(0.11)
 }
 
+/// The card behind a song: a tint on every other row, the selection color on selected ones. A layer
+/// rather than `draw(_:)`, so a page full of new rows costs no CPU drawing. A selected card next to
+/// another selected one runs past the row, which cuts it: no rounded corners between them.
+/// `cardLayer` is the row's cut-out; the tinted card is the layer inside it.
+@MainActor
+func syncSongCardLayer(
+    _ cardLayer: CALayer,
+    in view: NSView,
+    rect: NSRect,
+    cornerRadius: CGFloat,
+    isCard: Bool,
+    selected: Bool,
+    emphasized: Bool,
+    joinsAbove: Bool,
+    joinsBelow: Bool
+) {
+    let saved = NSAppearance.current
+    NSAppearance.current = view.effectiveAppearance
+    let color = selected ? trackSelectionColor(emphasized: emphasized) : .labelColor.withAlphaComponent(isCard ? 0.035 : 0)
+    let fill = color.cgColor
+    NSAppearance.current = saved
+
+    var rect = rect
+    if selected, joinsAbove { rect.size.height += cornerRadius }
+    if selected, joinsBelow { rect.origin.y -= cornerRadius; rect.size.height += cornerRadius }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    let card = cardLayer.sublayers?.first ?? {
+        let card = CALayer()
+        cardLayer.addSublayer(card)
+        cardLayer.masksToBounds = true
+        return card
+    }()
+    cardLayer.frame = view.bounds
+    card.frame = rect
+    card.cornerRadius = cornerRadius
+    card.backgroundColor = fill
+    CATransaction.commit()
+}
+
 @MainActor
 func syncHoverCardLayer(
     _ hoverLayer: CALayer,

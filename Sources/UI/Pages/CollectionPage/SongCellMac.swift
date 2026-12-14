@@ -5,57 +5,48 @@ import AppLogic
 /// The card and its controls travel together. AppKit only lays out their outer cell.
 @MainActor final class SongContent: NSView {
     let text = NSView()
+    private let cardLayer = CALayer()
     private let hoverLayer = CALayer()
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         hoverLayer.opacity = 0
+        layer?.addSublayer(cardLayer)
         layer?.addSublayer(hoverLayer)
         text.wantsLayer = true
         addSubview(text)
     }
     required init?(coder: NSCoder) { fatalError() }
+    private var cardRect: NSRect {
+        NSRect(x: PageMetrics.margin, y: 0,
+               width: max(0, bounds.width - PageMetrics.margin - PageMetrics.rightMargin), height: bounds.height)
+    }
     override func layout() {
         super.layout()
         text.frame = bounds
-        let rect = NSRect(x: PageMetrics.margin, y: 0,
-                          width: max(0, bounds.width - PageMetrics.margin - PageMetrics.rightMargin), height: bounds.height)
-        syncHoverCardLayer(hoverLayer, in: self, rect: rect, cornerRadius: PageMetrics.cardRadius,
+        syncCard()
+        syncHoverCardLayer(hoverLayer, in: self, rect: cardRect, cornerRadius: PageMetrics.cardRadius,
                            hovered: hovered, selected: selected, animated: false)
     }
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
-        let rect = NSRect(x: PageMetrics.margin, y: 0,
-                          width: max(0, bounds.width - PageMetrics.margin - PageMetrics.rightMargin), height: bounds.height)
-        syncHoverCardLayer(hoverLayer, in: self, rect: rect, cornerRadius: PageMetrics.cardRadius,
+        syncCard()
+        syncHoverCardLayer(hoverLayer, in: self, rect: cardRect, cornerRadius: PageMetrics.cardRadius,
                            hovered: hovered, selected: selected, animated: false)
     }
     func syncHover(animated: Bool) {
-        let rect = NSRect(x: PageMetrics.margin, y: 0,
-                          width: max(0, bounds.width - PageMetrics.margin - PageMetrics.rightMargin), height: bounds.height)
-        syncHoverCardLayer(hoverLayer, in: self, rect: rect, cornerRadius: PageMetrics.cardRadius,
+        syncHoverCardLayer(hoverLayer, in: self, rect: cardRect, cornerRadius: PageMetrics.cardRadius,
                            hovered: hovered, selected: selected, animated: animated)
     }
-    var isCard = false { didSet { needsDisplay = true } }
+    var isCard = false { didSet { if isCard != oldValue { syncCard() } } }
     var hovered = false { didSet { if hovered != oldValue { syncHover(animated: window != nil) } } }
-    var selected = false { didSet { if selected != oldValue { syncHover(animated: false); needsDisplay = true } } }
-    var emphasized = false { didSet { if emphasized != oldValue { needsDisplay = true } } }
-    var joinsAbove = false { didSet { needsDisplay = true } }
-    var joinsBelow = false { didSet { needsDisplay = true } }
-    override func draw(_ dirtyRect: NSRect) {
-        var rect = NSRect(x: PageMetrics.margin, y: 0,
-                          width: max(0, bounds.width - PageMetrics.margin - PageMetrics.rightMargin), height: bounds.height)
-        let color: NSColor
-        if selected { color = trackSelectionColor(emphasized: emphasized) }
-        else { color = NSColor.labelColor.withAlphaComponent(isCard ? 0.035 : 0) }
-        color.setFill()
-        NSBezierPath(rect: bounds).addClip()
-        if selected {
-            if joinsAbove { rect.size.height += PageMetrics.cardRadius }
-            if joinsBelow { rect.origin.y -= PageMetrics.cardRadius; rect.size.height += PageMetrics.cardRadius }
-        }
-        NSBezierPath(roundedRect: rect, xRadius: PageMetrics.cardRadius, yRadius: PageMetrics.cardRadius).fill()
+    var selected = false { didSet { if selected != oldValue { syncHover(animated: false); syncCard() } } }
+    var emphasized = false { didSet { if emphasized != oldValue { syncCard() } } }
+    var joinsAbove = false { didSet { if joinsAbove != oldValue { syncCard() } } }
+    var joinsBelow = false { didSet { if joinsBelow != oldValue { syncCard() } } }
+    private func syncCard() {
+        syncSongCardLayer(cardLayer, in: self, rect: cardRect, cornerRadius: PageMetrics.cardRadius, isCard: isCard,
+                          selected: selected, emphasized: emphasized, joinsAbove: joinsAbove, joinsBelow: joinsBelow)
     }
 }
 
