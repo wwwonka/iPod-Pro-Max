@@ -7,6 +7,13 @@ struct YouTubeMusicWebAuthSession: Sendable {
     var displayName: String?
     var authUser: String?
     var delegatedSessionID: String? = nil
+    static let fieldPolicy = WebSignInFields(
+        sessionKey: "cookie", savedSecretKeys: ["cookie", "authUser", "delegatedSessionID", "displayName"],
+        transientAccountKeys: [],
+        placeholderNames: ["Account", "Spotify Web", "YouTube Music Web"],
+        resolvesOpaqueNames: false
+    )
+
 }
 
 #if canImport(WebKit) && canImport(AppKitBackend)
@@ -68,20 +75,7 @@ final class YouTubeMusicWebBridge: NSObject, WebSignIn {
         await Self.clearGoogleAndYouTubeWebsiteData()
     }
 
-    var savedSecretKeys: [String] { BrowserCookieService.youtubeMusic.savedSecretKeys }
-
-    func restoredLoginFields(savedSecrets: [String: String]) -> [String: String] {
-        guard savedSecrets["cookie"] != nil else { return [:] }
-        return savedSecrets.filter { savedSecretKeys.contains($0.key) }
-    }
-
-    func needsAccountNameResolution(_ raw: String?) -> Bool {
-        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if trimmed.isEmpty || trimmed == "Account" || trimmed == "Spotify Web" || trimmed == "YouTube Music Web" {
-            return true
-        }
-        return false
-    }
+    var fieldPolicy: WebSignInFields { YouTubeMusicWebAuthSession.fieldPolicy }
 
     func interactiveLoginFields() async throws -> [String: String] {
         Self.loginFields(from: try await signInInteractively())
@@ -94,9 +88,9 @@ final class YouTubeMusicWebBridge: NSObject, WebSignIn {
         return false
     }
 
-    func refreshedLoginFields(savedSecrets: [String: String], preferredPlaylistID: String?) async -> WebSignInRefresh {
+    func refreshedLoginFields(savedSecret: (String) -> String?, preferredPlaylistID: String?) async -> WebSignInRefresh {
         await WebSessionRenewal.renew(
-            savedCookie: savedSecrets["cookie"],
+            savedCookie: savedSecret("cookie"),
             retrySavedCookieAfterLiveFailure: true,
             hasLiveCookies: { await Self.readCookieSessionFromStore().hasAuth },
             seed: { await self.seedCookies(fromHeader: $0) },

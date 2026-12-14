@@ -6,12 +6,12 @@ final class WebSignInTests: XCTestCase {
     func testInteractiveSeedingRestorationCancellationAndSignOutThroughProtocol() async throws {
         let fake = FakeWebSignIn()
         let signIn: any WebSignIn = fake
-        XCTAssertEqual(signIn.savedSecretKeys, ["session"])
+        XCTAssertEqual(signIn.fieldPolicy.savedSecretKeys, ["session"])
         let interactive = try await signIn.interactiveLoginFields()
         XCTAssertEqual(interactive, ["session": "fixture"])
         let shouldRefresh = await signIn.seedLoginFields(["session": "saved-fixture"])
         XCTAssertTrue(shouldRefresh)
-        XCTAssertEqual(signIn.restoredLoginFields(savedSecrets: ["session": "saved-fixture", "unrelated": "ignored"]), ["session": "saved-fixture"])
+        XCTAssertEqual(signIn.fieldPolicy.restoredLoginFields { ["session": "saved-fixture", "unrelated": "ignored"][$0] }, ["session": "saved-fixture"])
         signIn.cancelInteractiveSignIn()
         do {
             _ = try await signIn.interactiveLoginFields()
@@ -20,7 +20,7 @@ final class WebSignInTests: XCTestCase {
         await signIn.signOut()
         XCTAssertEqual(fake.events, ["interactive", "seed", "cancel", "interactive", "signOut"])
         XCTAssertNil(fake.seeded)
-        XCTAssertTrue(signIn.needsAccountNameResolution(nil))
+        XCTAssertTrue(signIn.fieldPolicy.needsAccountNameResolution(nil))
     }
 
     @MainActor
@@ -31,7 +31,7 @@ final class WebSignInTests: XCTestCase {
         var expiries = 0
         for result in [WebSignInRefresh.authenticated(["session": "renewed-fixture"]), .expired, .unavailable] {
             fake.result = result
-            let completed = await WebSignInFlow.refresh(signIn, savedSecrets: ["session": "saved-fixture"], preferredPlaylistID: "playlist-fixture", login: {
+            let completed = await WebSignInFlow.refresh(signIn, savedSecret: { ["session": "saved-fixture"][$0] }, preferredPlaylistID: "playlist-fixture", login: {
                 logins.append($0)
                 return true
             }, expired: { expiries += 1 })
@@ -42,7 +42,7 @@ final class WebSignInTests: XCTestCase {
         XCTAssertEqual(fake.receivedSecrets, ["session": "saved-fixture"])
         XCTAssertEqual(fake.preferredPlaylistID, "playlist-fixture")
         fake.result = .authenticated([:])
-        let rejected = await WebSignInFlow.refresh(signIn, savedSecrets: [:], preferredPlaylistID: nil, login: { _ in false }, expired: { XCTFail("Not expired") })
+        let rejected = await WebSignInFlow.refresh(signIn, savedSecret: { _ in nil }, preferredPlaylistID: nil, login: { _ in false }, expired: { XCTFail("Not expired") })
         XCTAssertFalse(rejected)
     }
 
@@ -70,6 +70,34 @@ final class WebSignInTests: XCTestCase {
         }
     }
 
+    func testRestorationReadsPrimaryThenOnlyRequiredSavedFields() {
+        let policy = WebSignInFields(sessionKey: "session", savedSecretKeys: ["session", "name", "client"], placeholderNames: [])
+        var reads: [String] = []
+        let missing = policy.restoredLoginFields { reads.append($0); return nil }
+        XCTAssertTrue(missing.isEmpty)
+        XCTAssertEqual(reads, ["session"])
+        reads = []
+        let fields = policy.restoredLoginFields { key in
+            reads.append(key)
+            return ["session": "fixture", "name": "Fixture", "unrelated": "ignored"][key]
+        }
+        XCTAssertEqual(reads, ["session", "name", "client"])
+        XCTAssertEqual(fields, ["session": "fixture", "name": "Fixture"])
+    }
+
+    func testNameResolutionPreservesPlaceholdersAndOptionalOpaqueHandleRule() {
+        let policy = WebSignInFields(sessionKey: "session", savedSecretKeys: [], transientAccountKeys: ["token"], placeholderNames: ["Account", "Service Web"], resolvesOpaqueNames: true)
+        for name in [nil, "", "  ", "  Account ", "Service Web", "abcdef1234567890123456"] as [String?] {
+            XCTAssertTrue(policy.needsAccountNameResolution(name))
+        }
+        for name in ["Fixture", "Abcdef1234567890123456", "abcdef1234567890123", "abcd-1234567890123456"] {
+            XCTAssertFalse(policy.needsAccountNameResolution(name))
+        }
+        let noOpaqueNames = WebSignInFields(sessionKey: "session", savedSecretKeys: [], placeholderNames: ["Account"])
+        XCTAssertFalse(noOpaqueNames.needsAccountNameResolution("abcdef1234567890123456"))
+        XCTAssertEqual(policy.transientAccountKeys, ["token"])
+    }
+
     @MainActor
     func testLiveCookieSuccessAndMissingSavedCookieNeverSeed() async {
         for saved in [nil, "", "fixture"] as [String?] {
@@ -83,7 +111,7 @@ final class WebSignInTests: XCTestCase {
 
 @MainActor
 private final class FakeWebSignIn: WebSignIn {
-    let savedSecretKeys = ["session"]
+    let fieldPolicy = WebSignInFields(sessionKey: "session", savedSecretKeys: ["session"], placeholderNames: ["Account"])
     var result: WebSignInRefresh = .unavailable
     var events: [String] = []
     var seeded: [String: String]?
@@ -91,10 +119,6 @@ private final class FakeWebSignIn: WebSignIn {
     var preferredPlaylistID: String?
     var cancelled = false
 
-    func restoredLoginFields(savedSecrets: [String: String]) -> [String: String] {
-        savedSecrets.filter { savedSecretKeys.contains($0.key) }
-    }
-    func needsAccountNameResolution(_ raw: String?) -> Bool { raw == nil }
     func interactiveLoginFields() async throws -> [String: String] {
         events.append("interactive")
         if cancelled { throw CancellationError() }
@@ -103,8 +127,8 @@ private final class FakeWebSignIn: WebSignIn {
     func seedLoginFields(_ fields: [String: String]) async -> Bool {
         events.append("seed"); seeded = fields; return true
     }
-    func refreshedLoginFields(savedSecrets: [String: String], preferredPlaylistID: String?) async -> WebSignInRefresh {
-        receivedSecrets = savedSecrets; self.preferredPlaylistID = preferredPlaylistID; return result
+    func refreshedLoginFields(savedSecret: (String) -> String?, preferredPlaylistID: String?) async -> WebSignInRefresh {
+        receivedSecrets = ["session": savedSecret("session") ?? ""]; self.preferredPlaylistID = preferredPlaylistID; return result
     }
     func cancelInteractiveSignIn() { events.append("cancel"); cancelled = true }
     func signOut() async { events.append("signOut"); seeded = nil }

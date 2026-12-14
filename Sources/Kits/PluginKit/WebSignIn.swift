@@ -4,13 +4,11 @@ import Foundation
 /// Implementations own cookie seeding, session conversion and refresh/retry sequencing.
 @MainActor
 public protocol WebSignIn: AnyObject {
-    var savedSecretKeys: [String] { get }
-    func restoredLoginFields(savedSecrets: [String: String]) -> [String: String]
-    func needsAccountNameResolution(_ raw: String?) -> Bool
+    var fieldPolicy: WebSignInFields { get }
     func interactiveLoginFields() async throws -> [String: String]
     /// Seeds submitted or imported fields; returns whether to refresh before completing login.
     func seedLoginFields(_ fields: [String: String]) async -> Bool
-    func refreshedLoginFields(savedSecrets: [String: String], preferredPlaylistID: String?) async -> WebSignInRefresh
+    func refreshedLoginFields(savedSecret: (String) -> String?, preferredPlaylistID: String?) async -> WebSignInRefresh
     func cancelInteractiveSignIn()
     func signOut() async
 }
@@ -26,12 +24,12 @@ public enum WebSignInFlow {
     @MainActor
     public static func refresh(
         _ signIn: any WebSignIn,
-        savedSecrets: [String: String],
+        savedSecret: (String) -> String?,
         preferredPlaylistID: String?,
         login: ([String: String]) async -> Bool,
         expired: () -> Void
     ) async -> Bool {
-        switch await signIn.refreshedLoginFields(savedSecrets: savedSecrets, preferredPlaylistID: preferredPlaylistID) {
+        switch await signIn.refreshedLoginFields(savedSecret: savedSecret, preferredPlaylistID: preferredPlaylistID) {
         case .authenticated(let fields): return await login(fields)
         case .expired: expired(); return false
         case .unavailable: return false
@@ -62,5 +60,39 @@ public enum WebSessionRenewal {
             return await refresh()
         }
         return result
+    }
+}
+
+/// Keyed login-field policy shared by real bridges and test doubles. Secret reads are lazy:
+/// missing primary credentials never trigger reads for secondary fields.
+public struct WebSignInFields: Sendable {
+    public let savedSecretKeys: [String]
+    public let transientAccountKeys: Set<String>
+    private let sessionKey: String
+    private let placeholderNames: Set<String>
+    private let resolvesOpaqueNames: Bool
+
+    public init(sessionKey: String, savedSecretKeys: [String], transientAccountKeys: Set<String> = [], placeholderNames: Set<String>, resolvesOpaqueNames: Bool = false) {
+        self.sessionKey = sessionKey
+        self.savedSecretKeys = savedSecretKeys
+        self.transientAccountKeys = transientAccountKeys
+        self.placeholderNames = placeholderNames
+        self.resolvesOpaqueNames = resolvesOpaqueNames
+    }
+
+    public func restoredLoginFields(savedSecret: (String) -> String?) -> [String: String] {
+        guard let session = savedSecret(sessionKey) else { return [:] }
+        var fields = [sessionKey: session]
+        for key in savedSecretKeys where key != sessionKey {
+            fields[key] = savedSecret(key)
+        }
+        return fields
+    }
+
+    public func needsAccountNameResolution(_ raw: String?) -> Bool {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty || placeholderNames.contains(trimmed) { return true }
+        return resolvesOpaqueNames && trimmed.count >= 20
+            && trimmed.allSatisfy { ($0 >= "a" && $0 <= "z") || ($0 >= "0" && $0 <= "9") }
     }
 }

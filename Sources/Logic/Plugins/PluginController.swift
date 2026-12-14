@@ -227,7 +227,7 @@ final class PluginController {
         launchWebRefreshTask?.cancel()
         launchWebRefreshTask = Task(priority: .utility) { [weak self] in
             guard let self, !Task.isCancelled else { return }
-            // Immediately push saved secrets (`cookie`/`authUser`/`delegatedSessionID` or `sp_dc`) into plug-in runtimes
+            // Immediately push saved credentials into plug-in runtimes
             // if a plug-in's internal Data/ session is missing, before sync tasks start.
             for pid in pluginIDsToRefresh {
                 guard !Task.isCancelled else { return }
@@ -250,7 +250,7 @@ final class PluginController {
         let pStore = registry.settingsStore(for: pluginID)
 
         guard let webSignIn = WebSignInRegistry.signIn(for: pluginID) else { return }
-        let fields = webSignIn.restoredLoginFields(savedSecrets: savedWebSecrets(pluginID: pluginID, registry: registry))
+        let fields = webSignIn.fieldPolicy.restoredLoginFields { savedSecretValue($0, pluginID: pluginID, registry: registry) }
         guard !fields.isEmpty,
               let restored = try? await runtime.login(key: "account", fields: fields),
               restored.status == "signedIn",
@@ -498,7 +498,7 @@ final class PluginController {
                 guard running || hasSecrets || hasStoredAccount || hasCachedAccount else { return }
                 if let status = try? await runtime.accountStatus() {
                     handleAccountStatusUpdate(pluginID: plugin.id, status: status)
-                    if status.status == "signedIn" && WebSignInRegistry.signIn(for: plugin.id)?.needsAccountNameResolution(status.displayName) == true {
+                    if status.status == "signedIn" && WebSignInRegistry.signIn(for: plugin.id)?.fieldPolicy.needsAccountNameResolution(status.displayName) == true {
                         _ = await self.refreshWebSessionIfPossible(pluginID: plugin.id, preferredPlaylistID: nil)
                     }
                 }
@@ -1113,21 +1113,13 @@ final class PluginController {
               let webSignIn = WebSignInRegistry.signIn(for: pluginID) else { return false }
         return await WebSignInFlow.refresh(
             webSignIn,
-            savedSecrets: savedWebSecrets(pluginID: pluginID, registry: registry),
+            savedSecret: { self.savedSecretValue($0, pluginID: pluginID, registry: registry) },
             preferredPlaylistID: preferredPlaylistID,
             login: { fields in
                 await self.commitRefreshedWebLogin(pluginID: pluginID, fields: fields, runtime: runtime, registry: registry)
             },
             expired: { self.markAccountSessionExpired(pluginID: pluginID) }
         )
-    }
-
-    private func savedWebSecrets(pluginID: String, registry: PluginRegistry) -> [String: String] {
-        var fields: [String: String] = [:]
-        for key in WebSignInRegistry.signIn(for: pluginID)?.savedSecretKeys ?? [] {
-            fields[key] = savedSecretValue(key, pluginID: pluginID, registry: registry)
-        }
-        return fields
     }
 
     private func commitRefreshedWebLogin(
@@ -1158,7 +1150,7 @@ final class PluginController {
         let accStore = registry.accountStore()
         var record = accStore.load(accountID: accID) ?? StoredAccountRecord(accountID: accID)
         var changed = false
-        for (k, v) in fields {
+        for (k, v) in WebSignInRegistry.persistentAccountFields(fields) {
             let trimmed = v.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
             if k == "displayName" {
@@ -1166,7 +1158,7 @@ final class PluginController {
                     record.displayName = trimmed
                     changed = true
                 }
-            } else if k != "accessToken" && k != "expiresAtMs" && k != "pathfinderHashesJSON" {
+            } else {
                 if record.credentials[k] != trimmed {
                     record.credentials[k] = trimmed
                     changed = true
@@ -1190,7 +1182,7 @@ final class PluginController {
         fields: [String: String],
         pStore: PluginSettingsStore
     ) {
-        let keys = WebSignInRegistry.savedSecretKeys(for: pluginID)
+        let keys = WebSignInRegistry.fieldPolicy(for: pluginID)?.savedSecretKeys ?? []
         guard !keys.isEmpty else { return }
         var updates: [String: String] = [:]
         for k in keys {

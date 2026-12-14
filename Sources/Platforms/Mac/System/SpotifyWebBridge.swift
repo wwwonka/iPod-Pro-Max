@@ -9,6 +9,13 @@ struct SpotifyWebAuthSession: Sendable {
     var expiresAtMs: Int64
     var displayName: String?
     var pathfinderHashes: [String: String] = [:]
+    static let fieldPolicy = WebSignInFields(
+        sessionKey: "sp_dc", savedSecretKeys: ["sp_dc", "displayName", "username", "clientToken"],
+        transientAccountKeys: ["accessToken", "expiresAtMs", "pathfinderHashesJSON"],
+        placeholderNames: ["Account", "Spotify Web", "YouTube Music Web"],
+        resolvesOpaqueNames: true
+    )
+
 }
 
 #if canImport(WebKit) && canImport(AppKitBackend)
@@ -96,20 +103,7 @@ final class SpotifyWebBridge: NSObject, WebSignIn {
         }
     }
 
-    var savedSecretKeys: [String] { BrowserCookieService.spotify.savedSecretKeys }
-
-    func restoredLoginFields(savedSecrets: [String: String]) -> [String: String] {
-        guard savedSecrets["sp_dc"] != nil else { return [:] }
-        return savedSecrets.filter { savedSecretKeys.contains($0.key) }
-    }
-
-    func needsAccountNameResolution(_ raw: String?) -> Bool {
-        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if trimmed.isEmpty || trimmed == "Account" || trimmed == "Spotify Web" || trimmed == "YouTube Music Web" {
-            return true
-        }
-        return trimmed.count >= 20 && trimmed.allSatisfy { ($0 >= "a" && $0 <= "z") || ($0 >= "0" && $0 <= "9") }
-    }
+    var fieldPolicy: WebSignInFields { SpotifyWebAuthSession.fieldPolicy }
 
     func interactiveLoginFields() async throws -> [String: String] {
         Self.loginFields(from: try await signInInteractively())
@@ -121,11 +115,13 @@ final class SpotifyWebBridge: NSObject, WebSignIn {
         return true
     }
 
-    func refreshedLoginFields(savedSecrets: [String: String], preferredPlaylistID: String?) async -> WebSignInRefresh {
-        await WebSessionRenewal.renew(
-            savedCookie: savedSecrets["sp_dc"],
+    func refreshedLoginFields(savedSecret: (String) -> String?, preferredPlaylistID: String?) async -> WebSignInRefresh {
+        let hadLiveCookies = (await Self.readSpDCCookie())?.isEmpty == false
+        let savedCookie = hadLiveCookies ? nil : savedSecret("sp_dc")
+        return await WebSessionRenewal.renew(
+            savedCookie: savedCookie,
             retrySavedCookieAfterLiveFailure: false,
-            hasLiveCookies: { (await Self.readSpDCCookie())?.isEmpty == false },
+            hasLiveCookies: { hadLiveCookies },
             seed: { await self.seedSpDCCookie($0) },
             refresh: {
                 if let session = await self.refreshSilently(preferredPlaylistID: preferredPlaylistID) {
