@@ -5,11 +5,11 @@ Chaque fiche est rédigée en **Markdown simple**, lisible par n’importe quel 
 
 **Ambition** ([Vision](../../Docs/Vision.md)) : viser le soin comme une œuvre à part entière — une expérience dans le langage de macOS poussée plus loin qu’Apple, dans un dépôt sobre, lisible par un humain comme par un agent, prêt à livrer l’app en un clic.
 
-> **Équipe (2026-12-13)** : 9 rôles principaux (noms en anglais) + **Assistant GitHub (Copilot)** + [workflows courts](../workflows/README.md) + skill `wrap-up` pour le commit, la PR et la fusion.
+> **Équipe (2026-12-13)** : 10 rôles principaux (noms en anglais, avec personnalités) + **Assistant GitHub (Copilot)** + [workflows courts](../workflows/README.md) + skill `wrap-up` pour le commit, la PR et la fusion.
 
 ---
 
-## Les 9 rôles
+## Les 10 rôles
 
 | Rôle | Ce qu’il fait en une phrase | Fiche |
 |---|---|---|
@@ -19,6 +19,7 @@ Chaque fiche est rédigée en **Markdown simple**, lisible par n’importe quel 
 | **Core Engineer** | Ce que l’app sait et fait : logique métier, Kits, données, iPod/FAT32, performance et tests unitaires. | [core-engineer.md](core-engineer.md) |
 | **Rendering Engineer** | La même apparence Mac partout : écrit les vues partagées, la version Mac (la référence), puis Windows et Linux après la V1. | [rendering-engineer.md](rendering-engineer.md) |
 | **UI Designer** | Définit à quoi ça doit ressembler : langage visuel Apple au pixel près, thème, icônes et états d’interaction. | [ui-designer.md](ui-designer.md) |
+| **Tech Artist** | Le savant fou du labo sur Mac : explore des touches de magie visuelles, sonores et tactiles dans un cadre maîtrisé. | [tech-artist.md](tech-artist.md) |
 | **Code Reviewer** | Vérifie que c’est bien écrit : conformité, propreté, architecture et performance ; ne relit jamais son propre travail. | [code-reviewer.md](code-reviewer.md) |
 | **App Tester** | Lance l’app, refait les parcours, joint des preuves (captures, vidéos, mesures) : vérifie que ça marche à l’écran. | [app-tester.md](app-tester.md) |
 | **Technical Writer** | Explique et documente : met à jour la doc, le glossaire, les commentaires durables et les ADR. | [technical-writer.md](technical-writer.md) |
@@ -27,7 +28,7 @@ Chaque fiche est rédigée en **Markdown simple**, lisible par n’importe quel 
 
 | Rôle | Périmètre strict | Fiche |
 |---|---|---|
-| **Assistant GitHub (Copilot)** | Cantonné à l’administration GitHub (relecture automatique des PR, notes de version, tri des Issues) ; n’écrit aucun code applicatif. | [assistant-github.md](assistant-github.md) |
+| **Assistant GitHub (Copilot)** | Fait du dépôt public une œuvre soignée et lisible : Project #5 (Issues/Sub-issues, Milestones, Labels), vitrine `README.md`, Wiki issu de `Docs/`, templates `.github/`, Releases et relecture auto des PR ; n’écrit aucun code applicatif. | [assistant-github.md](assistant-github.md) |
 
 ---
 
@@ -64,6 +65,7 @@ Tableau de référence (`agent / modèle / niveau`, puis remplaçants dans l’o
 |---|---|---|
 | **Project Captain** | `claude / claude-opus-5-5 / high` | `codex / gpt-6.3-astra / high` ; `cursor / claude-opus-5-5` |
 | **UI Designer** | `claude / claude-opus-5-5 / high` | `codex / gpt-6.3-astra / high` ; `cursor / claude-opus-5-5` |
+| **Tech Artist** | `claude / claude-opus-5-5 / high` | `agy / gemini-4-neon / high` ; `codex / gpt-6.3-astra / high` ; `cursor / claude-opus-5-5` |
 | **Reverse Engineer** | `claude / claude-opus-5-5 / high` | `codex / gpt-6.3-astra / high` ; `agy / gemini-4-neon / high` ; `dsh / ["deepseek-account","deepseek-v4-pro"]` ; `grok / grok-4.7` |
 | **Core Engineer** | `claude / claude-sonnet-5-5 / high` *(`claude-opus-5-5` pour données et sync)* | `codex / gpt-6.1-sol / medium` ; `agy / gemini-4-neon / high` ; `dsh / ["deepseek-account","deepseek-v4-pro"]` ; `cursor / composer-2.5` ; `qwen-code` *(petites retouches)* |
 | **Rendering Engineer** | `claude / claude-sonnet-5-5 / high` *(`claude-opus-5-5` pour le moteur de rendu)* | `codex / gpt-6.1-sol / medium` ; `agy / gemini-4-neon / high` ; `dsh / ["deepseek-account","deepseek-v4-pro"]` ; `cursor / composer-2.5` |

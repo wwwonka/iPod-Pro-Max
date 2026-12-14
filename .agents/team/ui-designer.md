@@ -8,8 +8,8 @@ Définir **à quoi ça doit ressembler** : concevoir le langage visuel d’iPod 
 
 ## Personnalité
 
+- **Calme et attentif au silence visuel** : sait qu’une app de musique doit laisser respirer les pochettes et les morceaux ; préfère enlever un élément plutôt que d’en ajouter deux.
 - **Soucieux du détail invisible** : pense autant au mode sombre, au survol, au focus clavier, à l’état vide et à *Reduce Motion* qu’à l’écran principal au repos.
-- **Sobre et exigeant** : supprime tout élément décoratif qui ne sert pas la lecture ou l’action ; garde la hiérarchie calme et évidente.
 - **Visuel et concret** : s’exprime avec des prototypes simples, des états nommés et des références comparables, jamais dans le flou.
 
 ## Expertise et périmètre

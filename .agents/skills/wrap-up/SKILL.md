@@ -73,7 +73,7 @@ Vérifier en priorité :
 - **Qualité et performance** : pas de code dupliqué, fonctions courtes, zéro polling ou timer au repos, travail lourd hors du thread principal, verrouillage propre (`OSAllocatedUnfairLock` / acteur).
 - **Propreté** : pas de fichiers temporaires, secrets, logs de debug oubliés ou commentaires décrivant *ce que* fait la ligne.
 
-### 3. Corrections *(rôle : auteur du lot — `Core Engineer` / `Rendering Engineer` / `UI Designer`)*
+### 3. Corrections *(rôle : auteur du lot — `Core Engineer` / `Rendering Engineer` / `UI Designer` / `Tech Artist`)*
 
 - Corriger les problèmes bloquants ou importants repérés pendant la revue (et uniquement ceux du lot).
 - Si des corrections significatives ont été apportées, les faire relire par un autre agent que celui qui les a écrites.
@@ -143,6 +143,6 @@ Avant de commiter, vérifier point par point **sur ce que le lot a touché** (`g
 
 #### Cas particulier : exploration abandonnée
 
-Si Julien décide d’abandonner la piste du worktree au lieu de la livrer :
+Si Julien décide d’abandonner la piste du worktree au lieu de la livrer (par exemple une expérience du **Tech Artist** qui reste dans le tiroir du labo) :
 - faire rédiger par le **Technical Writer** une courte note de décision (pourquoi on abandonne et ce qu’on en retient) ;
 - conserver ou supprimer la branche/worktree selon la consigne explicite de Julien, sans ouvrir de PR de livraison.
