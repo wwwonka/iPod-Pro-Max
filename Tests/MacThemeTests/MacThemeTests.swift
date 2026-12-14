@@ -163,3 +163,17 @@ import Testing
         #expect(MediaRailLayout.extrasDividerY(lastMainY: lastMain, firstExtraY: firstExtra, buttonSize: 36) == (lastMain + firstExtra + 36) / 2)
     }
 }
+
+@Suite struct PageDotsLayoutTests {
+    @Test func dotHitTestingAndBlending() {
+        #expect(PageDotsLayout.dotIndex(atX: 0, count: 4) == 0)
+        #expect(PageDotsLayout.dotIndex(atX: 999, count: 4) == 3)
+        #expect(PageDotsLayout.dotIndex(atX: PageDotsLayout.dotOriginX(index: 2) + 2, count: 4) == 2)
+
+        #expect(PageDotsLayout.litAmount(index: 1, current: 1, blendTarget: 2, blendProgress: 0.4) == 0.6)
+        #expect(PageDotsLayout.litAmount(index: 2, current: 1, blendTarget: 2, blendProgress: 0.4) == 0.4)
+        #expect(PageDotsLayout.litAmount(index: 0, current: 1, blendTarget: 2, blendProgress: 0.4) == 0)
+        #expect(PageDotsLayout.dotAlpha(lit: 0, hovered: true) == SidebarSwipeStyle.hoveredDotAlpha)
+        #expect(PageDotsLayout.dotAlpha(lit: 1, hovered: false) == 1.0)
+    }
+}
