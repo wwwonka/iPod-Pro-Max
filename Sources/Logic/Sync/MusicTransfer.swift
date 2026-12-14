@@ -1,4 +1,3 @@
-import AppLogic
 import Foundation
 import iPodKit
 import LibraryKit
@@ -6,30 +5,30 @@ import MediaKit
 
 /// One event-driven queue per connected device. No timer or idle work.
 @MainActor
-final class MusicTransfer {
-    static let shared = MusicTransfer()
-    var beforeTransfer: (IPodDevice) async throws -> Void = { _ in }
-    var acceptingDrops = true
-    var onActivityChanged: (Set<String>) -> Void = { _ in }
+public final class MusicTransfer {
+    public static let shared = MusicTransfer()
+    public var beforeTransfer: (IPodDevice) async throws -> Void = { _ in }
+    public var acceptingDrops = true
+    public var onActivityChanged: (Set<String>) -> Void = { _ in }
     var runningDeviceIDs: Set<String> { Set(tasks.keys).union(editing) }
-    var onStatus: (String) -> Void = { _ in }
+    public var onStatus: (String) -> Void = { _ in }
     var onFinished: () -> Void = {}
-    var onDeviceFinished: (IPodDevice) -> Void = { _ in }
-    var onDrop: ([String], String) -> Bool = { _, _ in false }
+    public var onDeviceFinished: (IPodDevice) -> Void = { _ in }
+    public var onDrop: ([String], String) -> Bool = { _, _ in false }
     private var ejecting: Set<String> = []
-    func beginEject(_ device: IPodDevice) -> Bool {
+    public func beginEject(_ device: IPodDevice) -> Bool {
         guard !isRunning(device), !ejecting.contains(device.id) else { return false }
         ejecting.insert(device.id); return true
     }
-    func endEject(_ device: IPodDevice) { ejecting.remove(device.id) }
+    public func endEject(_ device: IPodDevice) { ejecting.remove(device.id) }
     /// A direct edit of the iPod (deleting songs from its Music tab) holds the device: no transfer
     /// starts while it runs, and drops made meanwhile wait and start once it ends.
     private var editing: Set<String> = []
-    func beginEdit(_ device: IPodDevice) -> Bool {
+    public func beginEdit(_ device: IPodDevice) -> Bool {
         guard !isRunning(device), !ejecting.contains(device.id), !editing.contains(device.id) else { return false }
         editing.insert(device.id); onActivityChanged(runningDeviceIDs); return true
     }
-    func endEdit(_ device: IPodDevice) {
+    public func endEdit(_ device: IPodDevice) {
         editing.remove(device.id); onActivityChanged(runningDeviceIDs)
         if queues[device.id]?.isEmpty == false || podcastJobs[device.id] != nil || photoJobs[device.id] != nil || fullSyncJobs[device.id] != nil { start(device) }
     }
@@ -46,7 +45,7 @@ final class MusicTransfer {
     private var photoJobs: [String: (PhotoSelection, LoadedPortableLibrary)] = [:]
     private var podcastJobs: [String: ([PodcastShow], LoadedPortableLibrary)] = [:]
     private var fullSyncJobs: [String: FullSyncJob] = [:]
-    var onPodcastResult: (SyncResult) -> Void = { _ in }
+    public var onPodcastResult: (SyncResult) -> Void = { _ in }
     private var tasks: [String: Task<Void, Never>] = [:]
     private var engines: [String: Task<SyncResult, Error>] = [:]
     private var cancelled = Set<String>()
@@ -57,16 +56,16 @@ final class MusicTransfer {
     private var lastProgress: [String: SyncProgress] = [:]
     /// The engine run whose progress the LCD shows; hops from an earlier run are dropped.
     private var progressRun: [String: UUID] = [:]
-    func finishActiveTransfers() async {
+    public func finishActiveTransfers() async {
         for task in Array(tasks.values) { await task.value }
     }
-    func isRunning(_ device: IPodDevice) -> Bool { tasks[device.id] != nil }
-    func cancel(_ device: IPodDevice) {
+    public func isRunning(_ device: IPodDevice) -> Bool { tasks[device.id] != nil }
+    public func cancel(_ device: IPodDevice) {
         cancelled.insert(device.id); queues[device.id] = nil
         podcastJobs[device.id] = nil; photoJobs[device.id] = nil; fullSyncJobs[device.id] = nil
         tasks[device.id]?.cancel(); engines[device.id]?.cancel()
     }
-    func enqueue(ids: [UUID], device: IPodDevice, loaded: LoadedPortableLibrary) {
+    public func enqueue(ids: [UUID], device: IPodDevice, loaded: LoadedPortableLibrary) {
         guard acceptingDrops else { onStatus("Finishing current operations before closing…"); return }
         guard device.supportLevel != .unsupported else {
             onStatus("This iPod's database signature is not supported yet.")
@@ -89,7 +88,7 @@ final class MusicTransfer {
     }
 
     /// Downloaded podcast episodes, chosen by each show's "keep the latest" rule, copied once.
-    func enqueuePodcasts(shows: [PodcastShow], device: IPodDevice, loaded: LoadedPortableLibrary) {
+    public func enqueuePodcasts(shows: [PodcastShow], device: IPodDevice, loaded: LoadedPortableLibrary) {
         guard acceptingDrops else { onStatus("Finishing current operations before closing…"); return }
         guard device.supportLevel != .unsupported else {
             onStatus("This iPod's database signature is not supported yet.")
@@ -103,7 +102,7 @@ final class MusicTransfer {
     }
 
     /// This computer's chosen photos (folders, and the Photos app on a Mac) become the iPod's Photos menu.
-    func enqueuePhotos(device: IPodDevice, loaded: LoadedPortableLibrary, selection: PhotoSelection) {
+    public func enqueuePhotos(device: IPodDevice, loaded: LoadedPortableLibrary, selection: PhotoSelection) {
         guard acceptingDrops else { onStatus("Finishing current operations before closing…"); return }
         guard device.supportLevel != .unsupported else {
             onStatus("This iPod's database signature is not supported yet.")
@@ -120,7 +119,7 @@ final class MusicTransfer {
     }
 
     /// Full mirror sync for an iPod from the Device page Sync button (progress and completion appear on the LCD).
-    func enqueueFullSync(
+    public func enqueueFullSync(
         device: IPodDevice,
         loaded: LoadedPortableLibrary,
         options: DeviceOptions,

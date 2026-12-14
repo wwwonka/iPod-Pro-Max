@@ -262,7 +262,7 @@ extension ArtistTrackList {
                     },
                     onEnqueue: { [weak self] in
                         guard let self else { return }
-                        PlayerArtwork.folder = self.artworkFolder
+                        PlaybackController.shared.artworkFolder = self.artworkFolder
                         PlaybackController.shared.enqueue(album.rows, next: false)
                     },
                     onSend: { [weak self] device in

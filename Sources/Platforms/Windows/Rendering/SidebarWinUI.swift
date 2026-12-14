@@ -1,3 +1,4 @@
+import AppLogic
 #if canImport(WinUIBackend)
     import AppLogic
     import Foundation

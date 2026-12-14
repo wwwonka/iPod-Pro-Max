@@ -88,7 +88,7 @@ import SwiftCrossUI
         var sidebarShown: Bool { sidebarOpen && sidebarAvailable }
         var slideRevision = 0
         let queueButton = ToolbarPlaybackButton()
-        private var queueToken: SwiftCrossUI.Cancellable?
+        private var queueToken: ChangeObservation?
         let player = ToolbarPlayerMac(controller: .shared)
         var canStartSelectionPlayback: Bool { player.canPlaySelection }
         func startSelectionPlayback() { player.toggle() }

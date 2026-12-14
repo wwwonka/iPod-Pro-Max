@@ -1,45 +1,43 @@
-import AppLogic
 import PlaybackKit
 import Foundation
-import SwiftCrossUI
 import MediaKit
 import MetadataKit
 import iPodKit
 import LibraryKit
 
 /// Portable presentation state. No drawing, network calls or repeating deadlines.
-@MainActor final class PlayerDisplayController {
-    static let shared = PlayerDisplayController()
-    private(set) var mode: PlayerLCDMode = .title
-    private(set) var showsRemaining = true
-    private(set) var lyrics: [TimedLyric] = []
-    private(set) var chapters: [PlaybackChapter] = []
-    private(set) var spectrum: PlayerSpectrum?
-    func setSpectrum(_ value: PlayerSpectrum, forTrackID id: String) {
+@MainActor public final class PlayerDisplayController {
+    public static let shared = PlayerDisplayController()
+    public private(set) var mode: PlayerLCDMode = .title
+    public private(set) var showsRemaining = true
+    public private(set) var lyrics: [TimedLyric] = []
+    public private(set) var chapters: [PlaybackChapter] = []
+    public private(set) var spectrum: PlayerSpectrum?
+    public func setSpectrum(_ value: PlayerSpectrum, forTrackID id: String) {
         guard trackID == id, value.frames.count >= (spectrum?.frames.count ?? 0) else { return }
         spectrum = value; didChange.send()
     }
-    private(set) var lyricIndex: Int?
-    var idleDetail = "" { didSet { if idleDetail != oldValue { didChange.send() } } }
+    public private(set) var lyricIndex: Int?
+    public var idleDetail = "" { didSet { if idleDetail != oldValue { didChange.send() } } }
     /// Each LCD keeps its own cancellable subscription; probes cannot replace a live view.
-    let didChange = SwiftCrossUI.Publisher()
-    var onReveal: ((String) -> Void)?
+    public let didChange = ChangeSignal()
+    public var onReveal: ((String) -> Void)?
     private var sources: [String: (String) -> Void] = [:]
-    func clearSources() { sources.removeAll(); onReveal = nil }
-    func registerSource(_ ids: [String], action: @escaping (String) -> Void) {
+    public func clearSources() { sources.removeAll(); onReveal = nil }
+    public func registerSource(_ ids: [String], action: @escaping (String) -> Void) {
         for id in ids { sources[id] = action }
         onReveal = { [weak self] id in self?.sources[id]?(id) }
     }
-    var onFavorite: ((String, Bool) -> Void)?
-    var favoriteValue: (String) -> Bool? = { _ in nil }
-    var canReveal: (String) -> Bool = { _ in false }
+    public var onFavorite: ((String, Bool) -> Void)?
+    public var favoriteValue: (String) -> Bool? = { _ in nil }
+    public var canReveal: (String) -> Bool = { _ in false }
     private var store: PortableLibraryStore?
     private var trackID: String?
     private var detailsTask: Task<Void, Never>?
     private var lyricDeadline: Task<Void, Never>?
     private var lyricDue: Double?
-    private var playbackToken: SwiftCrossUI.Cancellable?
-    private var activityToken: SwiftCrossUI.Cancellable?
+    private var playbackToken: ChangeObservation?
+    private var activityToken: ChangeObservation?
     private var lastPosition = 0.0
     private var lastRate = 1.0
     private(set) var jumpedLastRefresh = false
@@ -49,7 +47,7 @@ import LibraryKit
     private var idleGeneration = 0
     private var idleTask: Task<Void, Never>?
     private let readFreeSpace: @Sendable (IPodDevice) -> Int64
-    func setIdleDevices(_ devices: [IPodDevice], selectedID: String?) {
+    public func setIdleDevices(_ devices: [IPodDevice], selectedID: String?) {
         setIdleDevice(devices.first { $0.id == (selectedID ?? idleDeviceID) } ?? devices.first)
     }
     private func setIdleDevice(_ device: IPodDevice?) {
@@ -59,7 +57,7 @@ import LibraryKit
         idleDetail = ""
         refreshIdleSpace()
     }
-    func invalidateIdleSpace(for deviceID: String) {
+    public func invalidateIdleSpace(for deviceID: String) {
         guard idleDeviceID == deviceID else { return }
         refreshIdleSpace()
     }
@@ -75,27 +73,27 @@ import LibraryKit
             self.idleDetail = ByteCountFormatter.string(fromByteCount: free, countStyle: .file) + " free"
         }
     }
-    init(readFreeSpace: @escaping @Sendable (IPodDevice) -> Int64 = { $0.volumeStats().free }) {
+    public init(readFreeSpace: @escaping @Sendable (IPodDevice) -> Int64 = { $0.volumeStats().free }) {
         self.readFreeSpace = readFreeSpace
         playbackToken = PlaybackController.shared.didChange.observe { [weak self] in self?.refresh() }
         activityToken = PlayerActivityController.shared.didChange.observe { [weak self] in self?.didChange.send() }
     }
     deinit { detailsTask?.cancel(); lyricDeadline?.cancel(); idleTask?.cancel() }
-    func waitForIdleSpace() async { await idleTask?.value }
-    var resolvedMode: PlayerLCDMode { mode.resolved(hasLyrics: !lyrics.isEmpty) }
+    public func waitForIdleSpace() async { await idleTask?.value }
+    public var resolvedMode: PlayerLCDMode { mode.resolved(hasLyrics: !lyrics.isEmpty) }
     func load(_ settings: PortableSettings?, store: PortableLibraryStore) {
         self.store = store
         mode = PlayerLCDMode(rawValue: settings?.playerLCDMode ?? "title") ?? .title
         showsRemaining = settings?.playerShowsRemaining ?? true
         didChange.send()
     }
-    func choose(_ mode: PlayerLCDMode) { self.mode = mode; persist(); refresh() }
-    func cycle() { guard PlaybackController.shared.track != nil else { return }; choose(mode.next(hasLyrics: !lyrics.isEmpty)) }
-    func toggleTime() { showsRemaining.toggle(); persist(); didChange.send() }
+    public func choose(_ mode: PlayerLCDMode) { self.mode = mode; persist(); refresh() }
+    public func cycle() { guard PlaybackController.shared.track != nil else { return }; choose(mode.next(hasLyrics: !lyrics.isEmpty)) }
+    public func toggleTime() { showsRemaining.toggle(); persist(); didChange.send() }
     private func persist() {
         if let store { PortablePreferences.shared.stagePlayer(mode: mode.rawValue, remaining: showsRemaining, store: store) }
     }
-    func setVisible(_ value: Bool) { guard visible != value else { return }; visible = value; refresh() }
+    public func setVisible(_ value: Bool) { guard visible != value else { return }; visible = value; refresh() }
     func refresh() {
         let playback = PlaybackController.shared
         if trackID != playback.track?.id {

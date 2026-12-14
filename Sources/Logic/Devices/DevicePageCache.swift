@@ -6,16 +6,18 @@ import DeviceKit
 
 /// Connection-scoped page data and pending preferences survive navigation without disk work.
 @MainActor
-final class DevicePageCache {
-    static let shared = DevicePageCache()
+public final class DevicePageCache {
+    public static let shared = DevicePageCache()
     static var deviceArtworkCacheRoot: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("ippm-device-artwork", isDirectory: true)
     }
-    struct Snapshot: Sendable {
-        var contents: DeviceContentsSummary
-        var options: DeviceOptions
-        var nameInputRules: DeviceNameInputRules = .general
+    public struct Snapshot: Sendable {
+        public var contents: DeviceContentsSummary
+        public var options: DeviceOptions
+        public var nameInputRules: DeviceNameInputRules = .general
     }
+    /// An iPod left: drop what the OS side keeps about it.
+    public var onForget: ((IPodDevice) -> Void)?
     private var lastKnown: [IPodDevice: Snapshot] = [:]
     private let snapshots = DeviceSnapshotCache<Snapshot>()
     private let musicSnapshots = DeviceSnapshotCache<OnDeviceMusicService.Snapshot>()
@@ -23,10 +25,10 @@ final class DevicePageCache {
     private var writes: [IPodDevice: Task<Void, Never>] = [:]
     private let writer = OptionsWriter()
 
-    var readCount: Int { snapshots.readCount }
+    public var readCount: Int { snapshots.readCount }
 
-    func cached(for device: IPodDevice) -> Snapshot? { snapshots.cached(for: device) ?? lastKnown[device] }
-    func load(_ device: IPodDevice) async -> Snapshot? {
+    public func cached(for device: IPodDevice) -> Snapshot? { snapshots.cached(for: device) ?? lastKnown[device] }
+    public func load(_ device: IPodDevice) async -> Snapshot? {
         guard var value = await snapshots.load(for: device, using: { dev in
             var snapshot = Snapshot(contents: DeviceContentsSummary.read(from: dev), options:
                 DeviceDataFolder(mountPoint: dev.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName) ?? DeviceOptions())
@@ -40,7 +42,7 @@ final class DevicePageCache {
         lastKnown[device] = value
         return value
     }
-    func prefetch(_ devices: [IPodDevice]) async {
+    public func prefetch(_ devices: [IPodDevice]) async {
         let workers = max(1, ProcessInfo.processInfo.activeProcessorCount)
         await withTaskGroup(of: Void.self) { group in
             var iterator = devices.makeIterator()
@@ -56,7 +58,7 @@ final class DevicePageCache {
         musicSnapshots.cached(for: device)
     }
 
-    func loadMusic(for device: IPodDevice, libraryTracks: [LibraryTrack]) async -> OnDeviceMusicService.Snapshot? {
+    public func loadMusic(for device: IPodDevice, libraryTracks: [LibraryTrack]) async -> OnDeviceMusicService.Snapshot? {
         if let existing = musicSnapshots.cached(for: device) {
             let refreshed = OnDeviceMusicService.Snapshot(
                 tracks: OnDeviceMusicService.recomputingMembership(
@@ -79,7 +81,7 @@ final class DevicePageCache {
         }
     }
 
-    func refreshMusicMembership(for device: IPodDevice, libraryTracks: [LibraryTrack]) -> OnDeviceMusicService.Snapshot? {
+    public func refreshMusicMembership(for device: IPodDevice, libraryTracks: [LibraryTrack]) -> OnDeviceMusicService.Snapshot? {
         guard let existing = musicSnapshots.cached(for: device) else { return nil }
         let refreshed = OnDeviceMusicService.Snapshot(
             tracks: OnDeviceMusicService.recomputingMembership(
@@ -93,16 +95,14 @@ final class DevicePageCache {
         return refreshed
     }
 
-    func invalidate(_ device: IPodDevice) {
+    public func invalidate(_ device: IPodDevice) {
         snapshots.invalidate(device)
         musicSnapshots.invalidate(device)
         PlayerDisplayController.shared.invalidateIdleSpace(for: device.id)
     }
-    func forget(_ device: IPodDevice) {
+    public func forget(_ device: IPodDevice) {
         invalidate(device)
-        #if canImport(AppKitBackend)
-            MacVolumeIconLoader.shared.remove(device.mountPoint)
-        #endif
+        onForget?(device)
         lastKnown[device] = nil
         writes.removeValue(forKey: device)?.cancel()
         pending[device] = nil
@@ -113,7 +113,7 @@ final class DevicePageCache {
         lastKnown[device] = value
         if snapshots.cached(for: device) != nil { snapshots.store(value, for: device) }
     }
-    func stage(_ options: DeviceOptions, for device: IPodDevice) {
+    public func stage(_ options: DeviceOptions, for device: IPodDevice) {
         SyncSelectionController.shared.reloadOptionsFromCache(for: device, options: options)
         if var value = cached(for: device) {
             value.options = options
@@ -134,7 +134,7 @@ final class DevicePageCache {
         try await writer.write(value, to: DeviceDataFolder(mountPoint: device.mountPoint))
         if pending[device] == value { pending[device] = nil }
     }
-    func flushAll() async throws {
+    public func flushAll() async throws {
         for device in Array(pending.keys) { try await flush(device) }
     }
     private actor OptionsWriter {

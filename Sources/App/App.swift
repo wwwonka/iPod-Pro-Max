@@ -14,9 +14,21 @@ struct IPodProMaxApp: App {
     }
 
     init() {
+        MainActor.assumeIsolated { connectPlatform() }
         #if canImport(AppKitBackend)
         // First thing: the launch panel is up before anything loads.
         MainActor.assumeIsolated { MacChrome.shared.beginLaunch(); AppMenuMac.shared.install() }
+        #endif
+    }
+
+    /// Gives Logic what only this OS can do, before anything uses it.
+    @MainActor private func connectPlatform() {
+        PluginController.shared.webSignIns = .platform
+        #if os(macOS)
+        DeviceRenameController.shared.requestApproval = DeviceRenameApprovalMac.requestApproval
+        #endif
+        #if canImport(AppKitBackend)
+        DevicePageCache.shared.onForget = { MacVolumeIconLoader.shared.remove($0.mountPoint) }
         #endif
     }
 

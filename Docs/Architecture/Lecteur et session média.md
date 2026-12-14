@@ -42,7 +42,7 @@ flowchart TD
 | PLR6 | Proposition de scrub, seek au relâchement, chapitres et touches fléchées | `PlayerScrub`, `LCDPlaybackPlot`, `LCDProgressOverlayMac` |
 | PLR7 | Spectre stéréo pré-calculé, interpolation, pics et extinction finie en pause | `PlayerSpectrum`, `LCDPlaybackPlot`, `LCDSpectrumDisplayLink` |
 | PLR8 | Waveform bornée et scrub sur sa zone | `AudioAnalysis`, `LCDPlaybackPlot` |
-| PLR9 | LRC local, ligne suivante, repli vers Titre et échéance de changement de ligne | `SynchronizedLyrics`, `PlaybackDetailsMac`, `PlayerDisplayController` |
+| PLR9 | LRC local, ligne suivante, repli vers Titre et échéance de changement de ligne | `SynchronizedLyrics`, `PlaybackDetails`, `PlayerDisplayController` |
 | PLR10 | Chevrons haut/bas au survol de la pochette et menu des modes | `PlayerLCDContentMac` |
 | PLR11 | Activités d’import/sync/téléchargement, annulation et acquittement des erreurs | `PlayerActivityList`, `PlayerActivityController`, producteurs d’opérations |
 | PLR12 | Popover virtualisé, insertion, suppression, ordre, aléatoire et répétition | `PlaybackQueue`, `PlayerQueueMac`, menus des listes |

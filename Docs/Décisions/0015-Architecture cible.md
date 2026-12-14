@@ -57,7 +57,7 @@ Les étapes 1 à 3 sont faites pour tous les dossiers. Placements retenus pendan
 - `Resources/` : tous les assets de l'app (choix du propriétaire). Les badges restent avec leur plug-in et les images du site avec le site. La petite cible `AppAssets` y rend les icônes d'iPod lisibles en développement et dans les tests.
 - Sur l'iPod, le dossier installé reste `iPod Pro Max/Plug-ins/` : seul le dossier du dépôt devient `Plugins/`.
 
-Restent : `Plugins/Template/`, le module `AppUI` et la suite des extractions vers `AppLogic`.
+Restent : le module `AppUI`, les décisions encore prises dans des vues et les contrôleurs qui s'appellent par leur `shared`.
 
 **Découpage des fichiers fourre-tout.** Les pages, la coque, les panneaux et `App.swift` sont découpés, sans changer le code, avec une partie par fichier. Le dessin GTK et WinUI est dans `Platforms/`, les contrôles intégrés dans `App/Checks/`. `SubscriptionController` et `PluginController` restent chacun dans un seul fichier : les répartir obligerait à rendre leur état modifiable de partout. Ils seront allégés en leur retirant des modules, pas en les coupant.
 
@@ -68,9 +68,9 @@ Restent : `Plugins/Template/`, le module `AppUI` et la suite des extractions ver
 - `CSockets` et `CZlib` sont dans `Plugins/Soulseek/Libraries/`, leur seul utilisateur. Le helper FAT32 est dans DeviceKit, derrière `VolumeRenamer`, parce que donner à un disque FAT32 un nom qui garde ses minuscules concerne les trois OS. `Sources/Helpers/` et `Sources/CLibraries/` n'existent plus.
 - `MetadataKit` réunit la recherche en ligne des infos, pochettes et paroles manquantes. `MediaKit` ne fait plus que travailler sur les fichiers et ne dépend plus de PluginKit. SHA-256, utile aux deux, a son propre module `Hashing`.
 - `LibraryKit` tient la bibliothèque : le modèle (`LibraryTrack`, playlists, émissions), les choix de sync, les réglages et leur enregistrement sûr sur l'iPod. iPodKit en dépend, parce que la sync part de la bibliothèque, et ne parle plus que des formats de l'iPod. Les erreurs d'enregistrement ont leur type, `LibraryStorageError`, avec les mêmes textes. Le format des fichiers enregistrés n'a pas changé.
-- Reste : du code propre à Spotify et YouTube Music est encore dans l'app.
+- Les services en ligne sont décrits par leur plug-in : connexion Web, commandes des playlists et avertissements viennent du manifeste. Seules les fenêtres de connexion propres à Spotify et YouTube Music restent dans `Platforms/Mac/System/`. `Plugins/Template/` est le modèle à copier pour un nouveau plug-in.
 
-**Extractions vers `AppLogic`.** Le module contient la bibliothèque indexée, la recherche, le contenu des pages (`DetailPane`), la barre latérale et le rail, la sélection d'artistes et les livres audio. Règles suivies :
+**`AppLogic` est tout `Sources/Logic/`.** Le module n'importe ni SwiftCrossUI ni AppKit. Un contrôleur annonce ses changements par `ChangeSignal` ; `Watched` l'adapte aux vues SwiftCrossUI et disparaîtra avec elles. Ce que seul l'OS fait est branché au lancement par `connectPlatform()`. Règles suivies :
 
 - l'interface du module est petite : `DetailPane` cache ses ingrédients et ne donne que ses réponses ;
 - un module ne va pas chercher un singleton : on lui passe ce dont il a besoin (`sidebarSections(… subscription:)`), ce qui permet de le tester ;

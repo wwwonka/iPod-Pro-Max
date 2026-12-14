@@ -1,4 +1,3 @@
-import AppLogic
 import Foundation
 import LibraryKit
 import PluginKit
@@ -7,17 +6,23 @@ import PluginKit
 /// holds a JPEG cover (`iTunesArtwork`) and MP4-style tags (`iTunesMetaData`). Only those two small
 /// entries are read; the cover is copied once to a cache keyed by the archive's size and date.
 /// Nothing runs until the Games page opens or a folder changes.
-@MainActor final class GameCatalog {
-    static let shared = GameCatalog()
-    struct Snapshot {
-        var folders: [KnownSource] = []
-        var games: [AlbumInfo] = []
-        var artworkFolder: URL?
+@MainActor public final class GameCatalog {
+    public static let shared = GameCatalog()
+    public struct Snapshot {
+        public var folders: [KnownSource] = []
+        public var games: [AlbumInfo] = []
+        public var artworkFolder: URL?
+
+        public init(folders: [KnownSource] = [], games: [AlbumInfo] = [], artworkFolder: URL? = nil) {
+            self.folders = folders
+            self.games = games
+            self.artworkFolder = artworkFolder
+        }
     }
     private var snapshots: [URL: Snapshot] = [:]
     private var pending: [URL: Task<Snapshot, Never>] = [:]
 
-    func load(_ store: PortableLibraryStore, refresh: Bool = false) async -> Snapshot {
+    public func load(_ store: PortableLibraryStore, refresh: Bool = false) async -> Snapshot {
         let key = store.hostFolder.url
         if refresh { snapshots[key] = nil; pending[key] = nil }
         if let cached = snapshots[key] { return cached }
@@ -90,7 +95,7 @@ import PluginKit
 
     /// The game's instruction page (a tall JPEG under `Resources/<lang>/`, named by that folder's
     /// `Description.xml`), copied to the cache on first use. Prefers the system languages, then English.
-    nonisolated static func instructions(_ file: URL) async -> URL? {
+    public nonisolated static func instructions(_ file: URL) async -> URL? {
         await Task.detached(priority: .userInitiated) { () -> URL? in
             let cache = artworkCache.appendingPathComponent("Instructions", isDirectory: true)
             let key = file.deletingPathExtension().lastPathComponent

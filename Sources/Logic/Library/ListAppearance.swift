@@ -1,17 +1,16 @@
-import AppLogic
 import Foundation
 import LibraryKit
 
 /// The icon favorites are drawn with, chosen in Settings.
-enum FavoriteIcon: String, CaseIterable {
+public enum FavoriteIcon: String, CaseIterable {
     case heart, star
 
-    var title: String { self == .heart ? "Heart" : "Star" }
+    public var title: String { self == .heart ? "Heart" : "Star" }
     /// SF Symbol of a favorite, and of a song that isn't one.
-    var filled: String { rawValue + ".fill" }
-    var outline: String { rawValue }
+    public var filled: String { rawValue + ".fill" }
+    public var outline: String { rawValue }
     /// Plain characters, for rows drawn as one line of text.
-    var filledCharacter: String { self == .heart ? "♥" : "★" }
+    public var filledCharacter: String { self == .heart ? "♥" : "★" }
 }
 
 /// What every list view shares: the favorite icon, the visible columns and the favorites being
@@ -20,17 +19,17 @@ enum FavoriteIcon: String, CaseIterable {
 /// `settings.json` once per library (by `SettingsController`) and written through
 /// `PortablePreferences`.
 @MainActor
-final class ListAppearance {
-    static let shared = ListAppearance()
+public final class ListAppearance {
+    public static let shared = ListAppearance()
 
-    private(set) var favoriteIcon = FavoriteIcon.heart
+    public private(set) var favoriteIcon = FavoriteIcon.heart
     /// Identifiers of the hidden columns for the default list (`All Songs`), kept for callers without a kind.
-    var hiddenColumns: Set<String> { hiddenColumns(for: .allSongs) }
+    public var hiddenColumns: Set<String> { hiddenColumns(for: .allSongs) }
     private var hiddenColumnsByList: [TrackListKind: Set<String>] = [:]
     /// Columns hidden until the user asks for them.
     static let defaultHiddenColumns: Set<String> = TrackListKind.allSongs.defaultHiddenColumns
 
-    func hiddenColumns(for kind: TrackListKind) -> Set<String> {
+    public func hiddenColumns(for kind: TrackListKind) -> Set<String> {
         hiddenColumnsByList[kind] ?? kind.defaultHiddenColumns
     }
 
@@ -43,7 +42,7 @@ final class ListAppearance {
     private var observers: [(owner: () -> AnyObject?, action: @MainActor () -> Void)] = []
 
     /// Runs `action` after each change, for as long as `owner` lives.
-    func observe(_ owner: AnyObject, _ action: @escaping @MainActor () -> Void) {
+    public func observe(_ owner: AnyObject, _ action: @escaping @MainActor () -> Void) {
         observers.removeAll { $0.owner() == nil }
         observers.append(({ [weak owner] in owner }, action))
     }
@@ -74,14 +73,14 @@ final class ListAppearance {
         notify()
     }
 
-    func setFavoriteIcon(_ icon: FavoriteIcon) {
+    public func setFavoriteIcon(_ icon: FavoriteIcon) {
         guard icon != favoriteIcon else { return }
         favoriteIcon = icon
         if let store { PortablePreferences.shared.stageFavoriteIcon(icon.rawValue, store: store) }
         notify()
     }
 
-    func setColumn(_ id: String, hidden: Bool, for kind: TrackListKind = .allSongs) {
+    public func setColumn(_ id: String, hidden: Bool, for kind: TrackListKind = .allSongs) {
         var current = hiddenColumns(for: kind)
         guard hidden != current.contains(id) else { return }
         if hidden { current.insert(id) } else { current.remove(id) }
@@ -96,10 +95,10 @@ final class ListAppearance {
 
     // MARK: Favorites being written
 
-    func isFavorite(_ row: TrackRow) -> Bool { pendingFavorites[row.id] ?? row.isFavorite }
+    public func isFavorite(_ row: TrackRow) -> Bool { pendingFavorites[row.id] ?? row.isFavorite }
 
     /// Shows the new state right away; `endFavoriteWrite` follows once the library is saved.
-    func beginFavoriteWrite(_ ids: [String], favorite: Bool) {
+    public func beginFavoriteWrite(_ ids: [String], favorite: Bool) {
         favoriteWrites += 1
         for id in ids { pendingFavorites[id] = favorite }
         notify()
@@ -107,7 +106,7 @@ final class ListAppearance {
 
     /// After a successful write the reindexed rows carry the state and reload the tables by
     /// themselves; after a failed one the cells go back to what is saved.
-    func endFavoriteWrite(saved: Bool) {
+    public func endFavoriteWrite(saved: Bool) {
         favoriteWrites = max(0, favoriteWrites - 1)
         guard favoriteWrites == 0, !pendingFavorites.isEmpty else { return }
         pendingFavorites.removeAll()

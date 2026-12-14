@@ -1,3 +1,4 @@
+import AppLogic
 import Foundation
 import PluginKit
 import SwiftCrossUI
@@ -324,7 +325,7 @@ struct ImportRemotePlaylistsSheet: View {
                             Button("Sign In to \(activeServiceName)…") {
                                 PluginController.shared.signIn(pluginID: plugin.id, setting: accountSetting)
                             }
-                            if (plugin.id == "spotify" || plugin.id == "youtube-music") && BrowserCookieImporter.isSupportedOnPlatform {
+                            if PluginController.shared.canImportFromBrowser(pluginID: plugin.id) {
                                 Button("Import from Browser…") {
                                     PluginController.shared.importAccountFromBrowser(pluginID: plugin.id, setting: accountSetting)
                                 }
@@ -342,7 +343,7 @@ struct ImportRemotePlaylistsSheet: View {
                                 .foregroundColor(MacColor.secondaryText)
                             ForEach(PluginController.shared.browserImportChoices) { candidate in
                                 HStack(spacing: 8) {
-                                    Text(candidate.displayTitle)
+                                    Text(candidate.title)
                                         .font(.system(size: 12))
                                     Button("Use") {
                                         PluginController.shared.selectBrowserImportCandidate(candidate)

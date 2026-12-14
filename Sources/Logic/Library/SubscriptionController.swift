@@ -1,27 +1,22 @@
-import AppLogic
 import Foundation
 import LibraryKit
 import MediaKit
 import PluginKit
 import SubscriptionKit
 
-#if canImport(AppKit)
-import AppKit
-#endif
-
 /// Coordinates playlist subscriptions, launch/open triggers, concurrent sync progress, download folder
 /// registration and unsubscribe cleanup (`SUB-1`…`SUB-16`).
 @MainActor
-final class SubscriptionController {
-    static let shared = SubscriptionController()
+public final class SubscriptionController {
+    public static let shared = SubscriptionController()
 
     private(set) var subscriptions: [SubscriptionEntry] = []
-    private(set) var cachedUserPlaylistsByPlugin: [String: [RemotePlaylistSummary]] = [:]
+    public private(set) var cachedUserPlaylistsByPlugin: [String: [RemotePlaylistSummary]] = [:]
     private(set) var liveStatesBySubID: [UUID: [String: SubscribedTrackState]] = [:]
-    private(set) var syncingSubIDs: Set<UUID> = []
-    private(set) var activeDownloadStats: [UUID: (active: Int, total: Int)] = [:]
-    private(set) var downloadFallbackBanner: String?
-    private(set) var corruptSubscriptionsNotice: String?
+    public private(set) var syncingSubIDs: Set<UUID> = []
+    public private(set) var activeDownloadStats: [UUID: (active: Int, total: Int)] = [:]
+    public private(set) var downloadFallbackBanner: String?
+    public private(set) var corruptSubscriptionsNotice: String?
 
     /// Bump this whenever headers, row states, or sidebar activity should redraw.
     private(set) var revision = 0
@@ -45,11 +40,11 @@ final class SubscriptionController {
     private var readyTracksByID: [UUID: LibraryTrack] = [:]
     private var saveChain: Task<Void, Never>?
 
-    var pendingCoverVerificationMessage: String?
-    var pendingCoverVerificationURL: URL?
-    var pendingCoverVerificationActionLabel: String?
+    public var pendingCoverVerificationMessage: String?
+    public var pendingCoverVerificationURL: URL?
+    public var pendingCoverVerificationActionLabel: String?
 
-    func dismissCoverVerificationAlert() {
+    public func dismissCoverVerificationAlert() {
         pendingCoverVerificationMessage = nil
         pendingCoverVerificationURL = nil
         pendingCoverVerificationActionLabel = nil
@@ -58,7 +53,7 @@ final class SubscriptionController {
 
     private var observers: [AnyHashable: () -> Void] = [:]
 
-    func artworkURL(for sub: SubscriptionEntry) -> URL? {
+    public func artworkURL(for sub: SubscriptionEntry) -> URL? {
         guard let key = sub.artworkKey, !key.isEmpty, let store else { return nil }
         let url = store.artwork.appendingPathComponent("\(key).jpg")
         if verifiedArtworkKeys.contains(key) {
@@ -86,7 +81,7 @@ final class SubscriptionController {
         notify()
     }
 
-    func observe(_ key: AnyHashable, _ handler: @escaping () -> Void) {
+    public func observe(_ key: AnyHashable, _ handler: @escaping () -> Void) {
         observers[key] = handler
     }
 
@@ -94,7 +89,7 @@ final class SubscriptionController {
 
     // MARK: - Setup & Persistence
 
-    func attach(
+    public func attach(
         store: PortableLibraryStore?,
         tracksProvider: @escaping () -> [LibraryTrack],
         playlistsProvider: @escaping () -> [LibraryPlaylist],
@@ -142,34 +137,34 @@ final class SubscriptionController {
         }
     }
 
-    func dismissCorruptNotice() {
+    public func dismissCorruptNotice() {
         corruptSubscriptionsNotice = nil
         notify()
     }
 
-    func dismissError(for subscriptionID: UUID) {
+    public func dismissError(for subscriptionID: UUID) {
         guard let idx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
         subscriptions[idx].lastError = nil
         saveSubscriptionsAsync()
         notify()
     }
 
-    func subscription(forPlaylistID id: String) -> SubscriptionEntry? {
+    public func subscription(forPlaylistID id: String) -> SubscriptionEntry? {
         guard let uuid = UUID(uuidString: id) else { return nil }
         return subscriptions.first { $0.playlistID == uuid || $0.id == uuid }
     }
 
-    func subscription(id: UUID) -> SubscriptionEntry? {
+    public func subscription(id: UUID) -> SubscriptionEntry? {
         subscriptions.first { $0.id == id }
     }
 
-    func isSyncing(playlistID: String) -> Bool {
+    public func isSyncing(playlistID: String) -> Bool {
         guard let sub = subscription(forPlaylistID: playlistID) else { return false }
         return syncingSubIDs.contains(sub.id)
     }
 
     /// Global summary shown in Settings › Plug-ins → Downloads card (`SUB-13`).
-    var downloadsCardStatus: (text: String, activePlaylistID: String?)? {
+    public var downloadsCardStatus: (text: String, activePlaylistID: String?)? {
         if let firstActiveID = syncingSubIDs.first,
            let sub = subscription(id: firstActiveID) {
             let stats = activeDownloadStats[firstActiveID] ?? (0, 0)
@@ -203,7 +198,7 @@ final class SubscriptionController {
     }
 
     /// Open-playlist trigger (`SUB-8`): refreshes if never synced or synced more than 15 minutes ago.
-    func onPlaylistSelected(_ playlistID: String) {
+    public func onPlaylistSelected(_ playlistID: String) {
         guard let sub = subscription(forPlaylistID: playlistID) else { return }
         guard SubscriptionLifecycle.shouldRefreshOnOpen(sub, isSyncing: syncingSubIDs.contains(sub.id)) else {
             return
@@ -211,17 +206,17 @@ final class SubscriptionController {
         startSync(subscriptionID: sub.id, forceRetryFailed: false)
     }
 
-    func refresh(playlistID: String) {
+    public func refresh(playlistID: String) {
         guard let sub = subscription(forPlaylistID: playlistID) else { return }
         startSync(subscriptionID: sub.id, forceRetryFailed: true, attemptQualityUpgrades: true)
     }
 
-    func retryTrack(playlistID: String, trackKey: String) {
+    public func retryTrack(playlistID: String, trackKey: String) {
         guard let sub = subscription(forPlaylistID: playlistID) else { return }
         startSync(subscriptionID: sub.id, forceRetryFailed: true, attemptQualityUpgrades: false, singleTrackKey: trackKey)
     }
 
-    func stop(playlistID: String) {
+    public func stop(playlistID: String) {
         guard let sub = subscription(forPlaylistID: playlistID) else { return }
         activeTasks[sub.id]?.cancel()
         activeTasks[sub.id] = nil
@@ -231,7 +226,7 @@ final class SubscriptionController {
         notify()
     }
 
-    func finishAndCheckpointBeforeQuit() async {
+    public func finishAndCheckpointBeforeQuit() async {
         launchSyncTask?.cancel()
         launchSyncTask = nil
         for (_, task) in activeTasks {
@@ -256,7 +251,7 @@ final class SubscriptionController {
 
     // MARK: - Subscribe (`SUB-1`)
 
-    enum SubscribeError: LocalizedError {
+    public enum SubscribeError: LocalizedError {
         case noLibrary
         case unsupportedURL
         case pluginUnavailable(String)
@@ -264,7 +259,7 @@ final class SubscriptionController {
         case unauthorized(String)
         case fetchFailed(String)
 
-        var errorDescription: String? {
+        public var errorDescription: String? {
             switch self {
             case .noLibrary: "Open or configure a library first."
             case .unsupportedURL: "Unsupported URL — add a service for this URL in Settings › Accounts."
@@ -276,14 +271,14 @@ final class SubscriptionController {
         }
     }
 
-    func matchSource(for rawURL: String) -> (url: URL, plugin: DiscoveredPlugin?)? {
+    public func matchSource(for rawURL: String) -> (url: URL, plugin: DiscoveredPlugin?)? {
         guard let parsed = SubscriptionLifecycle.parseSourceURL(rawURL) else { return nil }
         let plugin = PluginController.shared.registry?.matchPlaylistSource(for: parsed.trimmed, includeDisabled: true)
             ?? PluginController.shared.registry?.matchPlaylistSource(for: parsed.normalized, includeDisabled: true)
         return (parsed.url, plugin)
     }
 
-    func subscribe(urlString: String, plugin: DiscoveredPlugin) async throws -> SubscriptionEntry {
+    public func subscribe(urlString: String, plugin: DiscoveredPlugin) async throws -> SubscriptionEntry {
         guard let store, let registry = PluginController.shared.registry else {
             throw SubscribeError.noLibrary
         }
@@ -318,7 +313,7 @@ final class SubscriptionController {
         )
     }
 
-    func createUpstreamPlaylist(
+    public func createUpstreamPlaylist(
         name: String,
         description: String? = nil,
         pluginID: String = "spotify"
@@ -366,13 +361,13 @@ final class SubscriptionController {
         )
     }
 
-    struct PlaylistImportSummary: Sendable {
-        let importedCount: Int
+    public struct PlaylistImportSummary: Sendable {
+        public let importedCount: Int
         let skippedExistingCount: Int
-        let failed: [(title: String, error: String)]
+        public let failed: [(title: String, error: String)]
     }
 
-    func subscribedSourcePlaylistIDs(for pluginID: String) -> Set<String> {
+    public func subscribedSourcePlaylistIDs(for pluginID: String) -> Set<String> {
         let existingLibraryIDs = Set(getPlaylistsSnapshot().map(\.id))
         return Set(
             subscriptions
@@ -389,7 +384,7 @@ final class SubscriptionController {
         }
     }
 
-    func fetchUserPlaylists(pluginID: String) async throws -> [RemotePlaylistSummary] {
+    public func fetchUserPlaylists(pluginID: String) async throws -> [RemotePlaylistSummary] {
         guard let registry = PluginController.shared.registry else {
             throw SubscribeError.noLibrary
         }
@@ -431,7 +426,7 @@ final class SubscriptionController {
         }
     }
 
-    func importUserPlaylists(
+    public func importUserPlaylists(
         _ playlists: [RemotePlaylistSummary],
         plugin: DiscoveredPlugin,
         markLikedAsFavorites: Bool = false
@@ -549,7 +544,7 @@ final class SubscriptionController {
 
     // MARK: - Unsubscribe (`SUB-16`)
 
-    func unsubscribeKeepMusic(playlistID: String) {
+    public func unsubscribeKeepMusic(playlistID: String) {
         guard let sub = subscription(forPlaylistID: playlistID) else { return }
         activeTasks[sub.id]?.cancel()
         activeTasks[sub.id] = nil
@@ -568,7 +563,7 @@ final class SubscriptionController {
         notify()
     }
 
-    func unsubscribeRemoveEverything(playlistID: String) {
+    public func unsubscribeRemoveEverything(playlistID: String) {
         guard let sub = subscription(forPlaylistID: playlistID) else { return }
         activeTasks[sub.id]?.cancel()
         activeTasks[sub.id] = nil
@@ -699,7 +694,7 @@ final class SubscriptionController {
 
     // MARK: - Displayed Rows (`SUB-6`)
 
-    func rows(for playlist: PlaylistInfo, library: Library) -> [TrackRow] {
+    public func rows(for playlist: PlaylistInfo, library: Library) -> [TrackRow] {
         guard let sub = subscription(forPlaylistID: playlist.id) else {
             return library.rowsByPlaylist[playlist.id] ?? []
         }
@@ -924,7 +919,7 @@ final class SubscriptionController {
     // MARK: - Playlist Description Upstream
 
     /// Shown at once, then sent to the service (only playlists the user owns accept it).
-    func setPlaylistDescription(playlistID: String, to rawText: String) {
+    public func setPlaylistDescription(playlistID: String, to rawText: String) {
         guard let subIdx = subscriptions.firstIndex(where: { $0.playlistID.uuidString == playlistID }),
               let plan = SubscriptionPlaylistEdits.setDescription(subscriptions[subIdx], to: rawText) else {
             return
@@ -954,7 +949,7 @@ final class SubscriptionController {
 
     // MARK: - Update Playlist Cover Upstream
 
-    func setPlaylistArtwork(playlistID: String, imageURL: URL) {
+    public func setPlaylistArtwork(playlistID: String, imageURL: URL) {
         guard let sub = subscription(forPlaylistID: playlistID),
               let store else { return }
         let subID = sub.id
@@ -1160,7 +1155,7 @@ final class SubscriptionController {
         )
     }
 
-    func statusStates(forPlaylistID id: String) -> [String: SubscribedTrackState] {
+    public func statusStates(forPlaylistID id: String) -> [String: SubscribedTrackState] {
         guard let sub = subscription(forPlaylistID: id) else { return [:] }
         return liveStatesBySubID[sub.id] ?? Self.initialStates(for: sub)
     }

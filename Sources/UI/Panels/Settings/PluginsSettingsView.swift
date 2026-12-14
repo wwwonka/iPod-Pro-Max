@@ -1,3 +1,4 @@
+import AppLogic
 import Foundation
 import PluginKit
 import SwiftCrossUI
@@ -662,7 +663,7 @@ struct PluginsSettingsTabView: View {
                             }
                         }
                         HStack {
-                            if (plugin.id == "spotify" || plugin.id == "youtube-music") && BrowserCookieImporter.isSupportedOnPlatform {
+                            if controller.canImportFromBrowser(pluginID: plugin.id) {
                                 Button("Import from Browser…") {
                                     controller.importAccountFromBrowser(pluginID: plugin.id, setting: setting)
                                 }
@@ -680,7 +681,7 @@ struct PluginsSettingsTabView: View {
                                     .foregroundColor(MacColor.secondaryText)
                                 ForEach(controller.browserImportChoices) { candidate in
                                     HStack {
-                                        Text(candidate.displayTitle)
+                                        Text(candidate.title)
                                             .font(.system(size: 12))
                                         Spacer()
                                         Button("Import") {

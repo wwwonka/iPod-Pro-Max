@@ -7,14 +7,14 @@ import SwiftCrossUI
 @MainActor func playTracksInOrder(_ rows: [TrackRow], artworkFolder: URL?, onPlay: (TrackRow, [TrackRow]) -> Void) {
     guard let first = rows.first(where: { $0.path != nil }) else { return }
     if PlaybackController.shared.shuffled { PlaybackController.shared.toggleShuffle() }
-    PlayerArtwork.folder = artworkFolder
+    PlaybackController.shared.artworkFolder = artworkFolder
     onPlay(first, rows)
 }
 
 @MainActor func shuffleTracks(_ rows: [TrackRow], artworkFolder: URL?, onPlay: (TrackRow, [TrackRow]) -> Void) {
     guard let any = rows.filter({ $0.path != nil }).randomElement() else { return }
     if !PlaybackController.shared.shuffled { PlaybackController.shared.toggleShuffle() }
-    PlayerArtwork.folder = artworkFolder
+    PlaybackController.shared.artworkFolder = artworkFolder
     onPlay(any, rows)
 }
 

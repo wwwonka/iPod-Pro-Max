@@ -171,7 +171,7 @@ struct ArtistTrackList: NSViewRepresentable {
             },
             onEnqueue: { [weak c] in
                 guard let c else { return }
-                PlayerArtwork.folder = c.artworkFolder
+                PlaybackController.shared.artworkFolder = c.artworkFolder
                 PlaybackController.shared.enqueue(allTracks, next: false)
             },
             onChoosePhoto: { [weak c] in c?.onChoosePhoto() },

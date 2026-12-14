@@ -1,3 +1,4 @@
+import AppLogic
 #if APP_CHECKS
 import Foundation
 import SwiftCrossUI

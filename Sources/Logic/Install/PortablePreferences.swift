@@ -4,8 +4,8 @@ import LibraryKit
 
 /// Small common preferences, staged synchronously by controls and flushed at operation boundaries.
 @MainActor
-final class PortablePreferences {
-    static let shared = PortablePreferences()
+public final class PortablePreferences {
+    public static let shared = PortablePreferences()
     private struct Pending {
         var store: PortableLibraryStore
         var mode: String?
@@ -42,22 +42,22 @@ final class PortablePreferences {
     func stagePlayer(mode: String, remaining: Bool, store: PortableLibraryStore) {
         stage(store) { $0.playerLCDMode = mode; $0.playerShowsRemaining = remaining; return true }
     }
-    func stageMusicMode(_ mode: String, store: PortableLibraryStore) {
+    public func stageMusicMode(_ mode: String, store: PortableLibraryStore) {
         stage(store) { guard $0.mode != mode else { return false }; $0.mode = mode; return true }
     }
-    func stageSidebarWidth(_ width: Double, store: PortableLibraryStore) {
+    public func stageSidebarWidth(_ width: Double, store: PortableLibraryStore) {
         stage(store) { guard $0.sidebarWidth != width else { return false }; $0.sidebarWidth = width; return true }
     }
-    func stageLastTab(_ tab: String, store: PortableLibraryStore) {
+    public func stageLastTab(_ tab: String, store: PortableLibraryStore) {
         stage(store) { guard $0.lastTab != tab else { return false }; $0.lastTab = tab; return true }
     }
-    func stageSectionTab(_ tab: String, section: String, store: PortableLibraryStore) {
+    public func stageSectionTab(_ tab: String, section: String, store: PortableLibraryStore) {
         stage(store) { guard $0.sectionTabs[section] != tab else { return false }; $0.sectionTabs[section] = tab; return true }
     }
-    func stageSidebarOpen(_ open: Bool, store: PortableLibraryStore) {
+    public func stageSidebarOpen(_ open: Bool, store: PortableLibraryStore) {
         stage(store) { guard $0.sidebarOpen != open else { return false }; $0.sidebarOpen = open; return true }
     }
-    func stageGridArtworkSize(_ size: Double, section: String, store: PortableLibraryStore) {
+    public func stageGridArtworkSize(_ size: Double, section: String, store: PortableLibraryStore) {
         stage(store) { guard $0.gridArtworkSizes[section] != size else { return false }; $0.gridArtworkSizes[section] = size; return true }
     }
     func stageSyncArtwork(_ value: Bool, store: PortableLibraryStore) {
@@ -72,13 +72,13 @@ final class PortablePreferences {
     func stageHiddenTrackColumns(_ value: [String], listKind: String, store: PortableLibraryStore) {
         stage(store) { guard $0.hiddenTrackColumnsByList[listKind] != value else { return false }; $0.hiddenTrackColumnsByList[listKind] = value; return true }
     }
-    func stageHiddenSidebarEntries(_ value: [String], store: PortableLibraryStore) {
+    public func stageHiddenSidebarEntries(_ value: [String], store: PortableLibraryStore) {
         stage(store) { guard $0.hiddenSidebarEntries != value else { return false }; $0.hiddenSidebarEntries = value; return true }
     }
-    func stageListWidth(_ width: Double, page: String, store: PortableLibraryStore) {
+    public func stageListWidth(_ width: Double, page: String, store: PortableLibraryStore) {
         stage(store) { guard $0.listWidths[page] != width else { return false }; $0.listWidths[page] = width; return true }
     }
-    func stageSidebarOrder(_ order: [String: [String]], store: PortableLibraryStore) {
+    public func stageSidebarOrder(_ order: [String: [String]], store: PortableLibraryStore) {
         stage(store) {
             var changed = false
             for (section, items) in order where $0.sidebarOrder[section] != items {
@@ -112,7 +112,7 @@ final class PortablePreferences {
             catch { ApplicationLifecycle.shared.report(error) }
         }
     }
-    func flush() async throws {
+    public func flush() async throws {
         while let value = pending {
             try await writer.write(cacheLimitMB: value.cacheLimitMB, clearSpectrum: value.clearSpectrum, clearWaveforms: value.clearWaveforms, playerLCDMode: value.playerLCDMode, playerShowsRemaining: value.playerShowsRemaining, mode: value.mode, sidebarWidth: value.sidebarWidth, lastTab: value.lastTab, sectionTabs: value.sectionTabs, sidebarOpen: value.sidebarOpen, gridArtworkSizes: value.gridArtworkSizes, syncArtwork: value.syncArtwork, favoriteIcon: value.favoriteIcon, hiddenTrackColumns: value.hiddenTrackColumns, hiddenTrackColumnsByList: value.hiddenTrackColumnsByList, sidebarOrder: value.sidebarOrder, hiddenSidebarEntries: value.hiddenSidebarEntries, listWidths: value.listWidths, preferredFormats: value.preferredFormats, minimumBitrateKbps: value.minimumBitrateKbps, acceptYouTubeFallback: value.acceptYouTubeFallback, store: value.store)
             if pending?.revision == value.revision { pending = nil }
@@ -159,20 +159,20 @@ final class PortablePreferences {
 
 /// Platform close hooks await this operation instead of discarding pending preferences or writes.
 @MainActor
-final class ApplicationLifecycle {
-    static let shared = ApplicationLifecycle()
-    var savePreferences: () async throws -> Void = {}
-    var beforeExit: () async throws -> Void = {}
-    var onError: (String) -> Void = { _ in }
+public final class ApplicationLifecycle {
+    public static let shared = ApplicationLifecycle()
+    public var savePreferences: () async throws -> Void = {}
+    public var beforeExit: () async throws -> Void = {}
+    public var onError: (String) -> Void = { _ in }
     private var exitTask: Task<Void, Error>?
-    func prepareForExit() async throws {
+    public func prepareForExit() async throws {
         if let exitTask { try await exitTask.value; return }
         let task = Task { try await beforeExit() }
         exitTask = task
         defer { exitTask = nil }
         try await task.value
     }
-    func report(_ error: Error) {
+    public func report(_ error: Error) {
         onError("Couldn't save preferences: \(error.localizedDescription)")
     }
 }

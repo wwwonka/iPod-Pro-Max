@@ -7,14 +7,14 @@ import ImageIO
 /// SubscriptionController). One JPEG per playlist in `<artwork>/Playlists`, named with a stamp so
 /// a new cover is a new URL and no thumbnail cache serves the old one. The folder is listed once.
 @MainActor
-final class PlaylistCovers {
-    static let shared = PlaylistCovers()
+public final class PlaylistCovers {
+    public static let shared = PlaylistCovers()
     private var known: [String: URL] = [:]
     private var scannedFolder: URL?
 
     private func directory(_ artworkFolder: URL) -> URL { artworkFolder.appendingPathComponent("Playlists", isDirectory: true) }
 
-    func url(for playlistID: String, artworkFolder: URL?) -> URL? {
+    public func url(for playlistID: String, artworkFolder: URL?) -> URL? {
         guard let artworkFolder else { return nil }
         if scannedFolder != artworkFolder {
             scannedFolder = artworkFolder
@@ -29,7 +29,7 @@ final class PlaylistCovers {
     }
 
     /// Converts the image off the main actor (square crop, at most 640 px), then replaces the old file.
-    func set(_ playlistID: String, from source: URL, artworkFolder: URL) async -> URL? {
+    public func set(_ playlistID: String, from source: URL, artworkFolder: URL) async -> URL? {
         let old = url(for: playlistID, artworkFolder: artworkFolder)
         let target = directory(artworkFolder).appendingPathComponent("\(playlistID)-\(Int(Date().timeIntervalSince1970 * 1000)).jpg")
         let written = await Task.detached(priority: .userInitiated) { () -> Bool in

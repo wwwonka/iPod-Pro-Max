@@ -1,6 +1,4 @@
-import AppLogic
 import Foundation
-import SwiftCrossUI
 import LibraryKit
 
 /// The user's library and every edit made to it: playlist tree, track order, favorites, metadata,
@@ -13,21 +11,22 @@ import LibraryKit
 ///   not the full sort plus artwork checks a track change needs.
 /// - Only `library` is observed, so a save re-renders once, when its result lands.
 @MainActor
-final class LibrarySession: SwiftCrossUI.ObservableObject {
+public final class LibrarySession {
+    public let didChange = ChangeSignal()
     /// What a write can change, so the reindex after it does no more than needed.
-    enum Scope { case playlists, full }
+    public enum Scope { case playlists, full }
 
     /// The library as displayed. Playlist edits update it at once; the save confirms it.
-    @SwiftCrossUI.Published var library: Library?
+    public var library: Library? { didSet { didChange.send() } }
     /// The loaded portable library (store + saved cache). Changes together with `library`.
-    private(set) var loaded: LoadedPortableLibrary?
+    public private(set) var loaded: LoadedPortableLibrary?
     /// True while edits are queued or being saved.
-    var saving: Bool { drain != nil }
+    public var saving: Bool { drain != nil }
 
     /// After a full reindex (tracks changed): artist photos, sharing, metadata editor.
-    var onReindexed: (@MainActor () -> Void)?
+    public var onReindexed: (@MainActor () -> Void)?
     /// A save failed; the message is for the player LCD.
-    var onError: (@MainActor (String) -> Void)?
+    public var onError: (@MainActor (String) -> Void)?
 
     private struct Edit {
         var label: String
@@ -35,6 +34,8 @@ final class LibrarySession: SwiftCrossUI.ObservableObject {
         var apply: @Sendable (inout PortableLibraryCache, URL) -> Void
         var completion: (@MainActor (Result<Void, Error>) -> Void)?
     }
+
+    public init() {}
 
     private let gate = PortableLibraryGate()
     private let writer = PortableLibraryWriter()
@@ -46,7 +47,7 @@ final class LibrarySession: SwiftCrossUI.ObservableObject {
     // MARK: Loading and exclusive access
 
     /// Runs `body` alone against the library (scans, source changes), after any staged save.
-    func exclusive<T>(_ body: () async throws -> T) async throws -> T {
+    public func exclusive<T>(_ body: () async throws -> T) async throws -> T {
         await gate.acquire()
         do {
             try await retryLocked()
@@ -60,13 +61,13 @@ final class LibrarySession: SwiftCrossUI.ObservableObject {
     }
 
     /// A freshly loaded library; call from inside `exclusive`.
-    func install(_ loaded: LoadedPortableLibrary, indexed: Library) {
+    public func install(_ loaded: LoadedPortableLibrary, indexed: Library) {
         self.loaded = loaded
         library = indexed
         if ProcessInfo.processInfo.environment["IPPM_BENCH_REINDEX"] != nil { benchReindex(loaded, indexed) }
     }
 
-    func updateInMemory(_ transform: (Library) -> Library) {
+    public func updateInMemory(_ transform: (Library) -> Library) {
         guard let current = library else { return }
         library = transform(current)
         onReindexed?()
@@ -83,7 +84,7 @@ final class LibrarySession: SwiftCrossUI.ObservableObject {
     }
 
     /// Waits for every queued edit, then retries a staged save (exit, eject).
-    func flush() async throws {
+    public func flush() async throws {
         while let drain { await drain.value }
         try await exclusive {}
     }
@@ -91,7 +92,7 @@ final class LibrarySession: SwiftCrossUI.ObservableObject {
     // MARK: Writes
 
     /// Queues an edit of the saved library. `apply` runs off the main actor with the artwork folder.
-    func write(
+    public func write(
         _ label: String,
         scope: Scope = .full,
         completion: (@MainActor (Result<Void, Error>) -> Void)? = nil,
@@ -105,7 +106,7 @@ final class LibrarySession: SwiftCrossUI.ObservableObject {
         }
     }
 
-    func write(_ label: String, scope: Scope = .full, apply: @escaping @Sendable (inout PortableLibraryCache) -> Void) {
+    public func write(_ label: String, scope: Scope = .full, apply: @escaping @Sendable (inout PortableLibraryCache) -> Void) {
         write(label, scope: scope) { cache, _ in apply(&cache) }
     }
 
@@ -160,7 +161,7 @@ final class LibrarySession: SwiftCrossUI.ObservableObject {
 
     /// Creates a playlist or folder with a free name based on `base`, shown at once. Returns its id.
     @discardableResult
-    func createPlaylist(base: String, isFolder: Bool = false, uniqueName: Bool = true) -> String {
+    public func createPlaylist(base: String, isFolder: Bool = false, uniqueName: Bool = true) -> String {
         let name = uniqueName ? PlaylistEdits.uniqueName(base, among: (library?.playlists ?? []).map(\.name)) : base
         let created = LibraryPlaylist(name: name, isFolder: isFolder)
         library?.playlists.append(PlaylistInfo(id: created.id.uuidString, name: name, trackIDs: [], isFolder: isFolder))
@@ -168,7 +169,7 @@ final class LibrarySession: SwiftCrossUI.ObservableObject {
         return created.id.uuidString
     }
 
-    func renamePlaylist(_ id: String, to name: String) {
+    public func renamePlaylist(_ id: String, to name: String) {
         guard let uuid = UUID(uuidString: id) else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -178,7 +179,7 @@ final class LibrarySession: SwiftCrossUI.ObservableObject {
         updatePlaylists { PlaylistEdits.rename(uuid, to: trimmed, in: &$0) }
     }
 
-    func movePlaylist(_ id: String, toFolder folderID: String?, atIndex index: Int?) {
+    public func movePlaylist(_ id: String, toFolder folderID: String?, atIndex index: Int?) {
         guard let uuid = UUID(uuidString: id) else { return }
         if library != nil { PlaylistEdits.move(id, toFolder: folderID, atIndex: index, in: &library!.playlists) }
         let parent = folderID.flatMap(UUID.init(uuidString:))
@@ -186,26 +187,26 @@ final class LibrarySession: SwiftCrossUI.ObservableObject {
     }
 
     /// Sidebar order of the playlists section.
-    func reorderPlaylists(_ orderedIDs: [String]) {
+    public func reorderPlaylists(_ orderedIDs: [String]) {
         let ids = orderedIDs.compactMap(UUID.init(uuidString:))
         updatePlaylists { PlaylistEdits.reorder(ids, in: &$0) }
     }
 
     /// Not for subscription playlists, which are unsubscribed instead.
-    func deletePlaylist(_ id: String) {
+    public func deletePlaylist(_ id: String) {
         guard let uuid = UUID(uuidString: id), !isSubscribed(id) else { return }
         library?.playlists.removeAll { $0.id == id }
         updatePlaylists { $0.removeAll { $0.id == uuid } }
     }
 
-    func addTracks(_ ids: [String], toPlaylist playlistID: String) {
+    public func addTracks(_ ids: [String], toPlaylist playlistID: String) {
         if isSubscribed(playlistID) { return SubscriptionController.shared.addLibraryTracks(ids, toPlaylistID: playlistID) }
         guard let uuid = UUID(uuidString: playlistID) else { return }
         let tracks = ids.compactMap(UUID.init(uuidString:))
         updatePlaylists { PlaylistEdits.addTracks(tracks, toPlaylist: uuid, of: &$0) }
     }
 
-    func removeTracks(_ ids: [String], fromPlaylist playlistID: String) {
+    public func removeTracks(_ ids: [String], fromPlaylist playlistID: String) {
         if isSubscribed(playlistID) { return SubscriptionController.shared.removeTracks(ids, fromPlaylistID: playlistID) }
         guard let uuid = UUID(uuidString: playlistID) else { return }
         let tracks = ids.compactMap(UUID.init(uuidString:))
@@ -213,7 +214,7 @@ final class LibrarySession: SwiftCrossUI.ObservableObject {
     }
 
     /// Drag-reorder in a playlist: `ids` land before `targetRow` of the displayed order.
-    func reorderTracks(_ ids: [String], to targetRow: Int, inPlaylist playlistID: String) {
+    public func reorderTracks(_ ids: [String], to targetRow: Int, inPlaylist playlistID: String) {
         if isSubscribed(playlistID) {
             return SubscriptionController.shared.reorderTracks(playlistID: playlistID, movedIDs: ids, toTargetRow: targetRow)
         }
@@ -223,41 +224,41 @@ final class LibrarySession: SwiftCrossUI.ObservableObject {
     }
 
     /// Tracks to send for a playlist; a folder sends its playlists' tracks.
-    func trackIDs(forPlaylist id: String) -> [String] {
+    public func trackIDs(forPlaylist id: String) -> [String] {
         guard let playlists = library?.playlists, let target = playlists.first(where: { $0.id == id }) else { return [] }
         return target.isFolder ? playlists.filter { $0.parentID == id }.flatMap(\.trackIDs) : target.trackIDs
     }
 
     // MARK: Video playlists
 
-    func createVideoPlaylist(named name: String) {
+    public func createVideoPlaylist(named name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         updateVideoPlaylists { $0.append(LibraryPlaylist(name: trimmed)) }
     }
 
-    func renameVideoPlaylist(_ id: String, to name: String) {
+    public func renameVideoPlaylist(_ id: String, to name: String) {
         guard let uuid = UUID(uuidString: id) else { return }
         updateVideoPlaylists { PlaylistEdits.rename(uuid, to: name, in: &$0) }
     }
 
-    func deleteVideoPlaylist(_ id: String) {
+    public func deleteVideoPlaylist(_ id: String) {
         guard let uuid = UUID(uuidString: id) else { return }
         updateVideoPlaylists { $0.removeAll { $0.id == uuid } }
     }
 
-    func reorderVideoPlaylists(_ orderedIDs: [String]) {
+    public func reorderVideoPlaylists(_ orderedIDs: [String]) {
         let ids = orderedIDs.compactMap(UUID.init(uuidString:))
         updateVideoPlaylists { PlaylistEdits.reorder(ids, in: &$0) }
     }
 
-    func addVideos(_ ids: [String], toPlaylist playlistID: String) {
+    public func addVideos(_ ids: [String], toPlaylist playlistID: String) {
         guard let uuid = UUID(uuidString: playlistID) else { return }
         let videos = ids.compactMap(UUID.init(uuidString:))
         updateVideoPlaylists { PlaylistEdits.addTracks(videos, toPlaylist: uuid, of: &$0) }
     }
 
-    func removeVideos(_ ids: [String], fromPlaylist playlistID: String) {
+    public func removeVideos(_ ids: [String], fromPlaylist playlistID: String) {
         guard let uuid = UUID(uuidString: playlistID) else { return }
         let videos = ids.compactMap(UUID.init(uuidString:))
         updateVideoPlaylists { PlaylistEdits.removeTracks(videos, fromPlaylist: uuid, of: &$0) }
@@ -266,7 +267,7 @@ final class LibrarySession: SwiftCrossUI.ObservableObject {
     // MARK: Favorites
 
     /// The icon changes at once (`ListAppearance`); the library is saved and reindexed behind it.
-    func setFavorite(_ favorite: Bool, ids: [String]) {
+    public func setFavorite(_ favorite: Bool, ids: [String]) {
         guard !ids.isEmpty else { return }
         let selected = Set(ids)
         ListAppearance.shared.beginFavoriteWrite(ids, favorite: favorite)

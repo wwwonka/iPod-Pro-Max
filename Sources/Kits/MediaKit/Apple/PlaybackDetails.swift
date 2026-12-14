@@ -1,12 +1,10 @@
-import AppLogic
 #if os(macOS)
 import Foundation
 import AVFoundation
-import MediaKit
 
 /// Local tags only, invoked on a utility task. No artwork decoding or network lookup.
-enum PlaybackDetails {
-    static func read(_ url: URL, needsLyrics: Bool) -> (lyrics: String?, chapters: [PlaybackChapter]) {
+public enum PlaybackDetails {
+    public static func read(_ url: URL, needsLyrics: Bool) -> (lyrics: String?, chapters: [PlaybackChapter]) {
         guard !Task.isCancelled else { return (nil, []) }
         let asset = AVURLAsset(url: url)
         var lyrics: String?

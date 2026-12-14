@@ -5,15 +5,15 @@ import MediaKit
 /// The artist photos of the launching iPod's library: loaded from disk, then the missing ones fetched
 /// from Deezer once, in the background. Event-driven: runs after a library load, never on a timer.
 @MainActor
-final class ArtistPhotoController {
-    static let shared = ArtistPhotoController()
+public final class ArtistPhotoController {
+    public static let shared = ArtistPhotoController()
 
     private var store: ArtistPhotoStore?
     private var photos: [String: URL] = [:]
     /// Called on the main actor whenever photos were added.
-    var onChange: () -> Void = {}
+    public var onChange: () -> Void = {}
 
-    func load(store portable: PortableLibraryStore) async {
+    public func load(store portable: PortableLibraryStore) async {
         // In Persistent Data itself: the photos belong to the iPod, not to one computer.
         let folder = portable.data.url.appendingPathComponent("Artist Photos", isDirectory: true)
         let earlier = portable.hostFolder.url.appendingPathComponent("Artist Photos", isDirectory: true)
@@ -30,10 +30,10 @@ final class ArtistPhotoController {
         photos = await loaded.photos()
     }
 
-    func url(for artist: String) -> URL? { photos[ArtistPhotoStore.normalize(artist)] }
+    public func url(for artist: String) -> URL? { photos[ArtistPhotoStore.normalize(artist)] }
 
     /// Replaces an artist's photo with a picture file.
-    func setCustomPhoto(_ image: URL, for artist: String) async -> Bool {
+    public func setCustomPhoto(_ image: URL, for artist: String) async -> Bool {
         guard let store, await store.setCustomPhoto(image, for: artist) else { return false }
         photos = await store.photos()
         onChange()
@@ -41,7 +41,7 @@ final class ArtistPhotoController {
     }
 
     /// Looks up the artists that have no photo yet. Overlapping calls are ignored by the store.
-    func fetchMissing(_ artists: [String]) {
+    public func fetchMissing(_ artists: [String]) {
         guard let store else { return }
         Task {
             await store.fetchMissing(artists) { [weak self] in

@@ -1,4 +1,3 @@
-import AppLogic
 import Foundation
 #if os(Windows)
     import WinSDK
@@ -13,18 +12,18 @@ private let logFile: String? = {
         return nil
     #endif
 }()
-let logQueue = DispatchQueue(label: "ipodpromax.log", qos: .utility)
+private let logQueue = DispatchQueue(label: "ipodpromax.log", qos: .utility)
 
 /// stderr is unbuffered, so timings show up even when stdout is piped. `IPPM_LOG=<file>` also
 /// appends to a file, for apps started from a desktop shell (no console to read).
-func flushLog() { logQueue.sync {} }
+public func flushLog() { logQueue.sync {} }
 
-func audioTrace(_ message: String) {
+public func audioTrace(_ message: String) {
     guard ProcessInfo.processInfo.environment["IPPM_CHECK_AUDIO"] != nil else { return }
     log("[audio check] " + message); flushLog()
 }
 
-func log(_ message: String) {
+public func log(_ message: String) {
     if let path = logFile {
         logQueue.async {
             let url = URL(fileURLWithPath: path)

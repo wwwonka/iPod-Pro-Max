@@ -5,19 +5,19 @@ import LibraryKit
 /// Changes are saved in order, off the main actor; `flush` waits for the last one (before a transfer
 /// and when the app closes).
 @MainActor
-final class PhotoChoices {
-    static let shared = PhotoChoices()
-    private(set) var selection = PhotoSelection()
-    var onError: (String) -> Void = { _ in }
+public final class PhotoChoices {
+    public static let shared = PhotoChoices()
+    public private(set) var selection = PhotoSelection()
+    public var onError: (String) -> Void = { _ in }
     private var store: PortableLibraryStore?
     private var chain: Task<Void, Never>?
 
-    func load(store: PortableLibraryStore) async {
+    public func load(store: PortableLibraryStore) async {
         self.store = store
         selection = await Task.detached(priority: .userInitiated) { store.loadPhotoSelection() }.value
     }
 
-    func update(_ new: PhotoSelection) {
+    public func update(_ new: PhotoSelection) {
         guard new != selection, let store else { return }
         selection = new
         let previous = chain
@@ -28,5 +28,5 @@ final class PhotoChoices {
         }
     }
 
-    func flush() async { await chain?.value }
+    public func flush() async { await chain?.value }
 }

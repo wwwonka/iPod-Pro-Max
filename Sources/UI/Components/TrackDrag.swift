@@ -1,3 +1,4 @@
+import AppLogic
 import Foundation
 
 /// Private in-process drag. A fresh nonce prevents external text drops from triggering writes.

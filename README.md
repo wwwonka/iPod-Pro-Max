@@ -49,7 +49,7 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 - `Type+Sujet.swift` : un gros type réparti par sujet. Exemple : `App/ContentView+Playlists.swift`, `AppShell/WindowChrome+SearchMac.swift`, `MetadataEditor/MetadataEditor+UndoMac.swift`.
 - `App/Checks/` : contrôles et mesures qui pilotent la vraie app ; aucune fonctionnalité. Ils n'existent que dans les builds de développement (`APP_CHECKS`). Pour mesurer un build optimisé : `swift build -c release -Xswiftc -DAPP_CHECKS`.
 
-**Où se prennent les décisions.** `AppLogic` est le module testé, sans interface graphique. Chaque question y a une seule réponse, la même pour tous les OS :
+**Où se prennent les décisions.** Tout `Sources/Logic/` forme le module `AppLogic`, sans interface graphique : le compilateur refuse qu'il touche à une vue. Chaque question y a une seule réponse, la même pour tous les OS :
 
 | Question | Réponse |
 |---|---|
@@ -61,9 +61,11 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | Comment trier, choisir et déplacer ? | `TrackListSort`, `AlbumSelectionRules`, `SidebarDragSession` |
 | Que dit une page vide ? | `PlaylistKind`, `EmptyStateContent` |
 
-Les fichiers déjà dans ce module sont listés en haut de `Package.swift` (`appLogic`). De même, `MacTheme` contient les valeurs visuelles testées (`macTheme`).
+**Comment les morceaux se parlent.** Les vues appellent Logic ; Logic ne connaît pas les vues. Quand un contrôleur change, il le dit par son `didChange` (`ChangeSignal`), et qui l'affiche se redessine. Ce que seul l'OS sait faire (fenêtre de connexion, accord pour renommer un iPod) est branché au lancement, à un seul endroit : `connectPlatform()` dans `App/App.swift`.
 
-**Ce qui reste en transition.** Le reste de Logic, UI, Platforms et App est encore compilé ensemble dans `iPodProMaxApp`. Les contrôleurs de Logic (lecture, abonnements, plug-ins, sync) importent encore SwiftCrossUI ou s'appellent entre eux, et des vues contiennent encore des décisions et des valeurs visuelles. Le module `AppUI` viendra plus tard. SwiftCrossUI reste utilisé mais ne fait pas partie de la cible à long terme.
+`MacTheme` contient les valeurs visuelles ; les fichiers déjà dans le module testé sont listés en haut de `Package.swift` (`macTheme`).
+
+**Ce qui reste en transition.** UI, Platforms et App sont encore compilés ensemble dans `iPodProMaxApp`. Des contrôleurs de Logic s'appellent encore entre eux par leur `shared`, et des vues contiennent encore des décisions et des valeurs visuelles. Le module `AppUI` viendra plus tard. SwiftCrossUI reste utilisé mais ne fait pas partie de la cible à long terme.
 
 Un seul `Package.swift` à la racine décrit l’application, les bibliothèques et la CLI. Les dossiers utilisent une majuscule initiale ; les noms techniques existants comme `iPodKit`, `ipodpromax` et les dossiers cachés des outils gardent leur orthographe. Aucun dossier vide n’est ajouté pour les fonctionnalités futures.
 

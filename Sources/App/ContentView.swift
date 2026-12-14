@@ -20,7 +20,8 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.presentAlert) var presentAlert
     /// The library and its edits (see `LibrarySession`); the view only reads and forwards.
-    @State var session = LibrarySession()
+    @State private var watchedSession = Watched(LibrarySession(), \.didChange)
+    var session: LibrarySession { watchedSession.value }
     var portableLibrary: LoadedPortableLibrary? { session.loaded }
     var library: Library? {
         get { session.library }
@@ -463,7 +464,7 @@ struct ContentView: View {
     }
 
     func startPlayback(_ row: TrackRow, displayed: [TrackRow], library: Library) {
-        PlayerArtwork.folder = library.artworkFolder
+        PlaybackController.shared.artworkFolder = library.artworkFolder
         PlaybackController.shared.start(row, in: displayed)
     }
 

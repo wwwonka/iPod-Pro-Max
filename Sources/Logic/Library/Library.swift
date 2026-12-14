@@ -3,7 +3,7 @@ import LibraryKit
 
 /// `library.json`, as far as the lists need it.
 private struct LibraryDocument: Decodable {
-    struct FavoriteReference: Decodable {
+    public struct FavoriteReference: Decodable {
         var id: String
     }
     var tracks: [Track]

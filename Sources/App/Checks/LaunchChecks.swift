@@ -18,7 +18,7 @@ extension ContentView {
         }
         if let path = ProcessInfo.processInfo.environment["IPPM_CHECK_AUDIO"] {
             let passed = await checkPlatformAudio(path)
-            logQueue.sync {}
+            flushLog()
             exit(passed ? 0 : 1)
         }
         #if canImport(AppKitBackend)

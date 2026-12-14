@@ -38,7 +38,7 @@ extension ContentView {
     }
 
     func playDeviceTrack(_ row: TrackRow, displayed: [TrackRow], artworkFolder: URL?, deviceID: String) {
-        PlayerArtwork.folder = artworkFolder
+        PlaybackController.shared.artworkFolder = artworkFolder
         PlaybackController.shared.start(row, in: displayed)
         PlayerDisplayController.shared.registerSource(displayed.map(\.id)) { _ in
             selection = .device(deviceID)

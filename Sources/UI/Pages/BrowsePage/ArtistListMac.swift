@@ -194,7 +194,7 @@ import SwiftCrossUI
             @objc private func playNext() { enqueue(next: true) }
             @objc private func addToQueue() { enqueue(next: false) }
             private func enqueue(next: Bool) {
-                PlayerArtwork.folder = coordinator?.artworkFolder
+                PlaybackController.shared.artworkFolder = coordinator?.artworkFolder
                 PlaybackController.shared.enqueue(menuSongs.filter { $0.path != nil }, next: next)
             }
             @objc private func choosePhoto(_ sender: NSMenuItem) {

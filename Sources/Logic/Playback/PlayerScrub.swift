@@ -1,4 +1,5 @@
 import Foundation
+import MediaKit
 
 public struct PlayerScrub: Sendable {
     public private(set) var trackID: String?

@@ -1,5 +1,6 @@
 import AppLogic
 import Foundation
+import PluginKit
 
 /// Supported Web services whose browser session cookies can be imported on macOS.
 enum BrowserCookieService: Sendable {
@@ -58,7 +59,6 @@ struct BrowserCookieCandidate: Identifiable, Hashable, Sendable {
 }
 
 enum BrowserCookieImportError: LocalizedError {
-    case unsupportedPlatform
     case noCookiesFound(service: String)
     case safariPermissionDenied
     case keychainDenied(browser: String)
@@ -67,8 +67,6 @@ enum BrowserCookieImportError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unsupportedPlatform:
-            return "Browser cookie import is currently only supported on macOS."
         case .noCookiesFound(let service):
             return "No active \(service) session found in local browsers. Sign in there in Chrome, Brave, Arc, or Firefox first."
         case .safariPermissionDenied:
@@ -91,7 +89,21 @@ import SQLite3
 
 /// Reads Spotify (`sp_dc`) and YouTube Music cookies on demand from installed macOS browsers (zero background work).
 enum BrowserCookieImporter {
-    static var isSupportedOnPlatform: Bool { true }
+    /// The browsers signed in to `service`, or why there is none.
+    static func sessions(for service: BrowserCookieService) -> (@Sendable () throws -> [BrowserSession])? {
+        {
+            let found = discoverCookieBrowsers(for: service)
+            guard !found.isEmpty else {
+                throw safariBlockedByPermissions() ? BrowserCookieImportError.safariPermissionDenied
+                    : .noCookiesFound(service: service.serviceDisplayName)
+            }
+            return found.map { candidate in
+                BrowserSession(id: candidate.id, title: candidate.displayTitle) {
+                    service.loginFields(payload: try readCookiePayload(from: candidate, service: service))
+                }
+            }
+        }
+    }
 
     private struct ChromiumSpec {
         let name: String
@@ -124,7 +136,7 @@ enum BrowserCookieImporter {
     ]
 
     /// Scans browser cookie stores on disk for an active session of `service` without touching macOS Keychain.
-    static func discoverCookieBrowsers(for service: BrowserCookieService) -> [BrowserCookieCandidate] {
+    private static func discoverCookieBrowsers(for service: BrowserCookieService) -> [BrowserCookieCandidate] {
         let fm = FileManager.default
         guard let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return []
@@ -223,7 +235,7 @@ enum BrowserCookieImporter {
     }
 
     /// Reads and decrypts the cookie string (`sp_dc` value for Spotify, full `Cookie:` header for YouTube Music).
-    static func readCookiePayload(from candidate: BrowserCookieCandidate, service: BrowserCookieService) throws -> String {
+    private static func readCookiePayload(from candidate: BrowserCookieCandidate, service: BrowserCookieService) throws -> String {
         switch service {
         case .spotify:
             let map = try readCookieMap(from: candidate, service: service)
@@ -380,7 +392,7 @@ enum BrowserCookieImporter {
     }
 
     /// Checks whether Safari's binarycookies file exists yet failed permission checks (to improve error hints).
-    static func safariBlockedByPermissions() -> Bool {
+    private static func safariBlockedByPermissions() -> Bool {
         let path = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies")
             .path
@@ -605,12 +617,7 @@ enum BrowserCookieImporter {
 #else
 
 enum BrowserCookieImporter {
-    static var isSupportedOnPlatform: Bool { false }
-    static func discoverCookieBrowsers(for _: BrowserCookieService) -> [BrowserCookieCandidate] { [] }
-    static func readCookiePayload(from _: BrowserCookieCandidate, service _: BrowserCookieService) throws -> String {
-        throw BrowserCookieImportError.unsupportedPlatform
-    }
-    static func safariBlockedByPermissions() -> Bool { false }
+    static func sessions(for _: BrowserCookieService) -> (@Sendable () throws -> [BrowserSession])? { nil }
 }
 
 #endif

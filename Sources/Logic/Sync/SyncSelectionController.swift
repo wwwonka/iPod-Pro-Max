@@ -7,15 +7,15 @@ import LibraryKit
 ///
 /// Checkboxes are shown in Music views only when `isConnected` is true (an iPod is connected).
 @MainActor
-final class SyncSelectionController {
-    static let shared = SyncSelectionController()
+public final class SyncSelectionController {
+    public static let shared = SyncSelectionController()
 
-    private(set) var activeDevice: IPodDevice?
+    public private(set) var activeDevice: IPodDevice?
     private(set) var document = SyncSelectionDocument()
-    private(set) var isManual = false
+    public private(set) var isManual = false
     private(set) var revision = 0
 
-    var isConnected: Bool { activeDevice != nil }
+    public var isConnected: Bool { activeDevice != nil }
 
     private var store: PortableLibraryStore?
     private var allTargets: [SyncSelectionTarget] = []
@@ -30,7 +30,7 @@ final class SyncSelectionController {
 
     private init() {}
 
-    func observe(_ owner: AnyObject, _ action: @escaping @MainActor () -> Void) {
+    public func observe(_ owner: AnyObject, _ action: @escaping @MainActor () -> Void) {
         observers.removeAll { $0.owner() == nil }
         observers.append(({ [weak owner] in owner }, action))
     }
@@ -43,7 +43,7 @@ final class SyncSelectionController {
 
     // MARK: - Library & Device lifecycle
 
-    func updateLibrary(_ loaded: LoadedPortableLibrary?) {
+    public func updateLibrary(_ loaded: LoadedPortableLibrary?) {
         self.store = loaded?.store
         guard let loaded else {
             allTargets = []
@@ -82,7 +82,7 @@ final class SyncSelectionController {
         notify()
     }
 
-    func setConnectedDevices(_ devices: [IPodDevice], preferredDeviceID: String? = nil) {
+    public func setConnectedDevices(_ devices: [IPodDevice], preferredDeviceID: String? = nil) {
         let next: IPodDevice?
         if let preferredDeviceID, let match = devices.first(where: { $0.id == preferredDeviceID }) {
             next = match
@@ -138,12 +138,12 @@ final class SyncSelectionController {
 
     // MARK: - Queries (O(1) per row)
 
-    func isIncluded(trackID: String) -> Bool {
+    public func isIncluded(trackID: String) -> Bool {
         guard activeDevice != nil else { return true }
         return includedByID[trackID] ?? !isManual
     }
 
-    func state(forTrackIDs ids: [String]) -> SyncSelectionState {
+    public func state(forTrackIDs ids: [String]) -> SyncSelectionState {
         guard activeDevice != nil else { return .all }
         guard !ids.isEmpty else { return isManual ? .none : .all }
         var anyOn = false
@@ -157,7 +157,7 @@ final class SyncSelectionController {
 
     // MARK: - Mutations
 
-    func setIncluded(_ included: Bool, trackIDs: [String]) {
+    public func setIncluded(_ included: Bool, trackIDs: [String]) {
         guard let device = activeDevice, !trackIDs.isEmpty else { return }
         let targets = trackIDs.compactMap { targetByID[$0] }
         guard !targets.isEmpty else { return }
@@ -212,7 +212,7 @@ final class SyncSelectionController {
         }
     }
 
-    func resetToAutomatic(for device: IPodDevice) {
+    public func resetToAutomatic(for device: IPodDevice) {
         if activeDevice == device {
             SyncSelectionRules.resetToAutomatic(document: &document, manual: &isManual)
             var opts = DevicePageCache.shared.cached(for: device)?.options
@@ -236,7 +236,7 @@ final class SyncSelectionController {
     }
 
     /// Reads the latest selection for `device` (including any unstaged in-memory edits).
-    func selectionState(for device: IPodDevice) async throws -> (document: SyncSelectionDocument, manual: Bool) {
+    public func selectionState(for device: IPodDevice) async throws -> (document: SyncSelectionDocument, manual: Bool) {
         if activeDevice == device {
             return (document, isManual)
         }
@@ -251,7 +251,7 @@ final class SyncSelectionController {
         }.value
     }
 
-    func flush() async throws {
+    public func flush() async throws {
         saveTask?.cancel()
         saveTask = nil
         guard let pending = pendingWrite else { return }

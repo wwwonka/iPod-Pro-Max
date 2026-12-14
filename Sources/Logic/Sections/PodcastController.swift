@@ -1,4 +1,3 @@
-import AppLogic
 import Foundation
 import iPodKit
 import LibraryKit
@@ -8,15 +7,15 @@ import MediaKit
 /// `podcasts.json`. Event-driven only; work runs off the main actor and results are published in
 /// batches (the view re-renders on `onChange`, so download progress is throttled).
 @MainActor
-final class PodcastController {
-    static let shared = PodcastController()
+public final class PodcastController {
+    public static let shared = PodcastController()
 
-    private(set) var shows: [PodcastShow] = []
-    private(set) var refreshing: Set<UUID> = []
+    public private(set) var shows: [PodcastShow] = []
+    public private(set) var refreshing: Set<UUID> = []
     private(set) var progress: [UUID: Double] = [:]
-    var onChange: () -> Void = {}
-    var onError: (String) -> Void = { _ in }
-    var onStatus: (String) -> Void = { _ in }
+    public var onChange: () -> Void = {}
+    public var onError: (String) -> Void = { _ in }
+    public var onStatus: (String) -> Void = { _ in }
 
     private var store: PortableLibraryStore?
     private var downloads: [UUID: Task<Void, Never>] = [:]
@@ -24,15 +23,15 @@ final class PodcastController {
     private var saveChain: Task<Void, Error>?
     private var dirty = false
     /// Bumped by changes to the shows' content, not by download progress: the episode list rebuilds on this.
-    private(set) var contentRevision = 0
+    public private(set) var contentRevision = 0
 
     /// The cover file of a show, nil until it has been downloaded.
-    func artworkURL(for show: PodcastShow) -> URL? {
+    public func artworkURL(for show: PodcastShow) -> URL? {
         guard let key = show.artworkKey, let store else { return nil }
         return store.artwork.appendingPathComponent("\(key).jpg")
     }
 
-    func show(id: UUID) -> PodcastShow? { shows.first { $0.id == id } }
+    public func show(id: UUID) -> PodcastShow? { shows.first { $0.id == id } }
     func isDownloading(_ episodeID: UUID) -> Bool { downloads[episodeID] != nil }
 
     private var countRevision = -1
@@ -45,14 +44,14 @@ final class PodcastController {
         downloadedCounts.removeAll(keepingCapacity: true)
         wantedEpisodes.removeAll(keepingCapacity: true)
     }
-    func downloadedCount(for show: PodcastShow) -> Int {
+    public func downloadedCount(for show: PodcastShow) -> Int {
         validateCounts()
         if let count = downloadedCounts[show.id] { return count }
         let count = show.episodes.reduce(0) { $0 + ($1.isDownloaded ? 1 : 0) }
         downloadedCounts[show.id] = count
         return count
     }
-    func pendingDownloadCount(for show: PodcastShow) -> Int {
+    public func pendingDownloadCount(for show: PodcastShow) -> Int {
         validateCounts()
         let episodes: [PodcastEpisode]
         if let cached = wantedEpisodes[show.id] { episodes = cached }
@@ -65,7 +64,7 @@ final class PodcastController {
         shows.flatMap { show in show.episodesToSync().filter { !$0.isDownloaded && downloads[$0.id] == nil }.map { (show, $0) } }
     }
 
-    func load(store: PortableLibraryStore) async {
+    public func load(store: PortableLibraryStore) async {
         self.store = store
         do {
             let loaded = try await Task.detached(priority: .userInitiated) { try store.loadPodcasts() }.value
@@ -78,7 +77,7 @@ final class PodcastController {
     // MARK: Subscriptions
 
     @discardableResult
-    func subscribe(feedURL: URL) async throws -> PodcastShow {
+    public func subscribe(feedURL: URL) async throws -> PodcastShow {
         guard let store else { throw IPodDBError.io("Launch the app from the iPod to subscribe to podcasts.") }
         if let existing = shows.first(where: { $0.feedURL == feedURL }) { return existing }
         let kind = PodcastSources.kind(for: feedURL)
@@ -93,7 +92,7 @@ final class PodcastController {
         return show
     }
 
-    func unsubscribe(showID: UUID) {
+    public func unsubscribe(showID: UUID) {
         guard let show = show(id: showID), let store else { return }
         for episode in show.episodes { downloads[episode.id]?.cancel() }
         let folder = store.downloadDirectory(for: show)
@@ -102,13 +101,13 @@ final class PodcastController {
         changed()
     }
 
-    func update(_ show: PodcastShow) {
+    public func update(_ show: PodcastShow) {
         guard let i = shows.firstIndex(where: { $0.id == show.id }) else { return }
         shows[i] = show
         changed()
     }
 
-    func refresh(showID: UUID) async {
+    public func refresh(showID: UUID) async {
         guard let show = show(id: showID), let store, !refreshing.contains(showID) else { return }
         refreshing.insert(showID); onChange()
         defer { refreshing.remove(showID); onChange() }
@@ -120,7 +119,7 @@ final class PodcastController {
         } catch { onError("Couldn't refresh \(show.title): \(error.localizedDescription)") }
     }
 
-    func refreshAll() async {
+    public func refreshAll() async {
         let ids = shows.map(\.id)
         await withTaskGroup(of: Void.self) { group in
             var next = 0
@@ -148,7 +147,7 @@ final class PodcastController {
     }
 
     /// Played state and resume position read back from the iPod during a sync.
-    func apply(_ result: SyncResult) {
+    public func apply(_ result: SyncResult) {
         guard !result.episodeStats.isEmpty else { return }
         for s in shows.indices {
             for e in shows[s].episodes.indices {
@@ -196,7 +195,7 @@ final class PodcastController {
         await task.value
     }
 
-    func downloadPending(showID: UUID? = nil) async {
+    public func downloadPending(showID: UUID? = nil) async {
         let pending = pendingDownloads.filter { showID == nil || $0.show.id == showID }
         await withTaskGroup(of: Void.self) { group in
             var next = 0
@@ -212,7 +211,7 @@ final class PodcastController {
 
     /// What a drag of `episodeIDs` onto an iPod sends: those episodes, downloaded first when they aren't
     /// yet (the show's "keep the latest" rule is for the Sync button, not for episodes picked by hand).
-    func shows(forDropped episodeIDs: Set<UUID>) async -> [PodcastShow] {
+    public func shows(forDropped episodeIDs: Set<UUID>) async -> [PodcastShow] {
         let wanted = shows.flatMap { show in show.episodes.filter { episodeIDs.contains($0.id) && !$0.isDownloaded }.map { (show.id, $0.id) } }
         if !wanted.isEmpty {
             onStatus("Downloading \(wanted.count) episode\(wanted.count == 1 ? "" : "s")…")
@@ -237,7 +236,7 @@ final class PodcastController {
         }
     }
 
-    var episodeIDs: Set<UUID> { Set(shows.flatMap { $0.episodes.map(\.id) }) }
+    public var episodeIDs: Set<UUID> { Set(shows.flatMap { $0.episodes.map(\.id) }) }
 
     func cancelDownload(episodeID: UUID) { downloads[episodeID]?.cancel() }
 
@@ -270,7 +269,7 @@ final class PodcastController {
     }
 
     /// Before a transfer and on exit: the file on the iPod matches what the screen shows.
-    func flush() async throws {
+    public func flush() async throws {
         saveTask?.cancel()
         if dirty, let store {
             dirty = false

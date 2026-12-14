@@ -8,13 +8,13 @@ import SubscriptionKit
 /// Keeps sharing plug-ins (`ShareProvider`, e.g. Soulseek) synchronized with the local Music folders
 /// or connected iPod (`SUB-17`). Event-driven, throttled to at most once every 30 seconds on mutations.
 @MainActor
-final class ShareController {
-    static let shared = ShareController()
+public final class ShareController {
+    public static let shared = ShareController()
 
-    private(set) var shareStatusSummary: String = "Not sharing"
+    public private(set) var shareStatusSummary: String = "Not sharing"
     private var observers: [AnyHashable: () -> Void] = [:]
 
-    func observe(_ key: AnyHashable, _ handler: @escaping () -> Void) {
+    public func observe(_ key: AnyHashable, _ handler: @escaping () -> Void) {
         observers[key] = handler
     }
 
@@ -31,14 +31,14 @@ final class ShareController {
 
     private init() {}
 
-    func attach(store: PortableLibraryStore?, tracks: [LibraryTrack], connectedDevice: IPodDevice?) {
+    public func attach(store: PortableLibraryStore?, tracks: [LibraryTrack], connectedDevice: IPodDevice?) {
         self.store = store
         self.lastTracks = tracks
         self.connectedDevice = connectedDevice
         schedulePush(immediate: lastPushedAt == .distantPast)
     }
 
-    func update(tracks: [LibraryTrack], connectedDevice: IPodDevice?) {
+    public func update(tracks: [LibraryTrack], connectedDevice: IPodDevice?) {
         self.lastTracks = tracks
         self.connectedDevice = connectedDevice
         schedulePush(immediate: false)
@@ -48,7 +48,7 @@ final class ShareController {
         schedulePush(immediate: true)
     }
 
-    func shutdown() async {
+    public func shutdown() async {
         pendingPushTask?.cancel()
         pendingPushTask = nil
         guard let registry = PluginController.shared.registry else { return }

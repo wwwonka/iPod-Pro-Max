@@ -7,28 +7,28 @@ import MediaKit
 /// view re-renders on `onChange`; disk reads run off the main actor and writes go through
 /// `PortablePreferences` (staged, flushed ~500 ms later).
 @MainActor
-final class SettingsController {
-    static let shared = SettingsController()
+public final class SettingsController {
+    public static let shared = SettingsController()
 
-    private(set) var syncArtwork = true
-    private(set) var keepMusicFoldersOrganized = false
-    private(set) var canUndoOrganization = false
-    struct Source: Hashable {
-        var id: UUID
-        var kind: String
-        var path: String
+    public private(set) var syncArtwork = true
+    public private(set) var keepMusicFoldersOrganized = false
+    public private(set) var canUndoOrganization = false
+    public struct Source: Hashable {
+        public var id: UUID
+        public var kind: String
+        public var path: String
     }
     /// Folders the library is built from.
-    private(set) var sources: [Source] = []
-    var onChange: () -> Void = {}
-    var onSetKeepMusicFoldersOrganized: ((Bool) -> Void)?
-    var onUndoOrganization: (() -> Void)?
+    public private(set) var sources: [Source] = []
+    public var onChange: () -> Void = {}
+    public var onSetKeepMusicFoldersOrganized: ((Bool) -> Void)?
+    public var onUndoOrganization: (() -> Void)?
 
     private var store: PortableLibraryStore?
     private var loadTask: Task<Void, Never>?
 
     /// Called when the main window opens a library (or re-reads it after a folder was added).
-    func attach(_ store: PortableLibraryStore?) {
+    public func attach(_ store: PortableLibraryStore?) {
         self.store = store
         PluginController.shared.attach(store)
         loadTask?.cancel()
@@ -58,33 +58,33 @@ final class SettingsController {
         }
     }
 
-    var hasLibrary: Bool { store != nil }
+    public var hasLibrary: Bool { store != nil }
 
     /// The icon of favorites, shared with every list through `ListAppearance`.
-    var favoriteIcon: FavoriteIcon { ListAppearance.shared.favoriteIcon }
+    public var favoriteIcon: FavoriteIcon { ListAppearance.shared.favoriteIcon }
 
-    func setFavoriteIcon(_ icon: FavoriteIcon) {
+    public func setFavoriteIcon(_ icon: FavoriteIcon) {
         guard icon != favoriteIcon else { return }
         ListAppearance.shared.setFavoriteIcon(icon)
         onChange()
     }
 
-    func setSyncArtwork(_ value: Bool) {
+    public func setSyncArtwork(_ value: Bool) {
         guard let store, value != syncArtwork else { return }
         syncArtwork = value
         PortablePreferences.shared.stageSyncArtwork(value, store: store)
         onChange()
     }
 
-    func setKeepMusicFoldersOrganized(_ value: Bool) {
+    public func setKeepMusicFoldersOrganized(_ value: Bool) {
         onSetKeepMusicFoldersOrganized?(value)
     }
 
-    func undoOrganization() {
+    public func undoOrganization() {
         onUndoOrganization?()
     }
 
-    func updateOrganizationState(enabled: Bool, canUndo: Bool) {
+    public func updateOrganizationState(enabled: Bool, canUndo: Bool) {
         keepMusicFoldersOrganized = enabled
         canUndoOrganization = canUndo
         onChange()

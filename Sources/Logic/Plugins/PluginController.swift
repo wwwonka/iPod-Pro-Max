@@ -1,5 +1,4 @@
 import Foundation
-import AppLogic
 import LibraryKit
 import MediaKit
 import PluginKit
@@ -10,65 +9,74 @@ import PluginKit
 ///
 /// Event-driven only: zero timers or polling loops. Heavy I/O runs off the main actor.
 @MainActor
-final class PluginController {
-    static let shared = PluginController()
+public final class PluginController {
+    public static let shared = PluginController()
 
-    typealias AccountUIState = PluginAccountState
+    /// How this computer signs in to web services, set by the app at launch.
+    public var webSignIns = WebSignInServices()
 
-    struct ActionUIState: Equatable {
-        var running = false
-        var message: String?
-        var isError = false
+    public typealias AccountUIState = PluginAccountState
+
+    public struct ActionUIState: Equatable {
+        public var running = false
+        public var message: String?
+        public var isError = false
+
+        public init(running: Bool = false, message: String? = nil, isError: Bool = false) {
+            self.running = running
+            self.message = message
+            self.isError = isError
+        }
     }
 
-    typealias PendingPackageInstall = PluginInstallReview
+    public typealias PendingPackageInstall = PluginInstallReview
 
     private(set) var store: PortableLibraryStore?
-    private(set) var registry: PluginRegistry?
-    private(set) var plugins: [DiscoveredPlugin] = []
-    private(set) var playlistCommands: [PluginPlaylistCommand] = []
-    private(set) var accounts: [DiscoveredAccount] = []
+    public private(set) var registry: PluginRegistry?
+    public private(set) var plugins: [DiscoveredPlugin] = []
+    public private(set) var playlistCommands: [PluginPlaylistCommand] = []
+    public private(set) var accounts: [DiscoveredAccount] = []
     private(set) var enabledIDs: Set<String> = []
     private(set) var resolverOrder: [String] = ["soulseek", "yt-dlp"]
-    private(set) var developerMode = false
-    private(set) var runtimeStates: [String: ExternalPluginProcessState] = [:]
-    private(set) var runtimeStatuses: [String: PluginStatusUpdate] = [:]
-    private(set) var settingsValues: [String: [String: JSONValue]] = [:]
+    public private(set) var developerMode = false
+    public private(set) var runtimeStates: [String: ExternalPluginProcessState] = [:]
+    public private(set) var runtimeStatuses: [String: PluginStatusUpdate] = [:]
+    public private(set) var settingsValues: [String: [String: JSONValue]] = [:]
     private(set) var folderOverrides: [String: [String: String]] = [:]
-    private(set) var missingFolderKeys: [String: Set<String>] = [:]
-    private(set) var accountStates: [String: AccountUIState] = [:]
+    public private(set) var missingFolderKeys: [String: Set<String>] = [:]
+    public private(set) var accountStates: [String: AccountUIState] = [:]
     private(set) var accountStatesByAccountID: [String: AccountUIState] = [:]
-    private(set) var actionStates: [String: ActionUIState] = [:]
-    private(set) var logsByPlugin: [String: [PluginLogEntry]] = [:]
-    private(set) var activeLogPluginID: String?
+    public private(set) var actionStates: [String: ActionUIState] = [:]
+    public private(set) var logsByPlugin: [String: [PluginLogEntry]] = [:]
+    public private(set) var activeLogPluginID: String?
 
     // PLG-9 Downloads card state
-    private(set) var preferredFormats: [String] = QualityPolicy.defaultPreferredFormats
-    private(set) var minimumBitrateKbps: Int = 192
-    private(set) var acceptYouTubeFallback: Bool = true
-    private(set) var downloadFolderOverride: String?
-    private(set) var downloadFolderMissing: Bool = false
+    public private(set) var preferredFormats: [String] = QualityPolicy.defaultPreferredFormats
+    public private(set) var minimumBitrateKbps: Int = 192
+    public private(set) var acceptYouTubeFallback: Bool = true
+    public private(set) var downloadFolderOverride: String?
+    public private(set) var downloadFolderMissing: Bool = false
 
     // PLG-13 Install / Drag-and-drop state
-    var pendingInstall: PendingPackageInstall?
-    var isInstalling = false
-    var installErrorMessage: String?
-    var dragHoveringPackage = false
-    var settingsPluginsTabActive = false
+    public var pendingInstall: PendingPackageInstall?
+    public var isInstalling = false
+    public var installErrorMessage: String?
+    public var dragHoveringPackage = false
+    public var settingsPluginsTabActive = false
 
     // On-demand browser cookie import choices
-    private(set) var browserImportChoices: [BrowserCookieCandidate] = []
-    private(set) var browserImportPluginID: String?
+    public private(set) var browserImportChoices: [BrowserSession] = []
+    public private(set) var browserImportPluginID: String?
     private var browserImportSetting: PluginSettingDefinition?
 
     private var observers: [String: @MainActor () -> Void] = [:]
 
-    func observe(_ key: String, _ handler: @escaping @MainActor () -> Void) {
+    public func observe(_ key: String, _ handler: @escaping @MainActor () -> Void) {
         observers[key] = handler
     }
 
     /// Enabled external plug-ins implementing the `lyricsProvider` role.
-    func activeLyricsProviders() -> [any LyricsLookupProvider] {
+    public func activeLyricsProviders() -> [any LyricsLookupProvider] {
         guard let registry else { return [] }
         return plugins.compactMap { plugin in
             guard enabledIDs.contains(plugin.id),
@@ -80,7 +88,7 @@ final class PluginController {
         }
     }
 
-    func refreshObservers() {
+    public func refreshObservers() {
         notifyObservers()
     }
 
@@ -208,8 +216,8 @@ final class PluginController {
 
     private func scheduleLaunchWebSessionRefreshes() {
         var pluginIDsToRefresh: [String] = []
-        for pid in WebSignInRegistry.pluginIDs {
-            guard WebSignInRegistry.signIn(for: pid) != nil,
+        for pid in webSignIns.pluginIDs {
+            guard webSignIns.signIn(for: pid) != nil,
                   enabledIDs.contains(pid),
                   plugins.contains(where: { $0.id == pid && !$0.overriddenByUnpacked && $0.isEnabledEligible }),
                   let registry else { continue }
@@ -249,7 +257,7 @@ final class PluginController {
         }
         let pStore = registry.settingsStore(for: pluginID)
 
-        guard let webSignIn = WebSignInRegistry.signIn(for: pluginID) else { return }
+        guard let webSignIn = webSignIns.signIn(for: pluginID) else { return }
         let fields = webSignIn.fieldPolicy.restoredLoginFields { savedSecretValue($0, pluginID: pluginID, registry: registry) }
         guard !fields.isEmpty,
               let restored = try? await runtime.login(key: "account", fields: fields),
@@ -465,12 +473,12 @@ final class PluginController {
         }
     }
 
-    func serviceName(for pluginID: String) -> String {
+    public func serviceName(for pluginID: String) -> String {
         plugins.first { $0.id == pluginID && !$0.overriddenByUnpacked }?.manifest?.serviceDisplayName
             ?? pluginID.replacingOccurrences(of: "-", with: " ").capitalized
     }
 
-    func supportsPlaylistDescription(pluginID: String) -> Bool {
+    public func supportsPlaylistDescription(pluginID: String) -> Bool {
         plugins.first { $0.id == pluginID && !$0.overriddenByUnpacked }?.manifest?.canEditPlaylistDescriptions == true
     }
 
@@ -482,7 +490,7 @@ final class PluginController {
         onAccountsTabOpened()
     }
 
-    func onAccountsTabOpened() {
+    public func onAccountsTabOpened() {
         guard let registry else { return }
         for plugin in plugins where !plugin.overriddenByUnpacked && enabledIDs.contains(plugin.id) {
             guard let manifest = plugin.manifest,
@@ -499,7 +507,7 @@ final class PluginController {
                 guard running || hasSecrets || hasStoredAccount || hasCachedAccount else { return }
                 if let status = try? await runtime.accountStatus() {
                     handleAccountStatusUpdate(pluginID: plugin.id, status: status)
-                    if status.status == "signedIn" && WebSignInRegistry.signIn(for: plugin.id)?.fieldPolicy.needsAccountNameResolution(status.displayName) == true {
+                    if status.status == "signedIn" && webSignIns.signIn(for: plugin.id)?.fieldPolicy.needsAccountNameResolution(status.displayName) == true {
                         _ = await self.refreshWebSessionIfPossible(pluginID: plugin.id, preferredPlaylistID: nil)
                     }
                 }
@@ -509,15 +517,15 @@ final class PluginController {
 
     // MARK: - Enable / Disable / Consent / Restart
 
-    func isEnabled(_ pluginID: String) -> Bool {
+    public func isEnabled(_ pluginID: String) -> Bool {
         enabledIDs.contains(pluginID)
     }
 
-    func needsConsent(for plugin: DiscoveredPlugin) -> PluginConsentType? {
+    public func needsConsent(for plugin: DiscoveredPlugin) -> PluginConsentType? {
         registry?.needsConsent(for: plugin)
     }
 
-    func enableWithConsent(pluginID: String, consent: PluginConsentType?) {
+    public func enableWithConsent(pluginID: String, consent: PluginConsentType?) {
         guard let registry else { return }
         do {
             if let consent {
@@ -542,13 +550,13 @@ final class PluginController {
         }
     }
 
-    func isPluginInUse(_ pluginID: String) async -> Bool {
+    public func isPluginInUse(_ pluginID: String) async -> Bool {
         if (activeOperationsByPlugin[pluginID] ?? 0) > 0 { return true }
         guard let runtime = registry?.runtime(for: pluginID) else { return false }
         return await runtime.isRunning()
     }
 
-    func disablePlugin(_ pluginID: String) async {
+    public func disablePlugin(_ pluginID: String) async {
         guard let registry else { return }
         if let runtime = registry.runtime(for: pluginID) {
             await runtime.setShareLease(false)
@@ -564,7 +572,7 @@ final class PluginController {
         }
     }
 
-    func restartPlugin(_ pluginID: String) async {
+    public func restartPlugin(_ pluginID: String) async {
         guard let runtime = registry?.runtime(for: pluginID) else { return }
         await runtime.restart()
         runtimeStates[pluginID] = .stopped
@@ -574,7 +582,7 @@ final class PluginController {
 
     // MARK: - Settings & Secrets Mutation (PLG-7)
 
-    func updateSetting(
+    public func updateSetting(
         pluginID: String,
         definition: PluginSettingDefinition,
         value: JSONValue,
@@ -653,7 +661,7 @@ final class PluginController {
         pushSettingsChangedToRunningPlugin(pluginID: pluginID)
     }
 
-    func resetFolderSetting(pluginID: String, definition: PluginSettingDefinition) {
+    public func resetFolderSetting(pluginID: String, definition: PluginSettingDefinition) {
         guard let registry, let store else { return }
         let pStore = registry.settingsStore(for: pluginID)
         var overrides = folderOverrides[pluginID] ?? [:]
@@ -708,7 +716,7 @@ final class PluginController {
         plugins.filter { !$0.overriddenByUnpacked && $0.manifest?.account?.id == accountID }
     }
 
-    func accountState(for accountID: String) -> AccountUIState {
+    public func accountState(for accountID: String) -> AccountUIState {
         if let state = accountStatesByAccountID[accountID] {
             return state
         }
@@ -725,11 +733,11 @@ final class PluginController {
         }
     }
 
-    func consentPrompt(forAccount account: DiscoveredAccount) -> (title: String, message: String)? {
+    public func consentPrompt(forAccount account: DiscoveredAccount) -> (title: String, message: String)? {
         PluginSetup.consentPrompt(account: account, pending: pluginsNeedingConsent(forAccount: account))
     }
 
-    func grantConsentAndEnable(forAccount account: DiscoveredAccount) {
+    public func grantConsentAndEnable(forAccount account: DiscoveredAccount) {
         for plugin in plugins(forAccount: account.id) where plugin.isEnabledEligible {
             let consent = needsConsent(for: plugin)
             if consent != nil || !isEnabled(plugin.id) {
@@ -744,35 +752,35 @@ final class PluginController {
         }
     }
 
-    func updateAccountField(accountID: String, key: String, value: String) {
+    public func updateAccountField(accountID: String, key: String, value: String) {
         var acc = accountState(for: accountID)
         acc.setField(key, value: value)
         setSharedAccountState(acc, forAccountID: accountID)
         notifyObservers()
     }
 
-    func signIn(account: DiscoveredAccount) {
+    public func signIn(account: DiscoveredAccount) {
         ensureAccountPluginsEnabled(account)
         signIn(pluginID: account.primaryPluginID, setting: account.accountSettingDefinition)
     }
 
-    func importAccountFromBrowser(account: DiscoveredAccount) {
+    public func importAccountFromBrowser(account: DiscoveredAccount) {
         ensureAccountPluginsEnabled(account)
         importAccountFromBrowser(pluginID: account.primaryPluginID, setting: account.accountSettingDefinition)
     }
 
-    func cancelSignIn(account: DiscoveredAccount) {
+    public func cancelSignIn(account: DiscoveredAccount) {
         cancelSignIn(pluginID: account.primaryPluginID)
     }
 
-    func signOut(account: DiscoveredAccount) {
+    public func signOut(account: DiscoveredAccount) {
         guard let registry else { return }
         cancelBrowserImportChoices()
         let accountPlugins = plugins(forAccount: account.id)
         let accStore = registry.accountStore()
         Task {
-            for pid in WebSignInRegistry.pluginIDs where account.pluginIDs.contains(pid) {
-                await WebSignInRegistry.signIn(for: pid)?.signOut()
+            for pid in webSignIns.pluginIDs where account.pluginIDs.contains(pid) {
+                await webSignIns.signIn(for: pid)?.signOut()
             }
             try? accStore.clear(accountID: account.id)
             for plugin in accountPlugins {
@@ -787,7 +795,7 @@ final class PluginController {
         }
     }
 
-    func removeCommunityPlugins(forAccount account: DiscoveredAccount, deleteData: Bool) {
+    public func removeCommunityPlugins(forAccount account: DiscoveredAccount, deleteData: Bool) {
         guard let registry else { return }
         let communityIDs = plugins(forAccount: account.id)
             .filter { !PluginManifest.isBuiltIn($0.id) && !$0.isUnpacked }
@@ -824,21 +832,21 @@ final class PluginController {
         }
     }
 
-    func updateAccountField(pluginID: String, key: String, value: String) {
+    public func updateAccountField(pluginID: String, key: String, value: String) {
         var acc = accountStates[pluginID] ?? AccountUIState()
         acc.setField(key, value: value)
         setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
     }
 
-    func setAccountMode(pluginID: String, mode: String) {
+    public func setAccountMode(pluginID: String, mode: String) {
         var acc = accountStates[pluginID] ?? AccountUIState()
         acc.setMode(mode)
         setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
     }
 
-    func signIn(pluginID: String, setting: PluginSettingDefinition) {
+    public func signIn(pluginID: String, setting: PluginSettingDefinition) {
         guard let runtime = registry?.runtime(for: pluginID),
               let registry else { return }
         accountTasks[pluginID]?.cancel()
@@ -860,7 +868,7 @@ final class PluginController {
                 guard !Task.isCancelled else { return }
 
                 if let openURLStr = res.openURL, let url = URL(string: openURLStr) {
-                    if let webSignIn = WebSignInRegistry.signIn(for: pluginID) {
+                    if let webSignIn = webSignIns.signIn(for: pluginID) {
                         var state = self.accountStates[pluginID] ?? AccountUIState()
                         state.waitForBrowser(url, openFailed: false)
                         self.setAccountStateForPlugin(state, pluginID: pluginID)
@@ -885,7 +893,7 @@ final class PluginController {
                     }
                 } else {
                     self.persistAccountAndPluginSecrets(pluginID: pluginID, fields: submittedFields, pStore: pStore)
-                    if let webSignIn = WebSignInRegistry.signIn(for: pluginID),
+                    if let webSignIn = webSignIns.signIn(for: pluginID),
                        await webSignIn.seedLoginFields(submittedFields),
                        await self.refreshWebSessionIfPossible(pluginID: pluginID, preferredPlaylistID: nil) {
                         return
@@ -971,9 +979,9 @@ final class PluginController {
         notifyObservers()
     }
 
-    func cancelSignIn(pluginID: String) {
+    public func cancelSignIn(pluginID: String) {
         cancelBrowserImportChoices()
-        WebSignInRegistry.signIn(for: pluginID)?.cancelInteractiveSignIn()
+        webSignIns.signIn(for: pluginID)?.cancelInteractiveSignIn()
         accountTasks[pluginID]?.cancel()
         accountTasks.removeValue(forKey: pluginID)
         if let cont = oauthContinuations.removeValue(forKey: pluginID) {
@@ -985,7 +993,7 @@ final class PluginController {
         notifyObservers()
     }
 
-    func signOut(pluginID: String) {
+    public func signOut(pluginID: String) {
         if let accID = accountID(for: pluginID),
            let account = accounts.first(where: { $0.id == accID }) {
             signOut(account: account)
@@ -996,7 +1004,7 @@ final class PluginController {
         let pStore = registry.settingsStore(for: pluginID)
         let runtime = registry.runtime(for: pluginID)
         Task {
-            await WebSignInRegistry.signIn(for: pluginID)?.signOut()
+            await webSignIns.signIn(for: pluginID)?.signOut()
             _ = try? await runtime?.logout()
             try? pStore.clearAccountSecrets()
             SubscriptionController.shared.clearCachedUserPlaylists(for: pluginID)
@@ -1007,9 +1015,10 @@ final class PluginController {
         }
     }
 
-    func importAccountFromBrowser(pluginID: String, setting: PluginSettingDefinition) {
-        guard let service = WebSignInRegistry.cookieService(for: pluginID),
-              BrowserCookieImporter.isSupportedOnPlatform else { return }
+    public func canImportFromBrowser(pluginID: String) -> Bool { webSignIns[pluginID]?.browserSessions != nil }
+
+    public func importAccountFromBrowser(pluginID: String, setting: PluginSettingDefinition) {
+        guard let browserSessions = webSignIns[pluginID]?.browserSessions else { return }
         accountTasks[pluginID]?.cancel()
         browserImportChoices = []
         browserImportPluginID = nil
@@ -1021,27 +1030,18 @@ final class PluginController {
         notifyObservers()
 
         accountTasks[pluginID] = Task {
-            let scanResult = await Task.detached(priority: .userInitiated) {
-                (
-                    candidates: BrowserCookieImporter.discoverCookieBrowsers(for: service),
-                    safariBlocked: BrowserCookieImporter.safariBlockedByPermissions()
-                )
-            }.value
+            let found = await Task.detached(priority: .userInitiated) { Result(catching: browserSessions) }.value
             guard !Task.isCancelled else { return }
 
-            if scanResult.candidates.isEmpty {
-                let err: BrowserCookieImportError = scanResult.safariBlocked
-                    ? .safariPermissionDenied
-                    : .noCookiesFound(service: service.serviceDisplayName)
-                self.failAccountSignIn(
-                    pluginID: pluginID,
-                    message: err.localizedDescription,
-                    setting: setting
-                )
+            let sessions: [BrowserSession]
+            switch found {
+            case .success(let value): sessions = value
+            case .failure(let error):
+                self.failAccountSignIn(pluginID: pluginID, message: error.localizedDescription, setting: setting)
                 return
             }
 
-            if scanResult.candidates.count == 1, let only = scanResult.candidates.first {
+            if sessions.count == 1, let only = sessions.first {
                 self.browserImportSetting = setting
                 self.browserImportPluginID = pluginID
                 self.selectBrowserImportCandidate(only)
@@ -1051,16 +1051,15 @@ final class PluginController {
             var signedOutAcc = self.accountStates[pluginID] ?? AccountUIState()
             signedOutAcc.signOut()
             self.setAccountStateForPlugin(signedOutAcc, pluginID: pluginID)
-            self.browserImportChoices = scanResult.candidates
+            self.browserImportChoices = sessions
             self.browserImportPluginID = pluginID
             self.browserImportSetting = setting
             self.notifyObservers()
         }
     }
 
-    func selectBrowserImportCandidate(_ candidate: BrowserCookieCandidate) {
+    public func selectBrowserImportCandidate(_ candidate: BrowserSession) {
         guard let pluginID = browserImportPluginID,
-              let service = WebSignInRegistry.cookieService(for: pluginID),
               let setting = browserImportSetting,
               let runtime = registry?.runtime(for: pluginID),
               let registry else { return }
@@ -1078,14 +1077,11 @@ final class PluginController {
         accountTasks[pluginID]?.cancel()
         accountTasks[pluginID] = Task {
             do {
-                let payload = try await Task.detached(priority: .userInitiated) {
-                    try BrowserCookieImporter.readCookiePayload(from: candidate, service: service)
-                }.value
+                let fields = try await Task.detached(priority: .userInitiated) { try candidate.loginFields() }.value
                 guard !Task.isCancelled else { return }
 
-                let fields = service.loginFields(payload: payload)
                 self.persistAccountAndPluginSecrets(pluginID: pluginID, fields: fields, pStore: pStore)
-                if let webSignIn = WebSignInRegistry.signIn(for: pluginID),
+                if let webSignIn = webSignIns.signIn(for: pluginID),
                    await webSignIn.seedLoginFields(fields),
                    await self.refreshWebSessionIfPossible(pluginID: pluginID, preferredPlaylistID: nil) {
                     return
@@ -1100,7 +1096,7 @@ final class PluginController {
         }
     }
 
-    func cancelBrowserImportChoices() {
+    public func cancelBrowserImportChoices() {
         guard !browserImportChoices.isEmpty || browserImportPluginID != nil else { return }
         browserImportChoices = []
         browserImportPluginID = nil
@@ -1111,7 +1107,7 @@ final class PluginController {
     /// Renews a web session on demand; the platform bridge owns service sequencing.
     func refreshWebSessionIfPossible(pluginID: String, preferredPlaylistID: String?) async -> Bool {
         guard let registry, let runtime = registry.runtime(for: pluginID),
-              let webSignIn = WebSignInRegistry.signIn(for: pluginID) else { return false }
+              let webSignIn = webSignIns.signIn(for: pluginID) else { return false }
         return await WebSignInFlow.refresh(
             webSignIn,
             savedSecret: { self.savedSecretValue($0, pluginID: pluginID, registry: registry) },
@@ -1151,7 +1147,7 @@ final class PluginController {
         let accStore = registry.accountStore()
         var record = accStore.load(accountID: accID) ?? StoredAccountRecord(accountID: accID)
         var changed = false
-        for (k, v) in WebSignInRegistry.persistentAccountFields(fields) {
+        for (k, v) in webSignIns.persistentAccountFields(fields) {
             let trimmed = v.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
             if k == "displayName" {
@@ -1183,7 +1179,7 @@ final class PluginController {
         fields: [String: String],
         pStore: PluginSettingsStore
     ) {
-        let keys = WebSignInRegistry.fieldPolicy(for: pluginID)?.savedSecretKeys ?? []
+        let keys = webSignIns[pluginID]?.fieldPolicy.savedSecretKeys ?? []
         guard !keys.isEmpty else { return }
         var updates: [String: String] = [:]
         for k in keys {
@@ -1205,7 +1201,7 @@ final class PluginController {
 
     // MARK: - Actions (action/<key>)
 
-    func performAction(pluginID: String, key: String) {
+    public func performAction(pluginID: String, key: String) {
         guard let runtime = registry?.runtime(for: pluginID) else { return }
         actionStates["\(pluginID)::\(key)"] = ActionUIState(running: true, message: nil, isError: false)
         notifyObservers()
@@ -1222,11 +1218,11 @@ final class PluginController {
 
     // MARK: - PLG-9 Download Sources & Downloads Card
 
-    var enabledResolvers: [DiscoveredPlugin] {
+    public var enabledResolvers: [DiscoveredPlugin] {
         registry?.orderedEnabledResolvers() ?? []
     }
 
-    func moveResolver(from index: Int, to destination: Int) {
+    public func moveResolver(from index: Int, to destination: Int) {
         guard let current = PluginSetup.movedResolverOrder(enabledResolvers.map(\.id), from: index, to: destination) else { return }
         do {
             try registry?.reorderEnabledResolvers(current)
@@ -1239,7 +1235,7 @@ final class PluginController {
         }
     }
 
-    func movePreferredFormat(from index: Int, to destination: Int) {
+    public func movePreferredFormat(from index: Int, to destination: Int) {
         guard index >= 0, index < preferredFormats.count, destination >= 0, destination < preferredFormats.count, index != destination else { return }
         let item = preferredFormats.remove(at: index)
         preferredFormats.insert(item, at: destination)
@@ -1247,7 +1243,7 @@ final class PluginController {
         notifyObservers()
     }
 
-    func setMinimumBitrate(_ value: Int) {
+    public func setMinimumBitrate(_ value: Int) {
         let clamped = min(max(value, 64), 320)
         guard clamped != minimumBitrateKbps else { return }
         minimumBitrateKbps = clamped
@@ -1255,7 +1251,7 @@ final class PluginController {
         notifyObservers()
     }
 
-    func setAcceptYouTubeFallback(_ value: Bool) {
+    public func setAcceptYouTubeFallback(_ value: Bool) {
         guard value != acceptYouTubeFallback else { return }
         acceptYouTubeFallback = value
         persistQualityPolicy()
@@ -1272,14 +1268,14 @@ final class PluginController {
         )
     }
 
-    var effectiveDownloadFolderDisplay: String {
+    public var effectiveDownloadFolderDisplay: String {
         if let custom = downloadFolderOverride, !custom.isEmpty {
             return custom
         }
         return "Downloads › iPod Pro Max (default)"
     }
 
-    func setDownloadFolder(_ folder: URL) {
+    public func setDownloadFolder(_ folder: URL) {
         guard let store else { return }
         let path = folder.path
         downloadFolderOverride = path
@@ -1292,7 +1288,7 @@ final class PluginController {
         }
     }
 
-    func resetDownloadFolder() {
+    public func resetDownloadFolder() {
         guard let store else { return }
         downloadFolderOverride = nil
         downloadFolderMissing = false
@@ -1321,7 +1317,7 @@ final class PluginController {
         return !FileManager.default.fileExists(atPath: path, isDirectory: &isDir) || !isDir.boolValue
     }
 
-    static func formatDisplayName(_ key: String) -> String {
+    public static func formatDisplayName(_ key: String) -> String {
         switch key {
         case "flac": "FLAC"
         case "alac": "ALAC"
@@ -1335,7 +1331,7 @@ final class PluginController {
 
     // MARK: - PLG-13 Install / Uninstall Packages
 
-    func inspectPackageForInstall(at fileURL: URL) {
+    public func inspectPackageForInstall(at fileURL: URL) {
         let currentPlugins = self.plugins
         Task {
             let result = await Task.detached(priority: .userInitiated) { () -> Result<VerifiedPluginPackage, Error> in
@@ -1354,7 +1350,7 @@ final class PluginController {
         }
     }
 
-    func confirmInstall() {
+    public func confirmInstall() {
         guard let pending = pendingInstall, let verified = pending.verified, let registry else {
             pendingInstall = nil
             notifyObservers()
@@ -1378,14 +1374,14 @@ final class PluginController {
         }
     }
 
-    func cancelInstall() {
+    public func cancelInstall() {
         guard !isInstalling else { return }
         pendingInstall = nil
         installErrorMessage = nil
         notifyObservers()
     }
 
-    func uninstallPlugin(pluginID: String, deleteSettings: Bool) {
+    public func uninstallPlugin(pluginID: String, deleteSettings: Bool) {
         guard let registry else { return }
         Task {
             try? await registry.uninstall(pluginID: pluginID, deleteSettings: deleteSettings)
@@ -1395,7 +1391,7 @@ final class PluginController {
 
     // MARK: - PLG-14 Developer Mode & Live Logs
 
-    func setDeveloperMode(_ enabled: Bool) {
+    public func setDeveloperMode(_ enabled: Bool) {
         guard let registry else { return }
         do {
             try registry.setDeveloperMode(enabled)
@@ -1404,7 +1400,7 @@ final class PluginController {
         } catch {}
     }
 
-    func loadUnpackedPlugin(folderURL: URL) {
+    public func loadUnpackedPlugin(folderURL: URL) {
         guard let store else { return }
         let path = folderURL.path
         Task {
@@ -1419,7 +1415,7 @@ final class PluginController {
         }
     }
 
-    func reloadUnpackedPlugin(_ plugin: DiscoveredPlugin) {
+    public func reloadUnpackedPlugin(_ plugin: DiscoveredPlugin) {
         guard let registry else { return }
         Task {
             if let runtime = registry.runtime(for: plugin.id) {
@@ -1429,7 +1425,7 @@ final class PluginController {
         }
     }
 
-    func removeUnpackedPlugin(_ plugin: DiscoveredPlugin) {
+    public func removeUnpackedPlugin(_ plugin: DiscoveredPlugin) {
         guard let store, let registry else { return }
         let path = plugin.rootURL.path
         Task {
@@ -1447,7 +1443,7 @@ final class PluginController {
         }
     }
 
-    func openLogWindow(for pluginID: String) {
+    public func openLogWindow(for pluginID: String) {
         if let prev = activeLogPluginID, prev != pluginID, let prevRuntime = registry?.runtime(for: prev) {
             Task { await prevRuntime.setRPCLoggingEnabled(false) }
         }
@@ -1466,12 +1462,12 @@ final class PluginController {
         notifyObservers()
     }
 
-    func clearLogs(for pluginID: String) {
+    public func clearLogs(for pluginID: String) {
         logsByPlugin[pluginID] = []
         notifyObservers()
     }
 
-    func formattedLogText(for pluginID: String) -> String {
+    public func formattedLogText(for pluginID: String) -> String {
         let entries = logsByPlugin[pluginID] ?? []
         let formatter = ISO8601DateFormatter()
         return entries.map { entry in

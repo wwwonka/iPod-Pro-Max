@@ -28,7 +28,7 @@ import SwiftCrossUI
     private let table = QueueTable()
     private let empty = NSTextField(labelWithString: "No tracks up next")
     private let shuffle = NSButton(), repeatButton = NSButton(), clear = NSButton(title: "Clear", target: nil, action: nil)
-    private var subscription: SwiftCrossUI.Cancellable?
+    private var subscription: ChangeObservation?
     private var revision = -1
     private var renderedShuffle: Bool?
     private var renderedRepeat: Int?
@@ -210,7 +210,7 @@ import SwiftCrossUI
         artist.stringValue = track.artist; duration.stringValue = track.duration
         art.imageScaling = .scaleProportionallyUpOrDown
         art.image = AlbumArtwork.placeholder(for: art)
-        if let key = track.artworkKey, let folder = PlayerArtwork.folder {
+        if let key = track.artworkKey, let folder = PlaybackController.shared.artworkFolder {
             task = Task { [weak self] in
                 let image = await ThumbnailStore.shared.image(folder.appendingPathComponent(key + ".jpg", isDirectory: false), pixels: 80)
                 guard !Task.isCancelled, self?.id == track.id else { return }; if let image { self?.art.imageScaling = .scaleProportionallyUpOrDown; self?.art.image = image }

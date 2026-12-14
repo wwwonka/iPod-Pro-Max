@@ -1,3 +1,4 @@
+import AppLogic
 import Foundation
 import SwiftCrossUI
 #if canImport(AppKitBackend)
@@ -12,12 +13,13 @@ struct PlayerDock: View {
     #if canImport(AppKitBackend)
     var body: some View { EmptyView() }
     #else
-    @State private var player = PlaybackController.shared
+    @State private var watched = Watched(PlaybackController.shared, \.didChange)
+    private var player: PlaybackController { watched.value }
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 16) {
                 if let track = player.track {
-                    if let key = track.artworkKey, let folder = PlayerArtwork.folder {
+                    if let key = track.artworkKey, let folder = PlaybackController.shared.artworkFolder {
                         Thumbnail(url: folder.appendingPathComponent(key + ".jpg"), pixels: 112)
                             .frame(width: 56, height: 56).cornerRadius(9)
                     }
@@ -71,4 +73,3 @@ struct WaveformShape: Shape {
         return path
     }
 }
-@MainActor enum PlayerArtwork { static var folder: URL? }

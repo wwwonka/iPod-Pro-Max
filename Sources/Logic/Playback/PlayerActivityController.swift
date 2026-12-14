@@ -1,15 +1,15 @@
-import AppLogic
 import Foundation
-import SwiftCrossUI
 import MediaKit
 
-@MainActor final class PlayerActivityController: SwiftCrossUI.ObservableObject {
-    static let shared = PlayerActivityController()
-    @SwiftCrossUI.Published private(set) var list = PlayerActivityList()
+@MainActor public final class PlayerActivityController {
+    public static let shared = PlayerActivityController()
+    let didChange = ChangeSignal()
+    public private(set) var list = PlayerActivityList() { didSet { didChange.send() } }
     private var cancellations: [String: () -> Void] = [:]
     private var deadlines: [String: Task<Void, Never>] = [:]
     private var pending: [String: PlayerActivity] = [:]
-    func begin(_ id: String, kind: PlayerActivity.Kind, title: String, immediate: Bool = false, cancel: (() -> Void)? = nil) {
+    public init() {}
+    public func begin(_ id: String, kind: PlayerActivity.Kind, title: String, immediate: Bool = false, cancel: (() -> Void)? = nil) {
         guard pending[id] == nil, !list.items.contains(where: { $0.id == id }) else { return }
         let activity = PlayerActivity(id: id, kind: kind, title: title, cancellable: cancel != nil)
         cancellations[id] = cancel
@@ -24,13 +24,13 @@ import MediaKit
             self.list.update(activity); self.deadlines[id] = nil
         }
     }
-    func progress(_ id: String, title: String? = nil, detail: String, fraction: Double? = nil) {
+    public func progress(_ id: String, title: String? = nil, detail: String, fraction: Double? = nil) {
         guard var value = pending[id] ?? list.items.first(where: { $0.id == id }) else { return }
         if let title { value.title = title }
         value.detail = detail; value.fraction = fraction.map { $0.isFinite ? min(1, max(0, $0)) : 0 }
         if pending[id] != nil { pending[id] = value } else { list.update(value) }
     }
-    func finish(_ id: String, error: String? = nil, cancelled: Bool = false) {
+    public func finish(_ id: String, error: String? = nil, cancelled: Bool = false) {
         guard var value = pending.removeValue(forKey: id) ?? list.items.first(where: { $0.id == id }) else { return }
         deadlines[id]?.cancel(); cancellations[id] = nil
         value.state = error == nil ? .completed : .failed
@@ -45,7 +45,7 @@ import MediaKit
         }
     }
     /// A one-off message (status, tip, error) shown on the player LCD, then dismissed after a few seconds.
-    func notice(_ text: String) {
+    public func notice(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let id = "notice"
@@ -58,9 +58,9 @@ import MediaKit
             guard !Task.isCancelled else { return }; self?.dismiss(id)
         }
     }
-    func waitForCompletion(_ id: String) async { await deadlines[id]?.value }
-    func dismiss(_ id: String) { deadlines.removeValue(forKey: id)?.cancel(); pending[id] = nil; cancellations[id] = nil; list.remove(id) }
-    func cancel(_ id: String) { cancellations[id]?() }
+    public func waitForCompletion(_ id: String) async { await deadlines[id]?.value }
+    public func dismiss(_ id: String) { deadlines.removeValue(forKey: id)?.cancel(); pending[id] = nil; cancellations[id] = nil; list.remove(id) }
+    public func cancel(_ id: String) { cancellations[id]?() }
     func cycle(_ direction: Int) { list.cycle(direction) }
-    func select(_ id: String?) { list.select(id) }
+    public func select(_ id: String?) { list.select(id) }
 }

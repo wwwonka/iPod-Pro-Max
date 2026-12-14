@@ -4,22 +4,27 @@ import LibraryKit
 
 /// Navigation reuses one inventory per portable store. Refresh and source changes explicitly
 /// invalidate it; no scans or timers run while Photos is out of view or idle.
-@MainActor final class PhotoInventory {
-    static let shared = PhotoInventory()
-    struct Snapshot {
-        var folders: [KnownSource] = []
-        var counts: [UUID: Int] = [:]
+@MainActor public final class PhotoInventory {
+    public static let shared = PhotoInventory()
+    public struct Snapshot {
+        public var folders: [KnownSource] = []
+        public var counts: [UUID: Int] = [:]
         #if canImport(Photos) && canImport(AppKit)
-        var access: PhotosApp.Access = .notDetermined
-        var albums: [PhotosAlbumInfo] = []
-        var allCount: Int = 0
+        public var access: PhotosApp.Access = .notDetermined
+        public var albums: [PhotosAlbumInfo] = []
+        public var allCount: Int = 0
         #endif
+
+        public init(folders: [KnownSource] = [], counts: [UUID: Int] = [:]) {
+            self.folders = folders
+            self.counts = counts
+        }
     }
     private var snapshots: [URL: Snapshot] = [:]
     private var pending: [URL: (id: UUID, task: Task<Snapshot, Never>)] = [:]
-    private(set) var scanCount = 0
+    public private(set) var scanCount = 0
 
-    func load(_ store: PortableLibraryStore, refresh: Bool = false) async -> Snapshot {
+    public func load(_ store: PortableLibraryStore, refresh: Bool = false) async -> Snapshot {
         let key = store.hostFolder.url
         if refresh {
             snapshots[key] = nil
@@ -46,9 +51,13 @@ import LibraryKit
             }
             #if canImport(Photos) && canImport(AppKit)
             let access = PhotosApp.access
-            return Snapshot(folders: folders, counts: counts, access: access,
-                albums: access == .authorized ? PhotosApp.albums() : [],
-                allCount: access == .authorized ? PhotosApp.allPhotosCount() : 0)
+            var snapshot = Snapshot(folders: folders, counts: counts)
+            snapshot.access = access
+            if access == .authorized {
+                snapshot.albums = PhotosApp.albums()
+                snapshot.allCount = PhotosApp.allPhotosCount()
+            }
+            return snapshot
             #else
             return Snapshot(folders: folders, counts: counts)
             #endif

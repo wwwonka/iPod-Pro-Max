@@ -329,11 +329,18 @@ struct DeviceView: View {
 
     /// The sync options as stored on the iPod.
     private var options: DeviceOptions {
-        DeviceOptions(syncAllMusic: page.musicChoice != .selectedPlaylists, selectedPlaylistIDs: page.selectedPlaylists.sorted(),
-                      syncPodcasts: page.syncPodcasts, syncVideos: page.syncVideos, syncAudiobooks: page.syncAudiobooks,
-                      syncPhotos: page.syncPhotos, removeUnknownTracks: page.removeUnknownTracks,
-                      useAlbumArtistForGrouping: page.albumArtistGrouping, tagRules: page.tagRules,
-                      manualSyncSelection: page.manualSyncSelection)
+        var options = DeviceOptions()
+        options.syncAllMusic = page.musicChoice != .selectedPlaylists
+        options.selectedPlaylistIDs = page.selectedPlaylists.sorted()
+        options.syncPodcasts = page.syncPodcasts
+        options.syncVideos = page.syncVideos
+        options.syncAudiobooks = page.syncAudiobooks
+        options.syncPhotos = page.syncPhotos
+        options.removeUnknownTracks = page.removeUnknownTracks
+        options.useAlbumArtistForGrouping = page.albumArtistGrouping
+        options.tagRules = page.tagRules
+        options.manualSyncSelection = page.manualSyncSelection
+        return options
     }
 
     /// The connection-owned cache saves a burst once, even if this page disappears meanwhile.

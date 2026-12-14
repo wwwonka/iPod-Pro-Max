@@ -1,3 +1,4 @@
+import AppLogic
 import Foundation
 import PluginKit
 import SwiftCrossUI
@@ -373,7 +374,7 @@ struct AccountsSettingsTabView: View {
                     .foregroundColor(MacColor.secondaryText)
                 ForEach(controller.browserImportChoices) { candidate in
                     HStack {
-                        Text(candidate.displayTitle)
+                        Text(candidate.title)
                             .font(.system(size: 12))
                         Spacer()
                         Button("Import") {
@@ -404,8 +405,7 @@ struct AccountsSettingsTabView: View {
     }
 
     private func supportsBrowserImport(for account: DiscoveredAccount) -> Bool {
-        guard BrowserCookieImporter.isSupportedOnPlatform else { return false }
-        return account.pluginIDs.contains("spotify") || account.pluginIDs.contains("youtube-music")
+        account.pluginIDs.contains { controller.canImportFromBrowser(pluginID: $0) }
     }
 
     private func serviceHint(for account: DiscoveredAccount) -> String {

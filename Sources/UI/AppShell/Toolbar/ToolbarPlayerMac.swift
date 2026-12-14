@@ -38,7 +38,7 @@ import SwiftCrossUI
     private let mute = ToolbarPlaybackButton()
     private let slider = PlayerVolumeSlider(value: 0.8, minValue: 0, maxValue: 1, target: nil, action: nil)
     private let popover = NSPopover()
-    private var subscription: SwiftCrossUI.Cancellable?
+    private var subscription: ChangeObservation?
     private var keyMonitor: Any?
     private var speakerLevel = -1
     private var headerHovered = false

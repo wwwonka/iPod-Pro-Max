@@ -157,7 +157,7 @@ struct AlbumBrowser: NSViewRepresentable {
         private var isBatchAnimating = false
         private var pendingReflowAfterBatch = false
         private weak var hoveredTile: AlbumTile?
-        private var playbackSubscription: SwiftCrossUI.Cancellable?
+        private var playbackSubscription: ChangeObservation?
         private var currentPlayingTrackID: String?
         private var isPlaybackPlaying = false
         @MainActor override init() {

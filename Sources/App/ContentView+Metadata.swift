@@ -138,13 +138,13 @@ extension ContentView {
         AppCommands.enqueueSelectedNext = { [self] in
             let targets = currentCommandRows().filter { $0.path != nil }
             guard !targets.isEmpty else { return }
-            PlayerArtwork.folder = library?.artworkFolder
+            PlaybackController.shared.artworkFolder = library?.artworkFolder
             PlaybackController.shared.enqueue(targets, next: true)
         }
         AppCommands.enqueueSelectedLast = { [self] in
             let targets = currentCommandRows().filter { $0.path != nil }
             guard !targets.isEmpty else { return }
-            PlayerArtwork.folder = library?.artworkFolder
+            PlaybackController.shared.artworkFolder = library?.artworkFolder
             PlaybackController.shared.enqueue(targets, next: false)
         }
         AppCommands.canRevealSelectedTracks = { [self] in

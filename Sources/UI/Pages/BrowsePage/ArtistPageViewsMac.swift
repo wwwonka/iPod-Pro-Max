@@ -125,8 +125,8 @@ extension ArtistTrackList {
         private var trackingArea: NSTrackingArea?
         private var scrollObserver: NSObjectProtocol?
         private var visibilityObserver: NSObjectProtocol?
-        private var playbackToken: SwiftCrossUI.Cancellable?
-        private var spectrumToken: SwiftCrossUI.Cancellable?
+        private var playbackToken: ChangeObservation?
+        private var spectrumToken: ChangeObservation?
         private var spectrumLink: LCDSpectrumDisplayLink?
         private var activePanels: [Int: AlbumArtworkPanel] = [:]
         private var reusablePanels: [AlbumArtworkPanel] = []
@@ -555,7 +555,7 @@ extension ArtistTrackList {
         private func playRow(_ index: Int) {
             guard let c = artistCoordinator, c.entries.indices.contains(index), case .song(let row) = c.entries[index], row.path != nil else { return }
             if PlaybackController.shared.track?.id == row.id { PlaybackController.shared.toggle(); return }
-            PlayerArtwork.folder = c.artworkFolder
+            PlaybackController.shared.artworkFolder = c.artworkFolder
             let allSongs = c.entries.compactMap { if case .song(let s) = $0 { s } else { nil } }
             c.onPlay(row, allSongs)
         }
@@ -640,14 +640,14 @@ extension ArtistTrackList {
         @objc private func playMenuTarget() {
             guard let first = (menuSongs ?? selectedSongs()).first, let c = artistCoordinator else { return }
             let all = c.entries.compactMap { if case .song(let s) = $0 { s } else { nil } }
-            PlayerArtwork.folder = c.artworkFolder
+            PlaybackController.shared.artworkFolder = c.artworkFolder
             c.onPlay(first, all)
         }
         @objc private func nextInQueue() { enqueue(next: true) }
         @objc private func appendQueue() { enqueue(next: false) }
         private func enqueue(next: Bool) {
             guard let c = artistCoordinator else { return }
-            PlayerArtwork.folder = c.artworkFolder
+            PlaybackController.shared.artworkFolder = c.artworkFolder
             PlaybackController.shared.enqueue(menuSongs ?? selectedSongs(), next: next)
         }
         @objc private func addToPlaylist(_ sender: NSMenuItem) {

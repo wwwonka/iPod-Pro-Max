@@ -1,3 +1,4 @@
+import AppLogic
 #if canImport(GtkBackend)
     import AppLogic
     import CGtk

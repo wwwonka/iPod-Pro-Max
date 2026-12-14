@@ -1,3 +1,4 @@
+import AppLogic
 #if APP_CHECKS
 #if canImport(AppKitBackend)
 import AppKit

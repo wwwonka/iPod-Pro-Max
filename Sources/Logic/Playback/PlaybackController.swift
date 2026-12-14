@@ -1,41 +1,42 @@
 import PlaybackKit
-import AppLogic
 import Foundation
-import SwiftCrossUI
 import MediaKit
 
 /// Only the player subtree observes this object. Time updates never invalidate library state.
-@MainActor final class PlaybackController: SwiftCrossUI.ObservableObject {
-    static let shared = PlaybackController()
-    @SwiftCrossUI.Published private(set) var track: TrackRow?
-    @SwiftCrossUI.Published private(set) var playing = false
-    @SwiftCrossUI.Published private(set) var position = 0.0
-    @SwiftCrossUI.Published private(set) var duration = 0.0
-    @SwiftCrossUI.Published private(set) var volume = 0.8
-    @SwiftCrossUI.Published private(set) var shuffled = false
-    @SwiftCrossUI.Published private(set) var repeatMode: PlaybackQueue.RepeatMode = .off
-    @SwiftCrossUI.Published private(set) var error = ""
-    @SwiftCrossUI.Published private(set) var samples: [Float] = []
-    @SwiftCrossUI.Published private(set) var rate = 1.0
-    @SwiftCrossUI.Published private(set) var queueRevision = 0
-    private(set) var transportAnimationNonce = 0
-    private(set) var queueRows: [TrackRow] = []
+@MainActor public final class PlaybackController {
+    public static let shared = PlaybackController()
+    public let didChange = ChangeSignal()
+    public private(set) var track: TrackRow? { didSet { didChange.send() } }
+    public private(set) var playing = false { didSet { didChange.send() } }
+    public private(set) var position = 0.0 { didSet { didChange.send() } }
+    public private(set) var duration = 0.0 { didSet { didChange.send() } }
+    public private(set) var volume = 0.8 { didSet { didChange.send() } }
+    public private(set) var shuffled = false { didSet { didChange.send() } }
+    public private(set) var repeatMode: PlaybackQueue.RepeatMode = .off { didSet { didChange.send() } }
+    public private(set) var error = "" { didSet { didChange.send() } }
+    public private(set) var samples: [Float] = [] { didSet { didChange.send() } }
+    public private(set) var rate = 1.0 { didSet { didChange.send() } }
+    public private(set) var queueRevision = 0 { didSet { didChange.send() } }
+    public private(set) var transportAnimationNonce = 0
+    public private(set) var queueRows: [TrackRow] = []
     /// What the controller needs from the app, set once at launch: the only seam to the rest of it.
-    struct Host {
+    public struct Host {
         /// The queue was replaced or emptied.
-        var didReset: () -> Void = {}
+        public var didReset: () -> Void = {}
         /// Rows entered the queue (to remember where playback came from).
-        var didEnqueue: ([TrackRow]) -> Void = { _ in }
+        public var didEnqueue: ([TrackRow]) -> Void = { _ in }
         /// Starts playback from a selection the way the app does (nil: `start(_:in:)`).
-        var startSelection: ((TrackRow, [TrackRow]) -> Void)?
+        public var startSelection: ((TrackRow, [TrackRow]) -> Void)?
         /// Library rows for track IDs dropped on the queue.
-        var rows: ([String]) -> [TrackRow] = { _ in [] }
+        public var rows: ([String]) -> [TrackRow] = { _ in [] }
         /// A track started (true) or playback closed (false).
         var presenceChanged: (Bool) -> Void = { _ in }
     }
-    var host = Host()
+    public var host = Host()
+    /// Where the playing track's cover is: the library it came from, on this Mac or on an iPod.
+    public var artworkFolder: URL?
     private var engineStorage: AudioEngine?
-    var activeEngine: AudioEngine? { engineStorage }
+    public var activeEngine: AudioEngine? { engineStorage }
     private var session: (any MediaSession)?
     private var sessionFactory: @MainActor () -> any MediaSession = {
         #if os(macOS)
@@ -70,11 +71,11 @@ import MediaKit
     private var analysis: Task<Void, Never>?
 
     private init() {}
-    init(engine: AudioEngine, session: (any MediaSession)? = nil) {
+    public init(engine: AudioEngine, session: (any MediaSession)? = nil) {
         self.session = session; sessionFactory = { SimulatedMediaSession() }
         configure(engine); configureSessionCommands()
     }
-    func requestTransportAnimation() { transportAnimationNonce += 1 }
+    public func requestTransportAnimation() { transportAnimationNonce += 1 }
     private func configureSessionCommands() {
         session?.onCommand = { [weak self] command in
             guard let self, self.track != nil else { return }
@@ -90,14 +91,14 @@ import MediaKit
             }
         }
     }
-    var exactPosition: Double {
+    public var exactPosition: Double {
         clock.current(at: now, enginePosition: engineStorage?.currentPosition)
     }
     private func publishSession(positionOverride: Double? = nil) {
         if session == nil, track != nil { session = sessionFactory(); configureSessionCommands() }
         guard let session else { return }
         guard let track else { session.publish(MediaSessionState()); return }
-        let artwork = track.artworkKey.flatMap { key in PlayerArtwork.folder?.appendingPathComponent(key + ".jpg") }
+        let artwork = track.artworkKey.flatMap { key in artworkFolder?.appendingPathComponent(key + ".jpg") }
         session.publish(MediaSessionState(title: track.playbackTitle ?? track.title, artist: track.artist, album: track.album,
             artworkURL: artwork, duration: duration, position: positionOverride ?? exactPosition, rate: rate,
             status: playing ? .playing : .paused, canPrevious: true, canNext: queue.canGoNext, spoken: track.playbackKind != .music))
@@ -111,7 +112,7 @@ import MediaKit
     private func mutateQueue(_ change: (inout PlaybackQueue) -> Void) {
         change(&queue); refreshQueue(); publishSession(); schedulePreloadNext()
     }
-    func enqueue(_ incoming: [TrackRow], next: Bool = false, at insertion: Int? = nil) {
+    public func enqueue(_ incoming: [TrackRow], next: Bool = false, at insertion: Int? = nil) {
         let valid = incoming.filter { $0.path != nil }
         guard let first = valid.first else { return }
         if track == nil { if let start = host.startSelection { start(first, valid) } else { start(first, in: valid) }; return }
@@ -124,13 +125,13 @@ import MediaKit
             else { queue.append(ids) }
         }
     }
-    func jump(to id: String) { guard queue.jump(to: id), let row = rows[id] else { return }; load(row) }
-    func removeFromQueue(_ ids: Set<String>) { mutateQueue { $0.remove(ids) } }
-    func moveInQueue(_ ids: [String], to index: Int) { mutateQueue { $0.move(ids, to: index) } }
-    func moveInQueue(_ id: String, to index: Int) { moveInQueue([id], to: index) }
-    func clearUpcoming() { mutateQueue { $0.clearUpcoming() } }
-    func setRepeat(_ mode: PlaybackQueue.RepeatMode) { repeatMode = mode; queue.repeatMode = mode; publishSession(); schedulePreloadNext() }
-    func setRate(_ value: Double) {
+    public func jump(to id: String) { guard queue.jump(to: id), let row = rows[id] else { return }; load(row) }
+    public func removeFromQueue(_ ids: Set<String>) { mutateQueue { $0.remove(ids) } }
+    public func moveInQueue(_ ids: [String], to index: Int) { mutateQueue { $0.move(ids, to: index) } }
+    public func moveInQueue(_ id: String, to index: Int) { moveInQueue([id], to: index) }
+    public func clearUpcoming() { mutateQueue { $0.clearUpcoming() } }
+    public func setRepeat(_ mode: PlaybackQueue.RepeatMode) { repeatMode = mode; queue.repeatMode = mode; publishSession(); schedulePreloadNext() }
+    public func setRate(_ value: Double) {
         guard let track, PlaybackRules.canSetRate(value, spoken: track.playbackKind != .music) else { return }
         clock.setRate(value, at: now, enginePosition: engineStorage?.currentPosition); publishClock()
         spokenRates[track.playbackKind] = value; engineStorage?.setRate(value); publishSession()
@@ -155,7 +156,7 @@ import MediaKit
         }
         engine.setVolume(volume)
     }
-    func start(_ track: TrackRow, in displayed: [TrackRow]) {
+    public func start(_ track: TrackRow, in displayed: [TrackRow]) {
         host.didReset(); host.didEnqueue(displayed)
         rows = Dictionary(displayed.filter { $0.path != nil }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         guard rows[track.id] != nil else { return }
@@ -163,7 +164,7 @@ import MediaKit
         load(track)
     }
 
-    func refreshMetadata(_ updated: [TrackRow]) {
+    public func refreshMetadata(_ updated: [TrackRow]) {
         let byID = Dictionary(updated.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         for (id, row) in byID where rows[id] != nil {
             rows[id] = row
@@ -208,13 +209,13 @@ import MediaKit
             #endif
         }
     }
-    func toggle() {
+    public func toggle() {
         guard track != nil else { return }
         if !error.isEmpty, let track { load(track); return }
         if !playing, clock.atEnd { seek(0) }
         setPlaying(!playing)
     }
-    func setPlaying(_ value: Bool) {
+    public func setPlaying(_ value: Bool) {
         guard track != nil else { return }
         if value && !error.isEmpty, let track { load(track); return }
         guard playing != value else { return }
@@ -222,9 +223,9 @@ import MediaKit
         if playing { engine.play() } else { engine.pause() }
         publishSession()
     }
-    func next(automatic: Bool = false) {
+    public func next(automatic: Bool = false) {
         guard let id = queue.next(automatic: automatic), let row = rows[id] else {
-            #if canImport(AppKitBackend)
+            #if os(macOS)
             close()
             #else
             engine.pause()
@@ -235,11 +236,11 @@ import MediaKit
         }
         load(row)
     }
-    func previous() {
+    public func previous() {
         if PlaybackRules.previousRestarts(position: exactPosition) { seek(0); return }
         if let id = queue.previous(), let row = rows[id] { load(row) }
     }
-    func seek(_ seconds: Double) {
+    public func seek(_ seconds: Double) {
         guard seconds.isFinite, track != nil else { return }
         let value = clock.beginSeek(to: seconds, at: now); publishClock()
         let revision = generation
@@ -249,20 +250,20 @@ import MediaKit
             self.publishClock(); self.publishSession(positionOverride: value)
         }
     }
-    func setVolume(_ value: Double) {
+    public func setVolume(_ value: Double) {
         guard value.isFinite else { return }
         volume = min(1, max(0, value))
         if volume > 0 { unmutedVolume = volume }
         engineStorage?.setVolume(volume)
     }
-    func toggleMute() { setVolume(volume > 0 ? 0 : unmutedVolume) }
-    func toggleShuffle() { shuffled.toggle(); let on = shuffled; mutateQueue { $0.setShuffled(on) } }
-    func cycleRepeat() {
+    public func toggleMute() { setVolume(volume > 0 ? 0 : unmutedVolume) }
+    public func toggleShuffle() { shuffled.toggle(); let on = shuffled; mutateQueue { $0.setShuffled(on) } }
+    public func cycleRepeat() {
         repeatMode = PlaybackQueue.RepeatMode(rawValue: (repeatMode.rawValue + 1) % 3)!
         queue.repeatMode = repeatMode; publishSession()
     }
-    func setVisible(_ visible: Bool) { self.visible = visible; engineStorage?.setVisible(visible) }
-    func removeTracks(ids removed: Set<String>) {
+    public func setVisible(_ visible: Bool) { self.visible = visible; engineStorage?.setVisible(visible) }
+    public func removeTracks(ids removed: Set<String>) {
         guard !removed.isEmpty else { return }
         for id in removed { rows.removeValue(forKey: id) }
         let removedCurrent = track.map { removed.contains($0.id) } ?? false
@@ -279,9 +280,9 @@ import MediaKit
         mutateQueue { _ in }
     }
     /// Also lets controlled checks wait for the current derived data without stopping playback.
-    func waitForAnalysis() async { await analysis?.value }
+    public func waitForAnalysis() async { await analysis?.value }
 
-    func prepareForExit() async {
+    public func prepareForExit() async {
         let pending = analysis; close(); await pending?.value
     }
     private func schedulePreloadNext() {
@@ -294,7 +295,7 @@ import MediaKit
         engineStorage.preloadNext(URL(fileURLWithPath: nextPath))
     }
 
-    func close() {
+    public func close() {
         host.didReset()
         clock.reset()
         generation += 1; analysis?.cancel(); analysis = nil

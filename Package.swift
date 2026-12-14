@@ -17,42 +17,6 @@
 
 import PackageDescription
 
-/// The files of `Sources/Logic` already in the tested `AppLogic` module; the rest still compiles with the app.
-let appLogic = [
-    "Install/PortableRoot.swift",
-    "Plugins/PluginAccountState.swift",
-    "Library/ArtistSelectionCache.swift",
-    "Library/BrowseIndex.swift",
-    "Library/Durations.swift",
-    "Library/FastSearch.swift",
-    "Library/Library.swift",
-    "Library/LibraryItems.swift",
-    "Library/PlaylistEdits.swift",
-    "Library/SameStorage.swift",
-    "Library/SearchCache.swift",
-    "Library/TrackInfoSelection.swift",
-    "Library/TrackListSort.swift",
-    "Navigation/AlbumSelectionRules.swift",
-    "Navigation/CollectionEmptyState.swift",
-    "Navigation/DetailPane.swift",
-    "Navigation/MusicMode.swift",
-    "Navigation/PlayerHeaderRules.swift",
-    "Navigation/RailOrder.swift",
-    "Navigation/SidebarDragSession.swift",
-    "Navigation/SidebarItem.swift",
-    "Navigation/SidebarRules.swift",
-    "Navigation/SidebarSection.swift",
-    "Navigation/SidebarSections.swift",
-    "Playback/PlaybackChapter.swift",
-    "Playback/PlayerActivity.swift",
-    "Playback/PlayerLCDMode.swift",
-    "Playback/PlayerLCDPresentation.swift",
-    "Playback/PlayerLCDSection.swift",
-    "Playback/PlayerReactiveWaveform.swift",
-    "Playback/PlayerScrub.swift",
-    "Sections/AudiobookEntry.swift",
-]
-
 /// The files of `Sources/UI/MacTheme` in the tested `MacTheme` module: plain numbers, no UI framework.
 let macTheme = ["AlbumArtworkStyle.swift", "ArtworkGeometry.swift", "ViewTransitionTiming.swift"]
 
@@ -93,30 +57,23 @@ let package = Package(
             ],
             path: "Sources",
             exclude: [
-                "Kits", "CLI", "Launcher",
+                "Kits", "CLI", "Launcher", "Logic",
                 "Platforms/Mac/CMacAuth", "Platforms/Windows/CWinDevices",
                 "Platforms/Linux/CGStreamerPlayback", "Platforms/Linux/GStreamer",
-            ] + appLogic.map { "Logic/" + $0 } + macTheme.map { "UI/MacTheme/" + $0 },
-            sources: ["App", "Logic", "UI", "Platforms"],
+            ] + macTheme.map { "UI/MacTheme/" + $0 },
+            sources: ["App", "UI", "Platforms"],
             // The built-in checks (Sources/App/Checks) never ship. To measure an optimized build:
             // swift build -c release -Xswiftc -DAPP_CHECKS
             swiftSettings: [.define("APP_CHECKS", .when(configuration: .debug))]
         ),
-        // What the app decides, without any UI framework, and tested. Files of Sources/Logic join this
-        // list (and the app target's `exclude`) one extraction at a time, leaving this `exclude`.
-        .target(name: "AppLogic", dependencies: ["LibraryKit", "iPodKit", "MediaKit", "PluginKit"], path: "Sources/Logic",
-                exclude: [
-                    "Devices", "Install/PortablePreferences.swift", "Library/ArtistPhotoController.swift",
-                    "Library/LibrarySession.swift", "Library/ListAppearance.swift",
-                    "Library/PlaylistCovers.swift", "Library/PortableLoading.swift",
-                    "Library/ShareController.swift", "Library/SubscriptionController+Sidebar.swift",
-                    "Library/SubscriptionController.swift", "Library/TemporaryCacheController.swift",
-                    "Playback/PlaybackController.swift", "Playback/PlayerDisplayController.swift",
-                    "Playback/PlayerActivityController.swift", "Plugins/PluginController.swift", "Sections/GameCatalog.swift", "Sections/PhotoChoices.swift",
-                    "Sections/PhotoInventory.swift", "Sections/PodcastController.swift",
-                    "Sections/PodcastSearch.swift", "Settings", "Sync",
-                ],
-                sources: appLogic),
+        // What the app knows and decides, without any UI framework: the compiler keeps it that way.
+        .target(
+            name: "AppLogic",
+            dependencies: [
+                "LibraryKit", "iPodKit", "DeviceKit", "MediaKit", "PlaybackKit", "PluginKit", "MetadataKit", "SubscriptionKit",
+            ],
+            path: "Sources/Logic"
+        ),
         .target(name: "MacTheme", path: "Sources/UI/MacTheme",
                 exclude: ["MacColor.swift", "SidebarMetrics.swift", "SymbolInteractionMac.swift"],
                 sources: macTheme),

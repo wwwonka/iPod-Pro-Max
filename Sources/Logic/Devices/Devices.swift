@@ -1,4 +1,3 @@
-import AppLogic
 import DeviceKit
 import Foundation
 import iPodKit
@@ -6,7 +5,7 @@ import iPodKit
 /// The mounted iPods, from DeviceKit (the same detection as the CLI), plus the folder the app was
 /// started from when it looks like one (`Build/`, see PortableRoot). Touches the disk: call it off
 /// the main thread.
-func connectedIPods() -> [IPodDevice] {
+public func connectedIPods() -> [IPodDevice] {
     let benchmarkFolder = ProcessInfo.processInfo.environment["IPPM_BENCH_DEVICES"] != nil
         ? ProcessInfo.processInfo.environment["IPPM_BENCH_DEVICE_FOLDER"] : nil
     var found = DeviceScanner.scan(simulatedFolders: benchmarkFolder.map { [URL(fileURLWithPath: $0)] } ?? [])
@@ -16,7 +15,7 @@ func connectedIPods() -> [IPodDevice] {
 
 /// Calls `update` with the mounted iPods now, then each time a volume is mounted, unmounted or
 /// renamed. Waits on the OS's notifications (DeviceKit's `VolumeWatcher`): nothing runs in between.
-@MainActor func watchIPods(_ update: @escaping @MainActor ([IPodDevice]) -> Void) async {
+@MainActor public func watchIPods(_ update: @escaping @MainActor ([IPodDevice]) -> Void) async {
     let refresh: @MainActor () async -> Void = {
         let found = await Task.detached(priority: .utility) { connectedIPods() }.value
         update(DeviceRenameController.shared.retainingActive(in: found))
@@ -32,16 +31,16 @@ func connectedIPods() -> [IPodDevice] {
 /// The eject button's glyph color on GTK and WinUI, as in the Finder's sidebar: dim at rest,
 /// brighter under the pointer, white (near black in light mode) while pressed. The dark values are
 /// the Finder's, measured on screen; macOS itself uses the system label colors they come from.
-enum EjectButtonState {
+public enum EjectButtonState {
     case normal, hover, pressed
 }
 
 /// What's behind the button: nothing, the gray selection (sidebar not focused), or the accent one.
-enum EjectButtonBackground {
+public enum EjectButtonBackground {
     case plain, selected, accent
 }
 
-func ejectButtonRGB(_ state: EjectButtonState, dark: Bool, on background: EjectButtonBackground = .plain) -> (r: UInt8, g: UInt8, b: UInt8) {
+public func ejectButtonRGB(_ state: EjectButtonState, dark: Bool, on background: EjectButtonBackground = .plain) -> (r: UInt8, g: UInt8, b: UInt8) {
     switch (background, state, dark) {
     case (.accent, .normal, _): return (0xE6, 0xE6, 0xE6)
     case (.accent, _, _): return (0xFF, 0xFF, 0xFF)

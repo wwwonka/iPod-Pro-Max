@@ -10,7 +10,7 @@ These names describe the target in [ADR 0015](Docs/Décisions/0015-Architecture%
 
 **Logic**: What the app knows and decides: state, rules, actions and text. It has no UI framework and its decisions are tested.
 
-**AppLogic**: The tested Swift module that holds the part of Logic already separated from any UI framework. Files of Logic join it one decision at a time.
+**AppLogic**: The Swift module made of all of `Sources/Logic`: what the app knows and decides, with no UI framework.
 
 **Detail pane**: The answer to "what does this page show?": its songs, whether its table is live, and what it says when empty. Decided once in Logic; pages only draw it.
 

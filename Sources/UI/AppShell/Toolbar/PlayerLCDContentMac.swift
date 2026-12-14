@@ -27,7 +27,7 @@ import SwiftCrossUI
     private let spinner = NSProgressIndicator()
     private let hoverTime = LCDHoverLabel(labelWithString: "")
     private var tokens: [NSObjectProtocol] = []
-    private var displaySubscription: SwiftCrossUI.Cancellable?
+    private var displaySubscription: ChangeObservation?
     private var artworkTask: Task<Void, Never>?
     private var timeTrackID: String?
     private var trackID: String?
@@ -245,7 +245,7 @@ import SwiftCrossUI
         progressOverlay.update(position: position, duration: playback.duration, activity: activity, proposed: plot.scrub.proposed, chapters: display.chapters, playing: playback.playing && activity == nil)
         if trackID != track?.id {
             trackID = track?.id; artworkTask?.cancel()
-            if let key = track?.artworkKey, let folder = PlayerArtwork.folder {
+            if let key = track?.artworkKey, let folder = PlaybackController.shared.artworkFolder {
                 if cover.displayedArtworkKey != key {
                     let id = track?.id
                     artworkTask = Task { [weak self] in

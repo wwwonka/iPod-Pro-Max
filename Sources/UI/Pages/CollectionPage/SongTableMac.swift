@@ -80,8 +80,8 @@ struct PlaylistColumns {
     private var area: NSTrackingArea?
     private var dragPayload: String?
     private var menuSongs: [TrackRow]?
-    private var playbackToken: SwiftCrossUI.Cancellable?
-    private var spectrumToken: SwiftCrossUI.Cancellable?
+    private var playbackToken: ChangeObservation?
+    private var spectrumToken: ChangeObservation?
     private var spectrumLink: LCDSpectrumDisplayLink?
     private var visibilityObserver: NSObjectProtocol?
 
@@ -262,7 +262,7 @@ struct PlaylistColumns {
     private func play(_ index: Int) {
         guard rows.indices.contains(index), rows[index].path != nil else { return }
         if PlaybackController.shared.track?.id == rows[index].id { PlaybackController.shared.toggle(); return }
-        PlayerArtwork.folder = folder
+        PlaybackController.shared.artworkFolder = folder
         onPlay(rows[index], rows)
     }
 
@@ -326,7 +326,7 @@ struct PlaylistColumns {
     @objc private func albumPagePlayNext() { enqueue(next: true) }
     @objc private func albumPageAddToQueue() { enqueue(next: false) }
     private func enqueue(next: Bool) {
-        PlayerArtwork.folder = folder
+        PlaybackController.shared.artworkFolder = folder
         PlaybackController.shared.enqueue(menuSongs ?? selectedSongs(), next: next)
     }
 

@@ -1,3 +1,4 @@
+import AppLogic
 #if APP_CHECKS
 #if canImport(AppKitBackend)
 import AppKit
@@ -18,7 +19,7 @@ import iPodKit
     let display = PlayerDisplayController(readFreeSpace: { _ in probe.read() })
     var first = 0, second = 0
     let firstToken = display.didChange.observe { first += 1 }
-    var secondToken: SwiftCrossUI.Cancellable? = display.didChange.observe { second += 1 }
+    var secondToken: ChangeObservation? = display.didChange.observe { second += 1 }
     display.idleDetail = "probe"
     precondition(first == 1 && second == 1)
     secondToken?.cancel(); secondToken = nil

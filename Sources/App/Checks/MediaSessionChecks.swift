@@ -1,3 +1,4 @@
+import AppLogic
 #if APP_CHECKS
 import PlaybackKit
 #if canImport(AppKitBackend)

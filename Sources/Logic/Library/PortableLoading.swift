@@ -1,18 +1,17 @@
-import AppLogic
 import Foundation
 import LibraryKit
 import MediaKit
 import DeviceKit
 
-struct LoadedPortableLibrary {
-    var store: PortableLibraryStore
-    var cache: PortableLibraryCache
-    var configured: Bool
+public struct LoadedPortableLibrary {
+    public var store: PortableLibraryStore
+    public var cache: PortableLibraryCache
+    public var configured: Bool
     var audiobooksConfigured = false
 }
 
-enum PortableLoading {
-    static func load(folder: URL? = nil, audiobooksFolder: URL? = nil, refresh: Bool = false, removedKind: SourceKind? = nil, removedSourcePath: String? = nil, root overrideRoot: URL? = nil, legacyLibraryURL: URL? = nil, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> LoadedPortableLibrary {
+public enum PortableLoading {
+    public static func load(folder: URL? = nil, audiobooksFolder: URL? = nil, refresh: Bool = false, removedKind: SourceKind? = nil, removedSourcePath: String? = nil, root overrideRoot: URL? = nil, legacyLibraryURL: URL? = nil, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> LoadedPortableLibrary {
         let worker = Task.detached(priority: .userInitiated) {
             guard let root = overrideRoot ?? PortableRoot.url else { throw LoadingError.noRoot }
             guard let hostID = HostIdentity.current() else { throw LoadingError.noIdentity }
@@ -227,9 +226,9 @@ enum PortableLoading {
         }
         return try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
     }
-    enum LoadingError: LocalizedError {
+    public enum LoadingError: LocalizedError {
         case noRoot, noIdentity
-        var errorDescription: String? {
+        public var errorDescription: String? {
             switch self {
             case .noRoot: return "Launch the app from the iPod to use its portable library."
             case .noIdentity: return "This computer could not be identified. No local data was created."

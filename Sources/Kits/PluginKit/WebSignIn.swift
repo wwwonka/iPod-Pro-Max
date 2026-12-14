@@ -13,6 +13,62 @@ public protocol WebSignIn: AnyObject {
     func signOut() async
 }
 
+/// What this computer offers to sign in to one service.
+public struct WebSignInService: Sendable {
+    public let pluginID: String
+    public let fieldPolicy: WebSignInFields
+    /// The sign-in window; nil where the OS has no web view.
+    public let signIn: @MainActor @Sendable () -> (any WebSignIn)?
+    /// Finds the browsers signed in to this service, or says why there is none. Reads the disk: call
+    /// it off the main actor. Nil where browsers cannot be read.
+    public let browserSessions: (@Sendable () throws -> [BrowserSession])?
+
+    public init(pluginID: String, fieldPolicy: WebSignInFields,
+                signIn: @escaping @MainActor @Sendable () -> (any WebSignIn)?,
+                browserSessions: (@Sendable () throws -> [BrowserSession])?) {
+        self.pluginID = pluginID
+        self.fieldPolicy = fieldPolicy
+        self.signIn = signIn
+        self.browserSessions = browserSessions
+    }
+}
+
+/// A browser profile on this computer signed in to a service.
+public struct BrowserSession: Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    /// The fields of the plug-in's login command. May ask for a keychain permission: call it off the main actor.
+    public let loginFields: @Sendable () throws -> [String: String]
+
+    public init(id: String, title: String, loginFields: @escaping @Sendable () throws -> [String: String]) {
+        self.id = id
+        self.title = title
+        self.loginFields = loginFields
+    }
+}
+
+/// The web sign-ins of this computer, by plug-in. The platform fills it at launch.
+public struct WebSignInServices: Sendable {
+    private let services: [WebSignInService]
+    private let transientAccountKeys: Set<String>
+
+    public init(_ services: [WebSignInService] = []) {
+        self.services = services
+        transientAccountKeys = services.reduce(into: []) { $0.formUnion($1.fieldPolicy.transientAccountKeys) }
+    }
+
+    public var pluginIDs: [String] { services.map(\.pluginID) }
+
+    public subscript(pluginID: String) -> WebSignInService? { services.first { $0.pluginID == pluginID } }
+
+    @MainActor public func signIn(for pluginID: String) -> (any WebSignIn)? { self[pluginID]?.signIn() }
+
+    /// Session tokens are never saved with an account, whichever service they come from.
+    public func persistentAccountFields(_ fields: [String: String]) -> [String: String] {
+        fields.filter { !transientAccountKeys.contains($0.key) }
+    }
+}
+
 public enum WebSignInRefresh: Equatable, Sendable {
     case authenticated([String: String])
     case expired
