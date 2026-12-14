@@ -4,68 +4,6 @@ import AppKit
 import AppLogic
 import MacTheme
 
-/// Sample real presentation layers on a paused local clock, rather than waiting a minute
-/// for each slow-motion fixture. The gradient boundary must stay on the cover at every frame.
-@MainActor func checkAlbumFlightMaskGeometry() async {
-    let host = NSView(frame: NSRect(x: 0, y: 0, width: 900, height: 650))
-    let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
-    window.contentView = host
-    window.orderBack(nil)
-    defer { window.orderOut(nil) }
-    AlbumTransitionClock.attach(to: host)
-    guard let root = host.layer else { preconditionFailure("Missing album host layer") }
-    let text = NSTextField(labelWithString: "A title across the diagonal flight")
-    text.frame = NSRect(x: 345, y: 400, width: 500, height: 30)
-    host.addSubview(text)
-    let detail = NSRect(x: 40, y: 300, width: 270, height: 270)
-    let grid = NSRect(x: 690, y: 30, width: 146, height: 146)
-    for rate in [0.01, 0.25, 1.0] {
-        for size in [NSSize(width: 320, height: 180), NSSize(width: 180, height: 320)] {
-            for opening in [true, false] {
-                AlbumTransitionClock.setRate(rate, on: root)
-                let now = root.convertTime(CACurrentMediaTime(), from: nil)
-                CATransaction.begin(); CATransaction.setDisableActions(true)
-                root.speed = 0; root.timeOffset = now
-                CATransaction.commit()
-                let source = opening ? grid : detail, target = opening ? detail : grid
-                let cover = AlbumCoverFlight.makeLayer(NSImage(size: size), at: source, in: host)
-                precondition(cover.sublayers?.first?.contentsGravity == .resizeAspect,
-                             "Non-square art must use the same aspect-fit as grid and detail")
-                AlbumCoverFlight.maskText([text], from: source, to: target, in: host, duration: 0.7, imageSize: size)
-                AlbumCoverFlight.fly(cover, to: target, duration: 0.7, expanding: opening, completion: {})
-                let flight = cover.animation(forKey: "flight") as? CAAnimationGroup
-                precondition(flight?.animations?.allSatisfy { $0.duration == flight?.duration } == true,
-                             "Every part of the flight must span its full duration")
-                precondition(flight?.animations?.contains { ($0 as? CABasicAnimation)?.keyPath == "shadowOpacity" } == true,
-                             "The flying cover must carry an animated shadow")
-                let landingBlur = cover.shadowRadius * abs(cover.transform.m11)
-                let expectedBlur = opening ? AlbumArtworkStyle.detailShadowRadius : AlbumArtworkStyle.gridShadowRadius
-                precondition(abs(landingBlur - expectedBlur) < 0.001, "Flight shadow must match the destination surface")
-                for progress in [0.08, 0.25, 0.5, 0.8, 0.96] {
-                    CATransaction.begin(); CATransaction.setDisableActions(true)
-                    root.timeOffset = now + 0.7 * progress
-                    CATransaction.commit(); CATransaction.flush()
-                    try? await Task.sleep(nanoseconds: 30_000_000)
-                    guard let visibleCover = cover.presentation(), let visibleMask = text.layer?.mask?.presentation() else {
-                        preconditionFailure("The flight and reveal need rendered presentation layers")
-                    }
-                    let boundary = visibleMask.frame.minX + text.frame.minX
-                    let fraction = ArtworkGeometry.fittedWidthFraction(imageWidth: size.width, imageHeight: size.height)
-                    let edge = visibleCover.frame.maxX - visibleCover.frame.width * (1 - fraction) / 2
-                    precondition(abs(boundary - edge) < 1.5,
-                                 "The text reveal must follow the diagonal cover at every playback speed")
-                    let visibleRadius = (cover.sublayers?.first?.cornerRadius ?? 0) * abs(visibleCover.transform.m11)
-                    precondition(abs(visibleRadius - AlbumArtworkStyle.cornerRadius(width: visibleCover.frame.width)) < 0.001,
-                                 "Corners must remain continuous from grid through the flight to detail, in both directions")
-                }
-                cover.removeAllAnimations(); cover.removeFromSuperlayer()
-                text.layer?.mask = nil
-            }
-        }
-    }
-    log("PASS: right-edge masks, proportional corners and landing shadows on portrait/landscape flights both ways at 0.01x, 0.25x and 1x")
-}
-
 @MainActor func checkNativeAlbumPage() {
     let songs = (0..<30).map { TrackRow(id: "page-song-\($0)", title: "Song \($0)", artist: "Artist", album: "Album", number: "\($0 + 1)", year: "2026", duration: "3:00", path: "/fixture/\($0).mp3") }
     let page = AlbumPageView(frame: NSRect(x: 0, y: 0, width: 800, height: 680))

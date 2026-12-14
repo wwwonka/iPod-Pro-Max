@@ -66,12 +66,10 @@ import MacTheme
                                       if let collection { collection.window?.makeFirstResponder(collection) }
                                   })
         ContentReflectionView.refreshToolbarMask()
-        if AlbumPageTransition.simpleFade {
-            hiddenTile?.setCoverHidden(false)
-            hiddenTile = nil
-            target?.tile.setCoverHidden(false)
-            target?.tile.animateScrollReveal()
-        }
+        hiddenTile?.setCoverHidden(false)
+        hiddenTile = nil
+        target?.tile.setCoverHidden(false)
+        target?.tile.animateScrollReveal()
     }
 
     func cancel(in host: UnderToolbarHost?, grid: NSScrollView, collection: NSCollectionView) {

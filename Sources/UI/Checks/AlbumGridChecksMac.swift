@@ -156,33 +156,20 @@ import MacTheme
     playback.setRate(0.02)
     coordinator.openPage(0, in: collection, animated: true)
     let flight = host.layer?.sublayers?.first { $0.name == "albumFlyingCover" }
-    let animation = flight?.animation(forKey: "flight") as? CAAnimationGroup
-    if AlbumPageTransition.simpleFade {
-        precondition(flight == nil && coordinator.overlay.page?.coverShadow.layer?.animation(forKey: "fade") != nil,
-                     "The current album entrance rises in place without a flying cover")
-    } else {
-        precondition(animation?.animations?.allSatisfy { $0.duration == animation?.duration } == true, "Every part of the flight must span its full duration")
-        precondition(animation?.animations?.contains { ($0 as? CABasicAnimation)?.keyPath == "shadowOpacity" } == true,
-                     "The flying cover must carry an animated shadow")
-    }
+    precondition(flight == nil && coordinator.overlay.page?.coverShadow.layer?.animation(forKey: "fade") != nil,
+                 "The current album entrance rises in place without a flying cover")
     let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                                   windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
                                   charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
-    let originalFlight = host.layer?.sublayers?.first { $0.name == "albumFlyingCover" }
-    let originalAnimation = originalFlight?.animation(forKey: "flight") as? CAAnimationGroup
-    let originalValue = (originalAnimation?.animations?.first as? CABasicAnimation)?.fromValue as? NSValue
-    let originalPosition = originalFlight?.presentation()?.position ?? originalValue?.pointValue
     coordinator.overlay.page?.songList.keyDown(with: escape)
     precondition(coordinator.overlay.page != nil && coordinator.overlay.transitioning && coordinator.overlay.closingPage,
-                 "Escape must retarget the active flight rather than discard the page")
-    let returning = host.layer?.sublayers?.first { $0.name == "albumFlyingCover" }
-    let reverse = returning?.animation(forKey: "flight") as? CAAnimationGroup
-    let reversePosition = (reverse?.animations?.first as? CABasicAnimation)?.fromValue as? NSValue
-    if let originalPosition { precondition(hypot((reversePosition?.pointValue.x ?? 0) - originalPosition.x, (reversePosition?.pointValue.y ?? 0) - originalPosition.y) < 1) }
+                 "Escape must start closing the active page rather than discard it")
+    precondition(host.layer?.sublayers?.contains { $0.name == "albumFlyingCover" } != true,
+                 "Closing must not leave a flying cover layer behind")
     playback.setRate(1)
     await waitForEnd()
     precondition(coordinator.overlay.page == nil && !coordinator.overlay.transitioning,
-                 "The reverse flight must return the cover and unlock the grid")
+                 "Closing must return to the grid and unlock it")
     coordinator.openPage(0, in: collection, animated: true)
     precondition(coordinator.overlay.page != nil && coordinator.overlay.transitioning, "A reversed transition must replay immediately")
     coordinator.cancelPage(in: collection)
@@ -193,7 +180,7 @@ import MacTheme
     coordinator.closePage(in: collection)
     await waitForEnd()
     precondition(coordinator.overlay.page == nil && !coordinator.overlay.transitioning)
-    log("PASS: three album open/close cycles including slow motion, live acceleration, toolbar clipping, flying shadow, animated Escape reversal and replay")
+    log("PASS: three album open/close cycles including slow motion, live acceleration, toolbar clipping, Escape reversal and replay")
 }
 
 @MainActor func checkAlbumSelectionGestures() {

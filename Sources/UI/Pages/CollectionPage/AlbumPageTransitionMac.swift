@@ -91,8 +91,6 @@ import MacTheme
     }
 
     /// The page fades over the grid; its cover and songs rise in place.
-    static let simpleFade = true
-
     static func open(_ page: AlbumPageView, in host: NSView, grid: NSView, from: NSRect, image: NSImage?,
                      tileLabels: [NSView] = [], hideTileCover: @escaping (Bool) -> Void, done: @escaping () -> Void) {
         AlbumTransitionClock.attach(to: host)

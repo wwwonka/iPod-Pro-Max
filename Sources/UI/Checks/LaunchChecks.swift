@@ -28,7 +28,6 @@ extension ContentView {
             checkNativeAlbumPage()
             checkAlbumArtworkSurface()
             checkToolbarScrollerGeometry()
-            await checkAlbumFlightMaskGeometry()
             checkBrowseGroupTransition()
             checkAlbumTransitionClock()
             checkDetachedAlbumEntranceClock()
