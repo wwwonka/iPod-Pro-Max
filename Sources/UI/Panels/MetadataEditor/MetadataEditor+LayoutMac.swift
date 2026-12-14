@@ -285,6 +285,11 @@ extension MetadataEditorWindowController {
         leftBottomStack.spacing = 4
         leftBottomStack.translatesAutoresizingMaskIntoConstraints = false
 
+        // A long message is cut short; it never squeezes the buttons beside it.
+        errorLabel.lineBreakMode = .byTruncatingTail
+        errorLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        errorLabel.translatesAutoresizingMaskIntoConstraints = false
+
         cancelButton.bezelStyle = .rounded
         cancelButton.keyEquivalent = "\u{1b}"
         cancelButton.target = self
