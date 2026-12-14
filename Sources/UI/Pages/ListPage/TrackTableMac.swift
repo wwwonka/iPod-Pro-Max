@@ -27,11 +27,8 @@ struct TrackTable: NSViewRepresentable {
     var listKind: TrackListKind = .allSongs
     /// nil hides the favorite icon (lists of things that can't be favorites).
     var onToggleFavorite: (([String], Bool) -> Void)?
-    /// Non-nil on subscribed playlists (`SUB-6`): shows the Status column and enables retry.
+    /// Set on subscribed playlists, whose songs are known by their place there.
     var subscriptionPlaylistID: String? = nil
-    var subscriptionStates: [String: SubscribedTrackState] = [:]
-    var subscriptionRevision: Int = 0
-    var onRetrySubscribedTrack: ((String, String) -> Void)? = nil
     /// The row menu's removal command (the iPod's Music tab deletes rather than removes).
     var removeTitle = "Remove from Playlist"
 
@@ -83,6 +80,10 @@ struct TrackTable: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
         scroll.contentView.drawsBackground = false
+        scroll.contentView.postsBoundsChangedNotifications = true
+        context.coordinator.scrolling = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main
+        ) { [weak table] _ in MainActor.assumeIsolated { table?.listScrolled() } }
         return UnderToolbarHost(scroll)
     }
 
@@ -103,19 +104,14 @@ struct TrackTable: NSViewRepresentable {
         let favoritesChanged = coordinator.showsFavorites != showsFavorites
         coordinator.onToggleFavorite = onToggleFavorite
         coordinator.showsFavorites = showsFavorites
-        let subChanged = coordinator.subscriptionPlaylistID != subscriptionPlaylistID
-        let subRevChanged = coordinator.subscriptionRevision != subscriptionRevision
         let listKindChanged = coordinator.listKind != listKind
         coordinator.listKind = listKind
         coordinator.subscriptionPlaylistID = subscriptionPlaylistID
-        coordinator.subscriptionStates = subscriptionStates
-        coordinator.subscriptionRevision = subscriptionRevision
-        coordinator.onRetrySubscribedTrack = onRetrySubscribedTrack
         coordinator.removeTitle = removeTitle
         coordinator.setActive(isActive, in: scroll)
         if isActive { NativePlaybackReveal.active = coordinator }
         guard let table = scroll.documentView as? NSTableView else { return }
-        if subChanged || listKindChanged || favoritesChanged {
+        if listKindChanged || favoritesChanged {
             coordinator.applyColumns()
         }
         if coordinator.sortScope != sortScope {
@@ -125,7 +121,6 @@ struct TrackTable: NSViewRepresentable {
         // Same array storage means same rows: skip the reload on unrelated redraws.
         guard let rows, !coordinator.sourceRows.sameStorage(as: rows) else {
             if favoritesChanged { coordinator.reloadFavoriteCells() }
-            if subRevChanged && subscriptionPlaylistID != nil { coordinator.reloadStatusCells() }
             return
         }
         coordinator.setRows(rows, in: table, keepSelection: coordinator.viewKey == viewKey)
@@ -135,6 +130,8 @@ struct TrackTable: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
         weak var table: NSTableView?
+        var scrolling: NSObjectProtocol?
+        deinit { if let scrolling { NotificationCenter.default.removeObserver(scrolling) } }
         var viewKey = ""
         var sortScope = ""
         var listKind: TrackListKind = .allSongs
@@ -153,9 +150,6 @@ struct TrackTable: NSViewRepresentable {
         var onReorderPlaylist: (([String], Int) -> Void)?
         var onSelectionChange: ([String]) -> Void = { _ in }
         var subscriptionPlaylistID: String?
-        var subscriptionStates: [String: SubscribedTrackState] = [:]
-        var subscriptionRevision = 0
-        var onRetrySubscribedTrack: ((String, String) -> Void)?
         var removeTitle = "Remove from Playlist"
         private var canReorderPlaylist: Bool {
             currentPlaylistID != nil && !sort.isSorted && onReorderPlaylist != nil
@@ -237,16 +231,6 @@ struct TrackTable: NSViewRepresentable {
             table.needsDisplay = true
         }
 
-        func reloadStatusCells() {
-            guard let table else { return }
-            let column = table.column(withIdentifier: NSUserInterfaceItemIdentifier("\(statusColumn)"))
-            guard column >= 0 else { return }
-            let visible = table.rows(in: table.visibleRect)
-            guard visible.length > 0 else { return }
-            table.reloadData(forRowIndexes: IndexSet(integersIn: visible.location..<NSMaxRange(visible)), columnIndexes: IndexSet(integer: column))
-            table.needsDisplay = true
-        }
-
         /// The favorite icon, a pending favorite or the visible columns changed.
         func appearanceChanged() {
             applyColumns()
@@ -264,7 +248,7 @@ struct TrackTable: NSViewRepresentable {
                 guard let index = Int(column.identifier.rawValue), columns.indices.contains(index) else { continue }
                 let hide: Bool
                 if columns[index].id == "status" {
-                    hide = (subscriptionPlaylistID == nil)
+                    hide = true  // The playlist page shows its songs' downloads itself.
                 } else if columns[index].id == "favorite" {
                     hide = !showsFavorites
                 } else if columns[index].id == "sync" {
@@ -511,20 +495,6 @@ struct TrackTable: NSViewRepresentable {
                 created.identifier = id
                 return created
             }()
-            if columns[index].id == "status" {
-                if let key = rowModel.subscriptionKey, let state = subscriptionStates[key] {
-                    let pres = subscriptionStatusPresentation(for: state)
-                    cell.label.stringValue = pres.text
-                    cell.label.textColor = pres.isError ? .systemOrange : .secondaryLabelColor
-                    cell.toolTip = pres.tooltip
-                } else {
-                    cell.label.stringValue = isUnavailable ? "…" : "✓"
-                    cell.label.textColor = .secondaryLabelColor
-                    cell.toolTip = nil
-                }
-                return cell
-            }
-            cell.toolTip = nil
             let isTime = columns[index].id == "time"
             cell.label.alignment = isTime ? .right : .left
             let value = rowModel[keyPath: columns[index].value]
@@ -534,8 +504,12 @@ struct TrackTable: NSViewRepresentable {
             cell.label.textColor = isUnavailable ? .secondaryLabelColor : .labelColor
             guard isTitle else { return cell }
             cell.setLyrics(rowModel.hasLyrics)
-            cell.showArtwork(showsArtwork ? rowModel.artworkKey.flatMap { artworkFolder?.appendingPathComponent($0 + ".jpg", isDirectory: false) } : nil,
-                             reservesSpace: showsArtwork)
+            cell.showCover(rowModel.artworkKey.flatMap { artworkFolder?.appendingPathComponent($0 + ".jpg", isDirectory: false) },
+                           of: rowModel, isShown: showsArtwork)
+            if let lead = cell.lead, let table = tableView as? MusicTrackTable {
+                table.playing.show(rowModel, in: lead)
+                lead.hovered = row == table.hoveredRow
+            }
             return cell
         }
     }

@@ -30,7 +30,7 @@ public enum DownloadPhase: Equatable, Sendable {
     public var help: String {
         switch self {
         case .offered: "Download"
-        case .failed(let reason): "\(reason) — click to try again"
+        case .failed(let reason): "\(reason.hasSuffix(".") ? String(reason.dropLast()) : reason) — click to try again"
         case .waiting: "Waiting to download — click to stop"
         case .connecting: "Connecting — click to stop"
         case .downloading(let done): "\(Int((done * 100).rounded()))% downloaded — click to stop"

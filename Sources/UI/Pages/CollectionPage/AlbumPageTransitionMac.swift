@@ -418,7 +418,7 @@ import MacTheme
         group.fillMode = .backwards
         group.timingFunction = CAMediaTimingFunction(name: .easeOut)
         layer.add(group, forKey: "enter")
-        if let content = view as? SongContent, let text = content.text.layer {
+        if let content = view as? SongCard, let text = content.text.layer {
             content.text.alphaValue = 1
             let appear = CABasicAnimation(keyPath: "opacity")
             appear.fromValue = 0

@@ -20,7 +20,6 @@ enum ArtistLayoutMetrics {
     static let coverFooterGap: CGFloat = 8
     static let footerHeight: CGFloat = 32
     static let albumSpacing: CGFloat = 64
-    static let cardRadius: CGFloat = 5
 
     static func coverSide(for tableWidth: CGFloat) -> CGFloat {
         guard tableWidth > 0 else { return minCoverSide }

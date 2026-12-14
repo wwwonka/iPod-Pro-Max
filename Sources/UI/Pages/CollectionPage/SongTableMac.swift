@@ -1,17 +1,19 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppLogic
+import MacTheme
 import SwiftCrossUI
 
 /// Column starts inside a playlist song's card; the heading row and the cells share them.
 struct PlaylistColumns {
-    let thumb: CGFloat, song: CGFloat, artist: CGFloat, album: CGFloat, timeRight: CGFloat
+    let thumb: CGFloat, song: CGFloat, artist: CGFloat, album: CGFloat, albumRight: CGFloat, timeRight: CGFloat
     init(card: NSRect) {
         thumb = card.minX + PageMetrics.thumbX
         song = thumb + PageMetrics.thumbSize + 12
         timeRight = card.maxX - PageMetrics.timeTrailing
         // Song, Artist and Album share what the time leaves, as Apple Music weighs them.
-        let span = max(0, timeRight - 64 - song)
+        albumRight = timeRight - DownloadGlyphStyle.beforeTime - DownloadGlyphStyle.side / 2 - 6
+        let span = max(0, albumRight - song)
         artist = (song + span * 0.44).rounded()
         album = (song + span * 0.72).rounded()
     }
@@ -80,10 +82,11 @@ struct PlaylistColumns {
     private var area: NSTrackingArea?
     private var dragPayload: String?
     private var menuSongs: [TrackRow]?
-    private var playbackToken: ChangeObservation?
-    private var spectrumToken: ChangeObservation?
-    private var spectrumLink: LCDSpectrumDisplayLink?
-    private var visibilityObserver: NSObjectProtocol?
+    override func lead(atRow row: Int) -> SongPlaybackFollower.Lead? {
+        guard rows.indices.contains(row),
+              let cell = view(atColumn: 0, row: row, makeIfNecessary: false) as? SongCell else { return nil }
+        return (rows[row], cell.lead)
+    }
 
     init() {
         super.init(frame: .zero)
@@ -103,49 +106,13 @@ struct PlaylistColumns {
         setDraggingSourceOperationMask(.copy, forLocal: true)
         setDraggingSourceOperationMask(.copy, forLocal: false)
         wantsLayer = true
-        playbackToken = AppModel.shared.playback.didChange.observe { [weak self] in self?.refreshPlayback() }
-        spectrumToken = AppModel.shared.player.didChange.observe { [weak self] in self?.refreshSpectrumLink() }
     }
     required init?(coder: NSCoder) { fatalError() }
-    deinit {
-        spectrumLink?.stop()
-        if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
-    }
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
-        visibilityObserver = window.map { window in
-            NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refreshSpectrumLink() }
-            }
-        }
-        refreshPlayback()
-    }
-    func refreshPlayback() {
-        let playback = AppModel.shared.playback
+    func refreshDownloads() {
         enumerateAvailableRowViews { view, row in
-            guard self.rows.indices.contains(row), let cell = view.view(atColumn: 0) as? SongCell else { return }
-            cell.isCurrent = playback.isCurrent(self.rows[row])
-            cell.isPlaying = playback.playing && cell.isCurrent
+            guard self.rows.indices.contains(row) else { return }
+            (view.view(atColumn: 0) as? SongCell)?.show(self.downloadPhase(self.rows[row]))
         }
-        refreshSpectrumLink()
-    }
-    func refreshSpectrumLink() {
-        let player = AppModel.shared.playback
-        let index = player.track.flatMap { track in rows.firstIndex { $0.id == track.id } }
-        let cell = index.flatMap { view(atColumn: 0, row: $0, makeIfNecessary: false) as? SongCell }
-        let visible = window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor
-            && cell.map { !$0.bars.isHidden && $0.convert($0.bounds, to: self).intersects(visibleRect) } == true
-        guard visible, player.playing else { spectrumLink?.stop(); return }
-        if spectrumLink == nil { spectrumLink = LCDSpectrumDisplayLink { [weak self] in self?.updateAudioBars() } }
-        spectrumLink?.start(reducedMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-        updateAudioBars()
-    }
-    private func updateAudioBars() {
-        guard AppModel.shared.playback.playing, let id = AppModel.shared.playback.track?.id,
-              let index = rows.firstIndex(where: { $0.id == id }),
-              let cell = view(atColumn: 0, row: index, makeIfNecessary: false) as? SongCell else { spectrumLink?.stop(); return }
-        cell.bars.levels = songAudioBarLevels(at: AppModel.shared.playback.exactPosition)
     }
 
     func show(_ rows: [TrackRow]) {
@@ -175,15 +142,11 @@ struct PlaylistColumns {
         cell.entranceContent.text.alphaValue = 1
         cell.playlistMode = playlistMode
         cell.show(song, favorite: AppModel.shared.appearance.isFavorite(song), folder: folder)
-        if let key = song.subscriptionKey, let state = coordinator?.subscriptionStates[key], song.path == nil {
-            let status = subscriptionStatusPresentation(for: state)
-            cell.time.stringValue = status.text
-            cell.toolTip = status.tooltip
-        } else { cell.toolTip = nil }
+        cell.show(downloadPhase(song))
+        cell.download.onPress = { [weak self] in self?.onDownload(song) }
         cell.entranceContent.isCard = row % 2 == 0
         cell.hovered = row == songHoverRow
-        cell.isCurrent = AppModel.shared.playback.isCurrent(song)
-        cell.isPlaying = cell.isCurrent && AppModel.shared.playback.playing
+        playing.show(song, in: cell.lead)
         cell.entranceContent.joinsAbove = (row > 0 && selectedRowIndexes.contains(row - 1))
         cell.entranceContent.joinsBelow = selectedRowIndexes.contains(row + 1)
             cell.onFavorite = { [weak self, weak cell] in
@@ -214,7 +177,7 @@ struct PlaylistColumns {
             rowView.cell?.refreshEmphasis()
         }
         onRowAdded(rowView, row)
-        refreshSpectrumLink()
+        playing.refreshBars()
     }
 
     // Hover
@@ -230,14 +193,14 @@ struct PlaylistColumns {
         guard let window else { return }
         let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
         setHovered(visibleRect.contains(point) ? row(at: point) : -1)
-        refreshSpectrumLink()
+        playing.refreshBars()
     }
     private func setHovered(_ row: Int) {
         guard row != songHoverRow else { return }
         if songHoverRow >= 0, songHoverRow < numberOfRows { (rowView(atRow: songHoverRow, makeIfNecessary: false) as? SongRowView)?.hovered = false }
         songHoverRow = row
         if row >= 0, row < numberOfRows { (rowView(atRow: row, makeIfNecessary: false) as? SongRowView)?.hovered = true }
-        refreshSpectrumLink()
+        playing.refreshBars()
     }
 
     // A click on ♥/★ toggles favorite, ··· opens menu, ▶ plays at once; a double-click anywhere plays.
@@ -251,7 +214,10 @@ struct PlaylistColumns {
             if cell.more.bounds.contains(cell.more.convert(point, from: self)) {
                 cell.more.performClick(nil); return
             }
-            if event.clickCount == 1, !cell.play.isHidden, cell.play.frame.insetBy(dx: -8, dy: -8).contains(cell.convert(point, from: self)) {
+            if !cell.download.isHidden, cell.download.bounds.insetBy(dx: -6, dy: -8).contains(cell.download.convert(point, from: self)) {
+                onDownload(rows[clicked]); return
+            }
+            if event.clickCount == 1, cell.lead.playContains(point, from: self) {
                 play(clicked)
                 return
             }

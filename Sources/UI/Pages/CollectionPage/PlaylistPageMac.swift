@@ -27,7 +27,12 @@ struct PlaylistPage: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> AlbumPageView {
         let view = AlbumPageView()
-        view.configurePlaylist(context.coordinator.actions)
+        let c = context.coordinator
+        view.configurePlaylist(c.actions)
+        view.downloadPhase = { [weak c] in c.flatMap { subscriptions.playlists.download(of: $0.subscribedIDs) } }
+        view.table.downloadPhase = { [weak c] row in c.flatMap { subscriptions.playlists.download(of: row, in: $0.playlistID) } }
+        view.table.onDownload = { [weak c] row in if let c { subscriptions.toggleDownload(of: row, in: c.playlistID) } }
+        subscriptions.playlists.downloadsDidChange.observe(c) { [weak view] in view?.refreshDownloads() }
         return view
     }
     func updateNSView(_ view: AlbumPageView, context: Context) {
@@ -43,8 +48,6 @@ struct PlaylistPage: NSViewRepresentable {
         actions.onReorderPlaylist = onReorder
         actions.onSelectionChange = onSelection
         actions.subscriptionPlaylistID = subscription == nil ? nil : playlist.id
-        actions.subscriptionStates = subscriptions.playlists.songStates(of: playlist.id)
-        actions.onRetrySubscribedTrack = { subscriptions.retry(song: $1, in: $0) }
         let samePlaylist = c.playlistID == playlist.id
         let changed = c.playlistID != playlist.id || !c.rows.sameStorage(as: rows) && c.rows != rows
         if changed {
@@ -81,10 +84,8 @@ struct PlaylistPage: NSViewRepresentable {
         // A refresh keeps the cover on screen until its replacement is ready.
         view.show(album, image: c.coverURL == coverURL || samePlaylist ? c.image : nil, folder: artworkFolder,
                   onPlay: onPlay, onToggleFavorite: onToggleFavorite)
-        if c.revision != revision {
-            c.revision = revision
-            view.refreshPlaylistStatuses()
-        }
+        view.onDownload = subscribedIDs.isEmpty ? nil : { [weak c] in if let c { subscriptions.toggleDownload(of: c.subscribedIDs) } }
+        view.refreshDownloads()
         view.onCollectionMenu = { [weak c] menu in c?.appendActions(to: menu) }
         c.onRename = onRename
         c.playlistName = playlist.name
@@ -107,7 +108,6 @@ struct PlaylistPage: NSViewRepresentable {
         var playlistID = ""
         var rows: [TrackRow] = []
         var duration = 0
-        var revision = -1
         var album: AlbumInfo?
         var folder: URL?
         var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }

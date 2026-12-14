@@ -104,15 +104,15 @@ import MacTheme
     let selected = page.table.selectedRowIndexes
     _ = page.table.songMenu(songs: [songs[8]])
     precondition(page.table.selectedRowIndexes == selected, "A contextual song menu must not change selection")
-    first.isCurrent = true; first.isPlaying = true; first.hovered = true
-    precondition(first.play.toolTip == "Pause" && first.bars.isHidden)
+    first.lead.isCurrent = true; first.lead.isPlaying = true; first.hovered = true
+    precondition(first.lead.play.toolTip == "Pause" && first.lead.bars.isHidden)
     first.hovered = false
-    precondition(!first.bars.isHidden && first.number.isHidden)
-    first.hovered = true; first.isPlaying = false
-    precondition(first.number.isHidden && first.bars.isHidden && !first.play.isHidden && first.play.toolTip == "Play",
+    precondition(!first.lead.bars.isHidden && first.lead.number.isHidden)
+    first.hovered = true; first.lead.isPlaying = false
+    precondition(first.lead.number.isHidden && first.lead.bars.isHidden && !first.lead.play.isHidden && first.lead.play.toolTip == "Play",
                  "Pausing the current track keeps Play visible")
     first.hovered = false
-    precondition(!first.number.isHidden && first.bars.isHidden && first.play.isHidden,
+    precondition(!first.lead.number.isHidden && first.lead.bars.isHidden && first.lead.play.isHidden,
                  "Paused current track restores its number when unhovered")
     var backs = 0
     page.table.onCancel = { backs += 1 }
@@ -161,7 +161,8 @@ import MacTheme
     let now = CACurrentMediaTime()
     root.beginTime = now
     root.timeOffset = now - 20
-    let content = SongContent(frame: NSRect(x: 0, y: 0, width: 800, height: 46))
+    let content = SongCard { (0, $0) }
+    content.frame = NSRect(x: 0, y: 0, width: 800, height: 46)
     content.wantsLayer = true
     content.layoutSubtreeIfNeeded()
     AlbumPageTransition.enter(content, delay: 0.1, clock: root)

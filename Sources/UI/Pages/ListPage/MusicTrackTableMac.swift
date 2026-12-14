@@ -29,14 +29,14 @@ final class RoundedTrackRowView: NSTableRowView {
         didSet {
             if isSelected != oldValue {
                 updateCardAppearance()
-                updateSyncCellContext()
+                updateCells()
             }
         }
     }
     var isHovered = false {
         didSet {
             if isHovered != oldValue {
-                updateSyncCellContext()
+                updateCells()
             }
         }
     }
@@ -44,16 +44,17 @@ final class RoundedTrackRowView: NSTableRowView {
         didSet {
             if isEmphasized != oldValue {
                 updateCardAppearance()
-                updateSyncCellContext()
+                updateCells()
             }
         }
     }
 
-    private func updateSyncCellContext() {
+    private func updateCells() {
         for view in subviews {
             if let syncCell = view as? SyncTrackCell {
                 syncCell.updateContext(hovered: isHovered, selected: isSelected, emphasized: isEmphasized)
             }
+            (view as? CenteredTrackCell)?.lead?.hovered = isHovered
         }
     }
     override var selectionHighlightStyle: NSTableView.SelectionHighlightStyle {
@@ -100,6 +101,25 @@ class MusicTrackTable: NSTableView {
     override func drawBackground(inClipRect clipRect: NSRect) {}
     weak var coordinator: TrackTable.Coordinator?
     private(set) var hoveredRow = -1
+    /// Marks what plays, in this table's own cells.
+    private(set) lazy var playing = SongPlaybackFollower(self) { [weak self] in self?.lead(atRow: $0) }
+    /// What each song's download button shows, and what a click on it does.
+    var downloadPhase: (TrackRow) -> DownloadPhase? = { _ in nil }
+    var onDownload: (TrackRow) -> Void = { _ in }
+
+    /// A row's song and the start of its cell: here, the title column's cover.
+    func lead(atRow row: Int) -> SongPlaybackFollower.Lead? {
+        guard let rows = coordinator?.rows, rows.indices.contains(row) else { return nil }
+        let column = column(withIdentifier: NSUserInterfaceItemIdentifier("\(titleColumn)"))
+        guard column >= 0, let cell = view(atColumn: column, row: row, makeIfNecessary: false) as? CenteredTrackCell,
+              let lead = cell.lead else { return nil }
+        return (rows[row], lead)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        playing.windowChanged()
+    }
     private var hoverTrackingArea: NSTrackingArea?
 
     override func updateTrackingAreas() {
@@ -134,10 +154,31 @@ class MusicTrackTable: NSTableView {
         if next >= 0, next < numberOfRows {
             (rowView(atRow: next, makeIfNecessary: false) as? RoundedTrackRowView)?.isHovered = true
         }
+        playing.refreshBars()
+    }
+
+    /// The rows moved under the pointer.
+    func listScrolled() {
+        guard let window else { return }
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        setHoveredRow(window.isKeyWindow && visibleRect.contains(point) ? row(at: point) : -1)
+        playing.refreshBars()
+    }
+
+    /// Plays this row's song, or pauses it if it is the one playing.
+    private func playOrPause(_ row: Int) {
+        guard let coordinator, coordinator.isActive, coordinator.rows.indices.contains(row) else { return }
+        if AppModel.shared.playback.toggle(ifCurrentIn: [coordinator.rows[row]]) { return }
+        coordinator.onPlay(coordinator.rows[row], coordinator.rows)
     }
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        let clicked = row(at: point)
+        if event.clickCount == 1, lead(atRow: clicked)?.lead.playContains(point, from: self) == true {
+            playOrPause(clicked)
+            return
+        }
         let hit = hitTest(point)
         if let button = hit as? FavoriteButton, !button.isHidden {
             button.performClick(nil)
@@ -169,19 +210,14 @@ class MusicTrackTable: NSTableView {
         guard let coordinator, coordinator.isActive, coordinator.rows.indices.contains(clicked) else { return nil }
         let clickedRow = coordinator.rows[clicked]
         if clickedRow.path == nil {
-            guard let key = clickedRow.subscriptionKey, let subPlaylistID = coordinator.subscriptionPlaylistID else { return nil }
+            guard let phase = downloadPhase(clickedRow) else { return nil }
             if !selectedRowIndexes.contains(clicked) { selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false) }
             let menu = NSMenu()
-            if let state = coordinator.subscriptionStates[key] {
-                switch state {
-                case .failed, .notFound, .noDownloadSource:
-                    let retry = NSMenuItem(title: "Try Again", action: #selector(retrySubscribedSelection(_:)), keyEquivalent: "")
-                    retry.representedObject = [subPlaylistID, key]
-                    retry.target = self
-                    menu.addItem(retry)
-                default: break
-                }
-            }
+            let title = phase.isUnderWay ? "Stop Download" : phase == .offered ? "Download" : "Try Again"
+            let download = NSMenuItem(title: title, action: #selector(downloadSelection(_:)), keyEquivalent: "")
+            download.representedObject = phase.isUnderWay
+            download.target = self
+            menu.addItem(download)
             let copy = NSMenuItem(title: "Copy Song Info", action: #selector(copySongInfo(_:)), keyEquivalent: "")
             copy.representedObject = clickedRow.artist.isEmpty ? clickedRow.title : "\(clickedRow.artist) - \(clickedRow.title)"
             copy.target = self
@@ -244,9 +280,12 @@ class MusicTrackTable: NSTableView {
         return menu
     }
 
-    @objc private func retrySubscribedSelection(_ sender: NSMenuItem) {
-        guard let pair = sender.representedObject as? [String], pair.count == 2 else { return }
-        coordinator?.onRetrySubscribedTrack?(pair[0], pair[1])
+    /// Every selected song that is in the same state as the clicked one.
+    @objc private func downloadSelection(_ sender: NSMenuItem) {
+        guard let rows = coordinator?.rows, let stops = sender.representedObject as? Bool else { return }
+        for row in selectedRowIndexes where rows.indices.contains(row) && downloadPhase(rows[row])?.isUnderWay == stops {
+            onDownload(rows[row])
+        }
     }
 
     @objc private func copySongInfo(_ sender: NSMenuItem) {

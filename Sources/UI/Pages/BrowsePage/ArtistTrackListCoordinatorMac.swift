@@ -257,8 +257,8 @@ extension ArtistTrackList {
                 cell.contentCard.joinsBelow = (tableView.selectedRowIndexes.contains(row + 1) && isSongRow(row + 1))
                 cell.hovered = false
                 let player = AppModel.shared.playback
-                cell.isCurrent = (player.track?.id == song.id)
-                cell.isPlaying = player.playing && cell.isCurrent
+                cell.lead.isCurrent = player.isCurrent(song)
+                cell.lead.isPlaying = player.playing && cell.lead.isCurrent
                 cell.show(song)
                 cell.onMore = { [weak tableView, weak cell] button in
                     guard let queueTable = tableView as? ArtistQueueTable, let cell else { return }

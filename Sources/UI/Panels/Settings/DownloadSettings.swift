@@ -41,6 +41,8 @@ struct DownloadsCard: View {
                 formats.padding(.horizontal, 12).padding(.vertical, 9)
                 Divider()
                 bitrate.padding(.horizontal, 12).padding(.vertical, 8)
+                Divider()
+                simultaneous.padding(.horizontal, 12).padding(.vertical, 8)
                 if controller.canDownloadFromYouTube {
                     Divider()
                     HStack {
@@ -85,6 +87,17 @@ struct DownloadsCard: View {
                     Text("≡").foregroundColor(MacColor.secondaryText)
                 }
             }
+        }
+    }
+
+    private var simultaneous: some View {
+        let count = downloads.simultaneousCount
+        return HStack(spacing: 6) {
+            Text("Simultaneous downloads")
+            Spacer()
+            Text("\(count)")
+            Button("−") { downloads.setSimultaneousCount(count - 1) }
+            Button("+") { downloads.setSimultaneousCount(count + 1) }
         }
     }
 

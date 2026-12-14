@@ -233,10 +233,7 @@ extension ContentView {
             viewKey: "\(page == .artists ? .music : page)", sortScope: page == .recentMusic ? "recent" : "",
             listKind: pane.listKind,
             onToggleFavorite: page.listsSongs ? { session.setFavorite($1, ids: $0) } : nil,
-            subscriptionPlaylistID: navigation.playlistID.flatMap { subscriptions.playlists[$0] != nil ? $0 : nil },
-            subscriptionStates: navigation.playlistID.map { subscriptions.playlists.songStates(of: $0) } ?? [:],
-            subscriptionRevision: subscriptions.playlists.revision,
-            onRetrySubscribedTrack: { subscriptions.retry(song: $1, in: $0) })
+            subscriptionPlaylistID: navigation.playlistID.flatMap { subscriptions.playlists[$0] != nil ? $0 : nil })
     }
 
     /// Always the same view type, with only its strings and controls changing: swapping the

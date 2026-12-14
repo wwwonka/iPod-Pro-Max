@@ -124,10 +124,12 @@ extension ArtistTrackList {
         private var hoveredRow = -1
         private var trackingArea: NSTrackingArea?
         private var scrollObserver: NSObjectProtocol?
-        private var visibilityObserver: NSObjectProtocol?
         private var playbackToken: ChangeObservation?
-        private var spectrumToken: ChangeObservation?
-        private var spectrumLink: LCDSpectrumDisplayLink?
+        private lazy var playing = SongPlaybackFollower(self) { [weak self] row in
+            guard let self, let c = self.artistCoordinator, c.entries.indices.contains(row), case .song(let song) = c.entries[row],
+                  let cell = self.view(atColumn: 0, row: row, makeIfNecessary: false) as? ArtistSongCell else { return nil }
+            return (song, cell.lead)
+        }
         private var activePanels: [Int: AlbumArtworkPanel] = [:]
         private var reusablePanels: [AlbumArtworkPanel] = []
         private var menuSongs: [TrackRow]?
@@ -143,14 +145,11 @@ extension ArtistTrackList {
         override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
             playbackToken = AppModel.shared.playback.didChange.observe { [weak self] in self?.refreshPlaybackStates() }
-            spectrumToken = AppModel.shared.player.didChange.observe { [weak self] in self?.refreshSpectrumLink() }
         }
         required init?(coder: NSCoder) { fatalError() }
 
         deinit {
-            spectrumLink?.stop()
             if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
-            if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
         }
 
         func observeScroll(_ scroll: NSScrollView, host: ArtistPageHostView) {
@@ -165,19 +164,14 @@ extension ArtistTrackList {
                     self.refreshHover()
                     self.syncVisibleAlbumPanels()
                     self.scheduleVisibleReveal()
-                    self.refreshSpectrumLink()
+                    self.playing.refreshBars()
                 }
             }
         }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
-            visibilityObserver = window.map { window in
-                NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.refreshSpectrumLink() }
-                }
-            }
+            playing.windowChanged()
             refreshPlaybackStates()
         }
 
@@ -409,60 +403,15 @@ extension ArtistTrackList {
             if row >= 0, row < numberOfRows {
                 (rowView(atRow: row, makeIfNecessary: false) as? ArtistSongRowView)?.hovered = true
             }
-            refreshSpectrumLink()
+            playing.refreshBars()
         }
 
         func refreshPlaybackStates() {
-            let currentID = AppModel.shared.playback.track?.id
-            let playing = AppModel.shared.playback.playing
-            enumerateAvailableRowViews { view, row in
-                guard let c = self.artistCoordinator, c.entries.indices.contains(row),
-                      case .song(let song) = c.entries[row],
-                      let cell = view.view(atColumn: 0) as? ArtistSongCell else { return }
-                cell.isCurrent = (currentID == song.id)
-                cell.isPlaying = playing && cell.isCurrent
-            }
+            playing.refresh()
+            let playback = AppModel.shared.playback
             for (_, panel) in activePanels {
-                panel.refreshPlayback(trackID: currentID, playing: playing, animated: true)
+                panel.refreshPlayback(trackID: playback.track?.id, playing: playback.playing, animated: true)
             }
-            refreshSpectrumLink()
-        }
-
-        private func refreshSpectrumLink() {
-            let player = AppModel.shared.playback
-            let shouldRun = (window?.occlusionState.contains(.visible) == true)
-                && !isHiddenOrHasHiddenAncestor
-                && player.playing
-                && hasVisiblePlayingRow(id: player.track?.id)
-            guard shouldRun else {
-                spectrumLink?.stop()
-                return
-            }
-            if spectrumLink == nil {
-                spectrumLink = LCDSpectrumDisplayLink { [weak self] in
-                    guard let self else { return }
-                    let p = AppModel.shared.playback
-                    guard p.playing, let id = p.track?.id else { self.spectrumLink?.stop(); return }
-                    let levels = songAudioBarLevels(at: p.exactPosition)
-                    self.enumerateAvailableRowViews { view, row in
-                        guard let c = self.artistCoordinator, c.entries.indices.contains(row),
-                              case .song(let song) = c.entries[row], song.id == id,
-                              let cell = view.view(atColumn: 0) as? ArtistSongCell else { return }
-                        cell.bars.levels = levels
-                    }
-                }
-            }
-            spectrumLink?.start(reducedMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-        }
-
-        private func hasVisiblePlayingRow(id: String?) -> Bool {
-            guard let id, let c = artistCoordinator else { return false }
-            let visible = rows(in: visibleRect)
-            guard visible.length > 0 else { return false }
-            for row in visible.location..<NSMaxRange(visible) where c.entries.indices.contains(row) {
-                if case .song(let song) = c.entries[row], song.id == id { return true }
-            }
-            return false
         }
 
         // MARK: Mouse, Keys & Menus
@@ -495,8 +444,7 @@ extension ArtistTrackList {
                 if cell.more.bounds.insetBy(dx: -4, dy: -4).contains(cell.more.convert(point, from: self)) {
                     cell.more.performClick(nil); return
                 }
-                if event.clickCount == 1, !cell.play.isHidden,
-                   cell.play.frame.insetBy(dx: -8, dy: -8).contains(cell.convert(point, from: self)) {
+                if event.clickCount == 1, cell.lead.playContains(point, from: self) {
                     playRow(clicked)
                     return
                 }

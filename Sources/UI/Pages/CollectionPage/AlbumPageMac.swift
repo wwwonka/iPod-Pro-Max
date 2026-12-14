@@ -87,7 +87,21 @@ enum PageMetrics {
     var onBack: () -> Void = {}
     var onCancel: () -> Void = {}
     var onCollectionMenu: ((NSMenu) -> Void)?
-    func refreshPlaylistStatuses() { table.reloadData() }
+    /// Only the buttons: what else changes comes with `show`.
+    func refreshDownloads() {
+        table.refreshDownloads()
+        let phase = onDownload == nil ? nil : downloadPhase()
+        guard phase != downloadGlyph.phase else { return }
+        let appears = (phase == nil) != (downloadGlyph.phase == nil)
+        downloadGlyph.phase = phase
+        downloadButton.isHidden = phase == nil
+        downloadButton.toolTip = phase == .offered ? "Download All" : phase?.help
+        downloadButton.setAccessibilityLabel(downloadButton.toolTip)
+        if appears { needsLayout = true }
+    }
+    /// The whole playlist's download button, left of the others.
+    var downloadPhase: () -> DownloadPhase? = { nil }
+    var onDownload: (() -> Void)?
     func configurePlaylist(_ context: TrackTable.Coordinator) {
         table.coordinator = context
         context.table = table
@@ -142,6 +156,8 @@ enum PageMetrics {
     /// Playlists only, left of "…": reload from the service, then edit name and cover.
     private let refreshButton = CircleButton(symbolName: "arrow.clockwise")
     private let editButton = CircleButton(symbolName: "pencil")
+    private let downloadButton = CircleButton(symbolName: "")
+    private let downloadGlyph = DownloadGlyph()
     var onRefresh: (() -> Void)? { didSet { refreshButton.isHidden = onRefresh == nil; needsLayout = true } }
     var onEdit: (() -> Void)? { didSet { editButton.isHidden = onEdit == nil; needsLayout = true } }
     func setRefreshing(_ refreshing: Bool) {
@@ -245,8 +261,12 @@ enum PageMetrics {
         editButton.target = self; editButton.action = #selector(editClicked)
         refreshButton.toolTip = "Refresh Playlist"; editButton.toolTip = "Edit Playlist"
         editButton.setAccessibilityLabel("Edit Playlist")
-        refreshButton.isHidden = true; editButton.isHidden = true
-        for view in [coverShadow, title, artist, details, notes, play, shuffle, more, refreshButton, editButton, table, footer] as [NSView] { content.addSubview(view) }
+        downloadButton.target = self; downloadButton.action = #selector(downloadClicked)
+        downloadGlyph.isOnColor = true
+        downloadGlyph.setAccessibilityElement(false)
+        downloadButton.addSubview(downloadGlyph)
+        refreshButton.isHidden = true; editButton.isHidden = true; downloadButton.isHidden = true
+        for view in [coverShadow, title, artist, details, notes, play, shuffle, more, refreshButton, editButton, downloadButton, table, footer] as [NSView] { content.addSubview(view) }
         table.onRowAdded = { [weak self] view, row in self?.rowAdded(view, row) }
         table.onCancel = { [weak self] in self?.onCancel() }
         scroll.documentView = content
@@ -335,7 +355,7 @@ enum PageMetrics {
             artist.setText(text)
         }
         play.tint = tint; shuffle.tint = tint
-        if table.playlistMode { for button in [more, refreshButton, editButton] { button.fill = tint } }
+        if table.playlistMode { for button in [more, refreshButton, editButton, downloadButton] { button.fill = tint } }
         table.show(album.rows)
         let empty = isEmptyPlaylist
         for view: NSView in [columnHeader, footer, play, shuffle, table] { view.isHidden = empty }
@@ -455,12 +475,13 @@ enum PageMetrics {
         shuffle.frame = NSRect(x: play.frame.maxX + PageMetrics.buttonGap, y: c.maxY - b.height, width: b.width, height: b.height)
         let circle = PageMetrics.circleSize
         more.frame = NSRect(x: width - PageMetrics.rightMargin - circle, y: play.frame.midY - circle / 2, width: circle, height: circle)
-        // Right to left from "…": edit (pencil), then refresh, as Apple Music lines them up.
+        // Right to left from "…": edit (pencil), refresh, then download, as Apple Music lines them up.
         var nextX = more.frame.minX
-        for button in [editButton, refreshButton] where !button.isHidden {
+        for button in [editButton, refreshButton, downloadButton] where !button.isHidden {
             nextX -= circle + PageMetrics.buttonGap
             button.frame = NSRect(x: nextX, y: more.frame.minY, width: circle, height: circle)
         }
+        downloadGlyph.frame = downloadButton.bounds
         var listTop = c.maxY + PageMetrics.listGap
         if table.playlistMode {
             columnHeader.frame = NSRect(x: 0, y: listTop, width: width, height: PageMetrics.headerHeight)
@@ -496,6 +517,7 @@ enum PageMetrics {
     }
 
     @objc private func refreshClicked() { onRefresh?() }
+    @objc private func downloadClicked() { onDownload?() }
     @objc private func editClicked() { onEdit?() }
 
     @discardableResult func revealTrack(_ id: String) -> Bool {
@@ -510,14 +532,14 @@ enum PageMetrics {
 
     /// Resolve geometry after AppKit lays out its scroll view. Never leave a row's model
     /// opacity at zero: only finite presentation animations may hide an entering row.
-    private func visibleSongEntries() -> [(Int, SongContent)] {
+    private func visibleSongEntries() -> [(Int, SongCard)] {
         layoutSubtreeIfNeeded()
         table.layoutSubtreeIfNeeded()
         let visible = table.convert(scroll.contentView.bounds, from: scroll.contentView).intersection(table.bounds)
         guard !visible.isEmpty else { return [] }
         let range = table.rows(in: visible)
         guard range.location != NSNotFound, range.length > 0 else { return [] }
-        var result: [(Int, SongContent)] = []
+        var result: [(Int, SongCard)] = []
         for index in range.location..<min(table.numberOfRows, NSMaxRange(range)) {
             guard let cell = table.view(atColumn: 0, row: index, makeIfNecessary: true) as? SongCell else { continue }
             cell.entranceContent.alphaValue = 1
