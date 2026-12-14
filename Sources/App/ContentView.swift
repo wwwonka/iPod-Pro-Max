@@ -32,6 +32,7 @@ struct ContentView: View {
         nonmutating set { session.library = newValue }
     }
     var devices: ConnectedDevices { model.devices }
+    var subscriptions: SubscriptionController { model.subscriptions }
     @State var settingsLoaded = false
     @State var didBenchDevices = false
     @State var podcastRevision = 0
@@ -52,7 +53,6 @@ struct ContentView: View {
     @State var editingPlaylistID: String? = nil
     @State private var appearanceRevision = 0
     @State private var pluginSheetRevision = 0
-    @State var subscriptionRevision = 0
     @State private var playbackRevealRevision = 0
     private struct RemotePlaylistTarget: Equatable {
         var pluginID: String
@@ -78,7 +78,6 @@ struct ContentView: View {
 
     var body: some View {
         let _ = appearanceRevision
-        let _ = subscriptionRevision
         let _ = playbackRevealRevision
         let currentTableRows = library.flatMap { tableRows($0) }
         #if canImport(AppKitBackend)
@@ -196,13 +195,7 @@ struct ContentView: View {
             devices.onProblem = { problem = $0 }
             model.onFirstOpen = { await restoreWindow($0, store: $1) }
             model.saveWindow = { try await saveWindowFrame() }
-            SubscriptionController.shared.observe("main") {
-                subscriptionRevision += 1
-                if let msg = SubscriptionController.shared.corruptSubscriptionsNotice {
-                    SubscriptionController.shared.dismissCorruptNotice()
-                    problem = msg
-                }
-            }
+            subscriptions.onProblem = { problem = $0 }
             #if canImport(AppKitBackend)
             installSubscriptionPasteMonitor()
             #endif
@@ -259,25 +252,18 @@ struct ContentView: View {
         .alert($subscriptionNotice) {}
         .alert(
             Binding(
-                get: {
-                    let _ = subscriptionRevision
-                    return SubscriptionController.shared.pendingCoverVerificationMessage
-                },
-                set: { newValue in
-                    if newValue == nil {
-                        SubscriptionController.shared.dismissCoverVerificationAlert()
-                    }
-                }
+                get: { subscriptions.edits.coverRefusal?.alertMessage },
+                set: { if $0 == nil { subscriptions.edits.dismissCoverRefusal() } }
             )
         ) {
-            Button(SubscriptionController.shared.pendingCoverVerificationActionLabel ?? "Verify…") {
-                if let url = SubscriptionController.shared.pendingCoverVerificationURL {
+            Button(subscriptions.edits.coverRefusal?.actionLabel ?? "Verify…") {
+                if let url = subscriptions.edits.coverRefusal.flatMap({ URL(string: $0.url) }) {
                     _ = SafeStorage.openURL(url)
                 }
-                SubscriptionController.shared.dismissCoverVerificationAlert()
+                subscriptions.edits.dismissCoverRefusal()
             }
             Button("OK") {
-                SubscriptionController.shared.dismissCoverVerificationAlert()
+                subscriptions.edits.dismissCoverRefusal()
             }
         }
         .sheet(
@@ -308,7 +294,7 @@ struct ContentView: View {
             ImportRemotePlaylistsSheet(
                 isPresented: $importRemotePlaylistsVisible,
                 pluginRevision: pluginSheetRevision,
-                subscriptionRevision: subscriptionRevision,
+                subscriptionRevision: subscriptions.playlists.revision,
                 onNoDownloadSource: {
                     Task { @MainActor in
                         try? await Task.sleep(nanoseconds: 350_000_000)

@@ -11,7 +11,7 @@ struct ImportRemotePlaylistsSheet: View {
     var onNoDownloadSource: (() -> Void)? = nil
 
     @State private var selectedPluginID = ""
-    @State private var playlistsByPlugin: [String: [RemotePlaylistSummary]] = SubscriptionController.shared.cachedUserPlaylistsByPlugin
+    @State private var playlistsByPlugin: [String: [RemotePlaylistSummary]] = AppModel.shared.subscriptions.accountPlaylists
     @State private var selectedIDs: Set<String> = []
     @State private var searchQuery = ""
     @State private var markLikedAsFavorites = true
@@ -64,17 +64,17 @@ struct ImportRemotePlaylistsSheet: View {
     private var subscribedIDs: Set<String> {
         let _ = subscriptionRevision
         guard let plugin = activePlugin else { return [] }
-        return SubscriptionController.shared.subscribedSourcePlaylistIDs(for: plugin.id)
+        return AppModel.shared.subscriptions.subscribedIDs(at: plugin.id)
     }
 
     private var playlists: [RemotePlaylistSummary] {
         guard let pid = activePlugin?.id else { return [] }
-        return playlistsByPlugin[pid] ?? SubscriptionController.shared.cachedUserPlaylistsByPlugin[pid] ?? []
+        return playlistsByPlugin[pid] ?? AppModel.shared.subscriptions.accountPlaylists[pid] ?? []
     }
 
     private var hasCachedPlaylistsForActive: Bool {
         guard let pid = activePlugin?.id else { return false }
-        return playlistsByPlugin[pid] != nil || SubscriptionController.shared.cachedUserPlaylistsByPlugin[pid] != nil
+        return playlistsByPlugin[pid] != nil || AppModel.shared.subscriptions.accountPlaylists[pid] != nil
     }
 
     private var isLoading: Bool {
@@ -504,7 +504,7 @@ struct ImportRemotePlaylistsSheet: View {
         defer { loadingPluginIDs.remove(plugin.id) }
 
         do {
-            let fetched = try await SubscriptionController.shared.fetchUserPlaylists(pluginID: plugin.id)
+            let fetched = try await AppModel.shared.subscriptions.loadAccountPlaylists(at: plugin.id)
             guard !Task.isCancelled else { return }
             // In-place update preserves already-rendered rows & selections cleanly during refresh.
             if playlistsByPlugin[plugin.id] != fetched {
@@ -513,7 +513,7 @@ struct ImportRemotePlaylistsSheet: View {
             lastLoadedTokenByPlugin[plugin.id] = reloadToken
         } catch is CancellationError {
             return
-        } catch let subErr as SubscriptionController.SubscribeError {
+        } catch let subErr as SubscribeError {
             guard !Task.isCancelled else { return }
             if case .unauthorized = subErr {
                 needsAuthByPlugin.insert(plugin.id)
@@ -539,11 +539,8 @@ struct ImportRemotePlaylistsSheet: View {
         defer { isImporting = false }
 
         do {
-            let summary = try await SubscriptionController.shared.importUserPlaylists(
-                chosen,
-                plugin: plugin,
-                markLikedAsFavorites: markLikedAsFavorites
-            )
+            let summary = try await AppModel.shared.subscriptions.importPlaylists(
+                chosen, from: plugin, likedAsFavorites: markLikedAsFavorites)
             selectedIDs.subtract(chosen.map(\.id))
             if summary.failed.isEmpty {
                 let resolvers = PluginController.shared.enabledResolvers

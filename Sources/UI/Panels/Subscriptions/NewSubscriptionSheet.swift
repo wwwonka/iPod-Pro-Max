@@ -23,7 +23,7 @@ struct NewSubscriptionSheet: View {
 
     private var match: (url: URL, plugin: DiscoveredPlugin?)? {
         let _ = pluginRevision
-        return SubscriptionController.shared.matchSource(for: urlText)
+        return AppModel.shared.subscriptions.source(at: urlText)
     }
 
     private var activeConsent: PendingConsent? {
@@ -177,7 +177,7 @@ struct NewSubscriptionSheet: View {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            _ = try await SubscriptionController.shared.subscribe(urlString: urlText, plugin: plugin)
+            try await AppModel.shared.subscriptions.subscribe(to: urlText, with: plugin)
             let resolvers = PluginController.shared.enabledResolvers
             pendingConsent = nil
             errorMessage = nil

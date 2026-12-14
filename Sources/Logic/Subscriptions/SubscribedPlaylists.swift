@@ -1,0 +1,255 @@
+import Foundation
+import LibraryKit
+import MediaKit
+import SubscriptionKit
+
+/// The playlists followed on a service, as saved and as shown: their songs, what each one is doing,
+/// and the last error. Every change goes through here, so it is saved in order and announced.
+@MainActor
+public final class SubscribedPlaylists {
+    public let didChange = ChangeSignal()
+    /// Why downloads don't go where the user expects.
+    public private(set) var downloadNotice: String?
+    /// Grows with every change, so a list knows when its songs' states are stale.
+    public private(set) var revision = 0
+
+    private(set) var all: [SubscriptionEntry] = []
+    private(set) var store: PortableLibraryStore?
+    private var states: [UUID: [String: SubscribedTrackState]] = [:]
+    private var activities: [UUID: Int] = [:]
+    private var downloads: [UUID: (active: Int, total: Int)] = [:]
+    /// Songs just downloaded, shown until the library lists them.
+    private var readySongs: [UUID: LibraryTrack] = [:]
+    private var checkedCovers: Set<String> = []
+    /// Titles and covers just changed here: a service can still answer with the old ones for a moment.
+    var recentEdits = RemoteMetadataOverrides()
+    private var saving: Task<Void, Never>?
+    private let preferences: UserDefaults
+
+    init(preferences: UserDefaults) {
+        self.preferences = preferences
+        remembered = preferences.dictionary(forKey: Self.rememberedKey) as? [String: String] ?? [:]
+    }
+
+    // MARK: Reading
+
+    /// By the playlist's id; a subscription's own id works too.
+    public subscript(playlistID: String) -> SubscriptionEntry? {
+        guard let id = UUID(uuidString: playlistID) else { return nil }
+        return all.first { $0.playlistID == id || $0.id == id }
+    }
+
+    subscript(id: UUID) -> SubscriptionEntry? { all.first { $0.id == id } }
+
+    public func isSyncing(_ playlistID: String) -> Bool {
+        self[playlistID].map { activities[$0.id] != nil } ?? false
+    }
+
+    /// How far its downloads are. Nil when nothing is downloading.
+    public func downloads(of playlistID: String) -> (active: Int, total: Int)? {
+        self[playlistID].flatMap { downloads[$0.id] }
+    }
+
+    /// What each of its songs is doing, by the song's key.
+    public func songStates(of playlistID: String) -> [String: SubscribedTrackState] {
+        guard let entry = self[playlistID] else { return [:] }
+        return states[entry.id] ?? SubscribedTrackEntry.liveStates(for: entry.tracks)
+    }
+
+    public func coverURL(of playlistID: String) -> URL? {
+        guard let key = self[playlistID]?.artworkKey, !key.isEmpty, let store else { return nil }
+        let url = store.artwork.appendingPathComponent("\(key).jpg")
+        if checkedCovers.contains(key) { return url }
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        checkedCovers.insert(key)
+        return url
+    }
+
+    /// What is being synced, in words, and the playlist it is about.
+    public var activity: (text: String, playlistID: String)? {
+        guard let entry = activities.keys.first.flatMap({ self[$0] }) else { return nil }
+        if let count = downloads[entry.id], count.total > 0 {
+            return ("Downloading \(min(count.active + 1, count.total)) of \(count.total) in “\(entry.title)”…", entry.playlistID.uuidString)
+        }
+        return ("Syncing “\(entry.title)”…", entry.playlistID.uuidString)
+    }
+
+    /// What the sidebar shows of a subscribed playlist.
+    public func sidebarInfo(for playlist: PlaylistInfo) -> SidebarSubscription {
+        let entry = self[playlist.id] ?? playlist.subscriptionID.flatMap { self[$0] }
+        return SidebarSubscription(sourcePluginID: entry?.sourcePluginID ?? remembered[playlist.id.uppercased()],
+                                   isSyncing: isSyncing(playlist.id), error: entry?.lastError)
+    }
+
+    /// A playlist's rows: the service's order, with the songs not downloaded yet.
+    public func rows(for playlist: PlaylistInfo, library: Library) -> [TrackRow] {
+        guard let entry = self[playlist.id] else { return library.rowsByPlaylist[playlist.id] ?? [] }
+        let songs = Dictionary(library.allRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return entry.tracks.enumerated().map { index, item in
+            var row = item.libraryTrackID.flatMap { songs[$0.uuidString] ?? readySongs[$0].map(TrackRow.init(downloaded:)) }
+                ?? TrackRow(awaited: item)
+            row.subscriptionKey = item.key
+            row.number = "\(index + 1)"
+            return row
+        }
+    }
+
+    // MARK: Changing
+
+    /// What an edit does to the state of each song.
+    enum SongStates {
+        case keep
+        /// Worked out again from what is saved of each song.
+        case reset
+        case live([String: SubscribedTrackState])
+    }
+
+    /// Reads the saved subscriptions. False when both copies were damaged and the list starts over.
+    func open(_ store: PortableLibraryStore) async -> Bool {
+        self.store = store
+        let saved = await Task.detached(priority: .utility) {
+            let result = SubscriptionsStore.load(from: store.data)
+            SubscriptionsStore.cleanupOrphanedPartFiles(in: DownloadFolder(for: store).url)
+            return result
+        }.value
+        all = saved.document.subscriptions
+        for entry in all { states[entry.id] = SubscribedTrackEntry.liveStates(for: entry.tracks) }
+        announce()
+        return !saved.bothCorrupted
+    }
+
+    func add(_ entry: SubscriptionEntry) {
+        all.append(entry)
+        states[entry.id] = SubscribedTrackEntry.liveStates(for: entry.tracks)
+        save()
+        announce()
+    }
+
+    func remove(_ id: UUID) {
+        all.removeAll { $0.id == id }
+        states[id] = nil
+        activities[id] = nil
+        downloads[id] = nil
+        save()
+        announce()
+    }
+
+    /// `saved: false` for progress, which the next checkpoint writes.
+    @discardableResult
+    func update(_ id: UUID, songs: SongStates = .keep, saved: Bool = true, _ change: (inout SubscriptionEntry) -> Void) -> SubscriptionEntry? {
+        guard let index = all.firstIndex(where: { $0.id == id }) else { return nil }
+        change(&all[index])
+        switch songs {
+        case .keep: break
+        case .reset: states[id] = SubscribedTrackEntry.liveStates(for: all[index].tracks)
+        case .live(let live): states[id] = live
+        }
+        if saved { save() }
+        announce()
+        return all[index]
+    }
+
+    /// Keeps what a sync found, except a title or cover changed here moments ago. Returns what is kept.
+    func finishSync(of id: UUID, with result: SubscriptionSyncResult) -> SubscriptionEntry {
+        var entry = result.updatedEntry
+        recentEdits.applyActive(to: &entry)
+        update(id, songs: .live(result.liveStates)) { $0 = entry }
+        return entry
+    }
+
+    public func dismissError(of playlistID: String) {
+        if let entry = self[playlistID] { update(entry.id) { $0.lastError = nil } }
+    }
+
+    func setDownloads(_ count: (active: Int, total: Int)?, of id: UUID) { downloads[id] = count }
+
+    func setDownloadNotice(_ text: String) { downloadNotice = text }
+
+    /// Several things can happen to a playlist at once; it is busy until all of them end.
+    func beginActivity(_ id: UUID) {
+        activities[id, default: 0] += 1
+        announce()
+    }
+
+    func endActivity(_ id: UUID) {
+        let left = (activities[id] ?? 1) - 1
+        activities[id] = left > 0 ? left : nil
+        announce()
+    }
+
+    func endAllActivity(_ id: UUID) {
+        activities[id] = nil
+        downloads[id] = nil
+        announce()
+    }
+
+    func addReadySongs(_ songs: [LibraryTrack], replacing replaced: some Sequence<UUID> = []) {
+        for song in songs { readySongs[song.id] = song }
+        for id in replaced { readySongs[id] = nil }
+    }
+
+    /// This cover's file is known to exist, or no longer does.
+    func setCover(_ key: String, exists: Bool) {
+        if exists { checkedCovers.insert(key) } else { checkedCovers.remove(key) }
+    }
+
+    func announce() {
+        rememberServices()
+        revision += 1
+        didChange.send()
+    }
+
+    // MARK: Saving
+
+    private func save() {
+        guard let store else { return }
+        let document = SubscriptionsDocument(version: 1, subscriptions: all), previous = saving
+        saving = Task.detached(priority: .utility) {
+            await previous?.value
+            try? SubscriptionsStore.save(document, to: store.data)
+        }
+    }
+
+    /// Writes the list as it is now, after everything waiting, and removes unfinished downloads.
+    func finish() async {
+        activities = [:]
+        save()
+        await saving?.value
+        guard let store else { return }
+        await Task.detached(priority: .utility) {
+            SubscriptionsStore.cleanupOrphanedPartFiles(in: DownloadFolder(for: store).url)
+        }.value
+    }
+
+    // MARK: Services remembered
+
+    private static let rememberedKey = "SubscriptionPluginByPlaylist"
+    /// Each playlist's service from the last run, so the sidebar shows its icon before the
+    /// subscriptions are read.
+    private var remembered: [String: String]
+
+    private func rememberServices() {
+        guard !all.isEmpty else { return }
+        let current = Dictionary(all.map { ($0.playlistID.uuidString.uppercased(), $0.sourcePluginID) }, uniquingKeysWith: { first, _ in first })
+        guard current != remembered else { return }
+        remembered = current
+        preferences.set(current, forKey: Self.rememberedKey)
+    }
+}
+
+private extension TrackRow {
+    /// A song just downloaded, before the library lists it.
+    init(downloaded song: LibraryTrack) {
+        self.init(id: song.id.uuidString, title: song.title, artist: song.artist ?? "", album: song.album ?? "", number: "",
+                  year: song.year > 0 ? "\(song.year)" : "", duration: formatDuration(song.durationMs), path: song.path,
+                  hasLyrics: song.hasLyrics, artworkKey: song.artworkKey, dateAdded: song.dateAdded, isFavorite: song.isFavorite == true)
+    }
+
+    /// A song of the service that isn't on this computer.
+    init(awaited item: SubscribedTrackEntry) {
+        let song = item.trackRef, length = song.durationMs ?? 0
+        let year = song.releaseDate.map { String($0.prefix(4)) }.flatMap { Int($0) == nil ? nil : $0 }
+        self.init(id: item.key, title: song.title, artist: song.artists.joined(separator: ", "), album: song.album ?? "", number: "",
+                  year: year ?? "", duration: length > 0 ? formatDuration(length) : "", path: nil)
+    }
+}

@@ -211,7 +211,7 @@ class MusicTrackTable: NSTableView {
             let choices = NSMenu()
             for playlist in targetPlaylists {
                 let sourceSuffix = playlist.subscriptionID.flatMap { _ in
-                    SubscriptionController.shared.subscription(forPlaylistID: playlist.id)?.sourceName
+                    AppModel.shared.subscriptions.playlists[playlist.id]?.sourceName
                 }
                 let title = sourceSuffix.map { "\(playlist.name) (\($0))" } ?? playlist.name
                 let item = NSMenuItem(title: title, action: #selector(addToPlaylist(_:)), keyEquivalent: "")

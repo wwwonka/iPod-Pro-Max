@@ -25,6 +25,8 @@ public final class LibrarySession {
 
     /// After a full reindex (tracks changed): artist photos, sharing, metadata editor.
     public var onReindexed: (@MainActor () -> Void)?
+    /// Takes the edits made to subscribed playlists, so they reach their service.
+    weak var subscriptions: SubscriptionController?
     /// A save failed; the message is for the player LCD.
     public var onError: (@MainActor (String) -> Void)?
 
@@ -175,7 +177,7 @@ public final class LibrarySession {
         guard !trimmed.isEmpty else { return }
         // Shown at once, subscription playlists too: their rename lands with the service.
         if let index = library?.playlists.firstIndex(where: { $0.id == id }) { library?.playlists[index].name = trimmed }
-        if isSubscribed(id) { return SubscriptionController.shared.renamePlaylist(playlistID: id, to: trimmed) }
+        if let online = onlineEdits(of: id) { return online.rename(id, to: trimmed) }
         updatePlaylists { PlaylistEdits.rename(uuid, to: trimmed, in: &$0) }
     }
 
@@ -194,20 +196,20 @@ public final class LibrarySession {
 
     /// Not for subscription playlists, which are unsubscribed instead.
     public func deletePlaylist(_ id: String) {
-        guard let uuid = UUID(uuidString: id), !isSubscribed(id) else { return }
+        guard let uuid = UUID(uuidString: id), onlineEdits(of: id) == nil else { return }
         library?.playlists.removeAll { $0.id == id }
         updatePlaylists { $0.removeAll { $0.id == uuid } }
     }
 
     public func addTracks(_ ids: [String], toPlaylist playlistID: String) {
-        if isSubscribed(playlistID) { return SubscriptionController.shared.addLibraryTracks(ids, toPlaylistID: playlistID) }
+        if let online = onlineEdits(of: playlistID) { return online.add(ids, to: playlistID) }
         guard let uuid = UUID(uuidString: playlistID) else { return }
         let tracks = ids.compactMap(UUID.init(uuidString:))
         updatePlaylists { PlaylistEdits.addTracks(tracks, toPlaylist: uuid, of: &$0) }
     }
 
     public func removeTracks(_ ids: [String], fromPlaylist playlistID: String) {
-        if isSubscribed(playlistID) { return SubscriptionController.shared.removeTracks(ids, fromPlaylistID: playlistID) }
+        if let online = onlineEdits(of: playlistID) { return online.remove(ids, from: playlistID) }
         guard let uuid = UUID(uuidString: playlistID) else { return }
         let tracks = ids.compactMap(UUID.init(uuidString:))
         updatePlaylists { PlaylistEdits.removeTracks(tracks, fromPlaylist: uuid, of: &$0) }
@@ -215,9 +217,7 @@ public final class LibrarySession {
 
     /// Drag-reorder in a playlist: `ids` land before `targetRow` of the displayed order.
     public func reorderTracks(_ ids: [String], to targetRow: Int, inPlaylist playlistID: String) {
-        if isSubscribed(playlistID) {
-            return SubscriptionController.shared.reorderTracks(playlistID: playlistID, movedIDs: ids, toTargetRow: targetRow)
-        }
+        if let online = onlineEdits(of: playlistID) { return online.move(ids, to: targetRow, in: playlistID) }
         guard let uuid = UUID(uuidString: playlistID) else { return }
         let moving = ids.compactMap(UUID.init(uuidString:))
         updatePlaylists { PlaylistEdits.reorderTracks(moving, to: targetRow, inPlaylist: uuid, of: &$0) }
@@ -298,8 +298,9 @@ public final class LibrarySession {
 
     // MARK: Private
 
-    private func isSubscribed(_ playlistID: String) -> Bool {
-        SubscriptionController.shared.subscription(forPlaylistID: playlistID) != nil
+    /// How to edit this playlist when it follows one of an online service. Nil for the user's own.
+    private func onlineEdits(of playlistID: String) -> OnlinePlaylistEdits? {
+        subscriptions?.playlists[playlistID] == nil ? nil : subscriptions?.edits
     }
 
     private func updatePlaylists(_ change: @escaping @Sendable (inout [LibraryPlaylist]) -> Void) {

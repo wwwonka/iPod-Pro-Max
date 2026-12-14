@@ -62,7 +62,7 @@ extension ContentView {
         panel.prompt = "Choose Cover"
         panel.message = "Choose an image (converted to 1:1 sRGB JPEG, 300–640 px, ≤ 256 KB)."
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        SubscriptionController.shared.setPlaylistArtwork(playlistID: id, imageURL: url)
+        subscriptions.edits.setCover(url, of: id)
         #endif
     }
 
@@ -107,10 +107,10 @@ extension ContentView {
                 "Unsubscribe from “\(playlist.name)”?\n\nYou can keep this playlist and its downloaded music in your library, or remove the playlist and move its downloaded files to the Trash."
             ) {
                 Button("Unsubscribe and Keep Music") {
-                    SubscriptionController.shared.unsubscribeKeepMusic(playlistID: id)
+                    subscriptions.unsubscribeKeepingMusic(id)
                 }
                 Button("Unsubscribe and Remove Everything") {
-                    SubscriptionController.shared.unsubscribeRemoveEverything(playlistID: id)
+                    subscriptions.unsubscribeRemovingMusic(id)
                     if navigation.playlistID == id {
                         navigation.go(to: .music)
                     }
@@ -133,7 +133,7 @@ extension ContentView {
             }
             guard let clip = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !clip.isEmpty,
-                  let matched = SubscriptionController.shared.matchSource(for: clip),
+                  let matched = subscriptions.source(at: clip),
                   matched.plugin != nil else {
                 return event
             }
@@ -193,12 +193,11 @@ extension ContentView {
         let folder = library.artworkFolder
         func songs(_ playlist: PlaylistInfo) -> [TrackRow] {
             playlist.isFolder
-                ? library.playlists.filter { $0.parentID == playlist.id }.flatMap { SubscriptionController.shared.rows(for: $0, library: library) }
-                : SubscriptionController.shared.rows(for: playlist, library: library)
+                ? library.playlists.filter { $0.parentID == playlist.id }.flatMap { subscriptions.playlists.rows(for: $0, library: library) }
+                : subscriptions.playlists.rows(for: playlist, library: library)
         }
         func coverKey(_ playlist: PlaylistInfo, _ rows: [TrackRow]) -> String? {
-            let sub = SubscriptionController.shared.subscription(forPlaylistID: playlist.id)
-            let url = sub.flatMap { SubscriptionController.shared.artworkURL(for: $0) }
+            let url = subscriptions.playlists.coverURL(of: playlist.id)
                 ?? PlaylistCovers.shared.url(for: playlist.id, artworkFolder: folder)
             // The grid finds covers by a key under the artwork folder.
             if let url, let base = folder?.standardizedFileURL.path, url.standardizedFileURL.path.hasPrefix(base + "/") {
@@ -208,7 +207,7 @@ extension ContentView {
         }
         return library.playlists.filter { $0.parentID == navigation.playlistFolder }.map { playlist in
             let rows = songs(playlist)
-            let sub = SubscriptionController.shared.subscription(forPlaylistID: playlist.id)
+            let sub = subscriptions.playlists[playlist.id]
             return AlbumInfo(id: "playlist:" + playlist.id, title: playlist.name, year: "", genre: nil,
                              artworkKey: coverKey(playlist, rows), rows: rows, durationMs: 0,
                              artist: playlist.isFolder ? "Playlist Folder" : (sub?.owner ?? ""),

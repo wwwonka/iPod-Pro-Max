@@ -32,6 +32,9 @@ public final class PluginController {
     public typealias PendingPackageInstall = PluginInstallReview
 
     private(set) var store: PortableLibraryStore?
+    /// The user left this plug-in's account.
+    var onSignedOut: (String) -> Void = { _ in }
+
     public private(set) var registry: PluginRegistry?
     public private(set) var plugins: [DiscoveredPlugin] = []
     public private(set) var playlistCommands: [PluginPlaylistCommand] = []
@@ -786,7 +789,7 @@ public final class PluginController {
             for plugin in accountPlugins {
                 _ = try? await registry.runtime(for: plugin.id)?.logout()
                 try? registry.settingsStore(for: plugin.id).clearAccountSecrets()
-                SubscriptionController.shared.clearCachedUserPlaylists(for: plugin.id)
+                onSignedOut(plugin.id)
             }
             var acc = accountState(for: account.id)
             acc.signOut(clearExpiry: true)
@@ -1007,7 +1010,7 @@ public final class PluginController {
             await webSignIns.signIn(for: pluginID)?.signOut()
             _ = try? await runtime?.logout()
             try? pStore.clearAccountSecrets()
-            SubscriptionController.shared.clearCachedUserPlaylists(for: pluginID)
+            onSignedOut(pluginID)
             var acc = accountStates[pluginID] ?? AccountUIState()
             acc.signOut()
             setAccountStateForPlugin(acc, pluginID: pluginID)

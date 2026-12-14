@@ -26,6 +26,8 @@ struct PluginsSettingsTabView: View {
         }
     }
 
+    @State private var subscribed = Watched(AppModel.shared.subscriptions.playlists, \.didChange)
+
     var body: some View {
         let _ = revision
         VStack(alignment: .leading, spacing: 22) {
@@ -55,7 +57,6 @@ struct PluginsSettingsTabView: View {
         .task {
             controller.settingsPluginsTabActive = true
             controller.observe("plugins-tab") { revision += 1 }
-            SubscriptionController.shared.observe("plugins-tab") { revision += 1 }
             ShareController.shared.observe("plugins-tab") { revision += 1 }
             controller.onAccountsTabOpened()
         }
@@ -846,7 +847,7 @@ struct PluginsSettingsTabView: View {
                 .padding(.vertical, 8)
 
                 // Active subscription downloads status (SUB-13)
-                if let active = SubscriptionController.shared.downloadsCardStatus {
+                if let active = subscribed.value.activity {
                     Divider()
                     HStack(spacing: 8) {
                         ProgressView()
@@ -855,11 +856,7 @@ struct PluginsSettingsTabView: View {
                             .foregroundColor(MacColor.secondaryText)
                             .lineLimit(1)
                         Spacer()
-                        if let pid = active.activePlaylistID {
-                            Button("Show") {
-                                AppCommands.openPlaylistByID?(pid)
-                            }
-                        }
+                        Button("Show") { AppCommands.openPlaylistByID?(active.playlistID) }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)

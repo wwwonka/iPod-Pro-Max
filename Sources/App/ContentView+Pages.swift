@@ -90,10 +90,10 @@ extension ContentView {
                     }
                     #if !canImport(AppKitBackend)
                     if let subPlaylistID = navigation.playlistID,
-                       SubscriptionController.shared.subscription(forPlaylistID: subPlaylistID) != nil {
+                       subscriptions.playlists[subPlaylistID] != nil {
                         SubscriptionHeaderView(
                             playlistID: subPlaylistID,
-                            revision: subscriptionRevision,
+                            revision: subscriptions.playlists.revision,
                             onChangeCover: { pickCoverImage(forPlaylistID: subPlaylistID) }
                         )
                         Divider()
@@ -107,7 +107,7 @@ extension ContentView {
                         if let id = navigation.playlistID, let playlist = library.playlists.first(where: { $0.id == id }) {
                             PlaylistPage(playlist: playlist, rows: cachedTableRows ?? [],
                                 hidingSearch: pane.search(search, hiding: cachedTableRows), artworkFolder: library.artworkFolder,
-                                playlists: library.playlists, revision: subscriptionRevision,
+                                playlists: library.playlists, revision: subscriptions.playlists.revision,
                                 onPlay: { model.play($0, in: $1) },
                                 onToggleFavorite: { ids, favorite in setFavorite(favorite, ids: ids) },
                                 onAddToPlaylist: addTracksToPlaylist, onRemoveFromPlaylist: removeTracksFromPlaylist,
@@ -242,11 +242,11 @@ onPlay: { model.play($0, in: $1) },
                                    viewKey: "\(page == .artists ? .music : page)", sortScope: page == .recentMusic ? "recent" : "",
                                    listKind: pane.listKind,
                                    onToggleFavorite: showsFavoriteIcon ? { ids, favorite in setFavorite(favorite, ids: ids) } : nil,
-                                   subscriptionPlaylistID: navigation.playlistID.flatMap { SubscriptionController.shared.subscription(forPlaylistID: $0) != nil ? $0 : nil },
-                                   subscriptionStates: navigation.playlistID.map { SubscriptionController.shared.statusStates(forPlaylistID: $0) } ?? [:],
-                                   subscriptionRevision: subscriptionRevision,
+                                   subscriptionPlaylistID: navigation.playlistID.flatMap { subscriptions.playlists[$0] != nil ? $0 : nil },
+                                   subscriptionStates: navigation.playlistID.map { subscriptions.playlists.songStates(of: $0) } ?? [:],
+                                   subscriptionRevision: subscriptions.playlists.revision,
                                    onRetrySubscribedTrack: { playlistID, trackKey in
-                                       SubscriptionController.shared.retryTrack(playlistID: playlistID, trackKey: trackKey)
+                                       subscriptions.retry(song: trackKey, in: playlistID)
                                    })
     }
 
@@ -275,7 +275,7 @@ onPlay: { model.play($0, in: $1) },
             subtitle = album.map { "\($0.artist) · \(songCount($0.rows.count))" } ?? "\(albums.count) albums"
         case .playlist(let id):
             title = library.playlists.first { $0.id == id }?.name ?? "Playlist"
-            if let sub = SubscriptionController.shared.subscription(forPlaylistID: id) {
+            if let sub = subscriptions.playlists[id] {
                 let owner = sub.owner?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let ownerPart = (owner?.isEmpty == false) ? "by \(owner!)" : nil
                 subtitle = [ownerPart, songCount(sub.tracks.count)].compactMap { $0 }.joined(separator: " · ")
@@ -350,9 +350,9 @@ onPlay: { model.play($0, in: $1) },
                    audiobookRows: model.sources.audiobookRows, scanning: model.sources.scanning,
                    artistSelected: library.browse(for: page).flatMap { artistSelection.group(library, index: $0, selected: navigation.selectedGroups) } != nil,
                    favoriteIcon: ListAppearance.shared.favoriteIcon.rawValue,
-                   subscribedRows: { SubscriptionController.shared.rows(for: $0, library: library) },
-                   isSubscribed: { SubscriptionController.shared.subscription(forPlaylistID: $0) != nil },
-                   subscriptionIsEmpty: { SubscriptionController.shared.subscription(forPlaylistID: $0)?.tracks.isEmpty == true })
+                   subscribedRows: { subscriptions.playlists.rows(for: $0, library: library) },
+                   isSubscribed: { subscriptions.playlists[$0] != nil },
+                   subscriptionIsEmpty: { subscriptions.playlists[$0]?.tracks.isEmpty == true })
     }
     private func trackTableActive(_ library: Library) -> Bool { detailPane(library).tableActive }
     func tableRows(_ library: Library) -> [TrackRow]? { detailPane(library).rows.map(filtered) }

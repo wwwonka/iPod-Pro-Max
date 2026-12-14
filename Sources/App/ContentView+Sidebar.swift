@@ -9,7 +9,7 @@ extension ContentView {
     var sidebarColumn: some View {
         VStack(spacing: 0) {
             #if canImport(AppKitBackend)
-            Sidebar(devices: Binding(get: { devices.ids }, set: { _ in }), library: Binding(get: { session.library }, set: { session.library = $0 }), selection: shownPage, busyDevices: Binding(get: { devices.busy }, set: { _ in }), rememberedPage: navigation.lastPage(of:), sidebarOrder: navigation.sidebarOrder, hiddenSidebarEntries: navigation.hiddenEntries, editingPlaylistID: editingPlaylistID, subscriptionRevision: subscriptionRevision, onEject: { $0.deviceID.map(devices.eject) },
+            Sidebar(devices: Binding(get: { devices.ids }, set: { _ in }), library: Binding(get: { session.library }, set: { session.library = $0 }), selection: shownPage, busyDevices: Binding(get: { devices.busy }, set: { _ in }), rememberedPage: navigation.lastPage(of:), sidebarOrder: navigation.sidebarOrder, hiddenSidebarEntries: navigation.hiddenEntries, editingPlaylistID: editingPlaylistID, subscriptionRevision: subscriptions.playlists.revision, onEject: { $0.deviceID.map(devices.eject) },
                 onAdd: { media in
                     switch media {
                     case .music: Task { await configureMusic() }
@@ -29,8 +29,8 @@ extension ContentView {
                 onNewRemotePlaylist: { AppCommands.newRemotePlaylist?($0) },
                 onRenamePlaylist: { id, name in renamePlaylist(id, to: name) },
                 onDeletePlaylist: { id in deletePlaylist(id) },
-                onRefreshSubscription: { id in SubscriptionController.shared.refresh(playlistID: id) },
-                onStopSubscription: { id in SubscriptionController.shared.stop(playlistID: id) },
+                onRefreshSubscription: { id in subscriptions.refresh(id) },
+                onStopSubscription: { id in subscriptions.stop(id) },
                 onAddTracksToPlaylist: { ids, playlistID in addTracksToPlaylist(ids, playlistID) },
                 onAddTracksToFavorites: { ids in setFavorite(true, ids: ids) },
                 onUnsubscribePlaylist: { id in unsubscribePlaylist(id) },

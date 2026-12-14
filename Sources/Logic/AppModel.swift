@@ -14,6 +14,7 @@ public final class AppModel {
     public let devices: ConnectedDevices
     public let organization: MusicFolderOrganization
     public let metadata: MetadataEdits
+    public let subscriptions: SubscriptionController
     /// The last thing said to the user: what is being done, what it gave, or why it can't be.
     public private(set) var status = "" { didSet { didChange.send() } }
     /// Something the window shows changed in one of them.
@@ -25,7 +26,7 @@ public final class AppModel {
     public var saveWindow: () async throws -> Void = {}
 
     private let transfer = MusicTransfer.shared, podcasts = PodcastController.shared, photos = PhotoChoices.shared
-    private let artistPhotos = ArtistPhotoController.shared, subscriptions = SubscriptionController.shared
+    private let artistPhotos = ArtistPhotoController.shared, plugins = PluginController.shared
     private let selection = SyncSelectionController.shared, sharing = ShareController.shared
     private let playback = PlaybackController.shared, player = PlayerDisplayController.shared
     private var observations: [ChangeObservation] = []
@@ -36,19 +37,21 @@ public final class AppModel {
         navigation = AppNavigation(session: session, preferences: .shared)
         sources = LibrarySources(session: session, settings: settings)
         organization = MusicFolderOrganization(session: session, settings: settings, activity: activity)
+        subscriptions = SubscriptionController(session: session, services: plugins)
         metadata = MetadataEdits(session: session, organization: organization, activity: activity)
         devices = ConnectedDevices(session: session, navigation: navigation, transfer: transfer,
                                    imports: DeviceSongImport(session: session, settings: settings, activity: activity), activity: activity)
 
         settings.onSetKeepMusicFoldersOrganized = { [organization] enabled in Task { await organization.setEnabled(enabled) } }
         settings.onUndoOrganization = { [organization] in Task { await organization.undoLastMoves() } }
-        metadata.lyricsProviders = { PluginController.shared.activeLyricsProviders() }
+        metadata.lyricsProviders = { [plugins] in plugins.activeLyricsProviders() }
         metadata.onSaved = { [playback] in playback.refreshMetadata($0) }
         connectLibrary()
+        connectSubscriptions()
         connectDevices()
         connectPlayback()
         connectExit()
-        observations = [session.didChange, navigation.didChange, sources.didChange, devices.didChange]
+        observations = [session.didChange, navigation.didChange, sources.didChange, devices.didChange, subscriptions.playlists.didChange]
             .map { $0.observe { [didChange] in didChange.send() } }
     }
 
@@ -72,7 +75,7 @@ public final class AppModel {
         navigation.onGo = { [unowned self] page in
             switch page {
             case .device(let id): selection.setConnectedDevices(devices.all, preferredDeviceID: id)
-            case .playlist(let id): subscriptions.onPlaylistSelected(id)
+            case .playlist(let id): subscriptions.opened(id)
             default: break
             }
         }
@@ -90,11 +93,7 @@ public final class AppModel {
         if first {
             await photos.load(store: store)
             await podcasts.load(store: store)
-            subscriptions.attach(store: store,
-                tracksProvider: { [session] in session.loaded?.cache.tracks ?? [] },
-                playlistsProvider: { [session] in session.loaded?.cache.playlists ?? [] },
-                libraryMutator: { [session] in session.write("subscription", apply: $0) },
-                onSelectPlaylist: { [navigation] in navigation.go(to: .playlist($0)) })
+            Task { await subscriptions.open(store) }
         }
         sharing.attach(store: store, tracks: loaded.cache.tracks, connectedDevice: devices.all.first)
         if first {
@@ -107,6 +106,16 @@ public final class AppModel {
     private func showArtistPhotos() {
         guard let library = session.library else { return }
         session.library = library.withArtistPhotos { [artistPhotos] in artistPhotos.url(for: $0) }
+    }
+
+    // MARK: Subscriptions
+
+    private func connectSubscriptions() {
+        session.subscriptions = subscriptions
+        subscriptions.onSubscribed = { [navigation] in navigation.go(to: .playlist($0)) }
+        subscriptions.onSongsRemoved = { [playback] in playback.removeTracks(ids: $0) }
+        subscriptions.onMusicSourceAdded = { SettingsController.shared.attach($0) }
+        plugins.onSignedOut = { [subscriptions] in subscriptions.forgetAccountPlaylists(at: $0) }
     }
 
     // MARK: iPods
@@ -184,10 +193,10 @@ public final class AppModel {
             transfer.acceptingDrops = false
             defer { transfer.acceptingDrops = true }
             try await flush()
-            await subscriptions.finishAndCheckpointBeforeQuit()
+            await subscriptions.finish()
             await sharing.shutdown()
             await transfer.finishActiveTransfers()
-            await PluginController.shared.registry?.shutdownAll(timeoutSeconds: 2.0)
+            await plugins.registry?.shutdownAll(timeoutSeconds: 2.0)
             try await flush()
             await playback.prepareForExit()
             await TemporaryCacheController.shared.exitCleanup()

@@ -125,13 +125,13 @@ Qu'une playlist d'abonnement se range et se manipule comme une playlist ordinair
 - **Modèle** : une `LibraryPlaylist` avec un champ `subscriptionID: UUID?` (facultatif à la lecture, pour que les anciens fichiers restent lisibles).
 - **Import sans copier d'URL** : `"Import Playlists from Account…"` (menu File, `AppMenuMac.swift`, menu `+` des playlists dans `SidebarMac.swift`, et bouton `"Browse My Playlists…"` dans `NewSubscriptionSheet`) ouvre `ImportRemotePlaylistsSheet`. Elle détecte automatiquement les plug-ins `PlaylistSource` dotés d'un compte, interroge `source/listUserPlaylists` (avec rafraîchissement WebView transparent si besoin), filtre les playlists du compte, marque celles déjà abonnées (`Already in library`), et permet la sélection multiple et l'import groupé.
 - **Création d'une playlist distante** : les entrées `"New Spotify Playlist…"` et `"New YouTube Music Playlist…"` (menu File, `AppMenuMac.swift`, et menu `+` des playlists dans `SidebarMac.swift`) ouvrent `NewRemotePlaylistSheet`, qui crée la playlist sur le service (`source/createPlaylist`) et l'abonne immédiatement dans l'application.
-- **Renommage** : le renommage en ligne dans la sidebar ou par menu contextuel est actif sur les playlists abonnées ; pour une source conforme à `PlaylistEditable` (Spotify ou YouTube Music avec session Web), `SubscriptionController.renamePlaylist` pousse le nouveau nom sur la source (`source/rename`), applique un maintien optimiste de 10 s contre le lag de réplication, puis rafraîchit la playlist.
+- **Renommage** : le renommage en ligne dans la sidebar ou par menu contextuel est actif sur les playlists abonnées ; pour une source conforme à `PlaylistEditable` (Spotify ou YouTube Music avec session Web), `OnlinePlaylistEdits.rename` pousse le nouveau nom sur la source (`source/rename`), applique un maintien optimiste de 10 s contre le lag de réplication, puis rafraîchit la playlist.
 - **Édition et réordonnancement des morceaux** : le glisser-déposer de morceaux locaux sur une playlist abonnée dans `SidebarMac` recherche et ajoute ces titres à distance (`source/addTracks`), le réordonnancement interne appelle `source/reorder`, et `"Remove from Playlist"` dans `TrackTable` retire l'occurrence exacte (`subscriptionKey`) en local et à distance (`source/removeTracks`). Toute mutation réussie déclenche `refreshAfterMutation` pour mettre à jour l'état et afficher la date `"Updated just now"`.
 - **Icône (SUB-4 et adaptation par service)** :
   - pour Spotify et YouTube Music, une icône dédiée dessinée dans `Symbols.swift` (`subscriptionSidebarSymbol`) affiche un anneau de contour vide reprenant exactement la circonférence et l'épaisseur du symbole `"clock"` (« Recently Added »), avec le tracé vide centré propre à chaque service (trois vagues Spotify ou anneau + triangle lecture YouTube Music) ;
   - pour les autres services (`music.note.list` décliné par service), l'icône composite associe `playlist-lines` et le badge du manifeste en image modèle monochrome mise en cache ;
   - **repli** : si le badge est absent ou illisible, `music.note.list` + petit symbole `icloud`.
-- **Indicateur d'activité** : ref-compté (`beginActivity` / `endActivity` dans `SubscriptionController`) afin de couvrir proprement mutations et synchronisations simultanées sur la même playlist sans disparition prématurée.
+- **Indicateur d'activité** : ref-compté (`beginActivity` / `endActivity` dans `SubscribedPlaylists`) afin de couvrir proprement mutations et synchronisations simultanées sur la même playlist sans disparition prématurée.
 
 ### États visuels
 
@@ -172,7 +172,7 @@ En ouvrant la playlist, voir où en est l'abonnement (mise à jour, morceaux dis
 
 - **En-tête (`SubscriptionHeaderView`)** :
   - pochette cliquable (avec survol `"Click to change cover (1:1 JPEG, min 300×300 px)"`) ouvrant le sélecteur d'image (`NSOpenPanel`) pour téléverser une nouvelle pochette carrée via `source/setArtwork` (sans bouton texte séparé) ;
-  - cache mémoire `verifiedArtworkKeys` dans `SubscriptionController.artworkURL(for:)` évitant les vérifications `fileExists` répétées à chaque rendu ;
+  - cache mémoire `checkedCovers` dans `SubscribedPlaylists.coverURL(of:)` évitant les vérifications `fileExists` répétées à chaque rendu ;
   - badge du service + `"<Service> · Updated <date relative> · <n> of <total> songs available"` ;
   - bouton icône SF Symbol `arrow.clockwise` (info-bulle `"Refresh Playlist"`) lançant une synchro de cette playlist (section 4) ;
   - pendant une synchro ou mutation, indicateur d'activité + bouton `"Stop"` annulant les recherches et téléchargements de cette playlist (les fichiers déjà terminés sont gardés).

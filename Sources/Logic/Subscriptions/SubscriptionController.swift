@@ -4,1593 +4,209 @@ import MediaKit
 import PluginKit
 import SubscriptionKit
 
-/// Coordinates playlist subscriptions, launch/open triggers, concurrent sync progress, download folder
-/// registration and unsubscribe cleanup (`SUB-1`…`SUB-16`).
+/// Playlists of online services kept in the library (`SUB-1`…`SUB-16`): subscribing, importing the
+/// user's own playlists, keeping them up to date and leaving them. `playlists` is what to show of
+/// them, `edits` is how the user changes them.
 @MainActor
 public final class SubscriptionController {
-    public static let shared = SubscriptionController()
+    public let playlists: SubscribedPlaylists
+    public let edits: OnlinePlaylistEdits
+    /// The user's playlists at each service, as last listed, by plug-in.
+    public private(set) var accountPlaylists: [String: [RemotePlaylistSummary]] = [:]
 
-    private(set) var subscriptions: [SubscriptionEntry] = []
-    public private(set) var cachedUserPlaylistsByPlugin: [String: [RemotePlaylistSummary]] = [:]
-    private(set) var liveStatesBySubID: [UUID: [String: SubscribedTrackState]] = [:]
-    public private(set) var syncingSubIDs: Set<UUID> = []
-    public private(set) var activeDownloadStats: [UUID: (active: Int, total: Int)] = [:]
-    public private(set) var downloadFallbackBanner: String?
-    public private(set) var corruptSubscriptionsNotice: String?
-
-    /// Bump this whenever headers, row states, or sidebar activity should redraw.
-    private(set) var revision = 0
-
-    private var store: PortableLibraryStore?
-    private var getTracksSnapshot: () -> [LibraryTrack] = { [] }
-    private var getPlaylistsSnapshot: () -> [LibraryPlaylist] = { [] }
-    private var applyLibraryMutation: (@escaping @Sendable (inout PortableLibraryCache) -> Void) -> Void = { _ in }
-    private var selectPlaylistHandler: (String) -> Void = { _ in }
-    private var showPlaylistHandler: (String) -> Void = { _ in }
-
-    private var activeTasks: [UUID: Task<Void, Never>] = [:]
-    private var activeActivityCounts: [UUID: Int] = [:]
-    private var remoteOverrides = RemoteMetadataOverrides()
-    private var verifiedArtworkKeys: Set<String> = []
-    private var launchSyncTask: Task<Void, Never>?
-    private var didScheduleLaunchSync = false
-    private var didWarnDownloadFallback = false
-    private var syncQueueOrder: [UUID] = []
-    private var engine: SubscriptionEngine?
-    private var readyTracksByID: [UUID: LibraryTrack] = [:]
-    private var saveChain: Task<Void, Never>?
-
-    public var pendingCoverVerificationMessage: String?
-    public var pendingCoverVerificationURL: URL?
-    public var pendingCoverVerificationActionLabel: String?
-
-    public func dismissCoverVerificationAlert() {
-        pendingCoverVerificationMessage = nil
-        pendingCoverVerificationURL = nil
-        pendingCoverVerificationActionLabel = nil
-        notify()
+    /// The saved list was damaged; the message is for the user.
+    public var onProblem: (String) -> Void = { _ in }
+    /// Opens the page of a new subscription.
+    var onSubscribed: (String) -> Void = { _ in }
+    /// Songs about to leave the library, so they stop playing.
+    var onSongsRemoved: (Set<String>) -> Void = { _ in }
+    var onMusicSourceAdded: (PortableLibraryStore) -> Void {
+        get { sync.onMusicSourceAdded }
+        set { sync.onMusicSourceAdded = newValue }
     }
 
-    private var observers: [AnyHashable: () -> Void] = [:]
+    private let session: LibrarySession
+    private let services: any OnlineServices
+    private let sync: SubscriptionSync
 
-    public func artworkURL(for sub: SubscriptionEntry) -> URL? {
-        guard let key = sub.artworkKey, !key.isEmpty, let store else { return nil }
-        let url = store.artwork.appendingPathComponent("\(key).jpg")
-        if verifiedArtworkKeys.contains(key) {
-            return url
+    init(session: LibrarySession, services: any OnlineServices, preferences: UserDefaults = .standard) {
+        let playlists = SubscribedPlaylists(preferences: preferences)
+        self.session = session
+        self.services = services
+        self.playlists = playlists
+        edits = OnlinePlaylistEdits(playlists: playlists, services: services, session: session)
+        sync = SubscriptionSync(playlists: playlists, services: services, session: session)
+    }
+
+    /// Shows the subscriptions saved with this library, then syncs them once the app has settled.
+    func open(_ store: PortableLibraryStore) async {
+        if await !playlists.open(store) {
+            onProblem("Subscription list could not be read and has been reset. You can re-subscribe to your playlists at any time.")
         }
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        verifiedArtworkKeys.insert(key)
-        return url
+        sync.syncAllSoon()
     }
 
-    private func beginActivity(_ subscriptionID: UUID) {
-        activeActivityCounts[subscriptionID, default: 0] += 1
-        syncingSubIDs.insert(subscriptionID)
-        notify()
+    /// Stops and saves everything before the app quits.
+    func finish() async {
+        await sync.finish()
+        await playlists.finish()
     }
 
-    private func endActivity(_ subscriptionID: UUID) {
-        let remaining = max(0, (activeActivityCounts[subscriptionID] ?? 1) - 1)
-        if remaining == 0 {
-            activeActivityCounts.removeValue(forKey: subscriptionID)
-            syncingSubIDs.remove(subscriptionID)
-        } else {
-            activeActivityCounts[subscriptionID] = remaining
+    // MARK: Staying up to date (`SUB-8`)
+
+    /// The user opened this playlist: syncs it when that hasn't been done for a while.
+    func opened(_ playlistID: String) {
+        guard let entry = playlists[playlistID],
+              SubscriptionLifecycle.shouldRefreshOnOpen(entry, isSyncing: playlists.isSyncing(playlistID)) else { return }
+        sync.start(entry.id, .automatic)
+    }
+
+    public func refresh(_ playlistID: String) {
+        if let entry = playlists[playlistID] { sync.start(entry.id, .refresh) }
+    }
+
+    public func retry(song key: String, in playlistID: String) {
+        if let entry = playlists[playlistID] { sync.start(entry.id, .song(key)) }
+    }
+
+    public func stop(_ playlistID: String) {
+        if let entry = playlists[playlistID] { sync.stop(entry.id) }
+    }
+
+    // MARK: Subscribing (`SUB-1`)
+
+    /// The playlist this text points to and the plug-in that reads it. Nil when it isn't an address.
+    public func source(at text: String) -> (url: URL, plugin: DiscoveredPlugin?)? {
+        guard let address = SubscriptionLifecycle.parseSourceURL(text) else { return nil }
+        return (address.url, services.plugin(forPlaylistAt: address.trimmed) ?? services.plugin(forPlaylistAt: address.normalized))
+    }
+
+    public func subscribe(to address: String, with plugin: DiscoveredPlugin) async throws {
+        let service = try services.ready(plugin)
+        guard let url = SubscriptionLifecycle.parseSourceURL(address)?.url else {
+            throw SubscribeError.unsupportedURL
         }
-        notify()
-    }
-
-    public func observe(_ key: AnyHashable, _ handler: @escaping () -> Void) {
-        observers[key] = handler
-    }
-
-    private init() {}
-
-    // MARK: - Setup & Persistence
-
-    public func attach(
-        store: PortableLibraryStore?,
-        tracksProvider: @escaping () -> [LibraryTrack],
-        playlistsProvider: @escaping () -> [LibraryPlaylist],
-        libraryMutator: @escaping (@escaping @Sendable (inout PortableLibraryCache) -> Void) -> Void,
-        onSelectPlaylist: @escaping (String) -> Void
-    ) {
-        self.store = store
-        self.getTracksSnapshot = tracksProvider
-        self.getPlaylistsSnapshot = playlistsProvider
-        self.applyLibraryMutation = libraryMutator
-        self.selectPlaylistHandler = onSelectPlaylist
-        self.showPlaylistHandler = onSelectPlaylist
-
-        guard let store else {
-            subscriptions = []
-            liveStatesBySubID = [:]
-            syncingSubIDs = []
-            activeDownloadStats = [:]
-            notify()
-            return
-        }
-
-        Task { [weak self] in
-            guard let self else { return }
-            let loadResult = await Task.detached(priority: .utility) {
-                let result = SubscriptionsStore.load(from: store.data)
-                let downloadFolder = Self.resolveDownloadFolder(for: store).url
-                SubscriptionsStore.cleanupOrphanedPartFiles(in: downloadFolder)
-                return result
-            }.value
-
-            self.subscriptions = loadResult.document.subscriptions
-            if loadResult.bothCorrupted {
-                self.corruptSubscriptionsNotice = "Subscription list could not be read and has been reset. You can re-subscribe to your playlists at any time."
-            }
-            for entry in self.subscriptions {
-                self.liveStatesBySubID[entry.id] = Self.initialStates(for: entry)
-            }
-            self.notify()
-
-            if !self.didScheduleLaunchSync && !self.subscriptions.isEmpty {
-                self.didScheduleLaunchSync = true
-                self.scheduleLaunchSync()
-            }
-        }
-    }
-
-    public func dismissCorruptNotice() {
-        corruptSubscriptionsNotice = nil
-        notify()
-    }
-
-    public func dismissError(for subscriptionID: UUID) {
-        guard let idx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
-        subscriptions[idx].lastError = nil
-        saveSubscriptionsAsync()
-        notify()
-    }
-
-    public func subscription(forPlaylistID id: String) -> SubscriptionEntry? {
-        guard let uuid = UUID(uuidString: id) else { return nil }
-        return subscriptions.first { $0.playlistID == uuid || $0.id == uuid }
-    }
-
-    public func subscription(id: UUID) -> SubscriptionEntry? {
-        subscriptions.first { $0.id == id }
-    }
-
-    public func isSyncing(playlistID: String) -> Bool {
-        guard let sub = subscription(forPlaylistID: playlistID) else { return false }
-        return syncingSubIDs.contains(sub.id)
-    }
-
-    /// Global summary shown in Settings › Plug-ins → Downloads card (`SUB-13`).
-    public var downloadsCardStatus: (text: String, activePlaylistID: String?)? {
-        if let firstActiveID = syncingSubIDs.first,
-           let sub = subscription(id: firstActiveID) {
-            let stats = activeDownloadStats[firstActiveID] ?? (0, 0)
-            if stats.total > 0 {
-                return ("Downloading \(min(stats.active + 1, stats.total)) of \(stats.total) in “\(sub.title)”…", sub.playlistID.uuidString)
-            }
-            return ("Syncing “\(sub.title)”…", sub.playlistID.uuidString)
-        }
-        return nil
-    }
-
-    func navigateToPlaylist(_ playlistID: String) {
-        showPlaylistHandler(playlistID)
-    }
-
-    // MARK: - Triggers (`SUB-8`)
-
-    /// Launch trigger: starts once 10 seconds after library load completes, syncing sequentially at `.utility` priority.
-    private func scheduleLaunchSync() {
-        launchSyncTask?.cancel()
-        launchSyncTask = Task(priority: .utility) { [weak self] in
-            try? await Task.sleep(nanoseconds: 10_000_000_000)
-            guard !Task.isCancelled, let self else { return }
-            let orderedIDs = self.subscriptions.map(\.id)
-            for id in orderedIDs {
-                guard !Task.isCancelled else { break }
-                if self.activeTasks[id] != nil { continue }
-                await self.performSync(subscriptionID: id, forceRetryFailed: false, attemptQualityUpgrades: false, singleTrackKey: nil)
-            }
-        }
-    }
-
-    /// Open-playlist trigger (`SUB-8`): refreshes if never synced or synced more than 15 minutes ago.
-    public func onPlaylistSelected(_ playlistID: String) {
-        guard let sub = subscription(forPlaylistID: playlistID) else { return }
-        guard SubscriptionLifecycle.shouldRefreshOnOpen(sub, isSyncing: syncingSubIDs.contains(sub.id)) else {
-            return
-        }
-        startSync(subscriptionID: sub.id, forceRetryFailed: false)
-    }
-
-    public func refresh(playlistID: String) {
-        guard let sub = subscription(forPlaylistID: playlistID) else { return }
-        startSync(subscriptionID: sub.id, forceRetryFailed: true, attemptQualityUpgrades: true)
-    }
-
-    public func retryTrack(playlistID: String, trackKey: String) {
-        guard let sub = subscription(forPlaylistID: playlistID) else { return }
-        startSync(subscriptionID: sub.id, forceRetryFailed: true, attemptQualityUpgrades: false, singleTrackKey: trackKey)
-    }
-
-    public func stop(playlistID: String) {
-        guard let sub = subscription(forPlaylistID: playlistID) else { return }
-        activeTasks[sub.id]?.cancel()
-        activeTasks[sub.id] = nil
-        activeActivityCounts.removeValue(forKey: sub.id)
-        syncingSubIDs.remove(sub.id)
-        activeDownloadStats.removeValue(forKey: sub.id)
-        notify()
-    }
-
-    public func finishAndCheckpointBeforeQuit() async {
-        launchSyncTask?.cancel()
-        launchSyncTask = nil
-        for (_, task) in activeTasks {
-            task.cancel()
-        }
-        for (_, task) in activeTasks {
-            await task.value
-        }
-        activeTasks.removeAll()
-        activeActivityCounts.removeAll()
-        syncingSubIDs.removeAll()
-        await saveChain?.value
-        if let store {
-            let doc = SubscriptionsDocument(version: 1, subscriptions: subscriptions)
-            await Task.detached(priority: .utility) {
-                try? SubscriptionsStore.save(doc, to: store.data)
-                let downloadFolder = Self.resolveDownloadFolder(for: store).url
-                SubscriptionsStore.cleanupOrphanedPartFiles(in: downloadFolder)
-            }.value
-        }
-    }
-
-    // MARK: - Subscribe (`SUB-1`)
-
-    public enum SubscribeError: LocalizedError {
-        case noLibrary
-        case unsupportedURL
-        case pluginUnavailable(String)
-        case pluginDisabled(DiscoveredPlugin)
-        case unauthorized(String)
-        case fetchFailed(String)
-
-        public var errorDescription: String? {
-            switch self {
-            case .noLibrary: "Open or configure a library first."
-            case .unsupportedURL: "Unsupported URL — add a service for this URL in Settings › Accounts."
-            case .pluginUnavailable(let name): "\(name) plug-in is unavailable on this computer."
-            case .pluginDisabled(let p): "\(p.name) is currently disabled."
-            case .unauthorized(let name): "Sign in to \(name) in Settings › Accounts to browse your playlists."
-            case .fetchFailed(let msg): msg
-            }
-        }
-    }
-
-    public func matchSource(for rawURL: String) -> (url: URL, plugin: DiscoveredPlugin?)? {
-        guard let parsed = SubscriptionLifecycle.parseSourceURL(rawURL) else { return nil }
-        let plugin = PluginController.shared.registry?.matchPlaylistSource(for: parsed.trimmed, includeDisabled: true)
-            ?? PluginController.shared.registry?.matchPlaylistSource(for: parsed.normalized, includeDisabled: true)
-        return (parsed.url, plugin)
-    }
-
-    public func subscribe(urlString: String, plugin: DiscoveredPlugin) async throws -> SubscriptionEntry {
-        guard let store, let registry = PluginController.shared.registry else {
-            throw SubscribeError.noLibrary
-        }
-        guard plugin.isEnabledEligible else {
-            throw SubscribeError.pluginUnavailable(plugin.name)
-        }
-        guard PluginController.shared.isEnabled(plugin.id) else {
-            throw SubscribeError.pluginDisabled(plugin)
-        }
-        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalized = trimmed.contains("://") || trimmed.contains(":") ? trimmed : "https://\(trimmed)"
-        guard let url = URL(string: trimmed) ?? URL(string: normalized),
-              let resolvedURL = (url.scheme != nil ? url : URL(string: normalized)),
-              let runtime = registry.runtime(for: plugin.id) else {
-            throw SubscribeError.fetchFailed("Could not start \(plugin.name) plug-in.")
-        }
-
         let fetched: PlaylistFetchResult
-        do {
-            fetched = try await runtime.fetch(url: resolvedURL)
-        } catch let pErr as PluginError {
-            throw SubscribeError.fetchFailed(pErr.message)
-        } catch {
-            throw SubscribeError.fetchFailed(error.localizedDescription)
-        }
-
-        return await registerNewSubscription(
-            plugin: plugin,
-            resolvedURL: resolvedURL,
-            fetched: fetched,
-            store: store
-        )
+        do { fetched = try await service.fetch(url: url) } catch { throw SubscribeError(error) }
+        try await add(fetched, at: url, from: plugin)
     }
 
-    public func createUpstreamPlaylist(
-        name: String,
-        description: String? = nil,
-        pluginID: String = "spotify"
-    ) async throws -> SubscriptionEntry {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            throw SubscribeError.fetchFailed("Enter a playlist name.")
-        }
-        guard let store, let registry = PluginController.shared.registry else {
-            throw SubscribeError.noLibrary
-        }
-        guard let plugin = PluginController.shared.plugins.first(where: { $0.id == pluginID && !$0.overriddenByUnpacked }),
-              plugin.isEnabledEligible else {
-            let serviceLabel = PluginController.shared.serviceName(for: pluginID)
-            throw SubscribeError.pluginUnavailable(serviceLabel)
-        }
-        guard PluginController.shared.isEnabled(plugin.id) else {
-            throw SubscribeError.pluginDisabled(plugin)
-        }
-        guard let runtime = registry.runtime(for: plugin.id) else {
-            throw SubscribeError.fetchFailed("Could not start \(plugin.name) plug-in.")
-        }
-
+    /// Creates a playlist at the service, and subscribes to it.
+    public func createPlaylist(named name: String, description: String?, pluginID: String) async throws {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw SubscribeError.fetchFailed("Enter a playlist name.") }
+        let (plugin, service) = try services.ready(pluginID)
         let created: PlaylistCreateResult
         do {
-            created = try await executeWithAuthRetry(
-                pluginID: plugin.id,
-                preferredPlaylistID: nil,
-                runtime: runtime,
-                operation: {
-                    try await runtime.createPlaylist(request: PlaylistCreateRequest(name: trimmed, description: description))
-                }
-            )
-        } catch let pErr as PluginError {
-            throw SubscribeError.fetchFailed(pErr.message)
-        } catch {
-            throw SubscribeError.fetchFailed(error.localizedDescription)
-        }
-
-        return await registerNewSubscription(
-            plugin: plugin,
-            resolvedURL: created.url,
-            fetched: PlaylistFetchResult(playlist: created.playlist, tracks: []),
-            store: store
-        )
+            created = try await services.signedIn(to: plugin.id) {
+                try await service.createPlaylist(request: PlaylistCreateRequest(name: name, description: description))
+            }
+        } catch { throw SubscribeError(error) }
+        try await add(PlaylistFetchResult(playlist: created.playlist, tracks: []), at: created.url, from: plugin)
     }
 
-    public struct PlaylistImportSummary: Sendable {
+    private func add(_ fetched: PlaylistFetchResult, at url: URL, from plugin: DiscoveredPlugin, show: Bool = true, asFavorites: Bool = false) async throws {
+        guard let store = playlists.store else { throw SubscribeError.noLibrary }
+        // Songs already downloaded are matched too, so they aren't downloaded twice (`SUB-10`).
+        let folder = DownloadFolder(for: store)
+        let created = SubscriptionLifecycle.makeSubscription(
+            sourcePluginID: plugin.id, sourceName: plugin.name, sourceURL: url, fetched: fetched,
+            existingTracks: await sync.songs(in: folder), downloadFolderPath: folder.url.path, syncFavorites: asFavorites)
+        let entry = created.entry
+        playlists.add(entry)
+        session.write("subscription") { cache in
+            cache.playlists.append(created.playlist)
+            if asFavorites { cache.favorite(created.initialTrackIDs) }
+        }
+        if show { onSubscribed(entry.playlistID.uuidString) }
+        if let cover = entry.artworkURL { Task { await download(cover, for: entry.id, in: store.artwork) } }
+        if created.hasMissingTracks { sync.start(entry.id, .subscribed) }
+    }
+
+    private func download(_ cover: URL, for id: UUID, in folder: URL) async {
+        guard let saved = await AlbumArtworkCache(artworkDir: folder).jpegData(for: cover, artworkDir: folder) else { return }
+        playlists.update(id) { $0.artworkKey = saved.key }
+    }
+
+    // MARK: Importing the user's playlists
+
+    public struct ImportResult {
         public let importedCount: Int
-        let skippedExistingCount: Int
         public let failed: [(title: String, error: String)]
     }
 
-    public func subscribedSourcePlaylistIDs(for pluginID: String) -> Set<String> {
-        let existingLibraryIDs = Set(getPlaylistsSnapshot().map(\.id))
-        return Set(
-            subscriptions
-                .filter { $0.sourcePluginID == pluginID && existingLibraryIDs.contains($0.playlistID) }
-                .map(\.sourcePlaylistID)
-        )
+    /// The service's ids of the playlists already in the library.
+    public func subscribedIDs(at pluginID: String) -> Set<String> {
+        let inLibrary = Set((session.loaded?.cache.playlists ?? []).map(\.id))
+        return Set(playlists.all.filter { $0.sourcePluginID == pluginID && inLibrary.contains($0.playlistID) }.map(\.sourcePlaylistID))
     }
 
-    func clearCachedUserPlaylists(for pluginID: String? = nil) {
-        if let pluginID {
-            cachedUserPlaylistsByPlugin.removeValue(forKey: pluginID)
-        } else {
-            cachedUserPlaylistsByPlugin.removeAll()
-        }
-    }
-
-    public func fetchUserPlaylists(pluginID: String) async throws -> [RemotePlaylistSummary] {
-        guard let registry = PluginController.shared.registry else {
-            throw SubscribeError.noLibrary
-        }
-        guard let plugin = PluginController.shared.plugins.first(where: { $0.id == pluginID && !$0.overriddenByUnpacked }),
-              plugin.isEnabledEligible else {
-            let serviceLabel = PluginController.shared.serviceName(for: pluginID)
-            throw SubscribeError.pluginUnavailable(serviceLabel)
-        }
-        guard PluginController.shared.isEnabled(plugin.id) else {
-            throw SubscribeError.pluginDisabled(plugin)
-        }
-        guard let runtime = registry.runtime(for: plugin.id) else {
-            throw SubscribeError.fetchFailed("Could not start \(plugin.name) plug-in.")
-        }
-
-        let serviceLabel = plugin.manifest?.serviceName ?? plugin.name
+    /// Lists the user's playlists at the service, and keeps them in `accountPlaylists`.
+    public func loadAccountPlaylists(at pluginID: String) async throws -> [RemotePlaylistSummary] {
+        let (plugin, service) = try services.ready(pluginID)
         do {
-            let raw = try await executeWithAuthRetry(
-                pluginID: plugin.id,
-                preferredPlaylistID: nil,
-                runtime: runtime,
-                operation: {
-                    try await runtime.listUserPlaylists()
-                }
-            )
-            let sorted = RemotePlaylistSummary.sortedForDisplay(raw)
-            cachedUserPlaylistsByPlugin[plugin.id] = sorted
+            let listed = try await services.signedIn(to: plugin.id) { try await service.listUserPlaylists() }
+            let sorted = RemotePlaylistSummary.sortedForDisplay(listed)
+            accountPlaylists[plugin.id] = sorted
             return sorted
         } catch is CancellationError {
             throw CancellationError()
-        } catch let pErr as PluginError where pErr.code == .cancelled {
+        } catch let error as PluginError where error.code == .cancelled {
             throw CancellationError()
-        } catch let pErr as PluginError where pErr.code == .unauthorized {
-            throw SubscribeError.unauthorized(serviceLabel)
-        } catch let pErr as PluginError {
-            throw SubscribeError.fetchFailed(pErr.message)
+        } catch let error as PluginError where error.code == .unauthorized {
+            throw SubscribeError.unauthorized(plugin.manifest?.serviceName ?? plugin.name)
         } catch {
-            throw SubscribeError.fetchFailed(error.localizedDescription)
+            throw SubscribeError(error)
         }
     }
 
-    public func importUserPlaylists(
-        _ playlists: [RemotePlaylistSummary],
-        plugin: DiscoveredPlugin,
-        markLikedAsFavorites: Bool = false
-    ) async throws -> PlaylistImportSummary {
-        guard let store, let registry = PluginController.shared.registry else {
-            throw SubscribeError.noLibrary
-        }
-        guard plugin.isEnabledEligible else {
-            throw SubscribeError.pluginUnavailable(plugin.name)
-        }
-        guard PluginController.shared.isEnabled(plugin.id) else {
-            throw SubscribeError.pluginDisabled(plugin)
-        }
-        guard let runtime = registry.runtime(for: plugin.id) else {
-            throw SubscribeError.fetchFailed("Could not start \(plugin.name) plug-in.")
-        }
+    /// The user signed out: their playlists there are no longer theirs to see.
+    func forgetAccountPlaylists(at pluginID: String) { accountPlaylists[pluginID] = nil }
 
-        let alreadySubscribed = subscribedSourcePlaylistIDs(for: plugin.id)
-        var skipped = 0
-        var imported = 0
-        var failures: [(title: String, error: String)] = []
-        var didSelectFirst = false
-
-        for item in playlists {
-            if alreadySubscribed.contains(item.id) {
-                skipped += 1
-                continue
-            }
+    /// Subscribes to these playlists and opens the first one. One that fails doesn't stop the others.
+    public func importPlaylists(_ chosen: [RemotePlaylistSummary], from plugin: DiscoveredPlugin, likedAsFavorites: Bool) async throws -> ImportResult {
+        let service = try services.ready(plugin), already = subscribedIDs(at: plugin.id)
+        var imported = 0, failed: [(title: String, error: String)] = []
+        for item in chosen where !already.contains(item.id) {
             do {
-                let fetched = try await executeWithAuthRetry(
-                    pluginID: plugin.id,
-                    preferredPlaylistID: item.id,
-                    runtime: runtime,
-                    operation: {
-                        try await runtime.fetch(url: item.url)
-                    }
-                )
-                let syncFavs = markLikedAsFavorites && item.isLikedSongs
-                _ = await registerNewSubscription(
-                    plugin: plugin,
-                    resolvedURL: item.url,
-                    fetched: fetched,
-                    store: store,
-                    selectPlaylist: !didSelectFirst,
-                    syncFavorites: syncFavs
-                )
-                didSelectFirst = true
+                let fetched = try await services.signedIn(to: plugin.id, forPlaylist: item.id) { try await service.fetch(url: item.url) }
+                try await add(fetched, at: item.url, from: plugin, show: imported == 0, asFavorites: likedAsFavorites && item.isLikedSongs)
                 imported += 1
-            } catch let pErr as PluginError {
-                failures.append((item.title, pErr.message))
             } catch {
-                failures.append((item.title, error.localizedDescription))
+                failed.append((item.title, SubscribeError(error).localizedDescription))
             }
         }
-
-        return PlaylistImportSummary(importedCount: imported, skippedExistingCount: skipped, failed: failures)
+        return ImportResult(importedCount: imported, failed: failed)
     }
 
-    private func registerNewSubscription(
-        plugin: DiscoveredPlugin,
-        resolvedURL: URL,
-        fetched: PlaylistFetchResult,
-        store: PortableLibraryStore,
-        selectPlaylist: Bool = true,
-        syncFavorites: Bool = false
-    ) async -> SubscriptionEntry {
-        // Match against both in-memory tracks and any already-downloaded files on disk (`SUB-10`).
-        let downloadInfo = Self.resolveDownloadFolder(for: store)
-        let currentTracks = await discoverUnindexedDownloads(
-            in: downloadInfo.url,
-            artworkDir: store.artwork,
-            existingTracks: getTracksSnapshot()
-        )
-        let created = SubscriptionLifecycle.makeSubscription(
-            sourcePluginID: plugin.id,
-            sourceName: plugin.name,
-            sourceURL: resolvedURL,
-            fetched: fetched,
-            existingTracks: currentTracks,
-            downloadFolderPath: downloadInfo.url.path,
-            syncFavorites: syncFavorites
-        )
-        let finalizedSub = created.entry
-        let subID = finalizedSub.id
-        let playlistID = finalizedSub.playlistID
+    // MARK: Leaving (`SUB-16`)
 
-        subscriptions.append(finalizedSub)
-        liveStatesBySubID[subID] = Self.initialStates(for: finalizedSub)
-        saveSubscriptionsAsync()
-
-        let playlist = created.playlist
-        let syncedTrackIDs = created.initialTrackIDs
-        applyLibraryMutation { cache in
-            cache.playlists.append(playlist)
-            Self.markTrackIDsFavoriteIfNeeded(syncedTrackIDs, cache: &cache, syncFavorites: syncFavorites)
+    /// The playlist becomes one of the user's own, with its songs.
+    public func unsubscribeKeepingMusic(_ playlistID: String) {
+        guard let entry = leave(playlistID) else { return }
+        session.write("subscription") { cache in
+            if let index = cache.playlists.firstIndex(where: { $0.id == entry.playlistID }) { cache.playlists[index].subscriptionID = nil }
         }
-
-        notify()
-        if selectPlaylist {
-            selectPlaylistHandler(playlistID.uuidString)
-        }
-
-        if let coverURL = finalizedSub.artworkURL {
-            Task { [weak self] in
-                await self?.downloadPlaylistCoverIfNeeded(subscriptionID: subID, coverURL: coverURL)
-            }
-        }
-
-        // Kick off downloads if there are missing tracks
-        if created.hasMissingTracks {
-            startSync(subscriptionID: subID, forceRetryFailed: true, attemptQualityUpgrades: false)
-        }
-        return finalizedSub
     }
 
-    // MARK: - Unsubscribe (`SUB-16`)
-
-    public func unsubscribeKeepMusic(playlistID: String) {
-        guard let sub = subscription(forPlaylistID: playlistID) else { return }
-        activeTasks[sub.id]?.cancel()
-        activeTasks[sub.id] = nil
-        syncingSubIDs.remove(sub.id)
-        activeDownloadStats.removeValue(forKey: sub.id)
-        liveStatesBySubID.removeValue(forKey: sub.id)
-        subscriptions.removeAll { $0.id == sub.id }
-        saveSubscriptionsAsync()
-
-        let pUUID = sub.playlistID
-        applyLibraryMutation { cache in
-            if let idx = cache.playlists.firstIndex(where: { $0.id == pUUID }) {
-                cache.playlists[idx].subscriptionID = nil
-            }
-        }
-        notify()
-    }
-
-    public func unsubscribeRemoveEverything(playlistID: String) {
-        guard let sub = subscription(forPlaylistID: playlistID) else { return }
-        activeTasks[sub.id]?.cancel()
-        activeTasks[sub.id] = nil
-        syncingSubIDs.remove(sub.id)
-        activeDownloadStats.removeValue(forKey: sub.id)
-        liveStatesBySubID.removeValue(forKey: sub.id)
-        subscriptions.removeAll { $0.id == sub.id }
-        saveSubscriptionsAsync()
-
-        let pUUID = sub.playlistID
-        let downloadFolder = store.map { Self.resolveDownloadFolder(for: $0).url }
+    /// Removes the playlist, and the songs it brought that no other playlist has.
+    public func unsubscribeRemovingMusic(_ playlistID: String) {
+        guard let entry = leave(playlistID) else { return }
+        let folder = playlists.store.map(DownloadFolder.init(for:))
         let plan = SubscriptionLifecycle.planRemoveEverything(
-            for: sub,
-            allPlaylists: getPlaylistsSnapshot(),
-            allTracks: getTracksSnapshot(),
-            downloadFolder: downloadFolder
-        )
-        PlaybackController.shared.removeTracks(ids: Set(plan.playbackTrackIDs.map(\.uuidString)))
-
-        applyLibraryMutation { cache in
-            cache.playlists.removeAll { $0.id == pUUID }
+            for: entry, allPlaylists: session.loaded?.cache.playlists ?? [], allTracks: session.loaded?.cache.tracks ?? [], downloadFolder: folder?.url)
+        onSongsRemoved(Set(plan.playbackTrackIDs.map(\.uuidString)))
+        session.write("subscription") { cache in
+            cache.playlists.removeAll { $0.id == entry.playlistID }
             cache.tracks.removeAll { plan.libraryTrackIDsToRemove.contains($0.id) }
         }
-
-        if let rootURL = downloadFolder?.standardizedFileURL, !plan.fileURLsToTrash.isEmpty {
-            let urls = plan.fileURLsToTrash
-            Task.detached(priority: .utility) {
-                Self.trashFilesAndPruneEmptyParents(urls, stoppingAt: rootURL)
-            }
-        }
-        notify()
+        if let folder, !plan.fileURLsToTrash.isEmpty { Task.detached(priority: .utility) { folder.trash(plan.fileURLsToTrash) } }
     }
 
-    // MARK: - Reorder (Local + Optional Upstream Sync)
-
-    func reorderTracks(playlistID: String, movedIDs: [String], toTargetRow targetRow: Int) {
-        guard let subIdx = subscriptions.firstIndex(where: {
-            $0.playlistID.uuidString == playlistID || $0.id.uuidString == playlistID
-        }),
-        let plan = SubscriptionPlaylistEdits.reorder(subscriptions[subIdx], movedIDs: movedIDs, toTargetRow: targetRow) else {
-            return
-        }
-
-        let sub = plan.entry
-        subscriptions[subIdx] = sub
-        liveStatesBySubID[sub.id] = Self.initialStates(for: sub)
-        saveSubscriptionsAsync()
-
-        let playlistUUID = sub.playlistID
-        let newTrackIDs = sub.tracks.compactMap(\.libraryTrackID)
-        applyLibraryMutation { cache in
-            if let pIdx = cache.playlists.firstIndex(where: { $0.id == playlistUUID }) {
-                cache.playlists[pIdx].trackIDs = newTrackIDs
-            }
-        }
-        notify()
-
-        // Push upstream silently when the source plug-in supports `PlaylistReorderable`.
-        let subID = sub.id
-        let pluginID = sub.sourcePluginID
-        let sourceURLString = sub.sourceURL
-
-        beginActivity(subID)
-
-        Task(priority: .utility) { [weak self] in
-            await self?.pushReorderUpstream(
-                subscriptionID: subID,
-                pluginID: pluginID,
-                sourceURLString: sourceURLString,
-                plan: plan
-            )
-        }
-    }
-
-    private func pushReorderUpstream(
-        subscriptionID: UUID,
-        pluginID: String,
-        sourceURLString: String,
-        plan initialPlan: SubscriptionPlaylistEdits.ReorderPlan
-    ) async {
-        var plan = initialPlan
-        // Resolve `remoteItemUID` values on demand if the subscription predates UID tracking.
-        if plan.needsUIDBackfill,
-           let runtime = PluginController.shared.registry?.runtime(for: pluginID),
-           let url = URL(string: sourceURLString),
-           let fetched = try? await executeWithAuthRetry(
-            pluginID: pluginID,
-            preferredPlaylistID: plan.request.playlistID,
-            runtime: runtime,
-            operation: { try await runtime.fetch(url: url) }
-           ) {
-            var currentEntry = subscriptions.first(where: { $0.id == subscriptionID })
-            plan.backfillUIDs(from: fetched.tracks, into: &currentEntry)
-            if let updated = currentEntry,
-               let subIdx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) {
-                subscriptions[subIdx] = updated
-                saveSubscriptionsAsync()
-            }
-        }
-
-        let finalRequest = plan.request
-        await runSubscriptionMutation(
-            subscriptionID: subscriptionID,
-            pluginID: pluginID,
-            preferredPlaylistID: finalRequest.playlistID,
-            failurePrefix: "Order changed manually (local only)",
-            unauthAction: "reorder tracks",
-            operation: { runtime in
-                try await runtime.reorderPlaylist(request: finalRequest)
-            }
-        )
-    }
-
-    private func clearReorderError(for subscriptionID: UUID) {
-        guard let idx = subscriptions.firstIndex(where: { $0.id == subscriptionID }),
-              subscriptions[idx].lastError != nil else { return }
-        subscriptions[idx].lastError = nil
-        saveSubscriptionsAsync()
-        notify()
-    }
-
-    private func setReorderNotice(for subscriptionID: UUID, message: String) {
-        guard let idx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
-        subscriptions[idx].lastError = message
-        saveSubscriptionsAsync()
-        notify()
-    }
-
-    // MARK: - Displayed Rows (`SUB-6`)
-
-    public func rows(for playlist: PlaylistInfo, library: Library) -> [TrackRow] {
-        guard let sub = subscription(forPlaylistID: playlist.id) else {
-            return library.rowsByPlaylist[playlist.id] ?? []
-        }
-        let localByID = Dictionary(
-            library.allRows.map { ($0.id, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
-
-        var out: [TrackRow] = []
-        out.reserveCapacity(sub.tracks.count)
-        for item in sub.tracks {
-            let playlistPosition = "\(out.count + 1)"
-            if let tid = item.libraryTrackID {
-                if var row = localByID[tid.uuidString] {
-                    row.subscriptionKey = item.key
-                    row.number = playlistPosition
-                    out.append(row)
-                    continue
-                }
-                if var cachedTrackRow = readyTracksByID[tid].map({ Self.trackRow(from: $0, subscriptionKey: item.key) }) {
-                    cachedTrackRow.number = playlistPosition
-                    out.append(cachedTrackRow)
-                    continue
-                }
-            }
-            let ref = item.trackRef
-            let durMs = ref.durationMs ?? 0
-            let yearStr = ref.releaseDate.flatMap { s -> String? in
-                let prefix = String(s.prefix(4))
-                return Int(prefix) != nil ? prefix : nil
-            } ?? ""
-            out.append(TrackRow(
-                id: item.key,
-                title: ref.title,
-                artist: ref.artists.joined(separator: ", "),
-                album: ref.album ?? "",
-                number: playlistPosition,
-                year: yearStr,
-                duration: durMs > 0 ? formatDuration(durMs) : "",
-                path: nil,
-                hasLyrics: false,
-                artworkKey: nil,
-                dateAdded: nil,
-                isFavorite: false,
-                subscriptionKey: item.key
-            ))
-        }
-        return out
-    }
-
-    // MARK: - Add Personal Library Tracks (Search & Append Upstream)
-
-    func addLibraryTracks(_ trackIDs: [String], toPlaylistID playlistID: String) {
-        guard let sub = subscription(forPlaylistID: playlistID),
-              let plan = SubscriptionPlaylistEdits.prepareAdd(
-                trackIDs: trackIDs,
-                from: getTracksSnapshot(),
-                to: sub
-              ) else {
-            return
-        }
-
-        let subID = sub.id
-        let pluginID = sub.sourcePluginID
-        let sourcePlaylistID = sub.sourcePlaylistID
-        beginActivity(subID)
-
-        Task(priority: .utility) { [weak self] in
-            await self?.performAddLibraryTracks(
-                subscriptionID: subID,
-                pluginID: pluginID,
-                sourcePlaylistID: sourcePlaylistID,
-                plan: plan
-            )
-        }
-    }
-
-    private func performAddLibraryTracks(
-        subscriptionID: UUID,
-        pluginID: String,
-        sourcePlaylistID: String,
-        plan: SubscriptionPlaylistEdits.AddPlan
-    ) async {
-        defer { endActivity(subscriptionID) }
-
-        let serviceName = subscription(id: subscriptionID)?.sourceName ?? "this service"
-        guard let runtime = PluginController.shared.registry?.runtime(for: pluginID) else {
-            setReorderNotice(
-                for: subscriptionID,
-                message: SubscriptionFailureMessages.addMissingRuntimeMessage(pluginID: pluginID, serviceName: serviceName)
-            )
-            return
-        }
-
-        let result: PlaylistAddTracksResult
-        do {
-            result = try await executeWithAuthRetry(
-                pluginID: pluginID,
-                preferredPlaylistID: sourcePlaylistID,
-                runtime: runtime,
-                operation: {
-                    try await runtime.addTracksToPlaylist(request: plan.request)
-                }
-            )
-        } catch {
-            setReorderNotice(
-                for: subscriptionID,
-                message: SubscriptionFailureMessages.addFailureMessage(for: error, serviceName: serviceName)
-            )
-            return
-        }
-
-        guard let subIdx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
-        let outcome = SubscriptionPlaylistEdits.applyAdded(result, from: plan, to: subscriptions[subIdx])
-        for localTrack in outcome.appendedTracks {
-            readyTracksByID[localTrack.id] = localTrack
-        }
-
-        let sub = outcome.entry
-        subscriptions[subIdx] = sub
-        liveStatesBySubID[sub.id] = Self.initialStates(for: sub)
-        saveSubscriptionsAsync()
-
-        let playlistUUID = sub.playlistID
-        let addedIDsSnapshot = outcome.appendedTracks.map(\.id)
-        applyLibraryMutation { cache in
-            if let pIdx = cache.playlists.firstIndex(where: { $0.id == playlistUUID }) {
-                var existing = Set(cache.playlists[pIdx].trackIDs)
-                for tid in addedIDsSnapshot where existing.insert(tid).inserted {
-                    cache.playlists[pIdx].trackIDs.append(tid)
-                }
-            }
-        }
-        await refreshAfterMutation(subscriptionID: subscriptionID, pluginID: pluginID, runtime: runtime)
-    }
-
-    // MARK: - Remove Tracks Upstream
-
-    func removeTracks(_ rowIDs: [String], fromPlaylistID playlistID: String) {
-        guard let subIdx = subscriptions.firstIndex(where: { $0.playlistID.uuidString == playlistID }),
-              let plan = SubscriptionPlaylistEdits.remove(rowIDs, from: subscriptions[subIdx]) else {
-            return
-        }
-
-        let sub = plan.entry
-        subscriptions[subIdx] = sub
-        liveStatesBySubID[sub.id] = Self.initialStates(for: sub)
-        saveSubscriptionsAsync()
-
-        let playlistUUID = sub.playlistID
-        let updatedTrackIDs = sub.tracks.compactMap(\.libraryTrackID)
-        applyLibraryMutation { cache in
-            if let pIdx = cache.playlists.firstIndex(where: { $0.id == playlistUUID }) {
-                cache.playlists[pIdx].trackIDs = updatedTrackIDs
-            }
-        }
-        notify()
-
-        guard let request = plan.request else { return }
-        let subID = sub.id
-        let pluginID = sub.sourcePluginID
-        let sourcePlaylistID = sub.sourcePlaylistID
-        beginActivity(subID)
-
-        Task(priority: .utility) { [weak self] in
-            guard let self else { return }
-            await self.runSubscriptionMutation(
-                subscriptionID: subID,
-                pluginID: pluginID,
-                preferredPlaylistID: sourcePlaylistID,
-                failurePrefix: "Removed locally",
-                unauthAction: "remove tracks",
-                skipPlaylistRefetch: !plan.hasRemainingDuplicate,
-                operation: { runtime in
-                    try await runtime.removeTracksFromPlaylist(request: request)
-                }
-            )
-        }
-    }
-
-    // MARK: - Rename Playlist Upstream
-
-    func renamePlaylist(playlistID: String, to rawName: String) {
-        guard let subIdx = subscriptions.firstIndex(where: { $0.playlistID.uuidString == playlistID }),
-              let plan = SubscriptionPlaylistEdits.rename(subscriptions[subIdx], to: rawName) else {
-            return
-        }
-
-        subscriptions[subIdx] = plan.entry
-        let subID = plan.entry.id
-        let trimmed = plan.entry.title
-        remoteOverrides.setTitle(trimmed, for: subID)
-        saveSubscriptionsAsync()
-
-        let playlistUUID = plan.entry.playlistID
-        applyLibraryMutation { cache in
-            if let pIdx = cache.playlists.firstIndex(where: { $0.id == playlistUUID }) {
-                cache.playlists[pIdx].name = trimmed
-            }
-        }
-
-        let pluginID = plan.entry.sourcePluginID
-        let sourcePlaylistID = plan.entry.sourcePlaylistID
-        beginActivity(subID)
-
-        Task(priority: .utility) { [weak self] in
-            guard let self else { return }
-            await self.runSubscriptionMutation(
-                subscriptionID: subID,
-                pluginID: pluginID,
-                preferredPlaylistID: sourcePlaylistID,
-                failurePrefix: "Renamed locally",
-                unauthAction: "rename playlists",
-                expectedTitle: trimmed,
-                operation: { runtime in
-                    try await runtime.renamePlaylist(request: plan.request)
-                }
-            )
-        }
-    }
-
-    // MARK: - Playlist Description Upstream
-
-    /// Shown at once, then sent to the service (only playlists the user owns accept it).
-    public func setPlaylistDescription(playlistID: String, to rawText: String) {
-        guard let subIdx = subscriptions.firstIndex(where: { $0.playlistID.uuidString == playlistID }),
-              let plan = SubscriptionPlaylistEdits.setDescription(subscriptions[subIdx], to: rawText) else {
-            return
-        }
-        subscriptions[subIdx] = plan.entry
-        saveSubscriptionsAsync()
-        notify()
-        let subID = plan.entry.id
-        let pluginID = plan.entry.sourcePluginID
-        let sourcePlaylistID = plan.entry.sourcePlaylistID
-        beginActivity(subID)
-        Task(priority: .utility) { [weak self] in
-            guard let self else { return }
-            await self.runSubscriptionMutation(
-                subscriptionID: subID,
-                pluginID: pluginID,
-                preferredPlaylistID: sourcePlaylistID,
-                failurePrefix: "Description changed locally",
-                unauthAction: "edit playlist descriptions",
-                skipPlaylistRefetch: true,
-                operation: { runtime in
-                    try await runtime.setPlaylistDescription(request: plan.request)
-                }
-            )
-        }
-    }
-
-    // MARK: - Update Playlist Cover Upstream
-
-    public func setPlaylistArtwork(playlistID: String, imageURL: URL) {
-        guard let sub = subscription(forPlaylistID: playlistID),
-              let store else { return }
-        let subID = sub.id
-        let pluginID = sub.sourcePluginID
-        let sourcePlaylistID = sub.sourcePlaylistID
-        let previousArtworkKey = sub.artworkKey
-        beginActivity(subID)
-
-        Task(priority: .utility) { [weak self] in
-            guard let self else { return }
-            let prepared: (key: String, jpegData: Data)? = await Task.detached(priority: .utility) {
-                guard let jpeg = ImageLoading.spotifyCoverJPEG(from: imageURL) else {
-                    return nil
-                }
-                let key = "subcover-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(16))"
-                try? FileManager.default.createDirectory(at: store.artwork, withIntermediateDirectories: true)
-                let dest = store.artwork.appendingPathComponent("\(key).jpg")
-                try? jpeg.write(to: dest, options: .atomic)
-                // Prune the superseded custom playlist cover (never touch shared album track covers).
-                if let previousArtworkKey, previousArtworkKey.hasPrefix("subcover-") {
-                    let oldFile = store.artwork.appendingPathComponent("\(previousArtworkKey).jpg")
-                    try? FileManager.default.removeItem(at: oldFile)
-                }
-                return (String(key), jpeg)
-            }.value
-
-            guard let prepared else {
-                await MainActor.run {
-                    self.setReorderNotice(for: subID, message: "Could not encode the selected cover image as JPEG.")
-                    self.endActivity(subID)
-                }
-                return
-            }
-
-            await MainActor.run {
-                if let idx = self.subscriptions.firstIndex(where: { $0.id == subID }) {
-                    self.subscriptions[idx].artworkKey = prepared.key
-                    self.verifiedArtworkKeys.insert(prepared.key)
-                    if let previousArtworkKey, previousArtworkKey.hasPrefix("subcover-") {
-                        self.verifiedArtworkKeys.remove(previousArtworkKey)
-                    }
-                    self.remoteOverrides.setCoverKey(prepared.key, for: subID)
-                    self.saveSubscriptionsAsync()
-                    self.notify()
-                }
-            }
-
-            let request = PlaylistArtworkRequest(playlistID: sourcePlaylistID, jpegData: prepared.jpegData)
-            await self.runSubscriptionMutation(
-                subscriptionID: subID,
-                pluginID: pluginID,
-                preferredPlaylistID: sourcePlaylistID,
-                failurePrefix: "Cover updated locally",
-                unauthAction: "update covers",
-                expectedArtworkKey: prepared.key,
-                operation: { runtime in
-                    try await runtime.setPlaylistArtwork(request: request)
-                },
-                onFailure: { error in
-                    let msg = error.localizedDescription
-                    let notice = await MainActor.run {
-                        PluginController.shared.plugins.first { $0.id == pluginID && !$0.overriddenByUnpacked }?.manifest?.playlistFeatures?.artworkVerificationNotice
-                    }
-                    guard let notice, notice.matches(errorMessage: msg) else { return }
-                    await MainActor.run {
-                        if let idx = self.subscriptions.firstIndex(where: { $0.id == subID }) {
-                            self.subscriptions[idx].artworkKey = previousArtworkKey
-                            self.subscriptions[idx].lastError = notice.message
-                        }
-                        self.verifiedArtworkKeys.remove(prepared.key)
-                        self.remoteOverrides.clearCoverKey(for: subID)
-                        try? FileManager.default.removeItem(at: store.artwork.appendingPathComponent("\(prepared.key).jpg"))
-                        self.pendingCoverVerificationMessage = notice.alertMessage
-                        self.pendingCoverVerificationURL = URL(string: notice.url)
-                        self.pendingCoverVerificationActionLabel = notice.actionLabel
-                        self.saveSubscriptionsAsync()
-                        self.notify()
-                    }
-                }
-            )
-        }
-    }
-
-    // MARK: - Shared Upstream Runner, Auth Retry & Post-Mutation Refresh
-
-    private func runSubscriptionMutation(
-        subscriptionID: UUID,
-        pluginID: String,
-        preferredPlaylistID: String?,
-        failurePrefix: String,
-        unauthAction: String,
-        expectedTitle: String? = nil,
-        expectedArtworkKey: String? = nil,
-        skipPlaylistRefetch: Bool = false,
-        operation: (ExternalPlugin) async throws -> Void,
-        onFailure: (@Sendable (Error) async -> Void)? = nil
-    ) async {
-        defer { endActivity(subscriptionID) }
-        guard let runtime = PluginController.shared.registry?.runtime(for: pluginID) else {
-            setReorderNotice(
-                for: subscriptionID,
-                message: SubscriptionFailureMessages.missingRuntimeMessage(prefix: failurePrefix, pluginID: pluginID)
-            )
-            return
-        }
-
-        do {
-            try await executeWithAuthRetry(
-                pluginID: pluginID,
-                preferredPlaylistID: preferredPlaylistID,
-                runtime: runtime,
-                operation: { try await operation(runtime) }
-            )
-            clearReorderError(for: subscriptionID)
-            if skipPlaylistRefetch {
-                if let idx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) {
-                    SubscriptionReconciliation.markLocalMutationSynced(&subscriptions[idx])
-                    saveSubscriptionsAsync()
-                    notify()
-                }
-            } else {
-                await refreshAfterMutation(
-                    subscriptionID: subscriptionID,
-                    pluginID: pluginID,
-                    runtime: runtime,
-                    expectedTitle: expectedTitle,
-                    expectedArtworkKey: expectedArtworkKey
-                )
-            }
-        } catch {
-            let serviceName = subscription(id: subscriptionID)?.sourceName ?? "this service"
-            setReorderNotice(
-                for: subscriptionID,
-                message: SubscriptionFailureMessages.mutationFailureMessage(
-                    for: error,
-                    prefix: failurePrefix,
-                    serviceName: serviceName,
-                    unauthAction: unauthAction
-                )
-            )
-            await onFailure?(error)
-        }
-    }
-
-    private func executeWithAuthRetry<T>(
-        pluginID: String,
-        preferredPlaylistID: String?,
-        runtime _: ExternalPlugin,
-        operation: () async throws -> T
-    ) async throws -> T {
-        do {
-            return try await operation()
-        } catch let err as PluginError where err.code == .unauthorized {
-            if await PluginController.shared.refreshWebSessionIfPossible(pluginID: pluginID, preferredPlaylistID: preferredPlaylistID) {
-                return try await operation()
-            }
-            PluginController.shared.markAccountSessionExpired(pluginID: pluginID)
-            throw err
-        }
-    }
-
-    /// Refreshes remote playlist metadata / UIDs after an upstream edit so `lastSyncedAt` and UI reflect the sync,
-    /// while preserving confirmed local title / cover overrides against short GraphQL cache propagation delays.
-    private func refreshAfterMutation(
-        subscriptionID: UUID,
-        pluginID _: String,
-        runtime: ExternalPlugin,
-        expectedTitle: String? = nil,
-        expectedArtworkKey: String? = nil
-    ) async {
-        try? await Task.sleep(nanoseconds: 450_000_000)
-        guard let idx = subscriptions.firstIndex(where: { $0.id == subscriptionID }),
-              let url = URL(string: subscriptions[idx].sourceURL) else { return }
-
-        let fetched = try? await runtime.fetch(url: url)
-        guard let freshIdx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
-        SubscriptionReconciliation.reconcileAfterMutation(
-            &subscriptions[freshIdx],
-            fetched: fetched,
-            followsDescription: PluginController.shared.supportsPlaylistDescription(pluginID: subscriptions[freshIdx].sourcePluginID),
-            expectedTitle: expectedTitle,
-            expectedArtworkKey: expectedArtworkKey
-        )
-        saveSubscriptionsAsync()
-        notify()
-    }
-
-    private nonisolated static func trackRow(from track: LibraryTrack, subscriptionKey: String?) -> TrackRow {
-        TrackRow(
-            id: track.id.uuidString,
-            title: track.title,
-            artist: track.artist ?? "",
-            album: track.album ?? "",
-            number: track.trackNumber > 0 ? "\(track.trackNumber)" : "",
-            year: track.year > 0 ? "\(track.year)" : "",
-            duration: formatDuration(track.durationMs),
-            path: track.path,
-            hasLyrics: track.hasLyrics,
-            artworkKey: track.artworkKey,
-            dateAdded: track.dateAdded,
-            isFavorite: track.isFavorite == true,
-            subscriptionKey: subscriptionKey
-        )
-    }
-
-    public func statusStates(forPlaylistID id: String) -> [String: SubscribedTrackState] {
-        guard let sub = subscription(forPlaylistID: id) else { return [:] }
-        return liveStatesBySubID[sub.id] ?? Self.initialStates(for: sub)
-    }
-
-    // MARK: - Execution
-
-    private func startSync(
-        subscriptionID: UUID,
-        forceRetryFailed: Bool,
-        attemptQualityUpgrades: Bool = false,
-        singleTrackKey: String? = nil
-    ) {
-        if let existing = activeTasks[subscriptionID] {
-            existing.cancel()
-        }
-        activeTasks[subscriptionID] = Task(priority: .utility) { [weak self] in
-            await self?.performSync(
-                subscriptionID: subscriptionID,
-                forceRetryFailed: forceRetryFailed,
-                attemptQualityUpgrades: attemptQualityUpgrades,
-                singleTrackKey: singleTrackKey
-            )
-        }
-    }
-
-    private func performSync(
-        subscriptionID: UUID,
-        forceRetryFailed: Bool,
-        attemptQualityUpgrades: Bool,
-        singleTrackKey: String?
-    ) async {
-        guard let store,
-              let registry = PluginController.shared.registry,
-              let currentSub = subscription(id: subscriptionID) else {
-            return
-        }
-
-        let downloadInfo = Self.resolveDownloadFolder(for: store)
-        if downloadInfo.usedIPodFallback && !didWarnDownloadFallback {
-            didWarnDownloadFallback = true
-            downloadFallbackBanner = "Custom download folder unavailable — using iPod storage."
-        }
-        ensureDownloadFolderRegisteredIfNeeded(downloadFolder: downloadInfo.url, isCustomFallback: downloadInfo.usedIPodFallback)
-
-        let engine: SubscriptionEngine
-        if let existing = self.engine {
-            engine = existing
-        } else {
-            let created = SubscriptionEngine(host: RegistryPluginHost(
-                registry: registry,
-                onUnauthorized: { pluginID in
-                    let refreshed = await PluginController.shared.refreshWebSessionIfPossible(pluginID: pluginID, preferredPlaylistID: nil)
-                    if !refreshed {
-                        await MainActor.run {
-                            PluginController.shared.markAccountSessionExpired(pluginID: pluginID)
-                        }
-                    }
-                    return refreshed
-                }
-            ))
-            self.engine = created
-            engine = created
-        }
-
-        let policy = QualityPolicy(
-            preferredFormats: PluginController.shared.preferredFormats,
-            minimumBitrateKbps: PluginController.shared.minimumBitrateKbps,
-            acceptYouTubeFallback: PluginController.shared.acceptYouTubeFallback
-        )
-
-        beginActivity(subscriptionID)
-
-        // Ensure any files already written in the Download folder (e.g. interrupted prior session)
-        // are indexed in memory & library before resolving missing tracks so nothing is downloaded twice.
-        let snapshotTracks = await discoverUnindexedDownloads(
-            in: downloadInfo.url,
-            artworkDir: store.artwork,
-            existingTracks: getTracksSnapshot()
-        )
-
-        let result = await engine.sync(
-            subscription: currentSub,
-            existingTracks: snapshotTracks,
-            downloadFolder: downloadInfo.url,
-            artworkDir: store.artwork,
-            qualityPolicy: policy,
-            retryFailedCooldownOverride: forceRetryFailed,
-            attemptQualityUpgrades: attemptQualityUpgrades,
-            singleTrackKey: singleTrackKey,
-            onTrackReady: { [weak self] items, readyTrack, replacedTrackID in
-                await MainActor.run {
-                    self?.applyTrackReady(
-                        subscriptionID: subscriptionID,
-                        items: items,
-                        readyTrack: readyTrack,
-                        replacedTrackID: replacedTrackID
-                    )
-                }
-            },
-            onCheckpointSave: { [weak self] items, addedTracks in
-                await MainActor.run {
-                    self?.applyCheckpoint(subscriptionID: subscriptionID, items: items, addedTracks: addedTracks)
-                }
-            },
-            onProgress: { [weak self] progress in
-                await MainActor.run {
-                    self?.applyProgress(progress)
-                }
-            }
-        )
-
-        let wasCancelled = Task.isCancelled
-        var finalEntry = result.updatedEntry
-        remoteOverrides.applyActive(to: &finalEntry)
-        if let key = finalEntry.artworkKey, !key.isEmpty {
-            verifiedArtworkKeys.insert(key)
-        }
-        if let idx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) {
-            subscriptions[idx] = finalEntry
-        }
-        liveStatesBySubID[subscriptionID] = result.liveStates
-        activeDownloadStats.removeValue(forKey: subscriptionID)
-        if !wasCancelled {
-            activeTasks.removeValue(forKey: subscriptionID)
-        }
-        endActivity(subscriptionID)
-        saveSubscriptionsAsync()
-
-        let playlistUUID = finalEntry.playlistID
-        let newTracks = result.newlyImportedTracks
-        for track in newTracks {
-            readyTracksByID[track.id] = track
-        }
-        let replacedSet = Set(result.replacedTrackIDs)
-        for oldID in replacedSet {
-            readyTracksByID.removeValue(forKey: oldID)
-        }
-        let finalTrackIDs = result.playlistTrackIDs
-        let finalTitle = finalEntry.title
-        let allPlaylistsSnapshot = getPlaylistsSnapshot()
-        let otherReferencedIDs = Set(
-            allPlaylistsSnapshot
-                .filter { $0.id != playlistUUID }
-                .flatMap(\.trackIDs)
-        )
-        let tracksToRemove = replacedSet.subtracting(otherReferencedIDs)
-        let pathsToTrash = snapshotTracks
-            .filter { tracksToRemove.contains($0.id) }
-            .map { URL(fileURLWithPath: $0.path) }
-            .filter { url in
-                let dlPrefix = downloadInfo.url.standardizedFileURL.path
-                let normalizedPrefix = dlPrefix.hasSuffix("/") ? dlPrefix : dlPrefix + "/"
-                return url.standardizedFileURL.path.hasPrefix(normalizedPrefix)
-            }
-
-        let syncFavs = (finalEntry.syncFavorites == true)
-        applyLibraryMutation { cache in
-            let existingIDs = Set(cache.tracks.map(\.id))
-            for t in newTracks where !existingIDs.contains(t.id) {
-                var copy = t
-                if syncFavs { copy.isFavorite = true }
-                cache.tracks.append(copy)
-            }
-            if !tracksToRemove.isEmpty {
-                cache.tracks.removeAll { tracksToRemove.contains($0.id) }
-            }
-            if let pIdx = cache.playlists.firstIndex(where: { $0.id == playlistUUID }) {
-                cache.playlists[pIdx].name = finalTitle
-                cache.playlists[pIdx].trackIDs = finalTrackIDs
-            }
-            Self.markTrackIDsFavoriteIfNeeded(finalTrackIDs, cache: &cache, syncFavorites: syncFavs)
-        }
-
-        if !pathsToTrash.isEmpty {
-            let rootURL = downloadInfo.url
-            Task.detached(priority: .utility) {
-                Self.trashFilesAndPruneEmptyParents(pathsToTrash, stoppingAt: rootURL)
-            }
-        }
-
-        notify()
-    }
-
-    private func applyProgress(_ progress: SubscriptionSyncProgress) {
-        liveStatesBySubID[progress.subscriptionID] = progress.liveStates
-        activeDownloadStats[progress.subscriptionID] = (active: progress.downloadStats.active, total: progress.downloadStats.totalToDownload)
-        if let idx = subscriptions.firstIndex(where: { $0.id == progress.subscriptionID }) {
-            subscriptions[idx].tracks = progress.entries
-            subscriptions[idx].lastError = progress.errorBanner
-            if let artURL = progress.artworkURL {
-                subscriptions[idx].artworkURL = artURL
-            }
-            if let artKey = progress.artworkKey {
-                subscriptions[idx].artworkKey = artKey
-            }
-        }
-        notify()
-    }
-
-    private func applyTrackReady(
-        subscriptionID: UUID,
-        items: [SubscribedTrackEntry],
-        readyTrack: LibraryTrack,
-        replacedTrackID: UUID?
-    ) {
-        readyTracksByID[readyTrack.id] = readyTrack
-        if let replacedTrackID {
-            readyTracksByID.removeValue(forKey: replacedTrackID)
-        }
-        guard let idx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
-        subscriptions[idx].tracks = items
-        liveStatesBySubID[subscriptionID] = Self.initialStates(for: subscriptions[idx])
-        let playlistUUID = subscriptions[idx].playlistID
-        let linkedIDs = items.compactMap(\.libraryTrackID)
-        let syncFavs = (subscriptions[idx].syncFavorites == true)
-        saveSubscriptionsAsync()
-        applyLibraryMutation { cache in
-            if !cache.tracks.contains(where: { $0.id == readyTrack.id }) {
-                var copy = readyTrack
-                if syncFavs { copy.isFavorite = true }
-                cache.tracks.append(copy)
-            } else if syncFavs {
-                Self.markTrackIDsFavoriteIfNeeded([readyTrack.id], cache: &cache, syncFavorites: true)
-            }
-            if let pIdx = cache.playlists.firstIndex(where: { $0.id == playlistUUID }) {
-                cache.playlists[pIdx].trackIDs = linkedIDs
-            }
-        }
-        notify()
-    }
-
-    private func applyCheckpoint(subscriptionID: UUID, items: [SubscribedTrackEntry], addedTracks: [LibraryTrack]) {
-        guard let idx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
-        subscriptions[idx].tracks = items
-        let playlistUUID = subscriptions[idx].playlistID
-        let linkedIDs = items.compactMap(\.libraryTrackID)
-        let syncFavs = (subscriptions[idx].syncFavorites == true)
-        for track in addedTracks {
-            readyTracksByID[track.id] = track
-        }
-        saveSubscriptionsAsync()
-        if !addedTracks.isEmpty {
-            applyLibraryMutation { cache in
-                let existing = Set(cache.tracks.map(\.id))
-                for t in addedTracks where !existing.contains(t.id) {
-                    var copy = t
-                    if syncFavs { copy.isFavorite = true }
-                    cache.tracks.append(copy)
-                }
-                if let pIdx = cache.playlists.firstIndex(where: { $0.id == playlistUUID }) {
-                    cache.playlists[pIdx].trackIDs = linkedIDs
-                }
-            }
-        }
-    }
-
-    private nonisolated static func markTrackIDsFavoriteIfNeeded(
-        _ trackIDs: [UUID],
-        cache: inout PortableLibraryCache,
-        syncFavorites: Bool
-    ) {
-        guard syncFavorites, !trackIDs.isEmpty else { return }
-        let wanted = Set(trackIDs)
-        for i in cache.tracks.indices where wanted.contains(cache.tracks[i].id) {
-            cache.tracks[i].isFavorite = true
-        }
-    }
-
-    private func saveSubscriptionsAsync() {
-        guard let store else { return }
-        let doc = SubscriptionsDocument(version: 1, subscriptions: subscriptions)
-        let previous = saveChain
-        saveChain = Task.detached(priority: .utility) {
-            await previous?.value
-            try? SubscriptionsStore.save(doc, to: store.data)
-        }
-    }
-
-    private func downloadPlaylistCoverIfNeeded(subscriptionID: UUID, coverURL: URL) async {
-        guard let store else { return }
-        let cache = AlbumArtworkCache(artworkDir: store.artwork)
-        guard let cached = await cache.jpegData(for: coverURL, artworkDir: store.artwork) else { return }
-        guard let idx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
-        subscriptions[idx].artworkKey = cached.key
-        saveSubscriptionsAsync()
-        notify()
-    }
-
-    private func discoverUnindexedDownloads(
-        in downloadFolder: URL,
-        artworkDir: URL,
-        existingTracks: [LibraryTrack]
-    ) async -> [LibraryTrack] {
-        let existingByPath = Set(existingTracks.map { URL(fileURLWithPath: $0.path).standardizedFileURL.path })
-        let newlyFound = await Task.detached(priority: .utility) {
-            let diskFiles = FolderImporter.mediaFiles(in: downloadFolder)
-                .filter { MetadataExtractor.isAudioFile($0) && !["m4b", "aa"].contains($0.pathExtension.lowercased()) }
-            let hasNew = diskFiles.contains { !existingByPath.contains($0.standardizedFileURL.path) }
-            guard hasNew else { return [LibraryTrack]() }
-            let scanResult = await FolderImporter.scan(
-                folder: downloadFolder,
-                artworkDir: artworkDir,
-                cached: existingTracks,
-                musicOnly: true
-            )
-            return scanResult.tracks.filter { !existingByPath.contains(URL(fileURLWithPath: $0.path).standardizedFileURL.path) }
-        }.value
-
-        guard !newlyFound.isEmpty else { return existingTracks }
-        for track in newlyFound {
-            readyTracksByID[track.id] = track
-        }
-        applyLibraryMutation { cache in
-            let knownPaths = Set(cache.tracks.map { URL(fileURLWithPath: $0.path).standardizedFileURL.path })
-            let knownIDs = Set(cache.tracks.map(\.id))
-            for track in newlyFound {
-                let normPath = URL(fileURLWithPath: track.path).standardizedFileURL.path
-                if !knownIDs.contains(track.id) && !knownPaths.contains(normPath) {
-                    cache.tracks.append(track)
-                }
-            }
-        }
-        return existingTracks + newlyFound
-    }
-
-    /// Registers the active Download folder as a Music source in `known_hosts.json` if not yet added
-    /// and if the user hasn't manually removed it previously (`SUB-14`).
-    private func ensureDownloadFolderRegisteredIfNeeded(downloadFolder: URL, isCustomFallback: Bool) {
-        guard let store, !isCustomFallback else { return }
-        let stdPath = downloadFolder.standardizedFileURL.path
-        Task.detached(priority: .utility) { [weak self] in
-            var addedNew = false
-            try? store.updateCurrentHost { host in
-                let alreadySource = host.sources.contains {
-                    $0.kind == .music && URL(fileURLWithPath: $0.path).standardizedFileURL.path == stdPath
-                }
-                let previouslyHandled = host.autoAddedDownloadFolders?.contains(stdPath) ?? false
-                guard !alreadySource && !previouslyHandled else { return }
-                host.sources.append(KnownSource(id: UUID(), kind: .music, path: stdPath))
-                var recorded = host.autoAddedDownloadFolders ?? []
-                recorded.append(stdPath)
-                host.autoAddedDownloadFolders = recorded
-                addedNew = true
-            }
-            if addedNew {
-                await MainActor.run {
-                    SettingsController.shared.attach(store)
-                    self?.notify()
-                }
-            }
-        }
-    }
-
-    // MARK: - Helpers
-
-    nonisolated static func resolveDownloadFolder(for store: PortableLibraryStore) -> (url: URL, usedIPodFallback: Bool) {
-        let fm = FileManager.default
-        let host = store.currentHost()
-        if let custom = host?.downloadFolder?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
-            let customURL = URL(fileURLWithPath: custom, isDirectory: true)
-            var isDir: ObjCBool = false
-            if fm.fileExists(atPath: customURL.path, isDirectory: &isDir), isDir.boolValue, fm.isWritableFile(atPath: customURL.path) {
-                return (customURL, false)
-            }
-            // Custom folder missing or unwritable -> fallback to iPod `Persistent Data/Downloads`
-            let fallback = store.data.url.appendingPathComponent("Downloads", isDirectory: true)
-            try? fm.createDirectory(at: fallback, withIntermediateDirectories: true)
-            return (fallback, true)
-        }
-
-        let downloads = fm.urls(for: .downloadsDirectory, in: .userDomainMask).first
-            ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Downloads", isDirectory: true)
-        let defaultURL = downloads.appendingPathComponent("iPod Pro Max", isDirectory: true)
-        do {
-            try fm.createDirectory(at: defaultURL, withIntermediateDirectories: true)
-            return (defaultURL, false)
-        } catch {
-            let fallback = store.data.url.appendingPathComponent("Downloads", isDirectory: true)
-            try? fm.createDirectory(at: fallback, withIntermediateDirectories: true)
-            return (fallback, true)
-        }
-    }
-
-    private nonisolated static func trashFilesAndPruneEmptyParents(_ urls: [URL], stoppingAt rootURL: URL) {
-        let fm = FileManager.default
-        let stopPath = rootURL.standardizedFileURL.path
-        var dirs = Set<URL>()
-
-        for url in urls {
-            guard fm.fileExists(atPath: url.path) else { continue }
-            dirs.insert(url.deletingLastPathComponent())
-            do {
-                #if os(macOS)
-                try fm.trashItem(at: url, resultingItemURL: nil)
-                #else
-                try fm.removeItem(at: url)
-                #endif
-            } catch {
-                try? fm.removeItem(at: url)
-            }
-        }
-
-        // Remove empty Album and Artist parent folders created by downloads.
-        for dir in dirs.sorted(by: { $0.path.count > $1.path.count }) {
-            var current = dir.standardizedFileURL
-            while current.path.hasPrefix(stopPath) && current.path != stopPath {
-                let contents = (try? fm.contentsOfDirectory(atPath: current.path)) ?? ["keep"]
-                let nonHidden = contents.filter { !$0.hasPrefix(".") }
-                guard nonHidden.isEmpty else { break }
-                try? fm.removeItem(at: current)
-                current = current.deletingLastPathComponent().standardizedFileURL
-            }
-        }
-    }
-
-    private nonisolated static func initialStates(for sub: SubscriptionEntry) -> [String: SubscribedTrackState] {
-        SubscribedTrackEntry.liveStates(for: sub.tracks)
-    }
-
-    private static let rememberedPluginsKey = "SubscriptionPluginByPlaylist"
-    /// Each subscribed playlist's service from the last run, so the sidebar shows its icon before the
-    /// subscriptions are read.
-    private static var rememberedPlugins: [String: String] =
-        UserDefaults.standard.dictionary(forKey: rememberedPluginsKey) as? [String: String] ?? [:]
-    static func rememberedPluginID(forPlaylistID id: String) -> String? { rememberedPlugins[id.uppercased()] }
-
-    private func notify() {
-        if !subscriptions.isEmpty {
-            let current = Dictionary(subscriptions.map { ($0.playlistID.uuidString.uppercased(), $0.sourcePluginID) }, uniquingKeysWith: { a, _ in a })
-            if current != Self.rememberedPlugins {
-                Self.rememberedPlugins = current
-                UserDefaults.standard.set(current, forKey: Self.rememberedPluginsKey)
-            }
-        }
-        revision += 1
-        for handler in observers.values { handler() }
+    private func leave(_ playlistID: String) -> SubscriptionEntry? {
+        guard let entry = playlists[playlistID] else { return nil }
+        sync.stop(entry.id)
+        playlists.remove(entry.id)
+        return entry
     }
 }

@@ -4,6 +4,8 @@ import AppKitBackend
 import AppLogic
 import SwiftCrossUI
 
+@MainActor private var subscriptions: SubscriptionController { AppModel.shared.subscriptions }
+
 /// Uses the album page itself, with the existing playlist action/reorder coordinator.
 struct PlaylistPage: NSViewRepresentable {
     var playlist: PlaylistInfo
@@ -30,7 +32,7 @@ struct PlaylistPage: NSViewRepresentable {
     }
     func updateNSView(_ view: AlbumPageView, context: Context) {
         let c = context.coordinator, actions = c.actions
-        let subscription = SubscriptionController.shared.subscription(forPlaylistID: playlist.id)
+        let subscription = subscriptions.playlists[playlist.id]
         actions.rows = rows; actions.sourceRows = rows
         actions.currentPlaylistID = playlist.id
         actions.playlists = playlists
@@ -41,8 +43,8 @@ struct PlaylistPage: NSViewRepresentable {
         actions.onReorderPlaylist = onReorder
         actions.onSelectionChange = onSelection
         actions.subscriptionPlaylistID = subscription == nil ? nil : playlist.id
-        actions.subscriptionStates = SubscriptionController.shared.statusStates(forPlaylistID: playlist.id)
-        actions.onRetrySubscribedTrack = { SubscriptionController.shared.retryTrack(playlistID: $0, trackKey: $1) }
+        actions.subscriptionStates = subscriptions.playlists.songStates(of: playlist.id)
+        actions.onRetrySubscribedTrack = { subscriptions.retry(song: $1, in: $0) }
         let samePlaylist = c.playlistID == playlist.id
         let changed = c.playlistID != playlist.id || !c.rows.sameStorage(as: rows) && c.rows != rows
         if changed {
@@ -55,7 +57,7 @@ struct PlaylistPage: NSViewRepresentable {
         // A folder shows its own cover or the folder symbol; a playlist falls back to its first song.
         let isFolder = playlist.isFolder
         let ownCover = PlaylistCovers.shared.url(for: playlist.id, artworkFolder: artworkFolder)
-        let coverURL = subscription.flatMap { SubscriptionController.shared.artworkURL(for: $0) } ?? ownCover
+        let coverURL = subscriptions.playlists.coverURL(of: playlist.id) ?? ownCover
             ?? (isFolder ? nil : rows.first(where: { $0.artworkKey != nil })?.artworkKey.flatMap { artworkFolder?.appendingPathComponent($0 + ".jpg") })
         c.isFolder = isFolder; c.artworkFolder = artworkFolder
         // The same empty state as the other sections, drawn inside the page under its header.
@@ -117,8 +119,7 @@ struct PlaylistPage: NSViewRepresentable {
         var subscribedIDs: [String] = []
         var isRefreshing: Bool {
             subscribedIDs.contains { id in
-                SubscriptionController.shared.subscription(forPlaylistID: id)
-                    .map { SubscriptionController.shared.syncingSubIDs.contains($0.id) } ?? false
+                subscriptions.playlists.isSyncing(id)
             }
         }
         func placeholder(for view: NSView) -> NSImage {
@@ -152,17 +153,17 @@ struct PlaylistPage: NSViewRepresentable {
         }
         func edit(on window: NSWindow, cover: NSImage?, view: AlbumPageView) {
             let id = playlistID, original = playlistName
-            let subscription = SubscriptionController.shared.subscription(forPlaylistID: id)
+            let subscription = subscriptions.playlists[id]
             let subscribed = subscription != nil
             let originalDescription = subscription.flatMap { PluginController.shared.supportsPlaylistDescription(pluginID: $0.sourcePluginID) ? ($0.description ?? "") : nil }
             PlaylistEditSheet.present(on: window, name: original, cover: cover, canChangeCover: true,
                                       description: originalDescription) { [weak self, weak view] name, image, description in
                 if name != original { self?.onRename(name) }
                 if let description, description != originalDescription {
-                    SubscriptionController.shared.setPlaylistDescription(playlistID: id, to: description)
+                    subscriptions.edits.setDescription(description, of: id)
                 }
                 guard let image else { return }
-                if subscribed { SubscriptionController.shared.setPlaylistArtwork(playlistID: id, imageURL: image); return }
+                if subscribed { subscriptions.edits.setCover(image, of: id); return }
                 guard let folder = self?.artworkFolder else { return }
                 Task { @MainActor [weak self, weak view] in
                     guard let url = await PlaylistCovers.shared.set(id, from: image, artworkFolder: folder),
@@ -177,9 +178,9 @@ struct PlaylistPage: NSViewRepresentable {
         var load: Task<Void, Never>?
         deinit { load?.cancel() }
         func appendActions(to menu: NSMenu) {
-            guard let sub = SubscriptionController.shared.subscription(forPlaylistID: playlistID) else { return }
+            guard subscriptions.playlists[playlistID] != nil else { return }
             menu.addItem(.separator())
-            let syncing = SubscriptionController.shared.syncingSubIDs.contains(sub.id)
+            let syncing = subscriptions.playlists.isSyncing(playlistID)
             for (title, selector) in [(syncing ? "Stop Refresh" : "Refresh Playlist", #selector(refresh)),
                                       ("Change Artwork…", #selector(changeCover))] {
                 let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
@@ -190,8 +191,8 @@ struct PlaylistPage: NSViewRepresentable {
             // One button for the playlist, or for every subscribed playlist in the folder.
             let stop = isRefreshing
             for id in subscribedIDs {
-                if stop { SubscriptionController.shared.stop(playlistID: id) }
-                else { SubscriptionController.shared.refresh(playlistID: id) }
+                if stop { subscriptions.stop(id) }
+                else { subscriptions.refresh(id) }
             }
         }
         @objc private func changeCover() { onChangeCover() }

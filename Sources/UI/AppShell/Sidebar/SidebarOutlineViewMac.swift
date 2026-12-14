@@ -92,7 +92,7 @@ final class MusicDropOutlineView: NSOutlineView {
         contextTargetID = id
         contextTargetRow = clickedRow
         let menu = NSMenu()
-        let sourceName = node.subscriptionID == nil ? nil : SubscriptionController.shared.subscription(forPlaylistID: id)?.sourceName
+        let sourceName = node.subscriptionID == nil ? nil : AppModel.shared.subscriptions.playlists[id]?.sourceName
         for action in SidebarRules.actions(subscribed: node.subscriptionID != nil, syncing: node.isSyncing, sourceName: sourceName) {
             guard let action else { menu.addItem(.separator()); continue }
             let selector: Selector
@@ -167,7 +167,7 @@ final class MusicDropOutlineView: NSOutlineView {
 
     @objc private func contextOpenSubscriptionURL() {
         guard let id = contextTargetID,
-              let sub = SubscriptionController.shared.subscription(forPlaylistID: id),
+              let sub = AppModel.shared.subscriptions.playlists[id],
               let url = URL(string: sub.sourceURL) else { return }
         NSWorkspace.shared.open(url)
     }

@@ -13,8 +13,9 @@ struct SubscriptionHeaderView: View {
 
     @State private var coverHovered = false
 
-    private var controller: SubscriptionController { .shared }
-    private var sub: SubscriptionEntry? { controller.subscription(forPlaylistID: playlistID) }
+    private var subscriptions: SubscriptionController { AppModel.shared.subscriptions }
+    private var playlists: SubscribedPlaylists { subscriptions.playlists }
+    private var sub: SubscriptionEntry? { playlists[playlistID] }
     private var badgeData: ParsedSVGBadge? {
         guard let sub else { return nil }
         return PluginController.shared.plugins.first(where: { $0.id == sub.sourcePluginID })?.badgeSVG
@@ -23,15 +24,15 @@ struct SubscriptionHeaderView: View {
     var body: some View {
         let _ = revision
         if let sub {
-            let syncing = controller.syncingSubIDs.contains(sub.id)
-            let stats = controller.activeDownloadStats[sub.id]
+            let syncing = playlists.isSyncing(playlistID)
+            let stats = playlists.downloads(of: playlistID)
             let availableCount = sub.tracks.filter { $0.libraryTrackID != nil }.count
             let totalCount = sub.tracks.count
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 12) {
                     ZStack(alignment: .bottomTrailing) {
-                        Cover(url: controller.artworkURL(for: sub), size: 56, symbol: "music.note")
+                        Cover(url: playlists.coverURL(of: playlistID), size: 56, symbol: "music.note")
                         if coverHovered, !syncing, onChangeCover != nil {
                             RoundedRectangle(cornerRadius: 7)
                                 .fill(Color(white: 0, opacity: 0.45))
@@ -71,10 +72,10 @@ struct SubscriptionHeaderView: View {
                     if syncing {
                         ProgressView()
                         Button("Stop") {
-                            controller.stop(playlistID: playlistID)
+                            subscriptions.stop(playlistID)
                         }
                     } else {
-                        Button(action: { controller.refresh(playlistID: playlistID) }) {
+                        Button(action: { subscriptions.refresh(playlistID) }) {
                             Symbol(name: "arrow.clockwise", size: 22, pointSize: 14, tint: .secondary)
                         }
                         .buttonStyle(.borderless)
@@ -102,9 +103,9 @@ struct SubscriptionHeaderView: View {
                         message: errorText,
                         actionLabel: bannerAction?.label,
                         onAction: bannerAction?.action,
-                        onDismiss: { controller.dismissError(for: sub.id) }
+                        onDismiss: { playlists.dismissError(of: playlistID) }
                     )
-                } else if let fallback = controller.downloadFallbackBanner, !fallback.isEmpty {
+                } else if let fallback = playlists.downloadNotice, !fallback.isEmpty {
                     bannerBar(
                         message: fallback,
                         actionLabel: nil,

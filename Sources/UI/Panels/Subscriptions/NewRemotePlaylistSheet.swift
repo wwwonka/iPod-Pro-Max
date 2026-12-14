@@ -116,11 +116,8 @@ struct NewRemotePlaylistSheet: View {
         Task {
             defer { isSubmitting = false }
             do {
-                _ = try await SubscriptionController.shared.createUpstreamPlaylist(
-                    name: trimmed,
-                    description: desc.isEmpty ? nil : desc,
-                    pluginID: pluginID
-                )
+                try await AppModel.shared.subscriptions.createPlaylist(
+                    named: trimmed, description: desc.isEmpty ? nil : desc, pluginID: pluginID)
                 isPresented = false
             } catch {
                 errorMessage = error.localizedDescription

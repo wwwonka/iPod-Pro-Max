@@ -16,7 +16,7 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | Dossier | Rôle |
 |---|---|
 | `Sources/Kits/` | Capacités partagées, un métier par Kit (tableau plus bas) |
-| `Sources/Logic/` | Ce que l'app sait et décide : Library, Playback, Sync, Devices, Install, Navigation, Sections, Plugins, Settings |
+| `Sources/Logic/` | Ce que l'app sait et décide : Library, Playback, Sync, Devices, Install, Navigation, Sections, Subscriptions, Plugins, Settings |
 | `Sources/UI/` | À quoi l'app ressemble : MacTheme, AppShell, Pages, Panels, Components, Rendering (contrat de dessin) |
 | `Sources/Platforms/` | Mac, Windows, Linux : Rendering (dessin natif), System (lien avec l'OS) et ponts C |
 | `Sources/App/` | Point d'entrée et assemblage ; `Checks/` contient les contrôles intégrés, lancés par variables `IPPM_CHECK_*`, absents de l'app livrée |
@@ -67,6 +67,9 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | Que se passe-t-il quand un iPod arrive, part, se synchronise ou s'éjecte ? | `ConnectedDevices` |
 | Que montre la page d'un iPod, et que fait chacun de ses boutons ? | `DevicePage`, décrite par une `PageSpec` |
 | Comment une chanson passe-t-elle de l'iPod à la bibliothèque ? | `DeviceSongImport` |
+| Comment suit-on une playlist en ligne, et quand se remet-elle à jour ? | `SubscriptionController` |
+| Que montre une playlist suivie, et où en est chaque chanson ? | `SubscribedPlaylists` |
+| Que devient une modification faite sur une playlist en ligne ? | `OnlinePlaylistEdits` |
 
 **Comment les morceaux se parlent.** Les vues appellent Logic ; Logic ne connaît pas les vues. Quand un contrôleur change, il le dit par son `didChange` (`ChangeSignal`), et qui l'affiche se redessine. `AppModel` est le seul endroit qui dit qui parle à qui. Une question à l'utilisateur est une `Question` : Logic écrit les mots, l'OS montre la fenêtre. Ce que seul l'OS sait faire (fenêtre de connexion, accord pour renommer un iPod) est branché au lancement, à un seul endroit : `connectPlatform()` dans `App/App.swift`.
 

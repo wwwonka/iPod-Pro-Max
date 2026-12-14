@@ -131,8 +131,8 @@ struct Sidebar: NSViewRepresentable {
         if let media = selection.media { coordinator.media = media }
         let deviceKey: [String] = devices.map { $0 + (ConnectedDeviceTitles.names[$0] ?? "") }
         let playlistKey: [String] = (playlists + videoPlaylists).map {
-            let isSubSync = $0.subscriptionID != nil && SubscriptionController.shared.isSyncing(playlistID: $0.id)
-            let hasErr = ($0.subscriptionID != nil && !(SubscriptionController.shared.subscription(forPlaylistID: $0.id)?.lastError ?? "").isEmpty)
+            let isSubSync = $0.subscriptionID != nil && AppModel.shared.subscriptions.playlists.isSyncing($0.id)
+            let hasErr = ($0.subscriptionID != nil && !(AppModel.shared.subscriptions.playlists[$0.id]?.lastError ?? "").isEmpty)
             return $0.id + $0.name + ($0.isFolder ? "F" : "P") + ($0.parentID ?? "") + ($0.subscriptionID ?? "") + (isSubSync ? "S" : "") + (hasErr ? "E" : "")
         }
         let orderKey: [String] = sidebarOrder.keys.sorted().flatMap { ["#", $0] + (sidebarOrder[$0] ?? []) }
@@ -210,7 +210,7 @@ struct Sidebar: NSViewRepresentable {
             devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: media,
             sidebarOrder: sidebarOrder, hiddenEntries: hiddenEntries,
             favoriteIcon: ListAppearance.shared.favoriteIcon.rawValue,
-            subscription: SubscriptionController.shared.sidebarInfo(for:)
+            subscription: AppModel.shared.subscriptions.playlists.sidebarInfo(for:)
         ).filter { $0.title != "iPods" }.map { section in
             Node(title: section.title, children: section.rows.map(makeNode))
         }
