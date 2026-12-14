@@ -1,4 +1,5 @@
 import Foundation
+import AppLogic
 import iPodKit
 import MediaKit
 import PluginKit
@@ -12,20 +13,7 @@ import PluginKit
 final class PluginController {
     static let shared = PluginController()
 
-    struct AccountUIState: Equatable {
-        enum Phase: Equatable {
-            case signedOut
-            case signingIn
-            case waitingForBrowser(URL, openFailed: Bool)
-            case signedIn(String)
-        }
-
-        var phase: Phase = .signedOut
-        var mode: String = "auto" // "auto" or "account" (for autoIdentity plug-ins)
-        var fields: [String: String] = [:]
-        var errorMessage: String?
-        var sessionExpired = false
-    }
+    typealias AccountUIState = PluginAccountState
 
     struct ActionUIState: Equatable {
         var running = false
@@ -441,7 +429,7 @@ final class PluginController {
             }
             var acc = accountStates[plugin.id] ?? AccountUIState()
             if case .signedOut = acc.phase, let cached = snapshot.cachedAccountNames[plugin.id] {
-                acc.phase = .signedIn(cached)
+                acc.restoreCachedName(cached)
             }
             accountStates[plugin.id] = acc
         }
@@ -452,14 +440,14 @@ final class PluginController {
                 let storedName = snapshot.storedAccounts[account.id]?.displayName
                     ?? account.pluginIDs.compactMap { snapshot.cachedAccountNames[$0] }.first
                 if let storedName, !storedName.isEmpty {
-                    state.phase = .signedIn(storedName)
+                    state.restoreCachedName(storedName)
                 }
             }
             accountStatesByAccountID[account.id] = state
             for pid in account.pluginIDs {
                 var pState = accountStates[pid] ?? AccountUIState()
                 if case .signedOut = pState.phase, case .signedIn(let name) = state.phase {
-                    pState.phase = .signedIn(name)
+                    pState.restoreCachedName(name)
                     accountStates[pid] = pState
                 }
             }
@@ -787,7 +775,7 @@ final class PluginController {
 
     func updateAccountField(accountID: String, key: String, value: String) {
         var acc = accountState(for: accountID)
-        acc.fields[key] = value
+        acc.setField(key, value: value)
         setSharedAccountState(acc, forAccountID: accountID)
         notifyObservers()
     }
@@ -822,9 +810,7 @@ final class PluginController {
                 SubscriptionController.shared.clearCachedUserPlaylists(for: plugin.id)
             }
             var acc = accountState(for: account.id)
-            acc.phase = .signedOut
-            acc.errorMessage = nil
-            acc.sessionExpired = false
+            acc.signOut(clearExpiry: true)
             setSharedAccountState(acc, forAccountID: account.id)
             notifyObservers()
         }
@@ -869,15 +855,14 @@ final class PluginController {
 
     func updateAccountField(pluginID: String, key: String, value: String) {
         var acc = accountStates[pluginID] ?? AccountUIState()
-        acc.fields[key] = value
+        acc.setField(key, value: value)
         setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
     }
 
     func setAccountMode(pluginID: String, mode: String) {
         var acc = accountStates[pluginID] ?? AccountUIState()
-        acc.mode = mode
-        acc.errorMessage = nil
+        acc.setMode(mode)
         setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
     }
@@ -891,8 +876,7 @@ final class PluginController {
         browserImportSetting = nil
 
         var acc = accountStates[pluginID] ?? AccountUIState()
-        acc.phase = .signingIn
-        acc.errorMessage = nil
+        acc.beginSignIn()
         let submittedFields = acc.fields
         setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
@@ -907,7 +891,7 @@ final class PluginController {
                 if let openURLStr = res.openURL, let url = URL(string: openURLStr) {
                     if let webSignIn = WebSignInRegistry.signIn(for: pluginID) {
                         var state = self.accountStates[pluginID] ?? AccountUIState()
-                        state.phase = .waitingForBrowser(url, openFailed: false)
+                        state.waitForBrowser(url, openFailed: false)
                         self.setAccountStateForPlugin(state, pluginID: pluginID)
                         self.notifyObservers()
 
@@ -920,7 +904,7 @@ final class PluginController {
                     } else {
                         let opened = SafeStorage.openURL(url)
                         var state = self.accountStates[pluginID] ?? AccountUIState()
-                        state.phase = .waitingForBrowser(url, openFailed: !opened)
+                        state.waitForBrowser(url, openFailed: !opened)
                         self.setAccountStateForPlugin(state, pluginID: pluginID)
                         self.notifyObservers()
 
@@ -984,38 +968,19 @@ final class PluginController {
         pStore: PluginSettingsStore
     ) {
         var acc = accountStates[pluginID] ?? AccountUIState()
+        let persistence = acc.apply(status, setting: setting)
         let accID = accountID(for: pluginID)
         let accStore = registry?.accountStore()
-        switch status.status {
-        case "signedIn":
-            let name = status.displayName ?? "Account"
-            acc.phase = .signedIn(name)
-            acc.errorMessage = nil
-            acc.sessionExpired = false
-            // Clear password fields from temporary input memory
-            for field in setting.fields ?? [] where field.isSecret {
-                acc.fields.removeValue(forKey: field.key)
-            }
-            setAccountStateForPlugin(acc, pluginID: pluginID)
+        setAccountStateForPlugin(acc, pluginID: pluginID)
+        if case .cacheDisplayName(let name) = persistence {
             Task.detached(priority: .utility) {
                 try? pStore.setCachedAccountDisplayName(name)
-                if let accID, let accStore {
+                if let name, let accID, let accStore {
                     var record = accStore.load(accountID: accID) ?? StoredAccountRecord(accountID: accID)
                     record.displayName = name
                     record.updatedAt = Date()
                     try? accStore.save(record)
                 }
-            }
-        case "error":
-            failAccountSignIn(pluginID: pluginID, message: status.message ?? "Sign in failed.", setting: setting)
-            return
-        default:
-            acc.phase = .signedOut
-            acc.errorMessage = status.message
-            acc.sessionExpired = false
-            setAccountStateForPlugin(acc, pluginID: pluginID)
-            Task.detached(priority: .utility) {
-                try? pStore.setCachedAccountDisplayName(nil)
             }
         }
         notifyObservers()
@@ -1023,20 +988,14 @@ final class PluginController {
 
     func markAccountSessionExpired(pluginID: String) {
         var acc = accountStates[pluginID] ?? AccountUIState()
-        acc.sessionExpired = true
-        acc.errorMessage = "Session expired — sign in again."
+        acc.markSessionExpired()
         setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
     }
 
     private func failAccountSignIn(pluginID: String, message: String, setting: PluginSettingDefinition) {
         var acc = accountStates[pluginID] ?? AccountUIState()
-        acc.phase = .signedOut
-        acc.errorMessage = message
-        // Spec: keep filled fields EXCEPT password/secret fields!
-        for field in setting.fields ?? [] where field.isSecret {
-            acc.fields.removeValue(forKey: field.key)
-        }
+        acc.fail(message: message, setting: setting)
         setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
     }
@@ -1050,7 +1009,7 @@ final class PluginController {
             cont.resume(throwing: PluginError(code: .cancelled, message: "Cancelled"))
         }
         var acc = accountStates[pluginID] ?? AccountUIState()
-        acc.phase = .signedOut
+        acc.cancelSignIn()
         setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
     }
@@ -1071,8 +1030,7 @@ final class PluginController {
             try? pStore.clearAccountSecrets()
             SubscriptionController.shared.clearCachedUserPlaylists(for: pluginID)
             var acc = accountStates[pluginID] ?? AccountUIState()
-            acc.phase = .signedOut
-            acc.errorMessage = nil
+            acc.signOut()
             setAccountStateForPlugin(acc, pluginID: pluginID)
             notifyObservers()
         }
@@ -1087,8 +1045,7 @@ final class PluginController {
         browserImportSetting = nil
 
         var acc = accountStates[pluginID] ?? AccountUIState()
-        acc.phase = .signingIn
-        acc.errorMessage = nil
+        acc.beginSignIn()
         setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
 
@@ -1121,8 +1078,7 @@ final class PluginController {
             }
 
             var signedOutAcc = self.accountStates[pluginID] ?? AccountUIState()
-            signedOutAcc.phase = .signedOut
-            signedOutAcc.errorMessage = nil
+            signedOutAcc.signOut()
             self.setAccountStateForPlugin(signedOutAcc, pluginID: pluginID)
             self.browserImportChoices = scanResult.candidates
             self.browserImportPluginID = pluginID
@@ -1143,8 +1099,7 @@ final class PluginController {
         browserImportSetting = nil
 
         var acc = accountStates[pluginID] ?? AccountUIState()
-        acc.phase = .signingIn
-        acc.errorMessage = nil
+        acc.beginSignIn()
         setAccountStateForPlugin(acc, pluginID: pluginID)
         notifyObservers()
 
