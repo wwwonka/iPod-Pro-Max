@@ -231,5 +231,41 @@ import MacTheme
     }
     log("PASS: missing-art placeholder is shared across grid/flight/detail with matching corners and stronger shadow")
 }
+
+private extension AlbumPageView {
+    func visibleSongPresentationIssues() -> [String] {
+        let entries = visibleSongEntries()
+        guard !entries.isEmpty else { return table.numberOfRows > 0 ? ["No visible song cells"] : [] }
+        var issues: [String] = []
+        for (row, content) in entries {
+            for (name, view) in [("card", content as NSView), ("text", content.text)] {
+                if view.layer?.presentation() == nil {
+                    issues.append("row \(row) \(name): no presentation layer after opening")
+                }
+                var current: NSView? = view
+                while let candidate = current, candidate !== self.superview {
+                    if candidate.isHidden || candidate.alphaValue < 0.95 {
+                        issues.append("row \(row) \(name): hidden model in \(type(of: candidate))")
+                    }
+                    if let layer = candidate.layer {
+                        let local = layer.convertTime(CACurrentMediaTime(), from: nil)
+                        for key in ["enter", "enterText", "fade"] {
+                            if let animation = layer.animation(forKey: key), animation.beginTime > local + 0.05 {
+                                issues.append("row \(row) \(name): \(key) incorrectly scheduled in the future")
+                            }
+                        }
+                    }
+                    if let layer = candidate.layer, let presented = layer.presentation(), presented.opacity < 0.95 {
+                        let local = layer.convertTime(CACurrentMediaTime(), from: nil)
+                        issues.append("row \(row) \(name): presented opacity \(presented.opacity), local \(local), animations \(layer.animationKeys() ?? [])")
+                    }
+                    if candidate === self { break }
+                    current = candidate.superview
+                }
+            }
+        }
+        return issues
+    }
+}
 #endif
 #endif

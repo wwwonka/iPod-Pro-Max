@@ -15,25 +15,6 @@ import SwiftCrossUI
 // Shared row views still use this name.
 typealias PageMetrics = AlbumPageStyle
 
-/// The album's own colour (its cover's average, made calm and readable), as Apple Music tints the
-/// artist and the Play and Shuffle buttons.
-@MainActor private func albumTint(_ image: NSImage?) -> NSColor {
-    guard let image, let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return .controlAccentColor }
-    var pixel = [UInt8](repeating: 0, count: 4)
-    guard let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return .controlAccentColor }
-    context.interpolationQuality = .medium
-    context.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-    let average = NSColor(srgbRed: CGFloat(pixel[0]) / 255, green: CGFloat(pixel[1]) / 255, blue: CGFloat(pixel[2]) / 255, alpha: 1)
-    var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-    average.usingColorSpace(.sRGB)?.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
-    // A grey cover keeps a hint of blue, as Apple Music does; vivid ones are calmed down.
-    let tint = AlbumPageStyle.tint(hue: h, saturation: s)
-    return NSColor(hue: tint.hue, saturation: tint.saturation, brightness: tint.brightness, alpha: 1)
-}
-
-// MARK: - Page
-
 /// The scrolling content: the album's header, then its songs, as one page.
 @MainActor private final class PageContent: NSView {
     override var isFlipped: Bool { true }
@@ -46,51 +27,21 @@ typealias PageMetrics = AlbumPageStyle
     var onBack: () -> Void = {}
     var onCancel: () -> Void = {}
     var onCollectionMenu: ((NSMenu) -> Void)?
-    /// Only the buttons: what else changes comes with `show`.
-    func refreshDownloads() {
-        table.refreshDownloads()
-        let phase = onDownload == nil ? nil : downloadPhase()
-        guard phase != downloadGlyph.phase else { return }
-        let appears = (phase == nil) != (downloadGlyph.phase == nil)
-        downloadGlyph.phase = phase
-        downloadButton.isHidden = phase == nil
-        downloadButton.toolTip = AlbumPageText.download(phase)
-        downloadButton.setAccessibilityLabel(downloadButton.toolTip)
-        if appears { needsLayout = true }
-    }
     /// The whole playlist's download button, left of the others.
     var downloadPhase: () -> DownloadPhase? = { nil }
-    var onDownload: (() -> Void)?
-    func configurePlaylist(_ context: TrackTable.Coordinator) {
-        table.coordinator = context
-        context.table = table
-        table.registerForDraggedTypes([.string])
-        if !table.playlistMode {
-            table.playlistMode = true
-            content.addSubview(columnHeader)
-            needsLayout = true
-        }
-        backButton.isHidden = true
-        backdrop.gridBlur.isHidden = true
-        backdrop.alphaValue = 1
-        // No grid underneath to hide: the page sits on the content glass itself, like Artists.
-        backdrop.veil.isHidden = true
-        backdrop.backgroundArtwork.alphaValue = backdrop.artworkOpacity
+    var onDownload: (() -> Void)? {
+        didSet { header.onDownload = onDownload }
     }
-    /// Shown instead of the list, the column header and the count when a playlist has no songs.
-    /// The section empty state (symbol, title, message), as the other sections show it.
-    var emptyState = PlaylistKind.standard.emptyState {
-        didSet {
-            emptyIcon.image = systemSymbol(emptyState.icon, pointSize: AlbumPageStyle.emptySymbolSize)
-            emptyIcon.image?.isTemplate = true
-            emptyTitle.stringValue = emptyState.title
-            emptyText.stringValue = emptyState.message
-        }
+    var onRefresh: (() -> Void)? {
+        didSet { header.onRefresh = onRefresh }
     }
-    private let emptyLabel = NSView()
-    private let emptyIcon = NSImageView()
-    private let emptyTitle = NSTextField(labelWithString: "")
-    private let emptyText = NSTextField(wrappingLabelWithString: "")
+    var onEdit: (() -> Void)? {
+        didSet { header.onEdit = onEdit }
+    }
+    var emptyState: EmptyStateContent {
+        get { emptyView.content }
+        set { emptyView.content = newValue }
+    }
     private var isEmptyPlaylist: Bool { table.playlistMode && (album?.rows.isEmpty ?? false) }
     weak var animationClock: CALayer?
     var transitionGeneration = 0
@@ -99,33 +50,16 @@ typealias PageMetrics = AlbumPageStyle
     /// Space the toolbar covers at the top: the page starts below it.
     var topInset: CGFloat = 0 { didSet { if topInset != oldValue { needsLayout = true } } }
 
-    let cover = NSImageView()
-    let coverShadow = NSView()
+    let header = AlbumPageHeaderView()
+    var cover: NSImageView { header.cover }
+    var coverShadow: NSView { header.coverShadow }
     let backButton = ToolbarPlaybackButton()
-    private let title = LinkLabel(labelWithString: "")
-    private let artist = LinkLabel(labelWithString: "")
-    private let details = NSTextField(labelWithString: "")
-    /// A playlist's description, up to three lines between the details and the buttons.
-    private let notes = NSTextField(wrappingLabelWithString: "")
-    private let play = PillButton(title: AlbumPageText.play, symbolName: "play.fill")
-    private let shuffle = PillButton(title: AlbumPageText.shuffle, symbolName: "shuffle")
-    private let more = CircleButton(symbolName: "ellipsis")
-    /// Playlists only, left of "…": reload from the service, then edit name and cover.
-    private let refreshButton = CircleButton(symbolName: "arrow.clockwise")
-    private let editButton = CircleButton(symbolName: "pencil")
-    private let downloadButton = CircleButton(symbolName: "")
-    private let downloadGlyph = DownloadGlyph()
-    var onRefresh: (() -> Void)? { didSet { refreshButton.isHidden = onRefresh == nil; needsLayout = true } }
-    var onEdit: (() -> Void)? { didSet { editButton.isHidden = onEdit == nil; needsLayout = true } }
-    func setRefreshing(_ refreshing: Bool) {
-        refreshButton.toolTip = AlbumPageText.refresh(refreshing)
-        refreshButton.setAccessibilityLabel(refreshButton.toolTip)
-    }
     let scroll = NSScrollView()
     private let content = PageContent()
     let table = SongTable()
     let footer = NSTextField(labelWithString: "")
     private let columnHeader = PlaylistColumnHeader()
+    private let emptyView = PlaylistEmptyStateView()
     /// The song list, for the transitions.
     var songList: NSView { table }
     /// What covers the grid: a blur of it (faintly readable), a veil, then the cover's colours, all
@@ -143,10 +77,10 @@ typealias PageMetrics = AlbumPageStyle
     private var revealScheduled = false
 
     /// Everything of the header that fades in once the cover is on its way.
-    var headingViews: [NSView] { [backButton, title, artist, details, notes] }
-    var transportViews: [NSView] { [play, shuffle] }
-    var overflowView: NSView { more }
-    static var coverRadius: CGFloat { PageMetrics.coverRadius }
+    var headingViews: [NSView] { [backButton] + header.headingViews }
+    var transportViews: [NSView] { header.transportViews }
+    var overflowView: NSView { header.overflowView }
+    var coverFrame: NSRect { header.convert(header.coverFrame, to: self) }
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -155,43 +89,25 @@ typealias PageMetrics = AlbumPageStyle
         super.init(frame: frame)
         wantsLayer = true
         addSubview(backdrop)
-        coverShadow.wantsLayer = true
-        coverShadow.clipsToBounds = false
-        cover.imageScaling = .scaleProportionallyUpOrDown
-        cover.wantsLayer = true
-        cover.layer?.cornerRadius = PageMetrics.coverRadius
-        cover.layer?.masksToBounds = true
-        coverShadow.addSubview(cover)
-        title.font = .systemFont(ofSize: PageMetrics.titleSize, weight: .bold)
-        title.lineBreakMode = .byTruncatingTail
-        artist.font = .systemFont(ofSize: PageMetrics.titleSize, weight: .regular)
-        artist.lineBreakMode = .byTruncatingTail
-        details.font = .systemFont(ofSize: PageMetrics.detailsSize, weight: .semibold)
-        details.textColor = .secondaryLabelColor
-        details.lineBreakMode = .byTruncatingTail
-        notes.font = .systemFont(ofSize: AlbumPageStyle.notesSize)
-        notes.textColor = .secondaryLabelColor
-        notes.maximumNumberOfLines = AlbumPageStyle.notesMaxLines
-        notes.lineBreakMode = .byTruncatingTail
-        notes.isSelectable = false
-        notes.cell?.truncatesLastVisibleLine = true
-        play.target = self; play.action = #selector(playAlbum)
-        shuffle.target = self; shuffle.action = #selector(shuffleAlbum)
-        more.target = self; more.action = #selector(showAlbumMenu)
-        more.toolTip = AlbumPageText.more
+        header.onPlay = { [weak self] in
+            guard let self, let album = self.album else { return }
+            playTracksInOrder(album.rows, onPlay: self.onPlay)
+        }
+        header.onShuffle = { [weak self] in
+            guard let self, let album = self.album else { return }
+            shuffleTracks(album.rows, onPlay: self.onPlay)
+        }
+        header.onMore = { [weak self] anchor in
+            guard let self else { return }
+            let menu = self.table.songMenu(songs: self.album?.rows ?? [])
+            self.onCollectionMenu?(menu)
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.maxY + 4), in: anchor)
+        }
         footer.font = .systemFont(ofSize: AlbumPageStyle.footerSize, weight: .semibold)
         footer.textColor = .secondaryLabelColor
         footer.lineBreakMode = .byTruncatingTail
-        refreshButton.target = self; refreshButton.action = #selector(refreshClicked)
-        editButton.target = self; editButton.action = #selector(editClicked)
-        refreshButton.toolTip = AlbumPageText.refresh(false); editButton.toolTip = AlbumPageText.edit
-        editButton.setAccessibilityLabel(AlbumPageText.edit)
-        downloadButton.target = self; downloadButton.action = #selector(downloadClicked)
-        downloadGlyph.isOnColor = true
-        downloadGlyph.setAccessibilityElement(false)
-        downloadButton.addSubview(downloadGlyph)
-        refreshButton.isHidden = true; editButton.isHidden = true; downloadButton.isHidden = true
-        for view in [coverShadow, title, artist, details, notes, play, shuffle, more, refreshButton, editButton, downloadButton, table, footer] as [NSView] { content.addSubview(view) }
+        emptyView.isHidden = true
+        for view in [header, table, footer, emptyView] as [NSView] { content.addSubview(view) }
         table.onRowAdded = { [weak self] view, row in self?.rowAdded(view, row) }
         table.onCancel = { [weak self] in self?.onCancel() }
         scroll.documentView = content
@@ -220,14 +136,31 @@ typealias PageMetrics = AlbumPageStyle
         if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
     }
 
-    /// A template symbol drawn in one colour (text attachments don't tint templates).
-    static func tinted(_ image: NSImage, _ color: NSColor) -> NSImage {
-        NSImage(size: image.size, flipped: false) { rect in
-            image.draw(in: rect)
-            color.set()
-            rect.fill(using: .sourceAtop)
-            return true
+    func refreshDownloads() {
+        table.refreshDownloads()
+        header.refreshDownload(onDownload == nil ? nil : downloadPhase())
+    }
+
+    func configurePlaylist(_ context: TrackTable.Coordinator) {
+        table.coordinator = context
+        context.table = table
+        table.registerForDraggedTypes([.string])
+        if !table.playlistMode {
+            table.playlistMode = true
+            header.playlistMode = true
+            content.addSubview(columnHeader)
+            needsLayout = true
         }
+        backButton.isHidden = true
+        backdrop.gridBlur.isHidden = true
+        backdrop.alphaValue = 1
+        // No grid underneath to hide: the page sits on the content glass itself, like Artists.
+        backdrop.veil.isHidden = true
+        backdrop.backgroundArtwork.alphaValue = backdrop.artworkOpacity
+    }
+
+    func setRefreshing(_ refreshing: Bool) {
+        header.setRefreshing(refreshing)
     }
 
     func show(_ album: AlbumInfo, image: NSImage?, folder: URL?, onPlay: @escaping (TrackRow, [TrackRow]) -> Void,
@@ -235,56 +168,13 @@ typealias PageMetrics = AlbumPageStyle
         let sameAlbum = self.album?.id == album.id
         self.album = album; self.onPlay = onPlay
         table.folder = folder; table.onPlay = onPlay; table.onToggleFavorite = onToggleFavorite
-        title.setText(NSAttributedString(string: album.title, attributes: [.font: title.font ?? .systemFont(ofSize: PageMetrics.titleSize), .foregroundColor: NSColor.labelColor]))
-        // A service playlist's title opens it on the web.
-        title.links = album.link.map { [(NSRange(location: 0, length: (album.title as NSString).length), $0)] } ?? []
-        artist.stringValue = album.artist
         let words = AlbumPageText(album)
-        details.stringValue = words.details
-        notes.stringValue = words.notes
-        notes.isHidden = words.notes.isEmpty
-        placeholderSymbol = album.placeholderSymbol
-        if !sameAlbum || cover.image == nil { cover.image = image ?? AlbumArtwork.placeholder(symbol: placeholderSymbol, for: self) }
-        let tint = albumTint(image ?? cover.image)
-        let artistColor = tint.blended(withFraction: AlbumPageStyle.artistWhiteBlend, of: .white) ?? tint
-        artist.textColor = artistColor
-        artist.links = []
-        if let plugin = album.sourcePluginID, let font = artist.font {
-            // "[logo] Playlist by wwwonka": only the owner's name is a link, to their profile.
-            let badge = AppModel.shared.plugins.plugins.first(where: { $0.id == plugin })?.badgeSVG
-            let symbol = serviceLogo(pluginID: plugin, side: ceil(font.capHeight * AlbumPageStyle.creditLogoScale)) {
-                subscriptionSidebarSymbol(pluginID: plugin, parsedBadge: badge, description: nil, pointSize: Double(font.capHeight))
-            }
-            let attachment = NSTextAttachment()
-            attachment.image = Self.tinted(symbol, artistColor)
-            let side = symbol.size.height
-            attachment.bounds = NSRect(x: 0, y: ((font.capHeight - side) / 2).rounded(), width: symbol.size.width, height: side)
-            let plain: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: artistColor]
-            let text = NSMutableAttributedString(attachment: attachment)
-            text.append(NSAttributedString(string: " ", attributes: plain))
-            let offset = text.length
-            text.append(NSAttributedString(string: words.artist, attributes: plain))
-            if let range = words.ownerRange, let link = album.ownerLink {
-                artist.links = [(NSRange(location: offset + range.location, length: range.length), link)]
-            }
-            artist.setText(text)
-        }
-        play.tint = tint; shuffle.tint = tint
-        if table.playlistMode { for button in [more, refreshButton, editButton, downloadButton] { button.fill = tint } }
+        header.show(album, words: words, image: image, sameAlbum: sameAlbum)
         table.show(album.rows)
         let empty = isEmptyPlaylist
-        for view: NSView in [columnHeader, footer, play, shuffle, table] { view.isHidden = empty }
-        emptyLabel.isHidden = !empty
-        if empty, emptyLabel.superview == nil {
-            emptyIcon.contentTintColor = .secondaryLabelColor
-            emptyTitle.font = .systemFont(ofSize: AlbumPageStyle.emptyTitleSize, weight: .bold)
-            emptyTitle.alignment = .center
-            emptyText.font = .systemFont(ofSize: AlbumPageStyle.emptyTextSize)
-            emptyText.textColor = .secondaryLabelColor
-            emptyText.alignment = .center
-            for view in [emptyIcon, emptyTitle, emptyText] as [NSView] { emptyLabel.addSubview(view) }
-            content.addSubview(emptyLabel)
-        }
+        for view: NSView in [columnHeader, footer, table] { view.isHidden = empty }
+        header.setPlayHidden(empty)
+        emptyView.isHidden = !empty
         footer.stringValue = words.footer
         if !sameAlbum { backdrop.showArtwork(album, folder: folder) }
         needsLayout = true
@@ -293,13 +183,7 @@ typealias PageMetrics = AlbumPageStyle
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         backdrop.refreshAppearance()
-        if AlbumArtwork.isPlaceholder(cover.image) { cover.image = AlbumArtwork.placeholder(symbol: placeholderSymbol, for: self) }
-    }
-    private var placeholderSymbol: String?
-    /// The cover's place, in this view's coordinates (it scrolls with the page).
-    var coverFrame: NSRect { content.convert(coverRect, to: self) }
-    private var coverRect: NSRect {
-        AlbumPageStyle.coverFrame(width: scroll.contentView.bounds.width)
+        header.refreshPlaceholderIfNeeded()
     }
 
     override func layout() {
@@ -309,7 +193,7 @@ typealias PageMetrics = AlbumPageStyle
         defer { CATransaction.commit() }
         backdrop.frame = NSRect(x: 0, y: topInset, width: bounds.width, height: max(0, bounds.height - topInset))
         backdrop.layoutSubtreeIfNeeded()
-        backButton.frame = NSRect(x: PageMetrics.backInset, y: topInset + PageMetrics.backInset, width: PageMetrics.backSize, height: PageMetrics.backSize)
+        backButton.frame = NSRect(x: AlbumPageStyle.backInset, y: topInset + AlbumPageStyle.backInset, width: AlbumPageStyle.backSize, height: AlbumPageStyle.backSize)
         if scroll.frame != bounds { scroll.frame = bounds }
         if scroll.contentInsets.top != topInset {
             scroll.contentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
@@ -325,81 +209,28 @@ typealias PageMetrics = AlbumPageStyle
 
     private func layoutContent() {
         let width = scroll.contentView.bounds.width
-        let c = coverRect
-        coverShadow.frame = c
-        cover.frame = coverShadow.bounds
-        cover.layer?.cornerRadius = AlbumArtworkStyle.cornerRadius(width: c.width)
-        cover.layer?.cornerCurve = .circular
-        AlbumArtwork.styleShadow(coverShadow.layer, expanded: true, isPlaceholder: AlbumArtwork.isPlaceholder(cover.image))
-        let x = c.maxX + PageMetrics.textGap
-        let textWidth = max(0, width - x - PageMetrics.rightMargin - PageMetrics.circleSize - AlbumPageStyle.textTrailingGap)
-        let baselineOffset = (c.height - PageMetrics.coverMax) * AlbumPageStyle.baselineScale
-        func place(_ field: NSTextField, baseline: CGFloat) {
-            let font = field.font ?? .systemFont(ofSize: AlbumPageStyle.rowFontSize)
-            let height = ceil(font.ascender - font.descender + AlbumPageStyle.textInset)
-            field.frame = NSRect(x: x - AlbumPageStyle.textInset, y: (c.minY + baseline + baselineOffset - font.ascender - AlbumPageStyle.baselineInset).rounded(), width: textWidth, height: height)
-        }
-        place(title, baseline: PageMetrics.titleBaseline)
-        place(artist, baseline: PageMetrics.artistBaseline)
-        place(details, baseline: PageMetrics.detailsBaseline)
-        if !notes.isHidden {
-            // Right under the last line shown (no empty details line in between).
-            let above = (details.stringValue.isEmpty ? artist : details).frame.maxY
-            let top = above + AlbumPageStyle.notesGap
-            let bottom = c.maxY - PageMetrics.buttonSize.height - AlbumPageStyle.notesBottomGap
-            notes.preferredMaxLayoutWidth = textWidth
-            let fitted = min(max(0, bottom - top), ceil(notes.sizeThatFits(NSSize(width: textWidth, height: .greatestFiniteMagnitude)).height))
-            notes.frame = NSRect(x: x - AlbumPageStyle.textInset, y: top, width: textWidth, height: fitted)
-        }
-        let b = PageMetrics.buttonSize
-        play.frame = NSRect(x: x, y: c.maxY - b.height, width: b.width, height: b.height)
-        shuffle.frame = NSRect(x: play.frame.maxX + PageMetrics.buttonGap, y: c.maxY - b.height, width: b.width, height: b.height)
-        let circle = PageMetrics.circleSize
-        more.frame = NSRect(x: width - PageMetrics.rightMargin - circle, y: play.frame.midY - circle / 2, width: circle, height: circle)
-        // Right to left from "…": edit (pencil), refresh, then download, as Apple Music lines them up.
-        var nextX = more.frame.minX
-        for button in [editButton, refreshButton, downloadButton] where !button.isHidden {
-            nextX -= circle + PageMetrics.buttonGap
-            button.frame = NSRect(x: nextX, y: more.frame.minY, width: circle, height: circle)
-        }
-        downloadGlyph.frame = downloadButton.bounds
-        var listTop = c.maxY + PageMetrics.listGap
+        let headerHeight = header.fit(width: width)
+        var listTop = headerHeight + AlbumPageStyle.listGap
         if table.playlistMode {
-            columnHeader.frame = NSRect(x: 0, y: listTop, width: width, height: PageMetrics.headerHeight)
-            listTop += PageMetrics.headerHeight + AlbumPageStyle.columnHeaderGap
+            columnHeader.frame = NSRect(x: 0, y: listTop, width: width, height: AlbumPageStyle.headerHeight)
+            listTop += AlbumPageStyle.headerHeight + AlbumPageStyle.columnHeaderGap
         }
-        let listHeight = CGFloat(table.numberOfRows) * PageMetrics.rowHeight
+        let listHeight = CGFloat(table.numberOfRows) * AlbumPageStyle.rowHeight
         table.tableColumns.first?.width = width
         table.frame = NSRect(x: 0, y: listTop, width: width, height: listHeight)
         // A little more room after the last song in playlists before "45 SONGS, 3 HOURS".
         let footerTop = listTop + listHeight + (table.playlistMode ? AlbumPageStyle.playlistFooterGap : AlbumPageStyle.albumFooterGap)
         let footerHeight = ceil(footer.intrinsicContentSize.height)
-        footer.frame = NSRect(x: PageMetrics.margin, y: footerTop, width: max(0, width - PageMetrics.margin - PageMetrics.rightMargin), height: footerHeight)
+        footer.frame = NSRect(x: AlbumPageStyle.margin, y: footerTop, width: max(0, width - AlbumPageStyle.margin - AlbumPageStyle.rightMargin), height: footerHeight)
         if isEmptyPlaylist {
-            // The title and message are centred in the space under the header; the symbol sits
-            // above them (10 pt apart), never closer to the header than a symbol's height.
-            let textWidth = min(AlbumPageStyle.emptyMaxTextWidth, width - AlbumPageStyle.emptySideMargins)
-            let titleH = ceil(emptyTitle.intrinsicContentSize.height)
-            let textH = ceil(emptyText.sizeThatFits(NSSize(width: textWidth, height: .greatestFiniteMagnitude)).height)
-            let words = titleH + AlbumPageStyle.emptyGap + textH
-            let total = AlbumPageStyle.emptyIconSize + AlbumPageStyle.emptyGap + words
-            let below = scroll.contentView.bounds.height - topInset - c.maxY
-            let y = c.maxY + max(AlbumPageStyle.emptyMinimumTop, ((below - words) / 2).rounded() - AlbumPageStyle.emptyBottomInset)
-            emptyLabel.frame = NSRect(x: 0, y: y, width: width, height: total)
-            emptyIcon.frame = NSRect(x: (width - AlbumPageStyle.emptyIconSize) / 2, y: total - AlbumPageStyle.emptyIconSize, width: AlbumPageStyle.emptyIconSize, height: AlbumPageStyle.emptyIconSize)
-            emptyTitle.frame = NSRect(x: 0, y: textH + AlbumPageStyle.emptyGap, width: width, height: titleH)
-            emptyText.frame = NSRect(x: (width - textWidth) / 2, y: 0, width: textWidth, height: textH)
+            emptyView.place(width: width, topMin: headerHeight, availableHeight: scroll.contentView.bounds.height - topInset - headerHeight)
         }
         // An empty playlist is just its header and its message, with the page's margin below.
-        let contentBottom = isEmptyPlaylist ? emptyLabel.frame.maxY + PageMetrics.bottomPadding : footerTop + footerHeight + PageMetrics.bottomPadding
+        let contentBottom = isEmptyPlaylist ? emptyView.frame.maxY + AlbumPageStyle.bottomPadding : footerTop + footerHeight + AlbumPageStyle.bottomPadding
         let height = max(contentBottom, scroll.contentView.bounds.height - topInset)
         let size = NSSize(width: width, height: height)
         if content.frame.size != size { content.setFrameSize(size) }
     }
-
-    @objc private func refreshClicked() { onRefresh?() }
-    @objc private func downloadClicked() { onDownload?() }
-    @objc private func editClicked() { onEdit?() }
 
     @discardableResult func revealTrack(_ id: String) -> Bool {
         guard let index = table.rows.firstIndex(where: { $0.id == id }) else { return false }
@@ -413,7 +244,7 @@ typealias PageMetrics = AlbumPageStyle
 
     /// Resolve geometry after AppKit lays out its scroll view. Never leave a row's model
     /// opacity at zero: only finite presentation animations may hide an entering row.
-    private func visibleSongEntries() -> [(Int, SongCard)] {
+    func visibleSongEntries() -> [(Int, SongCard)] {
         layoutSubtreeIfNeeded()
         table.layoutSubtreeIfNeeded()
         let visible = table.convert(scroll.contentView.bounds, from: scroll.contentView).intersection(table.bounds)
@@ -456,40 +287,6 @@ typealias PageMetrics = AlbumPageStyle
         }
     }
 
-    func visibleSongPresentationIssues() -> [String] {
-        let entries = visibleSongEntries()
-        guard !entries.isEmpty else { return table.numberOfRows > 0 ? ["No visible song cells"] : [] }
-        var issues: [String] = []
-        for (row, content) in entries {
-            for (name, view) in [("card", content as NSView), ("text", content.text)] {
-                if view.layer?.presentation() == nil {
-                    issues.append("row \(row) \(name): no presentation layer after opening")
-                }
-                var current: NSView? = view
-                while let candidate = current, candidate !== self.superview {
-                    if candidate.isHidden || candidate.alphaValue < 0.95 {
-                        issues.append("row \(row) \(name): hidden model in \(type(of: candidate))")
-                    }
-                    if let layer = candidate.layer {
-                        let local = layer.convertTime(CACurrentMediaTime(), from: nil)
-                        for key in ["enter", "enterText", "fade"] {
-                            if let animation = layer.animation(forKey: key), animation.beginTime > local + 0.05 {
-                                issues.append("row \(row) \(name): \(key) incorrectly scheduled in the future")
-                            }
-                        }
-                    }
-                    if let layer = candidate.layer, let presented = layer.presentation(), presented.opacity < 0.95 {
-                        let local = layer.convertTime(CACurrentMediaTime(), from: nil)
-                        issues.append("row \(row) \(name): presented opacity \(presented.opacity), local \(local), animations \(layer.animationKeys() ?? [])")
-                    }
-                    if candidate === self { break }
-                    current = candidate.superview
-                }
-            }
-        }
-        return issues
-    }
-
     // The grid underneath takes nothing while the page is open: no clicks, scrolls or drags.
     override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(table) }
     override func mouseDragged(with event: NSEvent) {}
@@ -507,18 +304,5 @@ typealias PageMetrics = AlbumPageStyle
     override func cancelOperation(_ sender: Any?) { table.handleEscape() }
 
     @objc private func goBack() { onBack() }
-    @objc private func playAlbum() {
-        guard let album else { return }
-        playTracksInOrder(album.rows, onPlay: onPlay)
-    }
-    @objc private func shuffleAlbum() {
-        guard let album else { return }
-        shuffleTracks(album.rows, onPlay: onPlay)
-    }
-    @objc private func showAlbumMenu() {
-        let menu = table.songMenu(songs: album?.rows ?? [])
-        onCollectionMenu?(menu)
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.maxY + 4), in: more)
-    }
 }
 #endif
