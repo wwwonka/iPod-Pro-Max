@@ -21,7 +21,7 @@ Un dossier ne devient pas nécessairement un module Swift pendant son déménage
 
 ```text
 Sources/
-  Kits/          iPodKit  DeviceKit  MediaKit  PlaybackKit  PluginKit  SubscriptionKit
+  Kits/          iPodKit  DeviceKit  MediaKit  MetadataKit  PlaybackKit  PluginKit  SubscriptionKit
   Logic/         Library/  Playback/  Sync/  Devices/  Install/  Navigation/  Sections/  Plugins/  Settings/
   UI/            MacTheme/  AppShell/  Pages/  Panels/  Components/  Rendering/
   Platforms/     Mac/  Windows/  Linux/ : Rendering/ et System/, plus ponts C propres
@@ -66,7 +66,8 @@ Restent : `Plugins/Template/`, le module `AppUI` et la suite des extractions ver
 - `PlaybackKit` réunit les moteurs audio natifs, la file, l'horloge et l'analyse du son. L'app demande `Playback.makeEngine()` sans nommer un OS. Le LCD n'y est pas : ses règles sont dans `AppLogic`, son dessin dans UI.
 - `SubscriptionKit` réunit le suivi des playlists en ligne. Les plug-ins apportent les services, l'app compare, choisit et range. Les podcasts restent à part jusqu'à la fin de la section Music.
 - `CSockets` et `CZlib` sont dans `Plugins/Soulseek/Libraries/`, leur seul utilisateur. Le helper FAT32 est dans DeviceKit, derrière `VolumeRenamer`, parce que donner à un disque FAT32 un nom qui garde ses minuscules concerne les trois OS. `Sources/Helpers/` et `Sources/CLibraries/` n'existent plus.
-- Restent : MediaKit dépend encore de PluginKit (paroles, recherche d'infos, SHA-256) ; iPodKit contient encore le modèle de la bibliothèque et les réglages de l'app, liés aux fichiers enregistrés ; du code propre à Spotify et YouTube Music est encore dans l'app.
+- `MetadataKit` réunit la recherche en ligne des infos, pochettes et paroles manquantes. `MediaKit` ne fait plus que travailler sur les fichiers et ne dépend plus de PluginKit. SHA-256, utile aux deux, a son propre module `Hashing`.
+- Restent : iPodKit contient encore le modèle de la bibliothèque et les réglages de l'app, liés aux fichiers enregistrés ; du code propre à Spotify et YouTube Music est encore dans l'app.
 
 **Extractions vers `AppLogic`.** Le module contient la bibliothèque indexée, la recherche, le contenu des pages (`DetailPane`), la barre latérale et le rail, la sélection d'artistes et les livres audio. Règles suivies :
 

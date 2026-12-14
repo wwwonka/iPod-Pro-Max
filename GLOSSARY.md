@@ -6,7 +6,7 @@ A Mac app (Windows and Linux later) that manages a music library and syncs it to
 
 These names describe the target in [ADR 0015](Docs/Décisions/0015-Architecture%20cible.md); the current files are being moved there in stages.
 
-**Kit**: A shared capability with a clear responsibility, such as iPod formats and sync, media, devices, or plug-ins. A Kit does one job, would work in another app, and hides much work behind a few commands. The Kits are iPodKit, DeviceKit, MediaKit, PlaybackKit, PluginKit and SubscriptionKit.
+**Kit**: A shared capability with a clear responsibility, such as iPod formats and sync, media, devices, or plug-ins. A Kit does one job, would work in another app, and hides much work behind a few commands. The Kits are iPodKit, DeviceKit, MediaKit, MetadataKit, PlaybackKit, PluginKit and SubscriptionKit.
 
 **Logic**: What the app knows and decides: state, rules, actions and text. It has no UI framework and its decisions are tested.
 

@@ -35,8 +35,11 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | DeviceKit | Parler à l'appareil branché : le trouver, le renommer (`VolumeRenamer` et son helper), l'éjecter |
 | MediaKit | Travailler sur les fichiers : tags, pochettes, conversion |
 | PlaybackKit | Faire jouer une piste sur chaque OS : moteur natif, file d'attente, analyse du son |
+| MetadataKit | Retrouver les infos, la pochette et les paroles manquantes d'une chanson, en ligne |
 | PluginKit | Faire fonctionner les plug-ins |
 | SubscriptionKit | Suivre une playlist en ligne et récupérer ce qui manque, avec les services apportés par les plug-ins |
+
+`Kits/Hashing` n'est pas un métier mais un outil commun : SHA-256 en Swift pur, identique sur les trois OS.
 
 **S'y retrouver.** Un fichier = une partie. Les conventions de nom :
 
