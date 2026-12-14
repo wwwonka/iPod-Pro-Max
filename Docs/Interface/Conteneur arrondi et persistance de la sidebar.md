@@ -7,7 +7,6 @@ Date : 2026-11-07. Voir aussi [[Séparateur de sidebar natif macOS]], [[Refonte 
 - **Solution** : `ContainerMask` (`WindowChromeMac.swift`) pose un seul `CAShapeLayer` en masque sur le split view natif. Le masque est un rectangle arrondi (sous les 44 pt de la barre de titre, à l'intérieur des marges de 3 pt, rayon `floatingPanelRadius`) plus la bande de la barre de titre entière. Les pages à l'intérieur sont carrées : les coins ne dépendent plus de l'état de la sidebar.
 - Le masque suit la taille du split (`frameDidChangeNotification`, sans animation implicite).
 - Le flou de verre reste visible avec ce masque (vérifié sur capture), contrairement à ce que laissait craindre `SidebarGlassView`, qui découpe encore par `maskImage`.
-- Le mode `IPPM_LEGACY_SPLIT` garde ses anciens arrondis.
 
 ## Séparateur
 - Le séparateur du `NSSplitView` est transparent (`dividerColor`), il ne traverse plus la barre de titre.

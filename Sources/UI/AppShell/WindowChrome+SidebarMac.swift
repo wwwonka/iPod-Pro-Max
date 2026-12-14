@@ -14,61 +14,34 @@ extension MacChrome {
         return chrome
     }
 
+    /// The sidebar's column view, used by `WindowChrome+PageFillMac` to fade it with the page fill.
     func sidebarColumn() -> NSView? {
-        legacySidebar.sidebarColumn(anchor: sidebarAnchor)
+        guard var view = sidebarAnchor else { return nil }
+        while let parent = view.superview, parent.frame.width <= sidebarWidthRange.upperBound + 1 { view = parent }
+        return view
     }
 
-    func shapeAreaWhenReady(attempt: Int = 0) {
-        if Self.nativeSplitMode {
-            if ProcessInfo.processInfo.environment["IPPM_BENCH_SIDEBAR"] != nil {
-                if let split = nativeSplit(), split.frame.width > WindowChromeMetrics.minSplitWidth {
-                    guard !benchStarted else { return }
-                    benchStarted = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                        split.setSidebarOpen(true, animated: false)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { split.benchDrag() }
-                    }
-                } else if attempt < WindowChromeMetrics.legacyReadyMaxAttempts {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + WindowChromeMetrics.legacyReadyRetryDelay) { [weak self] in
-                        MainActor.assumeIsolated { self?.shapeAreaWhenReady(attempt: attempt + 1) }
-                    }
-                }
+    func benchSidebarWhenReady(attempt: Int = 0) {
+        guard ProcessInfo.processInfo.environment["IPPM_BENCH_SIDEBAR"] != nil else { return }
+        if let split = nativeSplit(), split.frame.width > WindowChromeMetrics.minSplitWidth {
+            guard !benchStarted else { return }
+            benchStarted = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                split.setSidebarOpen(true, animated: false)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { split.benchDrag() }
             }
-            return
+        } else if attempt < WindowChromeMetrics.benchMaxAttempts {
+            DispatchQueue.main.asyncAfter(deadline: .now() + WindowChromeMetrics.benchRetryDelay) { [weak self] in
+                MainActor.assumeIsolated { self?.benchSidebarWhenReady(attempt: attempt + 1) }
+            }
         }
-        legacySidebar.shapeAreaWhenReady(
-            anchor: { [weak self] in self?.sidebarAnchor },
-            isSidebarOpen: { [weak self] in self?.sidebar.isOpen ?? true },
-            isSidebarAvailable: { [weak self] in self?.sidebar.isAvailable ?? true },
-            attempt: attempt
-        )
-    }
-
-    func dragSidebarEdge(to x: CGFloat) {
-        legacySidebar.dragEdge(
-            to: x,
-            state: &sidebar,
-            isSidebarShown: { [weak self] in self?.sidebar.isShown ?? false },
-            sidebarAnchor: sidebarAnchor,
-            contentContainer: { [weak self] in self?.contentContainer },
-            onSidebarChange: onSidebarChange
-        )
-    }
-
-    func endSidebarDrag() {
-        legacySidebar.endDrag(
-            state: sidebar,
-            sidebarAnchor: sidebarAnchor,
-            contentContainer: { [weak self] in self?.contentContainer },
-            onSidebarWidth: onSidebarWidth
-        )
     }
 
     /// A page whose scroller runs to the panel's bottom asks for square corners (iPod Summary).
     func setSquarePanelCorners(_ on: Bool) { containerMask?.squareCorners = on }
 
     func installContainerMask(attempt: Int = 0) {
-        guard Self.nativeSplitMode, containerMask == nil else { return }
+        guard containerMask == nil else { return }
         if let split = nativeSplit(), split.frame.width > WindowChromeMetrics.minSplitWidth {
             containerMask = ContainerMask(split, frameRelief: chromeRelief)
             containerMask?.setFill(frameFilled ? 1 : 0, animated: false)
@@ -90,7 +63,6 @@ extension MacChrome {
     }
 
     func setUpSidebarPersistence(width: Double?, onChange: @escaping (Double) -> Void) {
-        guard Self.nativeSplitMode else { return }
         sidebar.beginPersistence(width: width)
         onPersistSidebarWidth = onChange
         reconcileNativeSidebar()
@@ -98,7 +70,6 @@ extension MacChrome {
 
     /// Called by the sidebar when it joins a window. A pending setup survives slow launches.
     func sidebarHierarchyDidChange() {
-        guard Self.nativeSplitMode else { return }
         reconcileNativeSidebar()
     }
 
@@ -116,7 +87,6 @@ extension MacChrome {
     }
 
     private func reconcileNativeSidebar(attempt: Int = 0) {
-        guard Self.nativeSplitMode else { return }
         guard let split = nativeSplit() else {
             scheduleSidebarRetry(attempt: attempt)
             return
@@ -190,21 +160,10 @@ extension MacChrome {
         onSidebarChange?(false)
     }
 
-    func setSidebarAvailable(_ available: Bool, attempt: Int = 0) {
-        if attempt == 0, frameFilled == available { settleFrameFill(!available) }
-        if Self.nativeSplitMode {
-            sidebar.wantsAvailable = available
-            sidebar.isAvailable = available
-            reconcileNativeSidebar()
-            return
-        }
-        legacySidebar.setAvailable(
-            available,
-            state: &sidebar,
-            sidebarAnchor: { [weak self] in self?.sidebarAnchor },
-            retry: { [weak self] nextAttempt in self?.setSidebarAvailable(available, attempt: nextAttempt) },
-            attempt: attempt
-        )
+    func setSidebarAvailable(_ available: Bool) {
+        if frameFilled == available { settleFrameFill(!available) }
+        sidebar.isAvailable = available
+        reconcileNativeSidebar()
     }
 
     func findSidebarOutlineView(in root: NSView) -> NSOutlineView? {
@@ -254,46 +213,37 @@ extension MacChrome {
     }
 
     @objc func toggleSidebar() {
-        if Self.nativeSplitMode {
-            guard sidebar.isAvailable, let split = nativeSplit(),
-                  split.frame.width > WindowChromeMetrics.minSplitWidth, split.subviews.count > 1 else { return }
-            let open = sidebar.toggle()
-            if open, let pane = split.subviews.first {
-                // `applySidebarWidth` snaps the divider immediately if `isSidebarOpen` (`!pane.isHidden`)
-                // is true; temporarily hiding the pane updates `openWidth` without jump-cutting a
-                // running close animation.
-                let wasHidden = pane.isHidden
-                if !wasHidden { pane.isHidden = true }
-                split.applySidebarWidth(persistedSidebarWidth)
-                if !wasHidden { pane.isHidden = false }
-            }
-            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                sidebarAnimationGeneration += 1
-                let generation = sidebarAnimationGeneration
-                setSidebarAnimationActive(true, in: split)
-                DispatchQueue.main.asyncAfter(deadline: .now() + WindowChromeMetrics.sidebarAnimationDuration) { [weak self, weak split] in
-                    MainActor.assumeIsolated {
-                        guard let self, self.sidebarAnimationGeneration == generation else { return }
-                        self.setSidebarAnimationActive(false, in: split)
-                    }
+        guard sidebar.isAvailable, let split = nativeSplit(),
+              split.frame.width > WindowChromeMetrics.minSplitWidth, split.subviews.count > 1 else { return }
+        let open = sidebar.toggle()
+        if open, let pane = split.subviews.first {
+            // `applySidebarWidth` snaps the divider immediately if `isSidebarOpen` (`!pane.isHidden`)
+            // is true; temporarily hiding the pane updates `openWidth` without jump-cutting a
+            // running close animation.
+            let wasHidden = pane.isHidden
+            if !wasHidden { pane.isHidden = true }
+            split.applySidebarWidth(persistedSidebarWidth)
+            if !wasHidden { pane.isHidden = false }
+        }
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            sidebarAnimationGeneration += 1
+            let generation = sidebarAnimationGeneration
+            setSidebarAnimationActive(true, in: split)
+            DispatchQueue.main.asyncAfter(deadline: .now() + WindowChromeMetrics.sidebarAnimationDuration) { [weak self, weak split] in
+                MainActor.assumeIsolated {
+                    guard let self, self.sidebarAnimationGeneration == generation else { return }
+                    self.setSidebarAnimationActive(false, in: split)
                 }
             }
-            split.setSidebarOpen(open, animated: true)
-            if isAnimatingSidebar {
-                while NSCursor.current == .resizeLeftRight { NSCursor.pop() }
-                NSCursor.arrow.set()
-            }
-            split.subviews.first?.layoutSubtreeIfNeeded()
-            split.dividerDragEnabled = !isAnimatingSidebar && open
-            onSidebarChange?(open)
-            return
         }
-        legacySidebar.toggle(
-            state: &sidebar,
-            sidebarAnchor: sidebarAnchor,
-            contentContainer: contentContainer,
-            onSidebarChange: onSidebarChange
-        )
+        split.setSidebarOpen(open, animated: true)
+        if isAnimatingSidebar {
+            while NSCursor.current == .resizeLeftRight { NSCursor.pop() }
+            NSCursor.arrow.set()
+        }
+        split.subviews.first?.layoutSubtreeIfNeeded()
+        split.dividerDragEnabled = !isAnimatingSidebar && open
+        onSidebarChange?(open)
     }
 }
 #endif

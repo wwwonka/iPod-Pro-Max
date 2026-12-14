@@ -1,6 +1,6 @@
 # Séparateur de sidebar natif macOS
 
-Depuis le 7 novembre 2026, la sidebar de macOS est le `NSSplitView` de SwiftCrossUI (`NavigationSplitView`), comme sur Linux et Windows, et non plus une vue posée par-dessus le contenu. Le glisser du séparateur, l'ouverture et la fermeture par le bouton de la barre d'outils, le changement de page et le zoom de la fenêtre (double clic sur la barre de titre) suivent le pointeur sans saut. Remplace la solution « largeur native + contenu déplacé » décrite dans [[Refonte verre macOS]]. `IPPM_LEGACY_SPLIT=1` ramène l'ancien chemin.
+Depuis le 7 novembre 2026, la sidebar de macOS est le `NSSplitView` de SwiftCrossUI (`NavigationSplitView`), comme sur Linux et Windows, et non plus une vue posée par-dessus le contenu. Le glisser du séparateur, l'ouverture et la fermeture par le bouton de la barre d'outils, le changement de page et le zoom de la fenêtre (double clic sur la barre de titre) suivent le pointeur sans saut. Remplace la solution « largeur native + contenu déplacé » décrite dans [[Refonte verre macOS]].
 
 ## Où est le code
 

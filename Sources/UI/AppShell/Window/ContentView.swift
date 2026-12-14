@@ -9,8 +9,6 @@ import SwiftCrossUI
 #if canImport(AppKitBackend)
 import AppKit
 import UniformTypeIdentifiers
-
-    let nativeSplitProbe = ProcessInfo.processInfo.environment["IPPM_LEGACY_SPLIT"] == nil
 #endif
 
 /// The main window.
@@ -88,20 +86,12 @@ public struct ContentView: View {
                               mountPoints: Dictionary(devices.all.map { ($0.id, $0.mountPoint) }, uniquingKeysWith: { a, _ in a }),
                               onEject: { devices.eject($0) })
                     #if canImport(AppKitBackend)
-                    if nativeSplitProbe {
-                        // SwiftCrossUI's own NSSplitView, as on Linux and Windows (IPPM_LEGACY_SPLIT=1: the old overlay).
-                        NavigationSplitView {
-                            sidebarColumn
-                        } detail: {
-                            // Always fills its pane (SwiftCrossUI centres a smaller one), and bounds the sidebar's width.
-                            detailView(tableRows: currentTableRows).frame(minWidth: 760, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        }
-                    } else {
-                        // The main view keeps its place; the sidebar floats over its left side.
-                        ZStack(alignment: .topLeading) {
-                            detailView(tableRows: currentTableRows)
-                            sidebarColumn.frame(width: sidebarPoints)
-                        }
+                    // SwiftCrossUI's own NSSplitView, as on Linux and Windows.
+                    NavigationSplitView {
+                        sidebarColumn
+                    } detail: {
+                        // Always fills its pane (SwiftCrossUI centres a smaller one), and bounds the sidebar's width.
+                        detailView(tableRows: currentTableRows).frame(minWidth: 760, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
                     #else
                     NavigationSplitView {

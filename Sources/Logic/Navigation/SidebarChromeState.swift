@@ -4,14 +4,10 @@ import Foundation
 /// overrides, persisted width, and drag-to-collapse transitions.
 public struct SidebarChromeState: Equatable, Sendable {
     public static let narrowest = 128.0
-    public static let snapShutBelow = 64.0
-    public static let snapOpenAbove = 80.0
     public static let defaultMaxWidth = 400.0
-    public static let minContentWidth = 760.0
 
     public var isOpen = true
     public var isAvailable = true
-    public var wantsAvailable = true
     public private(set) var preferencesRestored = false
     public private(set) var changedBeforeRestore = false
     public private(set) var widthBeforeRestore: Double?
@@ -28,26 +24,11 @@ public struct SidebarChromeState: Equatable, Sendable {
         min(max(width, narrowest), maxWidth)
     }
 
-    public static func clampLegacyDragWidth(
-        _ x: Double,
-        areaWidth: Double,
-        maxWidth: Double = defaultMaxWidth,
-        panelMargin: Double
-    ) -> Double {
-        let upper = max(narrowest, min(maxWidth, areaWidth - minContentWidth - panelMargin))
-        return min(max(x, narrowest), upper).rounded()
-    }
-
     @discardableResult
     public mutating func toggle() -> Bool {
         if !preferencesRestored { changedBeforeRestore = true }
         isOpen.toggle()
         return isOpen
-    }
-
-    public mutating func setAtOnce(open: Bool) {
-        if !preferencesRestored { changedBeforeRestore = true }
-        isOpen = open
     }
 
     /// Reconciles late-arriving preferences with any user action made before settings loaded.

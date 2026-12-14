@@ -50,9 +50,6 @@ extension ContentView {
                 }
                 // On macOS the content is a panel floating over the window's glass.
                 VStack(spacing: 0) {
-                #if canImport(AppKitBackend)
-                PanelAnchor().frame(width: 0, height: 0)
-                #endif
                 HStack(spacing: 0) {
                     if let browse = library.browse(for: page), !browse.groups.isEmpty {
                         ArtistList(artists: browse.groups, tracksByArtist: browse.rowsByGroup,
@@ -198,11 +195,9 @@ extension ContentView {
                 #endif
                 }
                 #if canImport(AppKitBackend)
-                // The content makes room for the sidebar, which fills the panel's left side.
-                .padding(.leading, !nativeSplitProbe && sidebarOpen && !navigation.isDevicePage ? sidebarPoints : 0)
                 .background(navigation.isDevicePage ? AnyView(DevicePageBackground()) : AnyView(WindowBackground()))
-                // The split view's container mask rounds the corners in native mode.
-                .cornerRadius(nativeSplitProbe ? 0 : floatingPanelRadius)
+                // The split view's container mask rounds the corners.
+                .cornerRadius(0)
                 .padding(.trailing, floatingPanelMargin)
                 .padding(.bottom, floatingPanelMargin)
                 #endif

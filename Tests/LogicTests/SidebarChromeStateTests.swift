@@ -46,6 +46,5 @@ import Testing
     @Test func widthClampingRespectsBounds() {
         #expect(SidebarChromeState.clampWidth(50) == SidebarChromeState.narrowest)
         #expect(SidebarChromeState.clampWidth(600) == SidebarChromeState.defaultMaxWidth)
-        #expect(SidebarChromeState.clampLegacyDragWidth(900, areaWidth: 1100, panelMargin: 3) == 337)
     }
 }

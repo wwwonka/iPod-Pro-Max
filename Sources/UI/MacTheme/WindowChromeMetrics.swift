@@ -7,17 +7,8 @@ public enum WindowChromeMetrics {
     public static let sidebarRetryDelay = 0.15
     public static let sidebarMaxRetries = 40
     public static let minSplitWidth = 500.0
-
-    // Legacy overlay sidebar (`IPPM_LEGACY_SPLIT=1`)
-    public static let legacySlideDuration = 0.3
-    public static let legacySlideCompletionPad = 0.02
-    public static let legacyLayoutObserverTimeout = 0.1
-    public static let legacyReadyRetryDelay = 0.1
-    public static let legacyReadyMaxAttempts = 100
-    public static let legacyDragFinishSafetyDelay = 1.0
-    public static let legacyMinColumnWidth = 150.0
-    public static let legacyFallbackAreaWidth = 1100.0
-    public static let legacyHandleWidth = 8.0
+    public static let benchRetryDelay = 0.1
+    public static let benchMaxAttempts = 100
 
     // Player header trailing controls
     public static let queueButtonXGap = 8.0

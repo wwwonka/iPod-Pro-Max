@@ -49,14 +49,9 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
 
     // MARK: Sidebar
 
-    static let nativeSplitMode = ProcessInfo.processInfo.environment["IPPM_LEGACY_SPLIT"] == nil
-
     var sidebar = SidebarChromeState(defaultWidth: sidebarWidth)
-    let legacySidebar = LegacySidebarOverlay()
 
     weak var sidebarAnchor: NSView?
-    weak var contentAnchor: NSView?
-    var contentContainer: NSView? { contentAnchor?.superview?.superview?.superview }
     var onSidebarChange: ((Bool) -> Void)?
     var onSidebarWidth: ((Int) -> Void)?
     var onPersistSidebarWidth: ((Double) -> Void)?
@@ -204,7 +199,7 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
         installFindShortcut(window)
         installFocusRingPrimer(on: window)
         observeWindowWidthForSearch(window)
-        shapeAreaWhenReady()
+        benchSidebarWhenReady()
         keepTrafficLightsCentered(in: window)
         #if APP_CHECKS
         snapshotIfRequested(window)
