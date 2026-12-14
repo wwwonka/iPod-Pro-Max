@@ -1,3 +1,4 @@
+import PlaybackKit
 import AppLogic
 import Foundation
 import MediaKit
@@ -159,7 +160,7 @@ import AppKit
     PlaybackController.shared.setVolume(0)
     PlaybackController.shared.start(row, in: [row])
     if ProcessInfo.processInfo.environment["IPPM_PLAYER_QA"] != nil { PlaybackController.shared.cycleRepeat() }
-    PlayerDisplayController.shared.choose(MediaKit.PlayerLCDMode(rawValue: String(mode.split(separator: "-").first ?? "title")) ?? .title)
+    PlayerDisplayController.shared.choose(AppLogic.PlayerLCDMode(rawValue: String(mode.split(separator: "-").first ?? "title")) ?? .title)
     if mode.hasSuffix("-paused") { PlaybackController.shared.setPlaying(false) }
     #if canImport(AppKitBackend)
     if mode.hasSuffix("-hover") {

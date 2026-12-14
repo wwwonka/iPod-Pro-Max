@@ -1,3 +1,4 @@
+import PlaybackKit
 #if canImport(AppKitBackend)
 import Foundation
 import MediaPlayer

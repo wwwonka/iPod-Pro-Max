@@ -1,5 +1,7 @@
 import Testing
-@testable import MediaKit
+@testable import AppLogic
+import MediaKit
+import iPodKit
 
 @Suite struct PlayerLCDPresentationTests {
     private func input(_ edit: (inout PlayerLCDPresentation.Input) -> Void = { _ in }) -> PlayerLCDPresentation {

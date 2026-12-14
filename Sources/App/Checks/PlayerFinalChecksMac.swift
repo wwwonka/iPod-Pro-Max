@@ -1,3 +1,4 @@
+import PlaybackKit
 #if canImport(AppKitBackend)
 import AppKit
 import AppLogic

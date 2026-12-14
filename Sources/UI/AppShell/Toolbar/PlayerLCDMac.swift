@@ -1,3 +1,4 @@
+import AppLogic
 #if canImport(AppKitBackend)
 import AppKit
 

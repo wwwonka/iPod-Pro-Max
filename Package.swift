@@ -32,6 +32,13 @@ let appLogic = [
     "Navigation/SidebarSection.swift",
     "Navigation/SidebarSections.swift",
     "Sections/AudiobookEntry.swift",
+    "Playback/PlayerLCDPresentation.swift",
+    "Playback/PlayerLCDSection.swift",
+    "Playback/PlayerReactiveWaveform.swift",
+    "Playback/PlayerLCDMode.swift",
+    "Playback/PlaybackChapter.swift",
+    "Playback/PlayerScrub.swift",
+    "Playback/PlayerActivity.swift",
 ]
 
 let package = Package(
@@ -42,6 +49,7 @@ let package = Package(
         .library(name: "iPodKit", targets: ["iPodKit"]),
         .library(name: "PluginKit", targets: ["PluginKit"]),
         .library(name: "MediaKit", targets: ["MediaKit"]),
+        .library(name: "PlaybackKit", targets: ["PlaybackKit"]),
         .library(name: "DeviceKit", targets: ["DeviceKit"]),
         .executable(name: "ipodpromax", targets: ["ipodpromax"]),
         .executable(name: "FAT32LabelHelper", targets: ["FAT32LabelHelper"]),
@@ -59,8 +67,7 @@ let package = Package(
         .executableTarget(
             name: "iPodProMaxApp",
             dependencies: [
-                "AppLogic", "iPodKit", "PluginKit", "DeviceKit", "MediaKit",
-                .target(name: "CGStreamerPlayback", condition: .when(platforms: [.linux])),
+                "AppLogic", "iPodKit", "PluginKit", "DeviceKit", "MediaKit", "PlaybackKit",
                 .product(name: "SwiftCrossUI", package: "swift-cross-ui"),
                 .product(name: "DefaultBackend", package: "swift-cross-ui"),
             ],
@@ -81,11 +88,16 @@ let package = Package(
                     "Library/PlaylistCovers.swift", "Library/PortableLoading.swift",
                     "Library/ShareController.swift", "Library/SubscriptionController+Sidebar.swift",
                     "Library/SubscriptionController.swift", "Library/TemporaryCacheController.swift",
-                    "Playback", "Plugins", "Sections/GameCatalog.swift", "Sections/PhotoChoices.swift",
+                    "Playback/PlaybackController.swift", "Playback/PlayerDisplayController.swift",
+                    "Playback/PlayerActivityController.swift", "Plugins", "Sections/GameCatalog.swift", "Sections/PhotoChoices.swift",
                     "Sections/PhotoInventory.swift", "Sections/PodcastController.swift",
                     "Sections/PodcastSearch.swift", "Settings", "Sync",
                 ],
                 sources: appLogic),
+        .target(name: "PlaybackKit", dependencies: [
+            "MediaKit",
+            .target(name: "CGStreamerPlayback", condition: .when(platforms: [.linux])),
+        ], path: "Sources/Kits/PlaybackKit"),
         .systemLibrary(name: "GStreamer", path: "Sources/Platforms/Linux/GStreamer", pkgConfig: "gstreamer-1.0", providers: [.apt(["libgstreamer1.0-dev"])]),
         .target(name: "CGStreamerPlayback", dependencies: ["GStreamer"], path: "Sources/Platforms/Linux/CGStreamerPlayback"),
         // Every asset lives in Resources/; this target only bundles the ones read at run time.
@@ -156,9 +168,10 @@ let package = Package(
             dependencies: ["PluginKit"],
             path: "Plugins/yt-dlp/Sources/YtDlpPlugin"
         ),
-        .testTarget(name: "AppLogicTests", dependencies: ["AppLogic"], path: "Tests/LogicTests"),
+        .testTarget(name: "AppLogicTests", dependencies: ["AppLogic", "MediaKit", "PlaybackKit", "iPodKit"], path: "Tests/LogicTests"),
         .testTarget(name: "iPodKitTests", dependencies: ["iPodKit"]),
         .testTarget(name: "PluginKitTests", dependencies: ["PluginKit", "SpotifyPlugin", "YouTubeMusicPlugin", "SoulseekPlugin", "YtDlpPlugin"]),
+        .testTarget(name: "PlaybackKitTests", dependencies: ["PlaybackKit", "MediaKit", "iPodKit"], path: "Tests/PlaybackKitTests"),
         .testTarget(name: "MediaKitTests", dependencies: ["MediaKit", "PluginKit", "iPodKit"]),
     ],
     // Same language mode as the Xcode app; strict concurrency comes with the AppModel work (phase 3).

@@ -2,11 +2,11 @@ import Foundation
 import MediaKit
 
 /// One analysis at a time per playing track; bounded result cache keyed by file revision.
-enum AudioWaveform {
+public enum AudioWaveform {
     private static let cache: NSCache<NSString, NSData> = {
         let c = NSCache<NSString, NSData>(); c.totalCostLimit = 4 * 1024 * 1024; return c
     }()
-    static func samples(_ url: URL) async -> [Float] {
+    public static func samples(_ url: URL) async -> [Float] {
         let worker = Task.detached(priority: .utility) { () -> [Float] in
             let diskKey = TemporaryMediaCache.key(for: url)
             let key = diskKey as NSString
