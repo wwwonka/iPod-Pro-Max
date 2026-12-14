@@ -2,6 +2,7 @@
 import AppKit
 import AppLogic
 import MediaKit
+import MetadataKit
 
 /// Interactive "Review matches" window for album-grouped batch metadata and lyrics lookups.
 /// Empty fields are pre-checked; conflicting non-empty fields show side-by-side values and default

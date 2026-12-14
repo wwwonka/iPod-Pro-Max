@@ -71,6 +71,18 @@ public protocol ShareProvider: PluginRoleHandler {
     func stop() async throws
 }
 
+/// Looks up track and album metadata matches for a `MetadataQuery`.
+public protocol MetadataLookupProvider: PluginRoleHandler {
+    var name: String { get }
+    func search(query: MetadataQuery) async throws -> [MetadataMatch]
+}
+
+/// Looks up plain or synchronized lyrics for a `LyricsQuery`.
+public protocol LyricsLookupProvider: PluginRoleHandler {
+    var name: String { get }
+    func fetchLyrics(query: LyricsQuery) async throws -> LyricsMatch?
+}
+
 /// Optional protocol for plug-ins that react to `initialize` and `settings/changed`.
 public protocol PluginConfigurable: Sendable {
     func initialize(params: PluginInitializeParams, context: PluginRuntimeContext) async throws

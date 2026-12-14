@@ -8,6 +8,7 @@
 //   DeviceKit   finds, watches, identifies and ejects iPods (one implementation per OS).
 //   PlaybackKit     plays a track on each OS: native engine, queue, clock, sound analysis.
 //   PluginKit       runs the plug-ins (separate programs) and speaks their protocol.
+//   MetadataKit     finds a song's missing information (lyrics, tags, covers) and says what it found.
 //   SubscriptionKit follows an online playlist: compares, chooses, downloads, files.
 //   ipodpromax  command-line tool: list, info, sync <folder>, eject, watch.
 //
@@ -62,6 +63,7 @@ let package = Package(
         .library(name: "PluginKit", targets: ["PluginKit"]),
         .library(name: "MediaKit", targets: ["MediaKit"]),
         .library(name: "PlaybackKit", targets: ["PlaybackKit"]),
+        .library(name: "MetadataKit", targets: ["MetadataKit"]),
         .library(name: "SubscriptionKit", targets: ["SubscriptionKit"]),
         .library(name: "DeviceKit", targets: ["DeviceKit"]),
         .executable(name: "ipodpromax", targets: ["ipodpromax"]),
@@ -81,7 +83,7 @@ let package = Package(
             name: "iPodProMaxApp",
             dependencies: [
                 "AppLogic", "MacTheme",
-                "iPodKit", "DeviceKit", "MediaKit", "PlaybackKit", "PluginKit", "SubscriptionKit",
+                "iPodKit", "DeviceKit", "MediaKit", "PlaybackKit", "PluginKit", "MetadataKit", "SubscriptionKit",
                 .product(name: "SwiftCrossUI", package: "swift-cross-ui"),
                 .product(name: "DefaultBackend", package: "swift-cross-ui"),
             ],
@@ -137,8 +139,13 @@ let package = Package(
             path: "Sources/Kits/MediaKit"
         ),
         .target(
-            name: "SubscriptionKit",
+            name: "MetadataKit",
             dependencies: ["iPodKit", "MediaKit", "PluginKit"],
+            path: "Sources/Kits/MetadataKit"
+        ),
+        .target(
+            name: "SubscriptionKit",
+            dependencies: ["iPodKit", "MediaKit", "PluginKit", "MetadataKit"],
             path: "Sources/Kits/SubscriptionKit"
         ),
         // Plug and Play (cfgmgr32) helpers in C for DeviceKit on Windows. Empty elsewhere.
@@ -200,7 +207,8 @@ let package = Package(
         .testTarget(name: "DeviceKitTests", dependencies: ["DeviceKit"]),
         .testTarget(name: "PluginKitTests", dependencies: ["PluginKit", "SpotifyPlugin", "YouTubeMusicPlugin", "SoulseekPlugin", "YtDlpPlugin"]),
         .testTarget(name: "PlaybackKitTests", dependencies: ["PlaybackKit", "MediaKit", "iPodKit"], path: "Tests/PlaybackKitTests"),
-        .testTarget(name: "MediaKitTests", dependencies: ["MediaKit", "PluginKit", "iPodKit"]),
+        .testTarget(name: "MediaKitTests", dependencies: ["MediaKit", "iPodKit"]),
+        .testTarget(name: "MetadataKitTests", dependencies: ["MetadataKit", "MediaKit", "PluginKit", "iPodKit"], path: "Tests/MetadataKitTests"),
         .testTarget(name: "SubscriptionKitTests", dependencies: ["SubscriptionKit", "MediaKit", "PluginKit", "iPodKit"]),
     ],
     // Same language mode as the Xcode app; strict concurrency comes with the AppModel work (phase 3).

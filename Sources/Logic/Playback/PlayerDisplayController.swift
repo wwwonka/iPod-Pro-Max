@@ -3,6 +3,7 @@ import PlaybackKit
 import Foundation
 import SwiftCrossUI
 import MediaKit
+import MetadataKit
 import iPodKit
 
 /// Portable presentation state. No drawing, network calls or repeating deadlines.

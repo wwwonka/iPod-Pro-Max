@@ -3,6 +3,8 @@ import AppKit
 import Foundation
 import iPodKit
 import MediaKit
+import MetadataKit
+import PluginKit
 import UniformTypeIdentifiers
 
 extension MetadataEditorWindowController {

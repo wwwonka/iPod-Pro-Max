@@ -4,6 +4,8 @@ import AppKit
 import Foundation
 import iPodKit
 import MediaKit
+import MetadataKit
+import PluginKit
 
 extension MetadataEditorWindowController {
     @objc func lookupClicked() {

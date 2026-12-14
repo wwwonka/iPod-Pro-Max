@@ -1,6 +1,5 @@
 import XCTest
 import iPodKit
-import PluginKit
 @testable import MediaKit
 
 final class AudioFingerprintTests: XCTestCase {

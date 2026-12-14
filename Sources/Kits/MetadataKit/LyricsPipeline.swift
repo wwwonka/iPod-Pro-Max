@@ -1,5 +1,6 @@
 import Foundation
 import iPodKit
+import MediaKit
 import PluginKit
 
 /// Core-side lyrics validation, script filtering, LRC conversion, local LRC storage, and
@@ -10,7 +11,7 @@ public enum LyricsFilter: Sendable {
         case instrumental(source: String)
     }
 
-    public static func isCJK(_ scalar: UnicodeScalar) -> Bool {
+    static func isCJK(_ scalar: UnicodeScalar) -> Bool {
         switch scalar.value {
         case 0x4E00...0x9FFF,   // CJK Unified Ideographs
              0x3400...0x4DBF,   // CJK Extension A
@@ -25,13 +26,13 @@ public enum LyricsFilter: Sendable {
         }
     }
 
-    public static func containsCJK(_ text: String) -> Bool {
+    static func containsCJK(_ text: String) -> Bool {
         text.unicodeScalars.contains(where: isCJK)
     }
 
     /// Rejects non-CJK songs matched to CJK translations/homonyms (>= 20% CJK characters),
     /// and optionally rejects CJK songs matched solely to Romanized/non-CJK text in batch mode.
-    public static func passesScriptFilter(
+    static func passesScriptFilter(
         query: LyricsQuery,
         lyrics: String,
         rejectNonCJKForCJKQuery: Bool = true
@@ -57,7 +58,7 @@ public enum LyricsFilter: Sendable {
         return true
     }
 
-    public static func isTruncationBanner(_ text: String) -> Bool {
+    static func isTruncationBanner(_ text: String) -> Bool {
         let bannerHints = [
             "lyrics is not for commercial use",
             "not for commercial use",
@@ -79,7 +80,7 @@ public enum LyricsFilter: Sendable {
     }
 
     /// Validates synced LRC timestamps against chronological order, second range (< 60), and track duration (+15s tolerance).
-    public static func hasValidTiming(_ lrc: String, durationSeconds: Int?) -> Bool {
+    static func hasValidTiming(_ lrc: String, durationSeconds: Int?) -> Bool {
         let parsed = SynchronizedLyrics.parse(lrc)
         guard !parsed.isEmpty else { return false }
         var prevTime = -1.0
@@ -96,11 +97,11 @@ public enum LyricsFilter: Sendable {
         return true
     }
 
-    public static func plainText(fromSyncedLRC lrc: String) -> String {
+    static func plainText(fromSyncedLRC lrc: String) -> String {
         LyricsText.strippedPlainText(lrc)
     }
 
-    public static func validate(
+    static func validate(
         _ match: LyricsMatch,
         query: LyricsQuery,
         rejectNonCJKForCJKQuery: Bool = true
@@ -155,11 +156,11 @@ public enum LyricsFilter: Sendable {
 
 /// Safe atomic `.lrc` storage in `Persistent Data/Hosts/<hostID>/Lyrics/<fingerprint>.lrc`.
 public enum LyricsStorage: Sendable {
-    public static func lyricsDirectory(hostFolder: URL) -> URL {
+    static func lyricsDirectory(hostFolder: URL) -> URL {
         hostFolder.appendingPathComponent("Lyrics", isDirectory: true)
     }
 
-    public static func safeFileStem(for fingerprint: String) -> String {
+    static func safeFileStem(for fingerprint: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
         let cleaned = fingerprint.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" }
         let raw = String(cleaned)
@@ -169,7 +170,7 @@ public enum LyricsStorage: Sendable {
         return String(hasher.finalize().map { String(format: "%02x", $0) }.joined().prefix(40))
     }
 
-    public static func lrcURL(fingerprint: String, hostFolder: URL) -> URL {
+    static func lrcURL(fingerprint: String, hostFolder: URL) -> URL {
         lyricsDirectory(hostFolder: hostFolder).appendingPathComponent(safeFileStem(for: fingerprint) + ".lrc")
     }
 
@@ -178,34 +179,34 @@ public enum LyricsStorage: Sendable {
         return try? String(contentsOf: url, encoding: .utf8)
     }
 
-    public static func writeLRC(_ lrc: String, fingerprint: String, hostFolder: URL) throws {
+    static func writeLRC(_ lrc: String, fingerprint: String, hostFolder: URL) throws {
         let dir = lyricsDirectory(hostFolder: hostFolder)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try lrc.write(to: lrcURL(fingerprint: fingerprint, hostFolder: hostFolder), atomically: true, encoding: .utf8)
     }
 
-    public static func deleteLRC(fingerprint: String, hostFolder: URL) {
+    static func deleteLRC(fingerprint: String, hostFolder: URL) {
         try? FileManager.default.removeItem(at: lrcURL(fingerprint: fingerprint, hostFolder: hostFolder))
     }
 }
 
 /// Negative cache in `Persistent Data/Hosts/<hostID>/Lyrics/negative-cache.json` (30-day TTL).
 public enum LyricsNegativeCache: Sendable {
-    public static let fileName = "negative-cache.json"
-    public static let defaultTTLDays = 30
+    static let fileName = "negative-cache.json"
+    static let defaultTTLDays = 30
 
     public enum Status: String, Codable, Sendable {
         case notFound
         case instrumental
     }
 
-    public struct Entry: Codable, Equatable, Sendable {
-        public var key: String
-        public var status: Status
-        public var checkedAt: Date
-        public var providersChecked: [String]
+    struct Entry: Codable, Equatable, Sendable {
+        var key: String
+        var status: Status
+        var checkedAt: Date
+        var providersChecked: [String]
 
-        public init(key: String, status: Status, checkedAt: Date = Date(), providersChecked: [String] = []) {
+        init(key: String, status: Status, checkedAt: Date = Date(), providersChecked: [String] = []) {
             self.key = key
             self.status = status
             self.checkedAt = checkedAt
@@ -213,34 +214,34 @@ public enum LyricsNegativeCache: Sendable {
         }
     }
 
-    public struct Document: Codable, Equatable, Sendable {
-        public var version: Int = 1
-        public var entries: [String: Entry] = [:]
+    struct Document: Codable, Equatable, Sendable {
+        var version: Int = 1
+        var entries: [String: Entry] = [:]
 
-        public init(version: Int = 1, entries: [String: Entry] = [:]) {
+        init(version: Int = 1, entries: [String: Entry] = [:]) {
             self.version = version
             self.entries = entries
         }
 
-        public mutating func pruneExpired(now: Date = Date(), ttlDays: Int = LyricsNegativeCache.defaultTTLDays) {
+        mutating func pruneExpired(now: Date = Date(), ttlDays: Int = LyricsNegativeCache.defaultTTLDays) {
             let cutoff = now.addingTimeInterval(-Double(ttlDays) * 86_400)
             entries = entries.filter { $0.value.checkedAt >= cutoff }
         }
     }
 
-    public static func cacheKey(fingerprint: String, title: String, artist: String?, album: String?) -> String {
+    static func cacheKey(fingerprint: String, title: String, artist: String?, album: String?) -> String {
         func norm(_ s: String?) -> String {
             (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         }
         return "\(fingerprint)|\(norm(title))|\(norm(artist))|\(norm(album))"
     }
 
-    public static func load(hostFolder: URL) -> Document {
+    static func load(hostFolder: URL) -> Document {
         let dir = LyricsStorage.lyricsDirectory(hostFolder: hostFolder)
         return DeviceDataFolder(url: dir).read(Document.self, from: fileName) ?? Document()
     }
 
-    public static func save(_ document: Document, hostFolder: URL) throws {
+    static func save(_ document: Document, hostFolder: URL) throws {
         let dir = LyricsStorage.lyricsDirectory(hostFolder: hostFolder)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var cleaned = document
@@ -248,7 +249,7 @@ public enum LyricsNegativeCache: Sendable {
         try DeviceDataFolder(url: dir).write(cleaned, to: fileName)
     }
 
-    public static func freshEntry(
+    static func freshEntry(
         in document: Document,
         key: String,
         now: Date = Date(),
@@ -261,31 +262,36 @@ public enum LyricsNegativeCache: Sendable {
 }
 
 /// Shared politeness gate honoring per-provider `429 Retry-After` cooldowns without polling.
-public actor ProviderRateLimiter {
-    public static let shared = ProviderRateLimiter()
+actor ProviderRateLimiter {
+    static let shared = ProviderRateLimiter()
     private var cooldownUntil: [String: Date] = [:]
 
-    public func isCoolingDown(provider: String, now: Date = Date()) -> Bool {
+    func isCoolingDown(provider: String, now: Date = Date()) -> Bool {
         guard let until = cooldownUntil[provider] else { return false }
         return until > now
     }
 
-    public func recordRateLimit(provider: String, retryAfterSeconds: Int?, now: Date = Date()) {
+    func recordRateLimit(provider: String, retryAfterSeconds: Int?, now: Date = Date()) {
         let delay = TimeInterval(max(1, min(300, retryAfterSeconds ?? 15)))
         cooldownUntil[provider] = now.addingTimeInterval(delay)
     }
 
-    public func clearAll() {
+    func clearAll() {
         cooldownUntil.removeAll()
     }
 }
 
 /// Chains lyrics providers in spec order: Spotify -> Musixmatch -> LRCLIB -> YouTube Music.
 public struct LyricsResolver: Sendable {
-    public let providers: [any LyricsLookupProvider]
-    public let rateLimiter: ProviderRateLimiter
+    let providers: [any LyricsLookupProvider]
+    let rateLimiter: ProviderRateLimiter
 
-    public init(
+    public init(providers: [any LyricsLookupProvider] = LyricsResolver.defaultChain()) {
+        self.providers = providers
+        self.rateLimiter = .shared
+    }
+
+    init(
         providers: [any LyricsLookupProvider] = [MusixmatchProvider(), LRCLIBProvider()],
         rateLimiter: ProviderRateLimiter = .shared
     ) {

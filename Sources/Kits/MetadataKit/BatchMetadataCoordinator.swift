@@ -1,5 +1,6 @@
 import Foundation
 import iPodKit
+import MediaKit
 import PluginKit
 
 /// Album-grouped batch metadata and lyrics lookup, Review matches diff generation,
@@ -28,7 +29,7 @@ public enum BatchMetadataCoordinator: Sendable {
         public var isConflict: Bool { !(currentValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         public var isAccepted: Bool
 
-        public init(trackID: UUID, field: TrackField, currentValue: String?, proposedValue: String, isAccepted: Bool) {
+        init(trackID: UUID, field: TrackField, currentValue: String?, proposedValue: String, isAccepted: Bool) {
             self.id = "\(trackID.uuidString):\(field.rawValue)"
             self.field = field
             self.currentValue = currentValue
@@ -47,12 +48,12 @@ public enum BatchMetadataCoordinator: Sendable {
 
     public struct TrackProposal: Identifiable, Equatable, Sendable {
         public var id: UUID { track.id }
-        public var track: LibraryTrack
-        public var matchSource: String?
+        public private(set) var track: LibraryTrack
+        public private(set) var matchSource: String?
         public var changes: [FieldChange]
-        public var artworkURL: URL?
+        public private(set) var artworkURL: URL?
         public var applyArtwork: Bool
-        public var lyricsOutcome: LyricsOutcome
+        public private(set) var lyricsOutcome: LyricsOutcome
         public var applyLyrics: Bool
 
         public var hasAnyPendingWork: Bool {
@@ -64,7 +65,7 @@ public enum BatchMetadataCoordinator: Sendable {
             return false
         }
 
-        public var conflictCount: Int {
+        var conflictCount: Int {
             changes.filter(\.isConflict).count
         }
     }
@@ -73,7 +74,7 @@ public enum BatchMetadataCoordinator: Sendable {
         public let id: String
         public let albumTitle: String
         public let artistName: String
-        public var matchSource: String?
+        public private(set) var matchSource: String?
         public var trackProposals: [TrackProposal]
 
         public var emptyFieldCount: Int {
@@ -90,23 +91,23 @@ public enum BatchMetadataCoordinator: Sendable {
     }
 
     public struct BatchProgress: Sendable {
-        public var phase: String
-        public var detail: String
-        public var fraction: Double?
+        var phase: String
+        public private(set) var detail: String
+        public private(set) var fraction: Double?
     }
 
     public struct ApplyResult: Sendable {
-        public var updatedTracks: [LibraryTrack] = []
-        public var plannedMoves: [LibraryOrganizer.PlannedMove] = []
-        public var lyricsUpdated: Int = 0
-        public var lrcSaved: Int = 0
-        public var tagsWritten: Int = 0
-        public var failed: [String] = []
+        public internal(set) var updatedTracks: [LibraryTrack] = []
+        public internal(set) var plannedMoves: [LibraryOrganizer.PlannedMove] = []
+        public internal(set) var lyricsUpdated: Int = 0
+        var lrcSaved: Int = 0
+        var tagsWritten: Int = 0
+        public internal(set) var failed: [String] = []
     }
 
     /// Groups tracks by normalized `(albumArtist/artist, album, folder fallback)` so each album release
     /// is queried once first before falling back per track.
-    public static func groupAlbums(_ tracks: [LibraryTrack]) -> [[LibraryTrack]] {
+    static func groupAlbums(_ tracks: [LibraryTrack]) -> [[LibraryTrack]] {
         var order: [String] = []
         var grouped: [String: [LibraryTrack]] = [:]
         for t in tracks where t.kind == nil || t.kind == .song {
@@ -136,7 +137,7 @@ public enum BatchMetadataCoordinator: Sendable {
     /// Builds `FieldChange` items comparing existing `LibraryTrack` fields against `MetadataMatch`.
     /// Empty fields default to accepted; non-empty differing fields are flagged as conflicts (unchecked).
     /// `MusicSection` is intentionally NEVER guessed or modified.
-    public static func diffFields(track: LibraryTrack, match: MetadataMatch) -> [FieldChange] {
+    static func diffFields(track: LibraryTrack, match: MetadataMatch) -> [FieldChange] {
         var out: [FieldChange] = []
 
         func compareString(_ field: TrackField, current: String?, proposed: String?, treatPlaceholderTitle: Bool = false) {
