@@ -67,7 +67,69 @@ public enum SidebarRules {
         case reorder(from: Int, to: Int)
     }
 
+    public enum TrackDropTarget: Equatable, Sendable {
+        case device(String)
+        case favorites
+        case playlist(String)
+    }
+
+    public static func trackDropTarget(for item: SidebarItem?, isFolder: Bool) -> TrackDropTarget? {
+        switch item {
+        case .device(let id): .device(id)
+        case .favorites: .favorites
+        case .playlist(let id) where !isFolder: .playlist(id)
+        default: nil
+        }
+    }
+
+    // MARK: Keyboard
+
+    public enum KeyAction: Equatable, Sendable {
+        case rename
+        case unsubscribe
+    }
+
+    public static func keyAction(keyCode: UInt16, isPlaylist: Bool, isSubscribed: Bool) -> KeyAction? {
+        if (keyCode == 36 || keyCode == 76), isPlaylist { return .rename }
+        if (keyCode == 51 || keyCode == 117), isPlaylist, isSubscribed { return .unsubscribe }
+        return nil
+    }
+
     // MARK: Row actions
+
+    public struct EntryMenuItem: Equatable, Sendable {
+        public let persistentName: String
+        public let title: String
+        public let checked: Bool
+        public let enabled: Bool
+    }
+
+    public static let showInSidebarTitle = "Show in Sidebar"
+
+    /// Entries for Music's "Show in Sidebar" menu, or nil when the row doesn't open it.
+    @MainActor
+    public static func musicSidebarMenuEntries(
+        isMusicSection: Bool,
+        nodeTitle: String,
+        itemPersistentName: String?,
+        hidden: [String]?
+    ) -> [EntryMenuItem]? {
+        guard isMusicSection else { return nil }
+        let isLibraryRow = itemPersistentName.map(SidebarEntries.music.contains) ?? false
+        let isMusicHeader = itemPersistentName == nil && nodeTitle == "Music"
+        guard isLibraryRow || isMusicHeader else { return nil }
+        let visibleCount = SidebarEntries.visible(hidden: hidden).count
+        return SidebarEntries.music.compactMap { name in
+            guard let item = SidebarItem(persistentName: name) else { return nil }
+            let shown = SidebarEntries.isVisible(name, hidden: hidden)
+            return EntryMenuItem(
+                persistentName: name,
+                title: item.title,
+                checked: shown,
+                enabled: !(shown && visibleCount == 1)
+            )
+        }
+    }
 
     public enum PlaylistAction: Equatable, Sendable {
         case stop, refresh, openSource(name: String), rename, delete, unsubscribe

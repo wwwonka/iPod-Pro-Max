@@ -103,4 +103,37 @@ import Testing
         #expect(SidebarRules.actions(subscribed: true, syncing: true, sourceName: nil) == [.stop, .rename, nil, .unsubscribe])
         #expect(SidebarRules.PlaylistAction.openSource(name: "YouTube").title == "Open in YouTube")
     }
+
+    @Test func trackDropTargets() {
+        #expect(SidebarRules.trackDropTarget(for: .device("ipod"), isFolder: false) == .device("ipod"))
+        #expect(SidebarRules.trackDropTarget(for: .favorites, isFolder: false) == .favorites)
+        #expect(SidebarRules.trackDropTarget(for: .playlist("p1"), isFolder: false) == .playlist("p1"))
+        #expect(SidebarRules.trackDropTarget(for: .playlist("f1"), isFolder: true) == nil)
+        #expect(SidebarRules.trackDropTarget(for: .music, isFolder: false) == nil)
+    }
+
+    @Test func keyboardActions() {
+        #expect(SidebarRules.keyAction(keyCode: 36, isPlaylist: true, isSubscribed: false) == .rename)
+        #expect(SidebarRules.keyAction(keyCode: 76, isPlaylist: true, isSubscribed: true) == .rename)
+        #expect(SidebarRules.keyAction(keyCode: 36, isPlaylist: false, isSubscribed: false) == nil)
+        #expect(SidebarRules.keyAction(keyCode: 51, isPlaylist: true, isSubscribed: true) == .unsubscribe)
+        #expect(SidebarRules.keyAction(keyCode: 117, isPlaylist: true, isSubscribed: false) == nil)
+    }
+
+    @MainActor @Test func musicSidebarMenuEntries() {
+        #expect(SidebarRules.musicSidebarMenuEntries(isMusicSection: false, nodeTitle: "Music", itemPersistentName: nil, hidden: nil) == nil)
+        #expect(SidebarRules.musicSidebarMenuEntries(isMusicSection: true, nodeTitle: "Playlists", itemPersistentName: nil, hidden: nil) == nil)
+        let entries = SidebarRules.musicSidebarMenuEntries(isMusicSection: true, nodeTitle: "Music", itemPersistentName: nil, hidden: nil)!
+        #expect(entries.count == SidebarEntries.music.count)
+        #expect(entries.first { $0.persistentName == "albums" }?.checked == true)
+        #expect(entries.first { $0.persistentName == "soundtracks" }?.checked == false)
+
+        // When only one entry remains visible, it cannot be unchecked.
+        let almostAllHidden = SidebarEntries.music.filter { $0 != "music" }
+        let singleVisible = SidebarRules.musicSidebarMenuEntries(
+            isMusicSection: true, nodeTitle: "Songs", itemPersistentName: "music", hidden: almostAllHidden
+        )!
+        let musicEntry = singleVisible.first { $0.persistentName == "music" }!
+        #expect(musicEntry.checked && !musicEntry.enabled)
+    }
 }
