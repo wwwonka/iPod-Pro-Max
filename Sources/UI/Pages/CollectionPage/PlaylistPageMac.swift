@@ -154,7 +154,7 @@ struct PlaylistPage: NSViewRepresentable {
             let id = playlistID, original = playlistName
             let subscription = SubscriptionController.shared.subscription(forPlaylistID: id)
             let subscribed = subscription != nil
-            let originalDescription = subscription.flatMap { $0.hasDescription ? ($0.description ?? "") : nil }
+            let originalDescription = subscription.flatMap { PluginController.shared.supportsPlaylistDescription(pluginID: $0.sourcePluginID) ? ($0.description ?? "") : nil }
             PlaylistEditSheet.present(on: window, name: original, cover: cover, canChangeCover: true,
                                       description: originalDescription) { [weak self, weak view] name, image, description in
                 if name != original { self?.onRename(name) }

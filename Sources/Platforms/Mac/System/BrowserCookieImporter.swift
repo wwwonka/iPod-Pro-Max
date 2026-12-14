@@ -6,6 +6,13 @@ enum BrowserCookieService: Sendable {
     case spotify
     case youtubeMusic
 
+    func loginFields(payload: String) -> [String: String] {
+        switch self {
+        case .spotify: ["sp_dc": payload]
+        case .youtubeMusic: ["cookie": payload]
+        }
+    }
+
     var serviceDisplayName: String {
         switch self {
         case .spotify: "Spotify (open.spotify.com)"

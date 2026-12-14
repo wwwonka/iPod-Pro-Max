@@ -41,7 +41,7 @@ final class SubscriptionReconciliationTests: XCTestCase {
         )
 
         let syncTime = Date(timeIntervalSince1970: 1_700_000_000)
-        SubscriptionReconciliation.reconcileAfterMutation(&entry, fetched: fetched, now: syncTime)
+        SubscriptionReconciliation.reconcileAfterMutation(&entry, fetched: fetched, followsDescription: true, now: syncTime)
 
         XCTAssertEqual(entry.tracks[0].trackRef.remoteItemUID, "new-uid-1")
         XCTAssertEqual(entry.tracks[1].trackRef.remoteItemUID, "old-other") // queue empty -> preserved
@@ -91,6 +91,7 @@ final class SubscriptionReconciliationTests: XCTestCase {
         SubscriptionReconciliation.reconcileAfterMutation(
             &entry,
             fetched: staleFetch,
+            followsDescription: true,
             expectedTitle: "Renamed Locally",
             expectedArtworkKey: "subcover-local",
             now: syncTime
@@ -105,7 +106,7 @@ final class SubscriptionReconciliationTests: XCTestCase {
         )
     }
 
-    func testReconcileRespectsHasDescriptionAndHandlesFailedRefetch() {
+    func testReconcileFollowsDescriptionOnlyWhenEditableAndHandlesFailedRefetch() {
         // Non-editable description service keeps existing description even when remote omits it
         var entry = SubscriptionEntry(
             sourcePluginID: "custom",
@@ -122,7 +123,7 @@ final class SubscriptionReconciliationTests: XCTestCase {
             tracks: []
         )
         let t1 = Date(timeIntervalSince1970: 1_700_000_200)
-        SubscriptionReconciliation.reconcileAfterMutation(&entry, fetched: fetchWithoutDescription, now: t1)
+        SubscriptionReconciliation.reconcileAfterMutation(&entry, fetched: fetchWithoutDescription, followsDescription: false, now: t1)
         XCTAssertEqual(entry.title, "Keep Title")
         XCTAssertEqual(entry.description, "Local note")
         XCTAssertEqual(entry.lastSyncedAt, t1)
@@ -130,7 +131,7 @@ final class SubscriptionReconciliationTests: XCTestCase {
         // Failed refetch only updates lastSyncedAt
         let t2 = Date(timeIntervalSince1970: 1_700_000_300)
         let prevRev = entry.revision
-        SubscriptionReconciliation.reconcileAfterMutation(&entry, fetched: nil, expectedTitle: "Ignored", now: t2)
+        SubscriptionReconciliation.reconcileAfterMutation(&entry, fetched: nil, followsDescription: false, expectedTitle: "Ignored", now: t2)
         XCTAssertEqual(entry.title, "Keep Title")
         XCTAssertEqual(entry.revision, prevRev)
         XCTAssertEqual(entry.lastSyncedAt, t2)

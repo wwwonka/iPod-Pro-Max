@@ -43,6 +43,7 @@ actor AsyncSemaphore {
 
 /// Runtime adapter passed into `SubscriptionEngine` so tests and app controllers share one sync pipeline (`SUB-9`, `SUB-12`, `SUB-18`).
 public protocol SubscriptionPluginHost: Sendable {
+    func playlistManifest(pluginID: String) async -> PluginManifest?
     func fetchPlaylist(pluginID: String, url: String) async throws -> PlaylistFetchResult
     func orderedResolvers(includeYouTubeFallback: Bool) async -> [String]
     func searchCandidates(
@@ -59,6 +60,10 @@ public protocol SubscriptionPluginHost: Sendable {
     ) async throws -> URL
 }
 
+public extension SubscriptionPluginHost {
+    func playlistManifest(pluginID: String) async -> PluginManifest? { nil }
+}
+
 /// Default `SubscriptionPluginHost` backed by a `PluginRegistry`.
 public final class RegistryPluginHost: SubscriptionPluginHost, @unchecked Sendable {
     private let registry: PluginRegistry
@@ -67,6 +72,10 @@ public final class RegistryPluginHost: SubscriptionPluginHost, @unchecked Sendab
     public init(registry: PluginRegistry, onUnauthorized: (@Sendable (String) async -> Bool)? = nil) {
         self.registry = registry
         self.onUnauthorized = onUnauthorized
+    }
+
+    public func playlistManifest(pluginID: String) async -> PluginManifest? {
+        registry.allPlugins().first { $0.id == pluginID && !$0.overriddenByUnpacked }?.manifest
     }
 
     public func fetchPlaylist(pluginID: String, url: String) async throws -> PlaylistFetchResult {
@@ -197,7 +206,7 @@ public actor SubscriptionEngine {
                 entry.title = result.playlist.title.isEmpty ? entry.title : result.playlist.title
                 entry.owner = result.playlist.owner ?? entry.owner
                 // The service is the source of truth: a description changed or cleared there follows.
-                entry.description = entry.hasDescription ? result.playlist.description : (result.playlist.description ?? entry.description)
+                entry.description = entry.hasDescription(manifest: await host.playlistManifest(pluginID: entry.sourcePluginID)) ? result.playlist.description : (result.playlist.description ?? entry.description)
                 entry.ownerURL = result.playlist.ownerURL ?? entry.ownerURL
                 if !result.playlist.sourceID.isEmpty {
                     entry.sourcePlaylistID = result.playlist.sourceID

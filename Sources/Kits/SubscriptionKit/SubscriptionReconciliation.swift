@@ -18,9 +18,11 @@ public enum SubscriptionReconciliation {
     /// Reconciles `entry` against a post-mutation remote fetch, assigning `remoteItemUID` values
     /// via per-sourceID FIFO queues and protecting expected local title/cover values against short
     /// remote propagation lag. When `fetched` is `nil`, only `lastSyncedAt` is updated.
+    /// `followsDescription`: the service has editable descriptions, so its value wins, even when empty.
     public static func reconcileAfterMutation(
         _ entry: inout SubscriptionEntry,
         fetched: PlaylistFetchResult?,
+        followsDescription: Bool,
         expectedTitle: String? = nil,
         expectedArtworkKey: String? = nil,
         now: Date = Date()
@@ -47,7 +49,7 @@ public enum SubscriptionReconciliation {
         if let owner = fetched.playlist.owner, !owner.isEmpty {
             entry.owner = owner
         }
-        if entry.hasDescription {
+        if followsDescription {
             entry.description = fetched.playlist.description
         }
         if let ownerURL = fetched.playlist.ownerURL {

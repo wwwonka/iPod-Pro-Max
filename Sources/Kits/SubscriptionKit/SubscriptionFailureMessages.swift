@@ -1,16 +1,8 @@
 import Foundation
 import PluginKit
 
-/// User-facing failure notices and verification prompts for upstream subscription operations.
+/// User-facing failure notices for upstream subscription operations.
 public enum SubscriptionFailureMessages {
-    /// Alert and inline notice shown when YouTube Music rejects a custom playlist thumbnail
-    /// because the account needs phone verification.
-    public struct CoverVerificationNotice: Sendable, Equatable {
-        public private(set) var lastError: String
-        public private(set) var alertMessage: String
-        public private(set) var helpURL: URL
-    }
-
     /// Formats a failure detail string with `prefix`, preserving self-explanatory ownership errors
     /// intact and returning `prefix` alone when `detail` is blank.
     public static func noticeMessage(_ detail: String, prefix: String) -> String {
@@ -55,20 +47,6 @@ public enum SubscriptionFailureMessages {
             return noticeMessage(err.message, prefix: "Couldn't add song(s) to \(serviceName)")
         }
         return noticeMessage(error.localizedDescription, prefix: "Couldn't add song(s) to \(serviceName)")
-    }
-
-    public static func coverVerificationNotice(pluginID: String, error: Error) -> CoverVerificationNotice? {
-        let msg = error.localizedDescription
-        guard pluginID == "youtube-music",
-              msg.localizedCaseInsensitiveContains("phone")
-              || msg.localizedCaseInsensitiveContains("verify") else {
-            return nil
-        }
-        return CoverVerificationNotice(
-            lastError: "YouTube requires verifying your phone number before custom playlist covers can be set.",
-            alertMessage: "YouTube Phone Verification Required\n\nYouTube requires verifying your phone number before adding custom playlist thumbnails.\n\nConfirm your number on YouTube first (youtube.com/verify or directly inside YouTube Music), then try changing the cover again.",
-            helpURL: URL(string: "https://www.youtube.com/verify")!
-        )
     }
 
     public static func syncFetchFailureMessage(for error: PluginError, serviceName: String) -> String {

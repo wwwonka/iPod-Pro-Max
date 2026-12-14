@@ -19,8 +19,7 @@ extension Sidebar {
         var onCreatePlaylist: (Bool) -> Void = { _ in }
         var onNewSubscription: () -> Void = {}
         var onImportRemotePlaylists: () -> Void = {}
-        var onNewSpotifyPlaylist: () -> Void = {}
-        var onNewYouTubeMusicPlaylist: () -> Void = {}
+        var onNewRemotePlaylist: (String) -> Void = { _ in }
         var onRenamePlaylist: (String, String) -> Void = { _, _ in }
         var onDeletePlaylist: (String) -> Void = { _ in }
         var onRefreshSubscription: (String) -> Void = { _ in }
@@ -65,16 +64,16 @@ extension Sidebar {
             newSub.target = self
             let importPlaylists = NSMenuItem(title: "Import Playlists from Account…", action: #selector(menuImportRemotePlaylists), keyEquivalent: "")
             importPlaylists.target = self
-            let newSpotify = NSMenuItem(title: "New Spotify Playlist…", action: #selector(menuNewSpotifyPlaylist), keyEquivalent: "")
-            newSpotify.target = self
-            let newYTMusic = NSMenuItem(title: "New YouTube Music Playlist…", action: #selector(menuNewYouTubeMusicPlaylist), keyEquivalent: "")
-            newYTMusic.target = self
             menu.addItem(newPlaylist)
             menu.addItem(newFolder)
             menu.addItem(newSub)
             menu.addItem(importPlaylists)
-            menu.addItem(newSpotify)
-            menu.addItem(newYTMusic)
+            for command in PluginController.shared.playlistCommands {
+                let item = NSMenuItem(title: command.title, action: #selector(menuNewRemotePlaylist(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = command.pluginID
+                menu.addItem(item)
+            }
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 2), in: button)
             cell.keepPlusVisible = false
             if let window = cell.window {
@@ -91,8 +90,10 @@ extension Sidebar {
         @objc private func menuNewPlaylistFolder() { onCreatePlaylist(true) }
         @objc private func menuNewSubscription() { onNewSubscription() }
         @objc private func menuImportRemotePlaylists() { onImportRemotePlaylists() }
-        @objc private func menuNewSpotifyPlaylist() { onNewSpotifyPlaylist() }
-        @objc private func menuNewYouTubeMusicPlaylist() { onNewYouTubeMusicPlaylist() }
+        @objc private func menuNewRemotePlaylist(_ sender: NSMenuItem) {
+            guard let pluginID = sender.representedObject as? String else { return }
+            onNewRemotePlaylist(pluginID)
+        }
 
         @MainActor func refreshFavoriteIcon() {
             let iconName = ListAppearance.shared.favoriteIcon == .heart ? "heart" : "star"

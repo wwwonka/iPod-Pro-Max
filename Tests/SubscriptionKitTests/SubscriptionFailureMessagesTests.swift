@@ -64,21 +64,6 @@ final class SubscriptionFailureMessagesTests: XCTestCase {
         )
     }
 
-    func testCoverVerificationNoticeMatchesOnlyYouTubePhoneOrVerifyErrors() throws {
-        let phoneErr = PluginError(code: .unsupported, message: "Please verify your PHONE number first")
-        let verifyErr = PluginError(code: .unsupported, message: "Feature requires verify step")
-        let otherErr = PluginError(code: .network, message: "Upload timed out")
-
-        XCTAssertNil(SubscriptionFailureMessages.coverVerificationNotice(pluginID: "spotify", error: phoneErr))
-        XCTAssertNil(SubscriptionFailureMessages.coverVerificationNotice(pluginID: "youtube-music", error: otherErr))
-
-        let notice1 = try XCTUnwrap(SubscriptionFailureMessages.coverVerificationNotice(pluginID: "youtube-music", error: phoneErr))
-        let notice2 = try XCTUnwrap(SubscriptionFailureMessages.coverVerificationNotice(pluginID: "youtube-music", error: verifyErr))
-        XCTAssertEqual(notice1, notice2)
-        XCTAssertEqual(notice1.helpURL, URL(string: "https://www.youtube.com/verify")!)
-        XCTAssertTrue(notice1.lastError.contains("phone number"))
-    }
-
     func testSyncFetchFailureMessageFormatsCodes() {
         XCTAssertEqual(
             SubscriptionFailureMessages.syncFetchFailureMessage(

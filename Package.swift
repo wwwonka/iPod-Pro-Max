@@ -20,6 +20,7 @@ import PackageDescription
 /// The files of `Sources/Logic` already in the tested `AppLogic` module; the rest still compiles with the app.
 let appLogic = [
     "Install/PortableRoot.swift",
+    "Plugins/PluginAccountState.swift",
     "Library/ArtistSelectionCache.swift",
     "Library/BrowseIndex.swift",
     "Library/Durations.swift",
@@ -103,7 +104,7 @@ let package = Package(
         ),
         // What the app decides, without any UI framework, and tested. Files of Sources/Logic join this
         // list (and the app target's `exclude`) one extraction at a time, leaving this `exclude`.
-        .target(name: "AppLogic", dependencies: ["LibraryKit", "iPodKit", "MediaKit"], path: "Sources/Logic",
+        .target(name: "AppLogic", dependencies: ["LibraryKit", "iPodKit", "MediaKit", "PluginKit"], path: "Sources/Logic",
                 exclude: [
                     "Devices", "Install/PortablePreferences.swift", "Library/ArtistPhotoController.swift",
                     "Library/LibrarySession.swift", "Library/ListAppearance.swift",
@@ -111,7 +112,7 @@ let package = Package(
                     "Library/ShareController.swift", "Library/SubscriptionController+Sidebar.swift",
                     "Library/SubscriptionController.swift", "Library/TemporaryCacheController.swift",
                     "Playback/PlaybackController.swift", "Playback/PlayerDisplayController.swift",
-                    "Playback/PlayerActivityController.swift", "Plugins", "Sections/GameCatalog.swift", "Sections/PhotoChoices.swift",
+                    "Playback/PlayerActivityController.swift", "Plugins/PluginController.swift", "Sections/GameCatalog.swift", "Sections/PhotoChoices.swift",
                     "Sections/PhotoInventory.swift", "Sections/PodcastController.swift",
                     "Sections/PodcastSearch.swift", "Settings", "Sync",
                 ],

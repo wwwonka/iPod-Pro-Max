@@ -47,10 +47,12 @@ final class SubscriptionController {
 
     var pendingCoverVerificationMessage: String?
     var pendingCoverVerificationURL: URL?
+    var pendingCoverVerificationActionLabel: String?
 
     func dismissCoverVerificationAlert() {
         pendingCoverVerificationMessage = nil
         pendingCoverVerificationURL = nil
+        pendingCoverVerificationActionLabel = nil
         notify()
     }
 
@@ -330,7 +332,7 @@ final class SubscriptionController {
         }
         guard let plugin = PluginController.shared.plugins.first(where: { $0.id == pluginID && !$0.overriddenByUnpacked }),
               plugin.isEnabledEligible else {
-            let serviceLabel = pluginID == "youtube-music" ? "YouTube Music" : pluginID.capitalized
+            let serviceLabel = PluginController.shared.serviceName(for: pluginID)
             throw SubscribeError.pluginUnavailable(serviceLabel)
         }
         guard PluginController.shared.isEnabled(plugin.id) else {
@@ -393,7 +395,7 @@ final class SubscriptionController {
         }
         guard let plugin = PluginController.shared.plugins.first(where: { $0.id == pluginID && !$0.overriddenByUnpacked }),
               plugin.isEnabledEligible else {
-            let serviceLabel = pluginID == "youtube-music" ? "YouTube Music" : pluginID.capitalized
+            let serviceLabel = PluginController.shared.serviceName(for: pluginID)
             throw SubscribeError.pluginUnavailable(serviceLabel)
         }
         guard PluginController.shared.isEnabled(plugin.id) else {
@@ -1012,19 +1014,22 @@ final class SubscriptionController {
                     try await runtime.setPlaylistArtwork(request: request)
                 },
                 onFailure: { error in
-                    guard let notice = SubscriptionFailureMessages.coverVerificationNotice(pluginID: pluginID, error: error) else {
-                        return
+                    let msg = error.localizedDescription
+                    let notice = await MainActor.run {
+                        PluginController.shared.plugins.first { $0.id == pluginID && !$0.overriddenByUnpacked }?.manifest?.playlistFeatures?.artworkVerificationNotice
                     }
+                    guard let notice, notice.matches(errorMessage: msg) else { return }
                     await MainActor.run {
                         if let idx = self.subscriptions.firstIndex(where: { $0.id == subID }) {
                             self.subscriptions[idx].artworkKey = previousArtworkKey
-                            self.subscriptions[idx].lastError = notice.lastError
+                            self.subscriptions[idx].lastError = notice.message
                         }
                         self.verifiedArtworkKeys.remove(prepared.key)
                         self.remoteOverrides.clearCoverKey(for: subID)
                         try? FileManager.default.removeItem(at: store.artwork.appendingPathComponent("\(prepared.key).jpg"))
                         self.pendingCoverVerificationMessage = notice.alertMessage
-                        self.pendingCoverVerificationURL = notice.helpURL
+                        self.pendingCoverVerificationURL = URL(string: notice.url)
+                        self.pendingCoverVerificationActionLabel = notice.actionLabel
                         self.saveSubscriptionsAsync()
                         self.notify()
                     }
@@ -1129,6 +1134,7 @@ final class SubscriptionController {
         SubscriptionReconciliation.reconcileAfterMutation(
             &subscriptions[freshIdx],
             fetched: fetched,
+            followsDescription: PluginController.shared.supportsPlaylistDescription(pluginID: subscriptions[freshIdx].sourcePluginID),
             expectedTitle: expectedTitle,
             expectedArtworkKey: expectedArtworkKey
         )

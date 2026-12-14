@@ -194,11 +194,8 @@ struct ContentView: View {
             AppCommands.importRemotePlaylists = {
                 importRemotePlaylistsVisible = true
             }
-            AppCommands.newSpotifyPlaylist = {
-                newRemotePlaylistTarget = RemotePlaylistTarget(pluginID: "spotify", serviceName: "Spotify")
-            }
-            AppCommands.newYouTubeMusicPlaylist = {
-                newRemotePlaylistTarget = RemotePlaylistTarget(pluginID: "youtube-music", serviceName: "YouTube Music")
+            AppCommands.newRemotePlaylist = { pluginID in
+                newRemotePlaylistTarget = RemotePlaylistTarget(pluginID: pluginID, serviceName: PluginController.shared.serviceName(for: pluginID))
             }
             AppCommands.newSubscriptionWithURL = { url in
                 newSubscriptionInitialURL = url
@@ -398,7 +395,7 @@ struct ContentView: View {
                 }
             )
         ) {
-            Button("Verify on YouTube…") {
+            Button(SubscriptionController.shared.pendingCoverVerificationActionLabel ?? "Verify…") {
                 if let url = SubscriptionController.shared.pendingCoverVerificationURL {
                     _ = SafeStorage.openURL(url)
                 }
