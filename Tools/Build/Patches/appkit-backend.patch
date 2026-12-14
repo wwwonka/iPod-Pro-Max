@@ -22,7 +22,7 @@ index 3329b554..95b6fc51 100644
      }
  
 diff --git a/Sources/AppKitBackend/Helpers/NSCustomSplitView.swift b/Sources/AppKitBackend/Helpers/NSCustomSplitView.swift
-index c297bea2..b3def9ce 100644
+index c297bea2..c13ec9c3 100644
 --- a/Sources/AppKitBackend/Helpers/NSCustomSplitView.swift
 +++ b/Sources/AppKitBackend/Helpers/NSCustomSplitView.swift
 @@ -1,5 +1,151 @@
@@ -179,13 +179,13 @@ index c297bea2..b3def9ce 100644
 +    }
  }
 diff --git a/Sources/AppKitBackend/Helpers/NSCustomWindow.swift b/Sources/AppKitBackend/Helpers/NSCustomWindow.swift
-index cd364459..77995568 100644
+index cd364459..accb2120 100644
 --- a/Sources/AppKitBackend/Helpers/NSCustomWindow.swift
 +++ b/Sources/AppKitBackend/Helpers/NSCustomWindow.swift
 @@ -4,6 +4,13 @@ import AppKit
  public class NSCustomWindow: NSWindow {
      public typealias Widget = AppKitBackend.Widget
-
+ 
 +    /// Content-drawn chrome may remove the native titlebar in full screen.
 +    /// Keep the primary window in the key/main responder chain in that style.
 +    public var acceptsKeyWithoutTitle = false
@@ -195,8 +195,21 @@ index cd364459..77995568 100644
 +
      var customDelegate = Delegate()
      var persistentUndoManager = UndoManager()
-
-@@ -67,10 +74,34 @@ public class NSCustomWindow: NSWindow {
+ 
+@@ -28,6 +35,12 @@ public class NSCustomWindow: NSWindow {
+             guard let responder = super.initialFirstResponder else {
+                 return nil
+             }
++            // AppKit also reads this for every view that leaves the window, only to compare it:
++            // walking the whole key view loop each time took a fifth of a page switch. The search
++            // matters when the window first shows and when the keyboard moves the focus.
++            guard !isVisible || NSApp.currentEvent?.type == .keyDown else {
++                return responder
++            }
+             // Doing this in set doesn't work for some reason.
+             // set gets called first, sets the value but its nil for the get
+             // directly after. Doing it here instead works.
+@@ -67,10 +80,34 @@ public class NSCustomWindow: NSWindow {
              NotificationCenter.default.removeObserver(window)
          }
  
