@@ -2,6 +2,7 @@ import AppLogic
 import Foundation
 import iPodKit
 import MediaKit
+import SubscriptionKit
 import SwiftCrossUI
 
 // SwiftCrossUI's `Table` builds a widget per cell and lays every row out on each update: 5,000

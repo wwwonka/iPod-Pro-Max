@@ -3,6 +3,7 @@ import Foundation
 import FoundationNetworking
 #endif
 import iPodKit
+import MediaKit
 import PluginKit
 
 /// File placement, path sanitization, verification, tagging, artwork deduplication and lyrics embedding (`SUB-14`, `SUB-15`).

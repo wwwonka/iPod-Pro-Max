@@ -5,6 +5,7 @@ import AppLogic
 import Foundation
 import iPodKit
 import MediaKit
+import SubscriptionKit
 import SwiftCrossUI
 
 struct TrackTable: NSViewRepresentable {

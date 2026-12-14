@@ -6,6 +6,7 @@ import Gtk
 import GtkBackend
 import iPodKit
 import MediaKit
+import SubscriptionKit
 import SwiftCrossUI
 
 /// GTK: a GtkColumnView, GTK 4's virtualized table, called through the C API since

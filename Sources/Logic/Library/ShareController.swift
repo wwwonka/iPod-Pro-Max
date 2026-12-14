@@ -2,6 +2,7 @@ import Foundation
 import iPodKit
 import MediaKit
 import PluginKit
+import SubscriptionKit
 
 /// Keeps sharing plug-ins (`ShareProvider`, e.g. Soulseek) synchronized with the local Music folders
 /// or connected iPod (`SUB-17`). Event-driven, throttled to at most once every 30 seconds on mutations.

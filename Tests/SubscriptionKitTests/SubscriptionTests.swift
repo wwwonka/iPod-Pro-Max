@@ -1,7 +1,8 @@
 import XCTest
 import iPodKit
+import MediaKit
 import PluginKit
-@testable import MediaKit
+@testable import SubscriptionKit
 
 final class SubscriptionTests: XCTestCase {
     // MARK: - SUB-10: Library Track Matching & Normalization
