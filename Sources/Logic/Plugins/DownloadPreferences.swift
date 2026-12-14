@@ -73,7 +73,10 @@ public final class DownloadPreferences {
 
     // MARK: Folder
 
-    public var folderTitle: String { folder ?? "Downloads › iPod Pro Max (default)" }
+    /// The folder as Settings shows it.
+    public var shownFolder: PluginSettingValue.Folder {
+        .init(path: folder ?? "Downloads › iPod Pro Max (default)", isMissing: folderIsMissing, canReset: folder != nil)
+    }
 
     /// Nil for the usual folder.
     public func setFolder(_ url: URL?) {

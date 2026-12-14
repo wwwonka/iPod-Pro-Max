@@ -63,9 +63,8 @@ final class PluginControllerTests: XCTestCase {
     func testAnActionSaysWhatItDid() async throws {
         let hello = try setting("hello")
         controller.settings.run(hello, of: id)
-        XCTAssertTrue(controller.settings.action(hello, of: id).running)
-        try await until { !self.controller.settings.action(hello, of: self.id).running }
-        XCTAssertEqual(controller.settings.action(hello, of: id).message, "Hello!")
+        XCTAssertEqual(controller.settings.value(of: hello, of: id), .action(.init(running: true)))
+        try await until { self.controller.settings.value(of: hello, of: self.id) == .action(.init(message: "Hello!")) }
     }
 
     // MARK: Settings
@@ -82,15 +81,62 @@ final class PluginControllerTests: XCTestCase {
         XCTAssertEqual(controller.settings[id]["count"], .int(7))
     }
 
+    func testSettingsStayWithinWhatThePluginAccepts() {
+        let options = ["a", "b", "c"].map { PluginEnumOption(value: $0, label: $0.uppercased()) }
+        let count = PluginSettingDefinition(key: "n", type: .int, min: 2, max: 6)
+        XCTAssertEqual(controller.settings.value(of: count, of: id), .number(2))
+        controller.settings.set(99, for: count, of: id, now: true)
+        XCTAssertEqual(controller.settings.value(of: count, of: id), .number(6))
+
+        let choice = PluginSettingDefinition(key: "c", type: .enum, defaultValue: .string("b"), options: options)
+        XCTAssertEqual(controller.settings.value(of: choice, of: id), .choice(options[1], of: options))
+        controller.settings.set(.string("gone"), for: choice, of: id, now: true)
+        XCTAssertEqual(controller.settings.value(of: choice, of: id), .choice(options[0], of: options))
+
+        let order = PluginSettingDefinition(key: "o", type: .orderedList, options: options)
+        controller.settings.move(order, of: id, from: 0, to: -1)
+        XCTAssertEqual(controller.settings.value(of: order, of: id), .order(options))
+        controller.settings.move(order, of: id, from: 0, to: 1)
+        XCTAssertEqual(controller.settings.value(of: order, of: id), .order([options[1], options[0], options[2]]))
+    }
+
+    func testTheCardSaysHowThePluginIsDoing() async throws {
+        var plugin = try XCTUnwrap(controller.plugin(id))
+        var card = controller.card(of: plugin, sharing: "Sharing 3 songs")
+        XCTAssertFalse(card.isOn)
+        XCTAssertTrue(card.isDimmed)
+        XCTAssertTrue(card.settings.isEmpty)
+        XCTAssertNil(controller.questionBeforeEnabling(plugin))
+
+        controller.enable(plugin)
+        card = controller.card(of: plugin, sharing: "Sharing 3 songs")
+        XCTAssertTrue(card.isOn)
+        XCTAssertFalse(card.isDimmed)
+        XCTAssertEqual(card.activity.last, "Sharing 3 songs")
+        XCTAssertEqual(card.settings.map(\.key), ["bonus", "count", "folder", "hello"])
+        try await untilRunning(true)
+        let question = await controller.questionBeforeDisabling(plugin)
+        XCTAssertEqual(question?.action, "Disable")
+
+        plugin.availability = .unavailable("Not for this computer.")
+        card = controller.card(of: plugin, sharing: "")
+        XCTAssertEqual(card.notices, ["Not for this computer."])
+        XCTAssertNil(card.problem)
+        // It has an account: it is in Settings › Accounts.
+        XCTAssertTrue(controller.advancedPlugins.isEmpty)
+        XCTAssertEqual(controller.accounts.available.map(\.id), ["test"])
+        XCTAssertTrue(controller.accounts.connected.isEmpty)
+    }
+
     func testFoldersBelongToThisComputer() async throws {
         let folder = try setting("folder")
         let usual = controller.settings[id]["folder"]
         controller.settings.set(.string("/nowhere"), for: folder, of: id, now: true)
-        XCTAssertTrue(controller.settings.isFolderMissing(folder, of: id))
+        XCTAssertEqual(controller.settings.value(of: folder, of: id), .folder(.init(path: "/nowhere", isMissing: true)))
         try await until { self.library.store.currentHost()?.pluginFolders?[self.id]?["folder"] == "/nowhere" }
 
         controller.settings.resetFolder(folder, of: id)
-        XCTAssertFalse(controller.settings.isFolderMissing(folder, of: id))
+        XCTAssertEqual(controller.settings.value(of: folder, of: id), .folder(.init(path: usual?.stringValue)))
         XCTAssertEqual(controller.settings[id]["folder"], usual)
         try await until { self.library.store.currentHost()?.pluginFolders == nil }
     }

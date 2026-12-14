@@ -214,13 +214,14 @@ public final class PluginController {
     }
 
     /// What to ask before connecting this account. Nil when its plug-ins were all accepted.
-    public func consentPrompt(for account: DiscoveredAccount) -> (title: String, message: String)? {
-        PluginSetup.consentPrompt(account: account, pending: plugins(of: account).compactMap { plugin in needsConsent(for: plugin).map { (plugin, $0) } })
+    public func questionBeforeConnecting(_ account: DiscoveredAccount) -> Question? {
+        let pending = plugins(of: account).compactMap { plugin in needsConsent(for: plugin).map { (plugin, $0) } }
+        return PluginSetup.consentPrompt(account: account, pending: pending).map { Question(title: $0.title, detail: $0.message, action: "Continue") }
     }
 
     public enum Connection { case signIn, browser }
 
-    /// Turns on the account's plug-ins, then signs in. The user accepted `consentPrompt`, if any.
+    /// Turns on the account's plug-ins, then signs in. The user accepted `questionBeforeConnecting`, if any.
     public func connect(_ account: DiscoveredAccount, by connection: Connection) {
         for plugin in plugins(of: account) where plugin.isEnabledEligible && (!isEnabled(plugin.id) || needsConsent(for: plugin) != nil) { enable(plugin) }
         switch connection {

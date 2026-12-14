@@ -37,18 +37,41 @@ public final class PluginSettings {
         return all.filter { files.isVisible($0, values: self[plugin.id]) }
     }
 
-    public func isFolderMissing(_ setting: PluginSettingDefinition, of pluginID: String) -> Bool {
-        missingFolders.contains(Self.key(setting, pluginID))
-    }
-
-    public func action(_ setting: PluginSettingDefinition, of pluginID: String) -> ActionState {
-        actions[Self.key(setting, pluginID)] ?? ActionState()
+    /// What to show for this setting.
+    public func value(of setting: PluginSettingDefinition, of pluginID: String) -> PluginSettingValue {
+        let saved = self[pluginID][setting.key], key = Self.key(setting, pluginID)
+        switch setting.type {
+        case .bool: return .toggle(saved?.boolValue ?? setting.defaultValue?.boolValue ?? false)
+        case .string: return .text(saved?.stringValue ?? setting.defaultValue?.stringValue ?? "")
+        case .secret: return .secret(saved?.stringValue ?? "")
+        case .int: return .number(setting.number(saved))
+        case .enum: return .choice(setting.choice(saved), of: setting.options ?? [])
+        case .orderedList: return .order(setting.order(saved))
+        case .folder:
+            return .folder(.init(path: saved?.stringValue.flatMap { $0.isEmpty ? nil : $0 }, isMissing: missingFolders.contains(key),
+                                 canReset: setting.defaultValue != nil))
+        case .account: return .account
+        case .action: return .action(actions[key] ?? ActionState())
+        case .note: return .note(setting.text ?? setting.label ?? "")
+        }
     }
 
     /// Plug-ins that can share the library do, unless told otherwise.
     func shares(_ pluginID: String) -> Bool { self[pluginID]["share"]?.boolValue ?? true }
 
     // MARK: Changing
+
+    /// The nearest number allowed, for what the user typed or a step from the number shown.
+    public func set(_ number: Int, for setting: PluginSettingDefinition, of pluginID: String, now: Bool) {
+        set(.int(setting.allowed(number)), for: setting, of: pluginID, now: now)
+    }
+
+    /// Moves an item of an ordered list.
+    public func move(_ setting: PluginSettingDefinition, of pluginID: String, from index: Int, to destination: Int) {
+        let order = setting.order(self[pluginID][setting.key]).map(\.value)
+        guard let moved = PluginSetup.movedResolverOrder(order, from: index, to: destination) else { return }
+        set(.array(moved.map { .string($0) }), for: setting, of: pluginID, now: true)
+    }
 
     /// Shown at once. Typing waits for a pause before it is saved (`now: false`).
     public func set(_ value: JSONValue, for setting: PluginSettingDefinition, of pluginID: String, now: Bool) {

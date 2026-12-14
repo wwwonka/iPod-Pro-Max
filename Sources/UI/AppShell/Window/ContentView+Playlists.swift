@@ -9,13 +9,7 @@ import SwiftCrossUI
 extension ContentView {
     /// Asks what to do with a subscribed playlist's music.
     func choose(_ question: Question) async -> Question.Answer? {
-        var answer: Question.Answer?
-        await presentAlert("\(question.title)\n\n\(question.detail)") {
-            Button(question.action) { answer = .action }
-            if let alternative = question.alternative { Button(alternative) { answer = .alternative } }
-            Button(question.cancel) {}
-        }
-        return answer
+        await presentAlert(question)
     }
 
     func pickCoverImage(forPlaylistID id: String) {

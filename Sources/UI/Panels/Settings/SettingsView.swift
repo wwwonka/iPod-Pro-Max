@@ -152,7 +152,7 @@ public struct SettingsView: View {
 
     private var general: some View {
         VStack(alignment: .leading, spacing: 26) {
-            group("Favorites") { favoriteIconRow }
+            SettingsGroup("Favorites") { favoriteIconRow }
         }
     }
 
@@ -163,7 +163,7 @@ public struct SettingsView: View {
             if !settings.value.hasLibrary {
                 Caption("Open an iPod library to see its folders.")
             }
-            group("Music") {
+            SettingsGroup("Music") {
                 VStack(alignment: .leading, spacing: 0) {
                     folders(kind: "music", picker: "Choose Music Folder")
                     Divider()
@@ -194,19 +194,19 @@ public struct SettingsView: View {
                     }
                 }
             }
-            group("Podcasts") {
+            SettingsGroup("Podcasts") {
                 note("Subscriptions and downloads are kept with the library.")
             }
-            group("Audiobooks") { folders(kind: "audiobooks", picker: "Choose Audiobooks Folder") }
+            SettingsGroup("Audiobooks") { folders(kind: "audiobooks", picker: "Choose Audiobooks Folder") }
             // One level down: the section, then a small titled card for each kind of video.
             VStack(alignment: .leading, spacing: 14) {
-                Text("Videos").font(.system(size: 14, weight: .semibold)).padding(.leading, 2)
+                SettingsTitle("Videos")
                 subgroup("Movies", kind: "movies", picker: "Choose Movies Folder")
                 subgroup("TV Shows", kind: "tvShows", picker: "Choose TV Shows Folder")
                 subgroup("Music Videos", kind: "musicVideos", picker: "Choose Music Videos Folder")
                 subgroup("Web Videos", kind: "webVideos", picker: "Choose Web Videos Folder")
             }
-            group("Photos") { folders(kind: "photos", picker: "Choose a Folder of Pictures") }
+            SettingsGroup("Photos") { folders(kind: "photos", picker: "Choose a Folder of Pictures") }
         }
     }
 
@@ -272,7 +272,7 @@ public struct SettingsView: View {
 
     private var syncing: some View {
         let controller = settings.value
-        return group("Syncing") {
+        return SettingsGroup("Syncing") {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text("Sync album artwork")
@@ -291,7 +291,7 @@ public struct SettingsView: View {
     private var temporaryFiles: some View {
         let controller = cache.value
         let total = controller.clearableBytes
-        return group("Temporary files") {
+        return SettingsGroup("Temporary files") {
             VStack(alignment: .leading, spacing: 12) {
                 cacheRow("Spectrum", bytes: controller.sizes["Spectrum"] ?? 0, clear: controller.clearSpectrum) { controller.change(spectrum: $0) }
                 Divider()
@@ -323,28 +323,11 @@ public struct SettingsView: View {
 
     // MARK: Pieces
 
-    /// A titled card, as in Mac settings: the title above, rows inside a lightly filled, outlined box.
-    private func group<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 14, weight: .semibold)).padding(.leading, 2)
-            card(content)
-        }
-    }
-
-    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) { content() }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(ZStack {
-                RoundedRectangle(cornerRadius: 8).fill(MacColor.groupFill)
-                RoundedRectangle(cornerRadius: 8).stroke(MacColor.groupBorder)
-            })
-    }
-
     /// A smaller titled card under a section title (the kinds of video).
     private func subgroup(_ title: String, kind: String, picker: String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).font(.system(size: 12, weight: .medium)).foregroundColor(MacColor.secondaryText).padding(.leading, 4)
-            card { folders(kind: kind, picker: picker) }
+            SettingsCard { folders(kind: kind, picker: picker) }
         }
     }
 
