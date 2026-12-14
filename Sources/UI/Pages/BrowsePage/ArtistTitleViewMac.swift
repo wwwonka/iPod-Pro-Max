@@ -2,6 +2,7 @@
 import AppKit
 import AppKitBackend
 import Foundation
+import MacTheme
 import SwiftCrossUI
 
 // MARK: - Sticky Top Artist Heading

@@ -93,7 +93,7 @@ import SwiftCrossUI
         canPlay = album.rows.contains { $0.path != nil }
         refreshPlayback(trackID: trackID, playing: playing, animated: false)
         updatePlayButtonVisibility(animated: false)
-        footer.stringValue = uppercaseAlbumSummary(album.rows.count, durationMs: album.durationMs)
+        footer.stringValue = ArtistSongs.albumSummary(album.rows.count, durationMs: album.durationMs)
         let newURL = (album.artworkKey != nil && folder != nil) ? folder!.appendingPathComponent(album.artworkKey! + ".jpg", isDirectory: false) : nil
         artworkURL = newURL
         artworkTask?.cancel()

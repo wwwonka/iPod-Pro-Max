@@ -67,18 +67,17 @@ func checkNativeMusicInteractions() async {
 
     // The artist page's visible song list, including a selection spanning album headings.
     let albumSource = ArtistTrackList.Coordinator()
-    albumSource.entries = [.album(AlbumInfo(id: "one", title: "One", year: "", rows: [rows[0]], durationMs: 0)),
-                           .song(rows[0]),
-                           .album(AlbumInfo(id: "two", title: "Two", year: "", rows: Array(rows[1...]), durationMs: 0)),
-                           .song(rows[1]), .song(rows[2])]
+    albumSource.albums = [AlbumInfo(id: "one", title: "One", year: "", rows: [rows[0]], durationMs: 0),
+                          AlbumInfo(id: "two", title: "Two", year: "", rows: Array(rows[1...]), durationMs: 0)]
+    albumSource.rebuildEntries()
     table.dataSource = albumSource
     table.delegate = albumSource
     table.reloadData()
     precondition(!albumSource.tableView(table, shouldSelectRow: 0))
     precondition(albumSource.tableView(table, shouldSelectRow: 1))
-    table.selectRowIndexes(IndexSet([1, 3, 4]), byExtendingSelection: false)
+    table.selectRowIndexes(IndexSet([1, 4, 5]), byExtendingSelection: false)
     board.clearContents()
-    let albumWriters = [1, 3, 4].compactMap { albumSource.tableView(table, pasteboardWriterForRow: $0) }
+    let albumWriters = [1, 4, 5].compactMap { albumSource.tableView(table, pasteboardWriterForRow: $0) }
     precondition(albumWriters.count == 3 && board.writeObjects(albumWriters))
     precondition(TrackDrag.accept(musicDragPayload(in: board), device: "test-device"))
     precondition(Set(received) == Set(rows.map(\.id)), "Artist album list lost a cross-album selection")

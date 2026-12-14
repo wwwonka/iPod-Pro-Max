@@ -1,22 +1,11 @@
 #if canImport(AppKitBackend)
 import AppKit
-import AppKitBackend
 import AppLogic
-import Foundation
-import SwiftCrossUI
+import MacTheme
 
 extension ArtistTrackList {
     @MainActor final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
-        enum Entry {
-            case album(AlbumInfo)
-            case song(TrackRow)
-            case spacer(CGFloat)
-        }
-        struct AlbumSection {
-            let album: AlbumInfo
-            let headerRow: Int
-            let spacerRow: Int
-        }
+        var songs = ArtistSongs()
 
         var artistID = ""
         var artistTitle = ""
@@ -24,66 +13,19 @@ extension ArtistTrackList {
         var albums: [AlbumInfo] = []
         var showArtistInAlbumHeader = false
         var allowsPhotoSelection = false
-        private var search = AlbumSongSearch()
         var artworkFolder: URL?
         var playlists: [PlaylistInfo] = []
-        var entries: [Entry] = []
-        var albumSections: [AlbumSection] = []
-        private var entryAlbumIndex: [Int] = []
-        private var entrySongIndexInAlbum: [Int] = []
+        var entries: [ArtistSongs.Entry] { songs.entries }
+        var albumSections: [ArtistSongs.Section] { songs.sections }
 
-        func albumIndex(atRow row: Int) -> Int {
-            entryAlbumIndex.indices.contains(row) ? entryAlbumIndex[row] : -1
-        }
-
-        private func spacerHeight(for trackCount: Int, tableWidth: CGFloat) -> CGFloat {
-            let rightHeight = ArtistLayoutMetrics.albumHeaderHeight + CGFloat(trackCount) * ArtistLayoutMetrics.songHeight
-            let minPad = max(0, ArtistLayoutMetrics.minCoverBlockHeight(for: tableWidth) - rightHeight)
-            return minPad + ArtistLayoutMetrics.albumSpacing
-        }
+        func albumIndex(atRow row: Int) -> Int { songs.albumIndex(at: row) }
 
         func updateSpacerHeights(forTableWidth width: CGFloat) -> IndexSet {
-            var changed = IndexSet()
-            for section in albumSections {
-                let next = spacerHeight(for: section.album.rows.count, tableWidth: width)
-                if entries.indices.contains(section.spacerRow), case .spacer(let current) = entries[section.spacerRow], abs(current - next) >= 0.5 {
-                    entries[section.spacerRow] = .spacer(next)
-                    changed.insert(section.spacerRow)
-                }
-            }
-            return changed
+            songs.updateSpacing(minimumChange: ArtistLayoutMetrics.changeThreshold) { Double(ArtistLayoutMetrics.spacerHeight(for: $0, tableWidth: width)) }
         }
 
         func rebuildEntries(tableWidth: CGFloat = 0) {
-            let matchedAlbums = search.filter(albums, query: query)
-            var nextEntries: [Entry] = []
-            var nextSections: [AlbumSection] = []
-            var nextAlbumIndex: [Int] = []
-            var nextSongIndexInAlbum: [Int] = []
-
-            for (secIdx, album) in matchedAlbums.enumerated() {
-                let headerRow = nextEntries.count
-                nextEntries.append(.album(album))
-                nextAlbumIndex.append(secIdx)
-                nextSongIndexInAlbum.append(-1)
-
-                for (songIdx, song) in album.rows.enumerated() {
-                    nextEntries.append(.song(song))
-                    nextAlbumIndex.append(secIdx)
-                    nextSongIndexInAlbum.append(songIdx)
-                }
-
-                let spacerRow = nextEntries.count
-                nextSections.append(AlbumSection(album: album, headerRow: headerRow, spacerRow: spacerRow))
-                nextEntries.append(.spacer(spacerHeight(for: album.rows.count, tableWidth: tableWidth)))
-                nextAlbumIndex.append(secIdx)
-                nextSongIndexInAlbum.append(-1)
-            }
-
-            entries = nextEntries
-            albumSections = nextSections
-            entryAlbumIndex = nextAlbumIndex
-            entrySongIndexInAlbum = nextSongIndexInAlbum
+            songs.rebuild(albums, query: query) { Double(ArtistLayoutMetrics.spacerHeight(for: $0, tableWidth: tableWidth)) }
         }
 
         var dragPayload: String?
@@ -98,28 +40,23 @@ extension ArtistTrackList {
         weak var table: NSTableView?
 
         func selectedSongIDs(_ table: NSTableView) -> [String] {
-            table.selectedRowIndexes.compactMap { index in
-                guard entries.indices.contains(index), case .song(let song) = entries[index] else { return nil }
-                return song.id
-            }
+            songs.selected(table.selectedRowIndexes).map(\.id)
         }
 
         /// The clicked song, or the whole selection when it is part of it; a mixed selection
         /// becomes all favorites. The selection itself doesn't change.
         func toggleFavorite(row: Int) {
-            guard let table, let onToggleFavorite, entries.indices.contains(row), case .song = entries[row] else { return }
-            let songs = (table.selectedRowIndexes.contains(row) ? table.selectedRowIndexes : IndexSet(integer: row)).compactMap { index -> TrackRow? in
-                guard entries.indices.contains(index), case .song(let song) = entries[index] else { return nil }
-                return song
-            }
-            onToggleFavorite(songs.map(\.id), songs.contains { !AppModel.shared.appearance.isFavorite($0) })
+            guard let table, let onToggleFavorite else { return }
+            guard let change = songs.favoriteChange(at: row, selected: table.selectedRowIndexes,
+                                                    isFavorite: AppModel.shared.appearance.isFavorite) else { return }
+            onToggleFavorite(change.ids, change.value)
         }
 
         func reloadVisibleSongs() {
             guard let table else { return }
             let visible = table.rows(in: table.visibleRect)
-            for index in visible.location..<NSMaxRange(visible) where entries.indices.contains(index) {
-                guard case .song(let song) = entries[index],
+            for index in visible.location..<NSMaxRange(visible) {
+                guard let song = songs.song(at: index),
                       let cell = table.view(atColumn: 0, row: index, makeIfNecessary: false) as? ArtistSongCell else { continue }
                 showFavorite(song, in: cell)
             }
@@ -135,9 +72,9 @@ extension ArtistTrackList {
         }
 
         @objc func playSelected(_ table: NSTableView) {
-            guard entries.indices.contains(table.clickedRow), case .song(let row) = entries[table.clickedRow], row.path != nil else { return }
+            guard let row = songs.song(at: table.clickedRow), row.path != nil else { return }
             if let event = NSApp.currentEvent, table.hitTest(table.superview?.convert(event.locationInWindow, from: nil) ?? .zero) is FavoriteButton { return }
-            onPlay(row, entries.compactMap { if case .song(let song) = $0 { song } else { nil } })
+            onPlay(row, songs.tracks)
         }
 
         func tableViewSelectionDidChange(_ notification: Notification) {
@@ -148,24 +85,21 @@ extension ArtistTrackList {
             guard let table else { return }
             table.enumerateAvailableRowViews { view, row in
                 guard let cell = view.view(atColumn: 0) as? ArtistSongCell else { return }
-                let selected = table.selectedRowIndexes.contains(row)
-                let joinsAbove = (row > 0 && table.selectedRowIndexes.contains(row - 1) && isSongRow(row - 1))
-                let joinsBelow = (table.selectedRowIndexes.contains(row + 1) && isSongRow(row + 1))
-                cell.selected = selected
-                cell.contentCard.joinsAbove = joinsAbove
-                cell.contentCard.joinsBelow = joinsBelow
+                applySelection(cell, at: row, in: table)
             }
         }
 
-        private func isSongRow(_ row: Int) -> Bool {
-            guard entries.indices.contains(row), case .song = entries[row] else { return false }
-            return true
+        private func applySelection(_ cell: ArtistSongCell, at row: Int, in table: NSTableView) {
+            let selected = table.selectedRowIndexes.contains(row)
+            cell.selected = selected
+            cell.contentCard.joinsAbove = row > 0 && table.selectedRowIndexes.contains(row - 1) && songs.song(at: row - 1) != nil
+            cell.contentCard.joinsBelow = table.selectedRowIndexes.contains(row + 1) && songs.song(at: row + 1) != nil
         }
 
         private static let songRowID = NSUserInterfaceItemIdentifier("artistSongRow")
         private static let plainRowID = NSUserInterfaceItemIdentifier("artistPlainRow")
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-            guard entries.indices.contains(row), case .song = entries[row] else {
+            guard songs.song(at: row) != nil else {
                 return (tableView.makeView(withIdentifier: Self.plainRowID, owner: nil) as? PlainArtistRowView) ?? {
                     let v = PlainArtistRowView()
                     v.identifier = Self.plainRowID
@@ -185,25 +119,20 @@ extension ArtistTrackList {
             switch entries[row] {
             case .album: return ArtistLayoutMetrics.albumHeaderHeight
             case .song: return ArtistLayoutMetrics.songHeight
-            case .spacer(let height): return max(1, height)
+            case .spacer(let height): return max(1, CGFloat(height))
             }
         }
 
         func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
-            if case .song = entries[row] { return true }
-            return false
+            songs.song(at: row) != nil
         }
 
         func selectedIDs(_ table: NSTableView, row: Int) -> [String] {
-            let indexes = table.selectedRowIndexes.contains(row) ? table.selectedRowIndexes : IndexSet(integer: row)
-            return indexes.compactMap { index in
-                guard entries.indices.contains(index), case .song(let song) = entries[index] else { return nil }
-                return song.id
-            }
+            songs.targets(at: row, selected: table.selectedRowIndexes).map(\.id)
         }
 
         func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-            guard case .song = entries[row] else { return nil }
+            guard songs.song(at: row) != nil else { return nil }
             if dragPayload == nil { dragPayload = TrackDrag.begin(selectedIDs(tableView, row: row)) }
             guard let dragPayload else { return nil }
             let item = NSPasteboardItem()
@@ -249,12 +178,8 @@ extension ArtistTrackList {
                 let id = NSUserInterfaceItemIdentifier("song")
                 let cell = (tableView.makeView(withIdentifier: id, owner: nil) as? ArtistSongCell) ?? ArtistSongCell()
                 cell.identifier = id
-                let songIdx = entrySongIndexInAlbum.indices.contains(row) ? max(0, entrySongIndexInAlbum[row]) : row
-                cell.contentCard.isCard = songIdx % 2 == 0
-                let selected = tableView.selectedRowIndexes.contains(row)
-                cell.selected = selected
-                cell.contentCard.joinsAbove = (row > 0 && tableView.selectedRowIndexes.contains(row - 1) && isSongRow(row - 1))
-                cell.contentCard.joinsBelow = (tableView.selectedRowIndexes.contains(row + 1) && isSongRow(row + 1))
+                cell.contentCard.isCard = songs.songIndex(at: row) % 2 == 0
+                applySelection(cell, at: row, in: tableView)
                 cell.hovered = false
                 let player = AppModel.shared.playback
                 cell.lead.isCurrent = player.isCurrent(song)
@@ -265,10 +190,9 @@ extension ArtistTrackList {
                     let currentRow = queueTable.row(for: cell)
                     guard currentRow >= 0,
                           let c = queueTable.artistCoordinator,
-                          c.entries.indices.contains(currentRow),
-                          case .song(let target) = c.entries[currentRow] else { return }
+                          let target = c.songs.song(at: currentRow) else { return }
                     let songs = queueTable.selectedRowIndexes.contains(currentRow) ? queueTable.selectedSongs() : [target]
-                    queueTable.songMenu(songs: songs).popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
+                    queueTable.songMenu(songs: songs).popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + ArtistLayoutMetrics.menuGap), in: button)
                 }
                 showFavorite(song, in: cell)
                 return cell

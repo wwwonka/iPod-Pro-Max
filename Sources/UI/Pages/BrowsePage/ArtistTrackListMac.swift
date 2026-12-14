@@ -3,46 +3,8 @@ import AppKit
 import AppKitBackend
 import AppLogic
 import Foundation
+import MacTheme
 import SwiftCrossUI
-
-enum ArtistLayoutMetrics {
-    static let leftMargin: CGFloat = 36
-    static let minCoverSide: CGFloat = 160
-    static let maxCoverSide: CGFloat = 260
-    static let columnGap: CGFloat = 28
-    static let rightMargin: CGFloat = 36
-    static let stickyHeaderHeight: CGFloat = 92
-    static let scrollFadeStartY: CGFloat = 78
-    static let scrollFadeEndY: CGFloat = 116
-    static let scrollTopInset: CGFloat = 116
-    static let albumHeaderHeight: CGFloat = 54
-    static let songHeight: CGFloat = 38
-    static let coverFooterGap: CGFloat = 8
-    static let footerHeight: CGFloat = 32
-    static let albumSpacing: CGFloat = 64
-
-    static func coverSide(for tableWidth: CGFloat) -> CGFloat {
-        guard tableWidth > 0 else { return minCoverSide }
-        let usable = max(0, tableWidth - leftMargin - rightMargin - columnGap)
-        return min(maxCoverSide, max(minCoverSide, (usable * 0.30).rounded()))
-    }
-
-    static func trackColumnLeft(for tableWidth: CGFloat) -> CGFloat {
-        leftMargin + coverSide(for: tableWidth) + columnGap
-    }
-
-    static func minCoverBlockHeight(for tableWidth: CGFloat) -> CGFloat {
-        coverSide(for: tableWidth) + coverFooterGap + footerHeight + 8
-    }
-}
-
-@MainActor func uppercaseAlbumSummary(_ count: Int, durationMs: Int) -> String {
-    let songs = songCount(count).uppercased()
-    guard let time = formattedAlbumDuration(durationMs: durationMs, fullUnits: false)?.uppercased() else {
-        return songs
-    }
-    return "\(songs), \(time)"
-}
 
 /// The "By Artist" page: sticky artist heading with circular controls at the top, soft
 /// gradient fade into a virtualized two-column album + card song list with responsive cover sizing.
@@ -149,12 +111,11 @@ struct ArtistTrackList: NSViewRepresentable {
             c.query = query
             c.rebuildEntries(tableWidth: tableWidth)
         }
-        let allTracks = c.albumSections.flatMap { $0.album.rows }
+        let allTracks = c.songs.tracks
         let allIDs = allTracks.map(\.id)
-        let summary = "\(c.albumSections.count) ALBUM\(c.albumSections.count == 1 ? "" : "S"), \(songCount(allTracks.count).uppercased())"
         host.header.configure(
             title: artistTitle,
-            summary: summary,
+            summary: c.songs.summary,
             hasPlayableTracks: allTracks.contains { $0.path != nil },
             allowsPhotoSelection: allowsPhotoSelection,
             devices: devices,
@@ -181,7 +142,7 @@ struct ArtistTrackList: NSViewRepresentable {
             if changedRows { table.resetAlbumPanels() }
             table.reloadData()
             if changedRows { table.resetScrollReveal() }
-            let kept = IndexSet(c.entries.indices.filter { if case .song(let song) = c.entries[$0] { selected.contains(song.id) } else { false } })
+            let kept = c.songs.reselect(selected)
             if kept.isEmpty { table.deselectAll(nil) } else { table.selectRowIndexes(kept, byExtendingSelection: false) }
             if artistChanged {
                 scroll.contentView.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
@@ -194,7 +155,7 @@ struct ArtistTrackList: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: ArtistPageHostView, context: Context) -> ViewSize {
-        ViewSize(proposal.width ?? 600, proposal.height ?? 400)
+        ViewSize(proposal.width ?? ArtistLayoutMetrics.defaultWidth, proposal.height ?? ArtistLayoutMetrics.defaultHeight)
     }
 }
 #endif

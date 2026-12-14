@@ -1,8 +1,7 @@
 #if canImport(AppKitBackend)
 import AppKit
-import AppKitBackend
 import AppLogic
-import Foundation
+import MacTheme
 
 // MARK: - Right-Column Song Row & Card Cell (AlbumPageMac Style)
 
@@ -26,7 +25,7 @@ import Foundation
 }
 
 @MainActor final class ArtistSongCell: NSTableCellView {
-    let contentCard = SongCard { (ArtistLayoutMetrics.trackColumnLeft(for: $0) - 8, $0 - ArtistLayoutMetrics.rightMargin) }
+    let contentCard = SongCard { (ArtistLayoutMetrics.trackColumnLeft(for: $0) - ArtistLayoutMetrics.cardLeadingInset, $0 - ArtistLayoutMetrics.rightMargin) }
     let favorite = FavoriteButton()
     let lead = SongLead(.number)
     let title = NSTextField(labelWithString: "")
@@ -42,14 +41,14 @@ import Foundation
 
     init() {
         super.init(frame: .zero)
-        title.font = .systemFont(ofSize: 13)
+        title.font = .systemFont(ofSize: ArtistLayoutMetrics.songFontSize)
         title.lineBreakMode = .byTruncatingTail
-        duration.font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+        duration.font = NSFont.monospacedDigitSystemFont(ofSize: ArtistLayoutMetrics.songFontSize, weight: .regular)
         duration.alignment = .right
         more.isBordered = false; more.imagePosition = .imageOnly; more.refusesFirstResponder = true
-        more.image = albumSymbol("ellipsis", size: 13, weight: .bold)
+        more.image = albumSymbol("ellipsis", size: ArtistLayoutMetrics.songFontSize, weight: .bold)
         more.target = self; more.action = #selector(showMore)
-        more.toolTip = "More"
+        more.toolTip = ArtistSongs.moreHelp
         addSubview(contentCard)
         for view in [favorite, lead, title, duration, more] as [NSView] {
             contentCard.text.addSubview(view)
@@ -97,19 +96,17 @@ import Foundation
         super.layout()
         contentCard.frame = bounds
         contentCard.text.frame = contentCard.bounds
-        let left = ArtistLayoutMetrics.trackColumnLeft(for: bounds.width)
-        let right = bounds.width - ArtistLayoutMetrics.rightMargin
-        let mid = bounds.midY
-        favorite.frame = NSRect(x: left - 1, y: (mid - 8).rounded(), width: 16, height: 16)
-        lead.frame = NSRect(x: left + 15, y: 0, width: 28, height: bounds.height)
-        let moreX = max(left + 54, right - 25)
-        more.frame = NSRect(x: moreX, y: (mid - 11).rounded(), width: 22, height: 22)
-        let timeRight = max(left + 90, more.frame.minX - 10)
-        let durH = ceil(duration.intrinsicContentSize.height)
-        duration.frame = NSRect(x: timeRight - 56, y: (mid - durH / 2).rounded(), width: 56, height: durH)
-        let titleX = left + 46
-        let titleH = ceil(title.intrinsicContentSize.height)
-        title.frame = NSRect(x: titleX, y: (mid - titleH / 2).rounded(), width: max(0, timeRight - 64 - titleX), height: titleH)
+        let frames = ArtistLayoutMetrics.songFrames(width: bounds.width, height: bounds.height, originY: bounds.minY,
+                                                  titleHeight: ceil(title.intrinsicContentSize.height),
+                                                  durationHeight: ceil(duration.intrinsicContentSize.height))
+        func rect(_ frame: ArtistLayoutMetrics.Frame) -> NSRect {
+            NSRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
+        }
+        favorite.frame = rect(frames.favorite)
+        lead.frame = rect(frames.lead)
+        more.frame = rect(frames.more)
+        duration.frame = rect(frames.duration)
+        title.frame = rect(frames.title)
     }
 
     @objc private func showMore() { onMore(more) }
