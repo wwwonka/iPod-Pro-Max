@@ -1,13 +1,10 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppLogic
-import AudioToolbox
-import AVFoundation
 import Foundation
 import MacTheme
 import LibraryKit
 import PluginKit
-import UniformTypeIdentifiers
 
 // MARK: - Window Controller
 
@@ -28,38 +25,23 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
         }
     }
 
-    enum EditedField: Hashable {
-        case title, artist, album, albumArtist, composer, showComposer, grouping, genre, section
-        case year, trackNumber, trackCount, discNumber, discCount, compilation
-        case rating, favorite, bpm, resetPlayCount, comments
-        case artwork, lyrics, customLyrics
-        case mediaKind, startTime, stopTime, rememberPosition, skipShuffling, volumeAdjustment, eqPreset
-        case sortTitle, sortAlbum, sortAlbumArtist, sortArtist, sortComposer
-    }
+    typealias Draft = MetadataDraft<NSImage>
 
     var rows: [TrackRow] = []
     var currentIndex: Int = 0
-    var multiTracks: [LibraryTrack] = []
-    var multiArtworkByTrackID: [UUID: Data] = [:]
-    var dirtyFields: Set<EditedField> = []
-    var isMultiEdit: Bool { multiTracks.count > 1 }
     var artworkFolder: URL?
     var edits: MetadataEdits?
+    let lookup = MetadataLookup()
 
-    struct EditorSnapshot {
-        var draft: MetadataDraft?
-        var multiTracks: [LibraryTrack]
-        var dirtyFields: Set<EditedField>
-        var multiArtworkByTrackID: [UUID: Data]
-    }
+    var draft = Draft()
+    var isMultiEdit: Bool { draft.isSeveral }
 
     let editorUndoManager = UndoManager()
     var isApplyingUndo = false
-    var pendingControlUndoSnapshot: (fieldID: ObjectIdentifier, snapshot: EditorSnapshot)?
-    var pendingTextViewUndoSnapshot: (viewID: ObjectIdentifier, snapshot: EditorSnapshot)?
-    var pendingSliderUndoSnapshot: EditorSnapshot?
+    /// The draft as it was when this control or text view started being edited.
+    var pendingUndo: (editor: ObjectIdentifier, draft: Draft)?
+    var pendingSliderUndo: Draft?
 
-    var draft: MetadataDraft?
     var selectedTab: Tab = .details
     var isSaving = false
     let autocompleteController = MetadataAutocompleteController()
@@ -164,6 +146,23 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
     let sortComposerField = NSTextField()
     let sortComposerAsField = NSTextField()
 
+    /// What each field edits. The Sorting page shows some of the Details ones again.
+    lazy var textFields: [(field: NSTextField, text: Draft.Text)] = [
+        (songField, .title), (artistField, .artist), (albumField, .album), (albumArtistField, .albumArtist),
+        (composerField, .composer), (groupingField, .grouping), (genreCombo, .genre), (yearField, .year),
+        (trackNumField, .trackNumber), (trackTotalField, .trackCount), (discNumField, .discNumber), (discTotalField, .discCount),
+        (bpmField, .bpm),
+        (sortNameField, .title), (sortArtistField, .artist), (sortAlbumField, .album), (sortAlbumArtistField, .albumArtist),
+        (sortComposerField, .composer),
+        (sortNameAsField, .sortTitle), (sortArtistAsField, .sortArtist), (sortAlbumAsField, .sortAlbum),
+        (sortAlbumArtistAsField, .sortAlbumArtist), (sortComposerAsField, .sortComposer),
+    ]
+    lazy var switches: [(box: NSButton, option: Draft.Switch)] = [
+        (showComposerCheckbox, .showComposer), (compilationCheckbox, .compilation), (customLyricsCheckbox, .customLyrics),
+        (startCheckbox, .startTime), (stopCheckbox, .stopTime),
+        (rememberPositionCheckbox, .rememberPosition), (skipShufflingCheckbox, .skipShuffling),
+    ]
+
     // File controls
     let fileKindLabel = makeMetadataReadOnlyLabel()
     let fileDurationLabel = makeMetadataReadOnlyLabel()
@@ -182,7 +181,7 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
     var fileInspectTask: Task<Void, Never>?
     var artworkLoadTask: Task<Void, Never>?
     var prefetchTask: Task<Void, Never>?
-    var prefetchedArtworks: [UUID: [ArtworkSlot]] = [:]
+    var prefetchedArtworks: [UUID: [Draft.Picture]] = [:]
     var inspectedTrackID: UUID?
     var cachedGenres: [String]?
     var cachedSuggestions: MetadataSuggestions?
@@ -193,13 +192,6 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
     private var userResizedWindow = false
 
     private static let defaultWindowSize = NSSize(width: 560, height: 776)
-
-    static let mediumDateFormatter: DateFormatter = {
-        let fmt = DateFormatter()
-        fmt.dateStyle = .medium
-        fmt.timeStyle = .short
-        return fmt
-    }()
 
     init() {
         let window = MetadataEditorWindow(
@@ -402,12 +394,6 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
         self.cachedSuggestions = edits?.suggestions
         prefetchTask?.cancel()
         prefetchedArtworks.removeAll()
-        editorUndoManager.removeAllActions()
-        pendingControlUndoSnapshot = nil
-        pendingTextViewUndoSnapshot = nil
-        pendingSliderUndoSnapshot = nil
-        multiArtworkByTrackID.removeAll()
-        headerArtworkControl.clearSelection()
         autocompleteController.dismiss()
         if indices.count > 1 {
             loadMultipleTracks(indices: indices)
@@ -475,33 +461,6 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
         if window?.inLiveResize == true {
             userResizedWindow = true
         }
-    }
-
-    // MARK: - Formatting Helpers
-
-    static func formatTimeMs(_ ms: Int, thousandths: Bool) -> String {
-        let clamped = max(0, ms)
-        let totalSeconds = clamped / 1000
-        let minutes = totalSeconds / 60
-        let seconds = totalSeconds % 60
-        let remMs = clamped % 1000
-        if thousandths {
-            return String(format: "%d:%02d.%03d", minutes, seconds, remMs)
-        }
-        return String(format: "%d:%02d", minutes, seconds)
-    }
-
-    static func parseTimeMs(_ text: String) -> Int? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        let parts = trimmed.split(separator: ":")
-        if parts.count == 2, let mins = Int(parts[0]), let secs = Double(parts[1]) {
-            return max(0, Int((Double(mins * 60) + secs) * 1000.0))
-        }
-        if let secs = Double(trimmed) {
-            return max(0, Int(secs * 1000.0))
-        }
-        return nil
     }
 }
 #endif

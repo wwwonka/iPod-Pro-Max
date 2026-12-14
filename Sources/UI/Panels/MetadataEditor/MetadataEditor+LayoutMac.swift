@@ -393,15 +393,8 @@ extension MetadataEditorWindowController {
         autocompleteController.onCommit = { [weak self] control in
             guard let self else { return }
             self.syncFieldToDraft(control)
-            self.updateHeader()
-            self.updateSortingPlaceholders()
-            if let pending = self.pendingControlUndoSnapshot, pending.fieldID == ObjectIdentifier(control) {
-                let current = self.captureSnapshot()
-                if Self.hasUndoableDifference(from: pending.snapshot, to: current) {
-                    self.recordUndo("Edit Metadata", from: pending.snapshot)
-                }
-                self.pendingControlUndoSnapshot = (ObjectIdentifier(control), current)
-            }
+            self.finishPendingUndo(of: control, "Edit Metadata")
+            self.pendingUndo = (ObjectIdentifier(control), self.draft)
         }
         autocompleteController.onTextChanged = { [weak self] control in
             self?.syncFieldToDraft(control)
@@ -434,9 +427,9 @@ extension MetadataEditorWindowController {
         }
 
         showComposerCheckbox.target = self
-        showComposerCheckbox.action = #selector(detailsCheckboxChanged)
+        showComposerCheckbox.action = #selector(switchClicked(_:))
         compilationCheckbox.target = self
-        compilationCheckbox.action = #selector(detailsCheckboxChanged)
+        compilationCheckbox.action = #selector(switchClicked(_:))
         sectionControl.target = self
         sectionControl.action = #selector(sectionChanged)
 
@@ -461,15 +454,12 @@ extension MetadataEditorWindowController {
 
         // Rating stars (smaller filled stars with click + drag)
         ratingControl.onChange = { [weak self] newRating, initialRating in
-            guard let self, var d = self.draft else { return }
-            let before = self.captureSnapshot()
-            d.track.rating = newRating
-            self.draft = d
-            self.dirtyFields.insert(.rating)
+            guard let self else { return }
+            var before = self.draft
+            self.draft.rating = newRating
             if newRating != initialRating {
-                var prevSnap = before
-                prevSnap.draft?.track.rating = initialRating
-                self.recordUndo("Set Rating", from: prevSnap)
+                before.rating = initialRating
+                self.recordUndo("Set Rating", from: before)
             }
         }
         stack.addArrangedSubview(formRow("rating", field: ratingControl))
@@ -558,9 +548,7 @@ extension MetadataEditorWindowController {
             self?.handleDroppedArtworkData(data, addAsOther: isOtherZone)
         }
         artworkTabHost.onSelectArtworkIndex = { [weak self] index in
-            guard let self, var d = self.draft else { return }
-            d.selectedArtworkIndex = index
-            self.draft = d
+            self?.draft.selectedPicture = index
         }
         artworkTabHost.onDeleteSelected = { [weak self] in
             self?.deleteArtworkClicked()
@@ -640,37 +628,36 @@ extension MetadataEditorWindowController {
         stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        reloadMediaKindChoices(allowVideo: false)
         mediaKindPopup.target = self
-        mediaKindPopup.action = #selector(optionsChanged)
+        mediaKindPopup.action = #selector(mediaKindChosen)
         stack.addArrangedSubview(formRow("media kind", field: mediaKindPopup, width: 160))
 
         startCheckbox.target = self
-        startCheckbox.action = #selector(optionsChanged)
+        startCheckbox.action = #selector(switchClicked(_:))
         startTimeField.translatesAutoresizingMaskIntoConstraints = false
         startTimeField.widthAnchor.constraint(equalToConstant: 90).isActive = true
         startTimeField.target = self
-        startTimeField.action = #selector(optionsTimeEdited)
+        startTimeField.action = #selector(timeEdited)
         let startRow = NSStackView(views: [startCheckbox, startTimeField])
         startRow.orientation = .horizontal
         startRow.spacing = 8
         stack.addArrangedSubview(formRow("", field: startRow))
 
         stopCheckbox.target = self
-        stopCheckbox.action = #selector(optionsChanged)
+        stopCheckbox.action = #selector(switchClicked(_:))
         stopTimeField.translatesAutoresizingMaskIntoConstraints = false
         stopTimeField.widthAnchor.constraint(equalToConstant: 90).isActive = true
         stopTimeField.target = self
-        stopTimeField.action = #selector(optionsTimeEdited)
+        stopTimeField.action = #selector(timeEdited)
         let stopRow = NSStackView(views: [stopCheckbox, stopTimeField])
         stopRow.orientation = .horizontal
         stopRow.spacing = 8
         stack.addArrangedSubview(formRow("", field: stopRow))
 
         rememberPositionCheckbox.target = self
-        rememberPositionCheckbox.action = #selector(optionsChanged)
+        rememberPositionCheckbox.action = #selector(switchClicked(_:))
         skipShufflingCheckbox.target = self
-        skipShufflingCheckbox.action = #selector(optionsChanged)
+        skipShufflingCheckbox.action = #selector(switchClicked(_:))
         let playbackStack = NSStackView(views: [rememberPositionCheckbox, skipShufflingCheckbox])
         playbackStack.orientation = .vertical
         playbackStack.alignment = .leading
@@ -709,14 +696,9 @@ extension MetadataEditorWindowController {
         volumeStack.spacing = 2
         stack.addArrangedSubview(formRow("volume adjust", field: volumeStack, alignTop: true))
 
-        eqPopup.addItems(withTitles: [
-            "None", "Acoustic", "Bass Booster", "Bass Reducer", "Classical", "Dance",
-            "Deep", "Electronic", "Flat", "Hip-Hop", "Jazz", "Latin", "Loudness",
-            "Lounge", "Piano", "Pop", "R&B", "Rock", "Small Speakers", "Spoken Word",
-            "Treble Booster", "Treble Reducer", "Vocal Booster",
-        ])
+        eqPopup.addItems(withTitles: Draft.equalizers)
         eqPopup.target = self
-        eqPopup.action = #selector(optionsChanged)
+        eqPopup.action = #selector(equalizerChosen)
         stack.addArrangedSubview(formRow("equalizer", field: eqPopup, width: 180))
 
         container.addSubview(stack)

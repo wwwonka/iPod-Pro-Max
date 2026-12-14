@@ -5,71 +5,37 @@ import Foundation
 extension MetadataEditorWindowController {
     // MARK: - Undo / Redo
 
-    func captureSnapshot() -> EditorSnapshot {
-        EditorSnapshot(
-            draft: draft,
-            multiTracks: multiTracks,
-            dirtyFields: dirtyFields,
-            multiArtworkByTrackID: multiArtworkByTrackID
-        )
+    /// Changes the draft, which can then be undone if it made a difference.
+    func edit(_ actionName: String, _ change: (inout Draft) -> Void) {
+        let before = draft
+        var after = draft
+        change(&after)
+        draft = after
+        if after != before { recordUndo(actionName, from: before) }
     }
 
-    static func hasUndoableDifference(from a: EditorSnapshot, to b: EditorSnapshot) -> Bool {
-        if a.dirtyFields != b.dirtyFields { return true }
-        if a.multiTracks != b.multiTracks { return true }
-        if a.multiArtworkByTrackID != b.multiArtworkByTrackID { return true }
-        if a.draft?.track != b.draft?.track { return true }
-        if a.draft?.artworks.count != b.draft?.artworks.count { return true }
-        if a.draft?.artworks.map(\.data) != b.draft?.artworks.map(\.data) { return true }
-        if a.draft?.resetPlayCount != b.draft?.resetPlayCount { return true }
-        if a.draft?.hasStartTime != b.draft?.hasStartTime || a.draft?.startTimeMs != b.draft?.startTimeMs { return true }
-        if a.draft?.hasStopTime != b.draft?.hasStopTime || a.draft?.stopTimeMs != b.draft?.stopTimeMs { return true }
-        return false
-    }
-
-    func recordUndo(_ actionName: String, from previousSnapshot: EditorSnapshot? = nil) {
+    func recordUndo(_ actionName: String, from before: Draft) {
         guard !isApplyingUndo else { return }
-        let snap = previousSnapshot ?? captureSnapshot()
-        editorUndoManager.registerUndo(withTarget: self) { target in
-            target.restoreSnapshot(snap, actionName: actionName)
-        }
+        editorUndoManager.registerUndo(withTarget: self) { $0.restore(before, actionName: actionName) }
         editorUndoManager.setActionName(actionName)
     }
 
-    private func restoreSnapshot(_ snapshot: EditorSnapshot, actionName: String) {
-        let current = captureSnapshot()
+    private func restore(_ restored: Draft, actionName: String) {
+        let current = draft
+        editorUndoManager.registerUndo(withTarget: self) { $0.restore(current, actionName: actionName) }
+        editorUndoManager.setActionName(actionName)
+
         isApplyingUndo = true
         defer { isApplyingUndo = false }
-
-        editorUndoManager.registerUndo(withTarget: self) { target in
-            target.restoreSnapshot(current, actionName: actionName)
-        }
-        editorUndoManager.setActionName(actionName)
-
         autocompleteController.dismiss()
-        pendingControlUndoSnapshot = nil
-        pendingTextViewUndoSnapshot = nil
-        pendingSliderUndoSnapshot = nil
+        pendingUndo = nil
+        pendingSliderUndo = nil
         if window?.firstResponder is NSTextView {
             window?.makeFirstResponder(tabBarContainer)
         }
-
-        draft = snapshot.draft
-        multiTracks = snapshot.multiTracks
-        dirtyFields = snapshot.dirtyFields
-        multiArtworkByTrackID = snapshot.multiArtworkByTrackID
-
-        if isMultiEdit {
-            populateMultiEditFields(tracks: multiTracks)
-        } else {
-            populateAllFields()
-        }
-        updateHeader()
-        updateRatingAndFavorite()
-        updateSortingPlaceholders()
-        updateVisibleTabButtons()
+        draft = restored
+        populateAllFields()
         updateNavButtons()
-        updateBottomBarVisibility()
     }
 
     @discardableResult
@@ -142,11 +108,12 @@ extension MetadataEditorWindowController {
         }
     }
 
+    /// Everything typed in a field or text view is undone at once.
     @objc private func anyControlDidBeginEditing(_ notification: Notification) {
         guard !isApplyingUndo,
               let control = notification.object as? NSControl,
               control.window === window else { return }
-        pendingControlUndoSnapshot = (ObjectIdentifier(control), captureSnapshot())
+        pendingUndo = (ObjectIdentifier(control), draft)
     }
 
     @objc private func anyControlDidEndEditing(_ notification: Notification) {
@@ -154,20 +121,14 @@ extension MetadataEditorWindowController {
               let control = notification.object as? NSControl,
               control.window === window else { return }
         syncFieldToDraft(control)
-        if let pending = pendingControlUndoSnapshot, pending.fieldID == ObjectIdentifier(control) {
-            let current = captureSnapshot()
-            if Self.hasUndoableDifference(from: pending.snapshot, to: current) {
-                recordUndo("Edit Metadata", from: pending.snapshot)
-            }
-            pendingControlUndoSnapshot = nil
-        }
+        finishPendingUndo(of: control, "Edit Metadata")
     }
 
     @objc private func anyTextViewDidBeginEditing(_ notification: Notification) {
         guard !isApplyingUndo,
               let tv = notification.object as? NSTextView,
               tv === commentsTextView || tv === lyricsTextView else { return }
-        pendingTextViewUndoSnapshot = (ObjectIdentifier(tv), captureSnapshot())
+        pendingUndo = (ObjectIdentifier(tv), draft)
     }
 
     @objc private func anyTextViewDidEndEditing(_ notification: Notification) {
@@ -175,13 +136,13 @@ extension MetadataEditorWindowController {
               let tv = notification.object as? NSTextView,
               tv === commentsTextView || tv === lyricsTextView else { return }
         commitTextViewsToDraft()
-        if let pending = pendingTextViewUndoSnapshot, pending.viewID == ObjectIdentifier(tv) {
-            let current = captureSnapshot()
-            if Self.hasUndoableDifference(from: pending.snapshot, to: current) {
-                recordUndo(tv === lyricsTextView ? "Edit Lyrics" : "Edit Comments", from: pending.snapshot)
-            }
-            pendingTextViewUndoSnapshot = nil
-        }
+        finishPendingUndo(of: tv, tv === lyricsTextView ? "Edit Lyrics" : "Edit Comments")
+    }
+
+    func finishPendingUndo(of editor: AnyObject, _ actionName: String) {
+        guard let pending = pendingUndo, pending.editor == ObjectIdentifier(editor) else { return }
+        if pending.draft != draft { recordUndo(actionName, from: pending.draft) }
+        pendingUndo = nil
     }
 }
 #endif

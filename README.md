@@ -64,7 +64,7 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | Que montre le LCD, et dans quel ordre ? | `PlayerDisplayController`, avec les règles `PlayerLCDPresentation`, `PlayerLCDSection`, `PlayerActivityList` |
 | Comment trier, choisir et déplacer ? | `TrackListSort`, `AlbumSelectionRules`, `SidebarDragSession` |
 | Que dit une page vide ? | `PlaylistKind`, `EmptyStateContent` |
-| Comment une modification arrive-t-elle sur le disque ? | `LibrarySession` (playlists, favoris), `MetadataEdits` (infos et pochettes) |
+| Comment une modification arrive-t-elle sur le disque ? | `LibrarySession` (playlists, favoris), `MetadataEdits` (infos et pochettes ; `MetadataDraft` est ce que l’éditeur modifie avant) |
 | Quels fichiers déplacer, et avec quel accord ? | `MusicFolderOrganization` |
 | Quels dossiers font la bibliothèque, et quand les relire ? | `LibrarySources` |
 | Que se passe-t-il quand un iPod arrive, part, se synchronise ou s'éjecte ? | `ConnectedDevices` |

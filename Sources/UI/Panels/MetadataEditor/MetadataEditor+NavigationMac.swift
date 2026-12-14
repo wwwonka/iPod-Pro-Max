@@ -10,7 +10,7 @@ extension MetadataEditorWindowController {
         nextButton.isEnabled = !isSaving && !isMultiEdit && currentIndex + 1 < rows.count
         okButton.isEnabled = !isSaving
         cancelButton.isEnabled = !isSaving
-        lookupButton.isEnabled = !isSaving && !multiTracks.isEmpty
+        lookupButton.isEnabled = !isSaving && !draft.songs.isEmpty
         searchArtworkButton.isEnabled = !isSaving && !isMultiEdit
     }
 
@@ -170,13 +170,13 @@ extension MetadataEditorWindowController {
         // Context-sensitive bottom-bar controls (MUS-27, MUS-28, Lookup)
         updateBottomBarVisibility(animated: shouldAnimateHighlight)
 
-        if resolvedTab == .file, !isMultiEdit, let track = draft?.track, inspectedTrackID != track.id {
+        if resolvedTab == .file, !isMultiEdit, let track = draft.songs.first, inspectedTrackID != track.id {
             inspectFileTechnicalDetails(for: track)
         }
     }
 
     func handleTabBarDownArrow() {
-        guard selectedTab == .artwork, !(draft?.artworks.isEmpty ?? true) else { return }
+        guard selectedTab == .artwork, draft.cover != nil else { return }
         artworkTabHost.focusPrimaryArtwork()
     }
 
