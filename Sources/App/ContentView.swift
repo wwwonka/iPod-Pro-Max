@@ -2,6 +2,7 @@ import AppLogic
 import Foundation
 import iPodKit
 import MediaKit
+import PluginKit
 import SwiftCrossUI
 
 #if canImport(AppKitBackend)

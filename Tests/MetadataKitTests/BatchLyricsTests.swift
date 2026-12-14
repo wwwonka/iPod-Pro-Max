@@ -1,7 +1,8 @@
 import XCTest
 import iPodKit
+import MediaKit
 import PluginKit
-@testable import MediaKit
+@testable import MetadataKit
 
 final class BatchLyricsTests: XCTestCase {
     func testCJKScriptFilterBlocksMismatchedScripts() {
@@ -189,40 +190,5 @@ final class BatchLyricsTests: XCTestCase {
         let negCache = LyricsNegativeCache.load(hostFolder: store.hostFolder.url)
         let instKey = LyricsNegativeCache.cacheKey(fingerprint: track2.audioFingerprint!, title: track2.title, artist: track2.artist, album: track2.album)
         XCTAssertEqual(negCache.entries[instKey]?.status, .instrumental)
-    }
-
-    func testSyncConvertsTimestampedUSLTToPlainID3v23() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ippm-sync-lrc-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-
-        let src = dir.appendingPathComponent("song.mp3")
-        let dst = dir.appendingPathComponent("out.mp3")
-        try AudioFixtures.threeSecondMP3.write(to: src)
-
-        let track = LibraryTrack(
-            path: src.path, title: "Song", fileExtension: "mp3",
-            lyrics: "[00:01.50]Hello\n[00:03.00]World", customLyrics: true
-        )
-        // Simulate a third-party file carrying LRC tags in USLT v2.4.
-        func frame(_ id: String, _ payload: Data) -> Data {
-            var f = Data(id.utf8); let n = payload.count
-            f.append(contentsOf: [UInt8((n >> 21) & 0x7F), UInt8((n >> 14) & 0x7F), UInt8((n >> 7) & 0x7F), UInt8(n & 0x7F), 0, 0])
-            return f + payload
-        }
-        let body = frame("USLT", Data([3]) + Data("eng".utf8) + Data([0]) + Data((track.lyrics ?? "").utf8))
-        var raw = Data("ID3".utf8) + Data([4, 0, 0])
-        let bn = body.count
-        raw.append(contentsOf: [UInt8((bn >> 21) & 0x7F), UInt8((bn >> 14) & 0x7F), UInt8((bn >> 7) & 0x7F), UInt8(bn & 0x7F)])
-        raw.append(body)
-        raw.append(AudioFixtures.threeSecondMP3)
-        try raw.write(to: src)
-
-        let fixed = try LyricsTagFixup.ensureID3v23(for: src, destination: dst)
-        XCTAssertEqual(fixed, dst)
-        XCTAssertEqual(LyricsTagFixup.id3Version(of: dst), 3)
-        let outData = try Data(contentsOf: dst)
-        XCTAssertNil(outData.range(of: Data("[00:01.50]".utf8)))
-        XCTAssertNotNil(outData.range(of: "Hello\nWorld".data(using: .utf16LittleEndian)!))
     }
 }

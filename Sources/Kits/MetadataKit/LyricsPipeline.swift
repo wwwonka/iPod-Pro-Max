@@ -1,5 +1,6 @@
 import Foundation
 import iPodKit
+import MediaKit
 import PluginKit
 
 /// Core-side lyrics validation, script filtering, LRC conversion, local LRC storage, and

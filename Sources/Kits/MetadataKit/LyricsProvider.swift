@@ -9,49 +9,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
-
-public struct LyricsQuery: Codable, Equatable, Sendable {
-    public var title: String
-    public var artist: String?
-    public var album: String?
-    public var durationSeconds: Int?
-
-    public init(title: String, artist: String? = nil, album: String? = nil, durationSeconds: Int? = nil) {
-        self.title = title
-        self.artist = artist
-        self.album = album
-        self.durationSeconds = durationSeconds
-    }
-}
-
-public struct LyricsMatch: Codable, Equatable, Sendable {
-    public let source: String
-    public let plainLyrics: String?
-    public let syncedLyrics: String?
-    public let instrumental: Bool
-
-    public init(source: String, plainLyrics: String?, syncedLyrics: String?, instrumental: Bool) {
-        self.source = source
-        self.plainLyrics = plainLyrics
-        self.syncedLyrics = syncedLyrics
-        self.instrumental = instrumental
-    }
-
-    public var bestText: String? {
-        if let plain = plainLyrics?.trimmingCharacters(in: .whitespacesAndNewlines), !plain.isEmpty {
-            return plain
-        }
-        if let synced = syncedLyrics?.trimmingCharacters(in: .whitespacesAndNewlines), !synced.isEmpty {
-            return synced
-        }
-        return nil
-    }
-}
-
-public protocol LyricsLookupProvider: PluginRoleHandler {
-    var name: String { get }
-    func fetchLyrics(query: LyricsQuery) async throws -> LyricsMatch?
-}
+import PluginKit
 
 // MARK: - LRCLIB (Default, Free, No API Key)
 

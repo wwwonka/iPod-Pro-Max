@@ -1,5 +1,6 @@
 import Foundation
 import iPodKit
+import MediaKit
 import PluginKit
 
 /// Album-grouped batch metadata and lyrics lookup, Review matches diff generation,
