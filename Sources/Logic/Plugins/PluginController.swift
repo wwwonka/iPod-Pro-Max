@@ -21,15 +21,7 @@ final class PluginController {
         var isError = false
     }
 
-    struct PendingPackageInstall {
-        var fileURL: URL
-        var verified: VerifiedPluginPackage?
-        var verificationError: String?
-        var existingInstalled: DiscoveredPlugin?
-        var isDowngrade: Bool = false
-        var isOverriddenByUnpacked: Bool = false
-        var isInUse: Bool = false
-    }
+    typealias PendingPackageInstall = PluginInstallReview
 
     private(set) var store: PortableLibraryStore?
     private(set) var registry: PluginRegistry?
@@ -733,29 +725,7 @@ final class PluginController {
     }
 
     func consentPrompt(forAccount account: DiscoveredAccount) -> (title: String, message: String)? {
-        let pending = pluginsNeedingConsent(forAccount: account)
-        guard !pending.isEmpty else { return nil }
-
-        let title = "Connect \(account.name)?"
-        var lines: [String] = []
-        let primaryPlugin = pending[0].plugin
-        let primaryConsent = pending[0].consent
-        lines.append(primaryConsent.alertMessage(
-            pluginName: account.serviceNames.first ?? primaryPlugin.name,
-            serviceName: primaryPlugin.manifest?.serviceName ?? account.name
-        ))
-
-        if !account.sections.isEmpty {
-            lines.append("Sections: \(account.sections.map(\.displayName).joined(separator: ", "))")
-        }
-        let authors = Set(pending.compactMap { $0.plugin.manifest?.author?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
-        let authorText = authors.isEmpty ? "Unknown" : authors.joined(separator: ", ")
-        let trustText = account.hasCommunityPlugin ? "Unverified community plug-in" : "Built-in"
-        lines.append("Author: \(authorText) (\(trustText))")
-        if !account.hosts.isEmpty {
-            lines.append("Domains: \(account.hosts.joined(separator: ", "))")
-        }
-        return (title, lines.joined(separator: "\n\n"))
+        PluginSetup.consentPrompt(account: account, pending: pluginsNeedingConsent(forAccount: account))
     }
 
     func grantConsentAndEnable(forAccount account: DiscoveredAccount) {
@@ -1264,10 +1234,7 @@ final class PluginController {
     }
 
     func moveResolver(from index: Int, to destination: Int) {
-        var current = enabledResolvers.map(\.id)
-        guard index >= 0, index < current.count, destination >= 0, destination < current.count, index != destination else { return }
-        let item = current.remove(at: index)
-        current.insert(item, at: destination)
+        guard let current = PluginSetup.movedResolverOrder(enabledResolvers.map(\.id), from: index, to: destination) else { return }
         do {
             try registry?.reorderEnabledResolvers(current)
             if let state = registry?.currentState() {
@@ -1383,31 +1350,13 @@ final class PluginController {
                 catch { return .failure(error) }
             }.value
 
-            switch result {
-            case .success(let verified):
-                let id = verified.manifest.id
-                let existing = currentPlugins.first { $0.id == id && !$0.isUnpacked }
-                let unpacked = currentPlugins.contains { $0.id == id && $0.isUnpacked }
-                let isDowngrade = existing.map {
-                    ManifestValidator.compareVersions(verified.manifest.version, $0.version) == .orderedAscending
-                } ?? false
-                let inUse = await isPluginInUse(id)
-                pendingInstall = PendingPackageInstall(
-                    fileURL: fileURL,
-                    verified: verified,
-                    verificationError: nil,
-                    existingInstalled: existing,
-                    isDowngrade: isDowngrade,
-                    isOverriddenByUnpacked: unpacked,
-                    isInUse: inUse
-                )
-            case .failure(let error):
-                pendingInstall = PendingPackageInstall(
-                    fileURL: fileURL,
-                    verified: nil,
-                    verificationError: error.localizedDescription
-                )
+            let inUse: Bool
+            if case .success(let verified) = result {
+                inUse = await isPluginInUse(verified.manifest.id)
+            } else {
+                inUse = false
             }
+            pendingInstall = PluginSetup.reviewInstall(fileURL: fileURL, verification: result, installedPlugins: currentPlugins, isInUse: inUse)
             notifyObservers()
         }
     }
