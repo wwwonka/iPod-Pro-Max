@@ -40,6 +40,15 @@ public struct Library {
     /// Decoded music tracks kept for instant in-memory metadata updates.
     public var tracks: [Track] = []
 
+    /// The same library with this photo on each artist that has one, its cover on the others: a new
+    /// list, so the pages showing artists reload.
+    func withArtistPhotos(_ photo: (String) -> URL?) -> Library {
+        var library = self
+        library.artists = artists.map { var artist = $0; artist.photo = photo(artist.id) ?? artist.cover; return artist }
+        library.shelfBrowse = shelfBrowse.mapValues { $0.withPhotos { photo($0.id) ?? $0.cover } }
+        return library
+    }
+
     /// Updates favorite state across every pre-indexed collection (used in-memory when no portable root is open).
     public mutating func applyFavorite(_ favorite: Bool, ids: Set<String>) {
         func update(_ rows: inout [TrackRow]) {

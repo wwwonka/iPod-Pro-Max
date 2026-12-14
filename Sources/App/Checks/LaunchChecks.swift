@@ -83,7 +83,7 @@ extension ContentView {
             library = Library.portable(PortableLibraryCache(tracks: []), source: "Resize check")
             settingsLoaded = true
             _ = await DevicePageCache.shared.load(device)
-            ipods = [device]; devices = [device.id]; navigation.show(.device(device.id))
+            devices.update([device]); navigation.show(.device(device.id))
             _ = await mainThreadIdle()
             checkDevicePageResize()
             flushLog(); exit(0)

@@ -65,7 +65,7 @@ extension ContentView {
             guard let file = await chooseFile(title: "Choose a Photo of \(name)", defaultButtonLabel: "Use Photo",
                 allowSelectingFiles: true, allowSelectingDirectories: false) else { return }
             if !(await ArtistPhotoController.shared.setCustomPhoto(file, for: name)) {
-                transferStatus = "That picture couldn't be used."
+                model.say("That picture couldn't be used.")
             }
         }
     }

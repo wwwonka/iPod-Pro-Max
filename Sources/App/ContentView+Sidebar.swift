@@ -9,7 +9,7 @@ extension ContentView {
     var sidebarColumn: some View {
         VStack(spacing: 0) {
             #if canImport(AppKitBackend)
-            Sidebar(devices: $devices, library: Binding(get: { session.library }, set: { session.library = $0 }), selection: shownPage, busyDevices: $busyDevices, rememberedPage: navigation.lastPage(of:), sidebarOrder: navigation.sidebarOrder, hiddenSidebarEntries: navigation.hiddenEntries, editingPlaylistID: editingPlaylistID, subscriptionRevision: subscriptionRevision, onEject: eject,
+            Sidebar(devices: Binding(get: { devices.ids }, set: { _ in }), library: Binding(get: { session.library }, set: { session.library = $0 }), selection: shownPage, busyDevices: Binding(get: { devices.busy }, set: { _ in }), rememberedPage: navigation.lastPage(of:), sidebarOrder: navigation.sidebarOrder, hiddenSidebarEntries: navigation.hiddenEntries, editingPlaylistID: editingPlaylistID, subscriptionRevision: subscriptionRevision, onEject: { $0.deviceID.map(devices.eject) },
                 onAdd: { media in
                     switch media {
                     case .music: Task { await configureMusic() }
@@ -38,7 +38,7 @@ extension ContentView {
                 onSendPlaylistToDevice: { id, device in sendPlaylist(id, toDevice: device) },
                 onClearEditing: { editingPlaylistID = nil })
             #else
-            Sidebar(devices: $devices, library: Binding(get: { session.library }, set: { session.library = $0 }), selection: shownPage, busyDevices: $busyDevices, onEject: eject,
+            Sidebar(devices: Binding(get: { devices.ids }, set: { _ in }), library: Binding(get: { session.library }, set: { session.library = $0 }), selection: shownPage, busyDevices: Binding(get: { devices.busy }, set: { _ in }), onEject: { $0.deviceID.map(devices.eject) },
                 onAdd: { media in
                     switch media {
                     case .music: Task { await configureMusic() }

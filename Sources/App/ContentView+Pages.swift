@@ -62,7 +62,7 @@ extension ContentView {
                                    playlists: library.playlists,
                                    onAddToPlaylist: addTracksToPlaylist,
                                    onChoosePhoto: page == .artists ? { chooseArtistPhoto($0) } : nil,
-                                   onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: library) },
+                                   onPlay: { model.play($0, in: $1) },
                                    selection: pickedGroups)
                             .frame(width: Int(listWidth(listWidthKey, default: 250)))
                         columnEdge(width: listWidth(listWidthKey, default: 250)) { setListWidth($0, page: listWidthKey) }
@@ -77,17 +77,14 @@ extension ContentView {
                        let album = gridAlbums(library).first(where: { $0.id == id }) {
                         MusicAlbumHeader(album: album, artworkFolder: library.artworkFolder,
                             onPlay: { if let first = album.rows.first(where: { $0.path != nil }) {
-                                startPlayback(first, displayed: album.rows, library: library)
+                                model.play(first, in: album.rows)
                             } })
                         Divider()
                     }
                     if page == .podcasts, !addingPodcast, let show = currentShow {
-                        PodcastShowHeader(show: show, revision: podcastRevision, devices: ipods.filter(\.supportsPodcasts).map(\.id),
-                            isBusy: { busyDevices.contains($0) },
-                            onSync: { name in
-                                guard let device = ipod(named: name), let loaded = portableLibrary else { return }
-                                MusicTransfer.shared.enqueuePodcasts(shows: PodcastController.shared.shows, device: device, loaded: loaded)
-                            },
+                        PodcastShowHeader(show: show, revision: podcastRevision, devices: devices.all.filter(\.supportsPodcasts).map(\.id),
+                            isBusy: { devices.busy.contains($0) },
+                            onSync: { devices.sendPodcasts(to: $0) },
                             onUnsubscribe: { PodcastController.shared.unsubscribe(showID: show.id); navigation.open(podcastShow: nil) })
                         Divider()
                     }
@@ -111,7 +108,7 @@ extension ContentView {
                             PlaylistPage(playlist: playlist, rows: cachedTableRows ?? [],
                                 hidingSearch: pane.search(search, hiding: cachedTableRows), artworkFolder: library.artworkFolder,
                                 playlists: library.playlists, revision: subscriptionRevision,
-                                onPlay: { startPlayback($0, displayed: $1, library: library) },
+                                onPlay: { model.play($0, in: $1) },
                                 onToggleFavorite: { ids, favorite in setFavorite(favorite, ids: ids) },
                                 onAddToPlaylist: addTracksToPlaylist, onRemoveFromPlaylist: removeTracksFromPlaylist,
                                 onReorder: { reorderPlaylistTracks($0, to: $1) },
@@ -129,7 +126,7 @@ extension ContentView {
                             GridPage(section: .albums, items: gridAlbums(library), artworkFolder: library.artworkFolder, query: search,
                                      artworkSizes: gridArtworkSizes, store: portableLibrary?.store,
                                      action: .expand(onSelect: { navigation.open(album: $0) },
-                                                     onPlay: { row, rows in startPlayback(row, displayed: rows, library: library) }),
+                                                     onPlay: { model.play($0, in: $1) }),
                                      onToggleFavorite: { ids, favorite in setFavorite(favorite, ids: ids) },
                                      onArtworkSizesChange: { gridArtworkSizes = $0 })
                         }
@@ -137,29 +134,19 @@ extension ContentView {
                             GridPage(section: .playlists, items: playlistGridItems(library), artworkFolder: library.artworkFolder, query: search,
                                      artworkSizes: gridArtworkSizes, store: portableLibrary?.store,
                                      action: .expand(onSelect: { openPlaylistGridItem($0, library: library) },
-                                                     onPlay: { row, rows in startPlayback(row, displayed: rows, library: library) }),
+                                                     onPlay: { model.play($0, in: $1) }),
                                      onArtworkSizesChange: { gridArtworkSizes = $0 })
                         }
-                        ForEach(ipods, id: \.id) { device in
+                        ForEach(devices.all, id: \.id) { device in
                             RetainedPage(active: page == .device(device.id)) {
-                            DeviceView(device: device, library: library, libraryTracks: session.loaded?.cache.tracks ?? [], revision: contentRevision, isBusy: busyDevices.contains(device.id),
+                            DeviceView(device: device, library: library, libraryTracks: session.loaded?.cache.tracks ?? [], revision: devices.contentRevision, isBusy: devices.busy.contains(device.id),
                                 isImporting: model.deviceImport.running.contains(device.id),
-                                onEject: { eject(.device(device.id)) },
-                                onSync: { syncDevice(device) },
-                                onRename: { name in
-                                    ConnectedDeviceTitles.names[device.id] = name
-                                    contentRevision += 1
-                                },
-                                onImportSongs: { tracks in
-                                    model.deviceImport.start(tracks, from: device)
-                                },
-                                onPlayTrack: { row, rows, artworkFolder in
-                                    playDeviceTrack(row, displayed: rows, artworkFolder: artworkFolder, deviceID: device.id)
-                                },
-                                onContentsChanged: {
-                                    DevicePageCache.shared.invalidate(device)
-                                    contentRevision += 1
-                                })
+                                onEject: { devices.eject(device.id) },
+                                onSync: { devices.sync(device) },
+                                onRename: { devices.renamed(device, to: $0) },
+                                onImportSongs: { model.deviceImport.start($0, from: device) },
+                                onPlayTrack: { model.play($0, in: $1, artworkFolder: $2, from: device) },
+                                onContentsChanged: { devices.contentsChanged(device) })
                                 #if canImport(AppKitBackend)
                                 .background(DevicePageBackground())
                                 #else
@@ -171,37 +158,34 @@ extension ContentView {
                            let group = artistSelection.group(library, index: browse, selected: navigation.selectedGroups) {
                             ArtistDetail(artist: group.artist, albums: group.albums, artworkFolder: library.artworkFolder,
                                 playlists: library.playlists,
-                                devices: ipods.map(\.id), isBusy: { busyDevices.contains($0) },
-                                onSend: { ids, device in _ = MusicTransfer.shared.onDrop(ids, device) },
+                                devices: devices.ids, isBusy: { devices.busy.contains($0) },
+                                onSend: { devices.send($0, to: $1) },
                                 onAddToPlaylist: addTracksToPlaylist,
                                 onChoosePhoto: {
                                     if let name = group.photoArtist { chooseArtistPhoto(name) }
                                 }, query: search.trimmingCharacters(in: .whitespaces), allowsPhotoSelection: group.photoArtist != nil,
                                 onPlay: { row, displayed in
-                                    startPlayback(row, displayed: displayed, library: library)
+                                    model.play(row, in: displayed)
                                 }, onToggleFavorite: { ids, favorite in setFavorite(favorite, ids: ids) })
                         }
                         if page == .photos {
-                            PhotosView(store: portableLibrary?.store, devices: ipods.filter(\.generation.supportsPhotos).map(\.id),
-                                isBusy: { busyDevices.contains($0) },
-                                onSync: { name in
-                                    guard let device = ipod(named: name), let loaded = portableLibrary else { return }
-                                    MusicTransfer.shared.enqueuePhotos(device: device, loaded: loaded, selection: PhotoChoices.shared.selection)
-                                },
-                                onAddFolder: { await addSource(kind: SourceKind.photos.rawValue, folder: $0) },
-                                onRemoveFolder: { await removeSource(id: $0) })
+                            PhotosView(store: portableLibrary?.store, devices: devices.all.filter(\.generation.supportsPhotos).map(\.id),
+                                isBusy: { devices.busy.contains($0) },
+                                onSync: { devices.sendPhotos(to: $0) },
+                                onAddFolder: { await model.sources.add(.photos, folder: $0) },
+                                onRemoveFolder: { await model.sources.remove($0) })
                         }
                         if page == .games {
                             GamesView(store: portableLibrary?.store, query: search, artworkSizes: gridArtworkSizes,
                                 onArtworkSizesChange: { gridArtworkSizes = $0 },
-                                onAddFolder: { await addSource(kind: SourceKind.games.rawValue, folder: $0) },
-                                onRemoveFolder: { await removeSource(id: $0) })
+                                onAddFolder: { await model.sources.add(.games, folder: $0) },
+                                onRemoveFolder: { await model.sources.remove($0) })
                         }
                         if page.media == .podcasts && addingPodcast {
                             PodcastAddPanel(onSubscribed: { navigation.open(podcastShow: $0); addingPodcast = false }, onClose: { addingPodcast = false })
                         }
                         if case .device = page {
-                            if case .device(let id) = page, ipod(named: id) == nil, let cover = pane.cover {
+                            if devices.shown == nil, let cover = pane.cover {
                                 EmptyState(cover)
                             }
                         } else if let cover = pane.cover, !Self.pageDrawsOwnEmptyState(page) {
@@ -214,15 +198,15 @@ extension ContentView {
                 // No status bar on the Mac: messages go to the player LCD, which also shows transfer
                 // progress and its cancel button.
                 Color.clear.frame(width: 0, height: 0)
-                    .onChange(of: transferStatus) {
-                        guard !ipods.contains(where: { MusicTransfer.shared.isRunning($0) }) else { return }
-                        PlayerActivityController.shared.notice(transferStatus)
+                    .onChange(of: model.status) {
+                        guard devices.transferring == nil else { return }
+                        PlayerActivityController.shared.notice(model.status)
                     }
                 #else
                 HStack {
-                    Text(scanning ? "Checking music folders…" : transferStatus).font(.system(size: 12))
+                    Text(model.sources.scanning ? "Checking music folders…" : model.status).font(.system(size: 12))
                     Spacer()
-                    if let device = ipods.first(where: { MusicTransfer.shared.isRunning($0) }) {
+                    if let device = devices.transferring {
                         Button("Cancel Transfer") { MusicTransfer.shared.cancel(device) }
                     }
                 }.padding(8)
@@ -248,7 +232,7 @@ extension ContentView {
 
     private func standardTrackTable(_ library: Library, rows: [TrackRow]?, pane: DetailPane) -> some View {
         TrackTable(rows: rows, isActive: pane.tableActive,
-onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: library) },
+onPlay: { model.play($0, in: $1) },
                                    artworkFolder: library.artworkFolder,
                                    playlists: page.media == .videos ? library.videoPlaylists : library.playlists,
                                    onAddToPlaylist: page.media == .videos ? addVideosToPlaylist : addTracksToPlaylist,
@@ -323,7 +307,7 @@ onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: li
             subtitle = videoCount(library.rowsByVideoPlaylist[id]?.count ?? 0)
         case .audiobooks:
             title = "Audiobooks"
-            let count = audiobooks.count
+            let count = model.sources.audiobooks.count
             subtitle = count == 0 ? "" : "\(count) book\(count == 1 ? "" : "s")"
         case .podcasts:
             title = "Podcasts"
@@ -336,7 +320,7 @@ onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: li
         return DetailHeader(title: title, subtitle: subtitle) {
             if page == .music || page == .artists || page == .recentMusic || page.isAlbumGrid || page.albumShelf != nil || page == .favorites {
                 ToolbarButton(icon: "plus") { Task { await configureMusic() } }
-                ToolbarButton(icon: "arrow.clockwise") { Task { await loadPortable(refresh: true) } }
+                ToolbarButton(icon: "arrow.clockwise") { Task { await model.sources.open(refresh: true) } }
                 if page.isAlbumGrid && navigation.album != nil {
                     Button("All \(page.title)") { navigation.open(album: nil) }.titleBarControl()
                 }
@@ -353,12 +337,9 @@ onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: li
                 #endif
             } else if page == .audiobooks {
                 ToolbarButton(icon: "plus") { Task { await configureAudiobooks() } }
-                ToolbarButton(icon: "arrow.clockwise") { Task { await loadPortable(refresh: true) } }
-            } else if case .device(let id) = page, let device = ipod(named: id) {
-                ToolbarButton(icon: "arrow.clockwise") {
-                    DevicePageCache.shared.invalidate(device)
-                    contentRevision += 1
-                }
+                ToolbarButton(icon: "arrow.clockwise") { Task { await model.sources.open(refresh: true) } }
+            } else if let device = devices.shown {
+                ToolbarButton(icon: "arrow.clockwise") { devices.contentsChanged(device) }
             }
             SearchField(prompt: "Search", text: $search)
         }
@@ -371,7 +352,7 @@ onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: li
                    noPodcasts: PodcastController.shared.shows.isEmpty,
                    podcastRows: { podcastRows.rows(for: currentShow, revision: PodcastController.shared.contentRevision) },
                    recentPodcastRows: { podcastRows.recentRows(shows: PodcastController.shared.shows, revision: PodcastController.shared.contentRevision) },
-                   audiobookRows: audiobookRows, scanning: scanning,
+                   audiobookRows: model.sources.audiobookRows, scanning: model.sources.scanning,
                    artistSelected: library.browse(for: page).flatMap { artistSelection.group(library, index: $0, selected: navigation.selectedGroups) } != nil,
                    favoriteIcon: ListAppearance.shared.favoriteIcon.rawValue,
                    subscribedRows: { SubscriptionController.shared.rows(for: $0, library: library) },

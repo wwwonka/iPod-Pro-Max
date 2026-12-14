@@ -30,6 +30,8 @@ public enum SidebarItem: Hashable {
     }
     /// Pages drawn as an album cover grid (Soundtracks and Classical are Browse views).
     public var isAlbumGrid: Bool { self == .albums }
+    /// The iPod this page is about.
+    public var deviceID: String? { if case .device(let id) = self { id } else { nil } }
 
     /// The page's name in settings.json (an iPod's page isn't remembered).
     public var persistentName: String? {

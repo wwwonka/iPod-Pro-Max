@@ -40,5 +40,14 @@ final class TestLibrary {
         return try store.cacheChecked()
     }
 
+    /// One second of silence.
+    static func wav(at url: URL) throws {
+        func bytes<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+        let samples = Data(count: 8000 * 2)
+        var data = Data("RIFF".utf8) + bytes(UInt32(36 + samples.count)) + Data("WAVEfmt ".utf8)
+        data += bytes(UInt32(16)) + bytes(UInt16(1)) + bytes(UInt16(1)) + bytes(UInt32(8000)) + bytes(UInt32(16000)) + bytes(UInt16(2)) + bytes(UInt16(16))
+        try (data + Data("data".utf8) + bytes(UInt32(samples.count)) + samples).write(to: url)
+    }
+
     func remove() { try? FileManager.default.removeItem(at: base) }
 }

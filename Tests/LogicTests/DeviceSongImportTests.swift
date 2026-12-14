@@ -27,15 +27,6 @@ final class DeviceSongImportTests: XCTestCase {
               ipodPath: ":iPod_Control:Music:F00:A.wav", filePath: file.path, artworkKey: nil, inLibrary: false)
     }
 
-    /// One second of silence.
-    private func wav(at url: URL) throws {
-        func bytes<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
-        let samples = Data(count: 8000 * 2)
-        var data = Data("RIFF".utf8) + bytes(UInt32(36 + samples.count)) + Data("WAVEfmt ".utf8)
-        data += bytes(UInt32(16)) + bytes(UInt16(1)) + bytes(UInt16(1)) + bytes(UInt32(8000)) + bytes(UInt32(16000)) + bytes(UInt16(2)) + bytes(UInt16(16))
-        try (data + Data("data".utf8) + bytes(UInt32(samples.count)) + samples).write(to: url)
-    }
-
     func testSaysWhatIsMissingBeforeStarting() throws {
         let device = try device(), song = song("Jóga", file: library.base)
         imports.start([], from: device)
@@ -52,7 +43,7 @@ final class DeviceSongImportTests: XCTestCase {
         try library.open(["Bachelorette"])
         settings.sources = [.init(id: UUID(), kind: "music", path: library.music.path)]
         let device = try device(), file = device.mountPoint.appendingPathComponent("A.wav")
-        try wav(at: file)
+        try TestLibrary.wav(at: file)
         let done = expectation(description: "imported")
         imports.onImported = { _, _ in done.fulfill() }
         imports.start([song("Jóga", file: file)], from: device)

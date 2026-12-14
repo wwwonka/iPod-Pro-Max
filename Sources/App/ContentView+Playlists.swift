@@ -9,7 +9,7 @@ import SwiftCrossUI
 extension ContentView {
 #if canImport(AppKitBackend)
     func createPlaylist() {
-        guard !scanning, !playlistSaving, portableLibrary != nil else { return }
+        guard !model.sources.scanning, !session.saving, portableLibrary != nil else { return }
         let alert = NSAlert()
         alert.messageText = "New Playlist"
         alert.informativeText = "Choose a name for your playlist."
@@ -26,7 +26,7 @@ extension ContentView {
     }
 
     func createVideoPlaylist() {
-        guard !scanning, !playlistSaving, portableLibrary != nil else { return }
+        guard !model.sources.scanning, !session.saving, portableLibrary != nil else { return }
         let alert = NSAlert()
         alert.messageText = "New Video Playlist"
         alert.informativeText = "Choose a name for your video playlist."
@@ -79,7 +79,7 @@ extension ContentView {
     func sendPlaylist(_ id: String, toDevice device: String) {
         let trackIDs = session.trackIDs(forPlaylist: id)
         guard !trackIDs.isEmpty else { return }
-        _ = MusicTransfer.shared.onDrop(trackIDs, device)
+        devices.send(trackIDs, to: device)
     }
 
     func movePlaylist(_ id: String, toFolder folderID: String?, atIndex insertIndex: Int? = nil) {

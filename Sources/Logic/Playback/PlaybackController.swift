@@ -30,7 +30,7 @@ import MediaKit
         /// Library rows for track IDs dropped on the queue.
         public var rows: ([String]) -> [TrackRow] = { _ in [] }
         /// A track started (true) or playback closed (false).
-        var presenceChanged: (Bool) -> Void = { _ in }
+        public var presenceChanged: (Bool) -> Void = { _ in }
     }
     public var host = Host()
     /// Where the playing track's cover is: the library it came from, on this Mac or on an iPod.

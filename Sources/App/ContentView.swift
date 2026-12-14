@@ -31,23 +31,13 @@ struct ContentView: View {
         get { session.library }
         nonmutating set { session.library = newValue }
     }
-    var playlistSaving: Bool { session.saving }
-    @State var busyDevices: Set<String> = []
-    @State var transferStatus = ""
-    @State var scanning = false
+    var devices: ConnectedDevices { model.devices }
     @State var settingsLoaded = false
     @State var didBenchDevices = false
-    @State var contentRevision = 0
     @State var podcastRevision = 0
-    @State var podcastsLoaded = false
-    @State var audiobooks: [AudiobookEntry] = []
-    @State var audiobookRows: [TrackRow] = []
     @State var addingPodcast = false
     @State var podcastRows = PodcastRowsCache()
-    @State var ipods: [IPodDevice] = []
-    /// The iPods' names, for the sidebar.
-    @State var devices: [String] = []
-    @State var ejectError: String?
+    @State var problem: String?
     /// Followed from the system on Linux (GTK doesn't tell SwiftCrossUI); AppKit handles macOS.
     @State var colorScheme: ColorScheme = .light
     @State var playerVisible = false
@@ -64,7 +54,6 @@ struct ContentView: View {
     @State private var pluginSheetRevision = 0
     @State var subscriptionRevision = 0
     @State private var playbackRevealRevision = 0
-    @State var subscriptionsLoaded = false
     private struct RemotePlaylistTarget: Equatable {
         var pluginID: String
         var serviceName: String
@@ -78,9 +67,6 @@ struct ContentView: View {
     private let appearanceToken = AppearanceObserverToken()
     @State var playlistEditorVisible = false
     @State var playlistEditorName = ""
-    @State var didReceiveInitialDevices = false
-    /// The launch found an iPod, whose page opens first (the last page shown is not restored over it).
-    @State var launchedOnDevice = false
 
     private var floatingPlayerBottomPadding: Int {
         #if canImport(AppKitBackend)
@@ -98,17 +84,17 @@ struct ContentView: View {
         #if canImport(AppKitBackend)
         // Before the layout of this pass, so the sidebar and the page change in the same frame.
         let _: Void = MacChrome.shared.setSidebarAvailable(!navigation.isDevicePage)
-        let _: Void = ipods.forEach { MacVolumeIconLoader.shared.prewarm($0.mountPoint) }
-        let _: Void = PlayerDisplayController.shared.setIdleDevices(ipods, selectedID: shownDeviceID)
-        let _: Void = MacChrome.shared.setPlaybackSelection(rows: currentTableRows ?? [], selectedIDs: navigation.selectedSongs, onStart: { row, rows in if let library { startPlayback(row, displayed: rows, library: library) } })
+        let _: Void = devices.all.forEach { MacVolumeIconLoader.shared.prewarm($0.mountPoint) }
+        let _: Void = PlayerDisplayController.shared.setIdleDevices(devices.all, selectedID: page.deviceID)
+        let _: Void = MacChrome.shared.setPlaybackSelection(rows: currentTableRows ?? [], selectedIDs: navigation.selectedSongs, onStart: { model.play($0, in: $1) })
         #endif
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .bottom) {
                 HStack(spacing: 0) {
-                    MediaRail(selection: railSelection, devices: devices,
-                              animateDeviceChanges: didReceiveInitialDevices,
-                              mountPoints: Dictionary(ipods.map { ($0.id, $0.mountPoint) }, uniquingKeysWith: { a, _ in a }),
-                              onEject: { eject(.device($0)) })
+                    MediaRail(selection: railSelection, devices: devices.ids,
+                              animateDeviceChanges: devices.settled,
+                              mountPoints: Dictionary(devices.all.map { ($0.id, $0.mountPoint) }, uniquingKeysWith: { a, _ in a }),
+                              onEject: { devices.eject($0) })
                     #if canImport(AppKitBackend)
                     if nativeSplitProbe {
                         // SwiftCrossUI's own NSSplitView, as on Linux and Windows (IPPM_LEGACY_SPLIT=1: the old overlay).
@@ -157,35 +143,8 @@ struct ContentView: View {
                 if portableLibrary == nil { await configureAudiobooks() }
                 else { await chooseAndAdd(.audiobooks, title: "Choose Audiobooks Folder") }
             } }
-            AppCommands.addPhotosFolder = { Task { await addPhotosFolder() } }
-            navigation.onGo = { page in
-                switch page {
-                case .device(let id): SyncSelectionController.shared.setConnectedDevices(ipods, preferredDeviceID: id)
-                case .playlist(let id): SubscriptionController.shared.onPlaylistSelected(id)
-                default: break
-                }
-            }
-            PlaybackController.shared.host.didReset = { PlayerDisplayController.shared.clearSources() }
+            AppCommands.addPhotosFolder = { Task { await chooseAndAdd(.photos, title: "Choose a Folder of Pictures") } }
             PlaybackController.shared.host.didEnqueue = { rows in recordPlaybackSource(rows) }
-            PlaybackController.shared.host.startSelection = { row, rows in if let library { startPlayback(row, displayed: rows, library: library) } }
-            PlayerDisplayController.shared.canReveal = { id in
-                library?.trackIDs.contains(id) == true || audiobookRows.contains(where: { $0.id == id }) || PodcastController.shared.episodeIDs.contains(UUID(uuidString: id) ?? UUID())
-            }
-            PlayerDisplayController.shared.favoriteValue = { id in
-                library?.allRows.first { $0.id == id }.map { ListAppearance.shared.isFavorite($0) }
-            }
-            PlayerDisplayController.shared.onFavorite = { id, favorite in setFavorite(favorite, ids: [id]) }
-            PlaybackController.shared.host.rows = { ids in
-                let wanted = Set(ids)
-                let candidates = (library?.allRows ?? []) + audiobookRows + PodcastController.shared.shows.flatMap { show in
-                    show.episodes.compactMap { episode -> TrackRow? in
-                        guard let path = episode.localPath else { return nil }
-                        return TrackRow(id: episode.id.uuidString, title: episode.title, artist: show.author ?? show.title, album: show.title, number: "", year: "", duration: "", path: path, playbackKind: .podcast, artworkKey: show.artworkKey)
-                    }
-                }
-                let byID = Dictionary(candidates.filter { wanted.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-                return ids.compactMap { byID[$0] }
-            }
             AppCommands.openSettings = { openWindow(id: "settings") }
             AppCommands.createPlaylist = { isFolder in createNewPlaylist(isFolder: isFolder) }
             AppCommands.newSubscription = {
@@ -205,8 +164,8 @@ struct ContentView: View {
             AppCommands.openPlaylistByID = { id in
                 navigation.go(to: .playlist(id))
             }
-            AppCommands.addSource = { kind, folder in Task { await addSource(kind: kind, folder: folder) } }
-            AppCommands.removeSource = { id in Task { await removeSource(id: id) } }
+            AppCommands.addSource = { kind, folder in Task { await model.sources.add(kind, folder: folder) } }
+            AppCommands.removeSource = { id in Task { await model.sources.remove(id) } }
             #if canImport(AppKitBackend)
             connectSongCommands()
             MacChrome.shared.installContainerMask()
@@ -234,129 +193,43 @@ struct ContentView: View {
             }
             #endif
             await TemporaryCacheController.shared.startup()
-            ApplicationLifecycle.shared.onError = { transferStatus = $0 }
-            session.onError = { transferStatus = $0 }
-            session.onReindexed = {
-                applyArtistPhotos()
-                ShareController.shared.update(tracks: portableLibrary?.cache.tracks ?? [], connectedDevice: ipods.first)
-                SyncSelectionController.shared.updateLibrary(portableLibrary)
-            }
-            ApplicationLifecycle.shared.savePreferences = { try await flushPreferences() }
-            ApplicationLifecycle.shared.beforeExit = {
-                MusicTransfer.shared.acceptingDrops = false
-                defer { MusicTransfer.shared.acceptingDrops = true }
-                try await flushPreferences()
-                await SubscriptionController.shared.finishAndCheckpointBeforeQuit()
-                await ShareController.shared.shutdown()
-                await MusicTransfer.shared.finishActiveTransfers()
-                await PluginController.shared.registry?.shutdownAll(timeoutSeconds: 2.0)
-                try await flushPreferences()
-                await PlaybackController.shared.prepareForExit()
-                await TemporaryCacheController.shared.exitCleanup()
-            }
+            devices.onProblem = { problem = $0 }
+            model.onFirstOpen = { await restoreWindow($0, store: $1) }
+            model.saveWindow = { try await saveWindowFrame() }
             SubscriptionController.shared.observe("main") {
                 subscriptionRevision += 1
                 if let msg = SubscriptionController.shared.corruptSubscriptionsNotice {
                     SubscriptionController.shared.dismissCorruptNotice()
-                    ejectError = msg
+                    problem = msg
                 }
             }
             #if canImport(AppKitBackend)
             installSubscriptionPasteMonitor()
             #endif
-            MusicTransfer.shared.beforeTransfer = { _ in try await flushPreferences() }
-            MusicTransfer.shared.onPodcastResult = { PodcastController.shared.apply($0) }
             PodcastController.shared.onChange = { podcastRevision += 1 }
-            ArtistPhotoController.shared.onChange = { applyArtistPhotos() }
-            PodcastController.shared.onError = { transferStatus = $0 }
-            PodcastController.shared.onStatus = { transferStatus = $0 }
-            MusicTransfer.shared.onActivityChanged = { busyDevices = $0 }
-            MusicTransfer.shared.onStatus = { transferStatus = $0 }
-            MusicTransfer.shared.onDeviceFinished = { device in
-                DevicePageCache.shared.invalidate(device)
-                contentRevision += 1
-            }
-            model.deviceImport.onImported = { device, tracks in
-                _ = DevicePageCache.shared.refreshMusicMembership(for: device, libraryTracks: tracks)
-                contentRevision += 1
-            }
-            MusicTransfer.shared.onDrop = { ids, name in
-                guard let device = ipod(named: name), let loaded = portableLibrary else { return false }
-                // What is dragged is songs, audiobook chapters or podcast episodes: all rows of the same table.
-                let dropped = ids.compactMap(UUID.init(uuidString:))
-                let episodes = Set(dropped).intersection(PodcastController.shared.episodeIDs)
-                let tracks = dropped.filter { !episodes.contains($0) }
-                if !tracks.isEmpty { MusicTransfer.shared.enqueue(ids: tracks, device: device, loaded: loaded) }
-                if !episodes.isEmpty {
-                    Task {
-                        let shows = await PodcastController.shared.shows(forDropped: episodes)
-                        if shows.isEmpty { transferStatus = "None of those episodes could be downloaded." }
-                        else { MusicTransfer.shared.enqueuePodcasts(shows: shows, device: device, loaded: loaded) }
-                    }
-                }
-                return true
-            }
             #if APP_CHECKS
             if await runWithReplacedLibrary() { return }
             #endif
-            await loadPortable(refresh: false)
+            await model.sources.open(refresh: false)
             LaunchReadiness.shared.mark(.library)
             #if APP_CHECKS
             if await runChecksOnLoadedLibrary() { return }
             #endif
-            await loadPortable(refresh: true)
+            await model.sources.open(refresh: true)
         }
         .task {
-            await watchIPods { found in
-                let isInitialDiscovery = !didReceiveInitialDevices
-                let names = found.map(\.id)
-                ConnectedDeviceTitles.names = Dictionary(found.map { ($0.id, $0.displayName) }, uniquingKeysWith: { a, _ in a })
-                if names != devices { log("[app] iPods: \(names.isEmpty ? "none" : names.joined(separator: ", "))") }
-                // As in the app: show an iPod as it's plugged in; back to Music when the shown one leaves.
-                let additions = found.filter { d in !ipods.contains { $0.id == d.id && $0.mountPoint == d.mountPoint } }
-                let added = additions.first
-                if !additions.isEmpty { Task { await DevicePageCache.shared.prefetch(additions) } }
-                for removed in ipods where !found.contains(where: { $0.id == removed.id && $0.mountPoint == removed.mountPoint }) {
-                    MusicTransfer.shared.cancel(removed)
-                    DevicePageCache.shared.forget(removed)
-                }
-                ipods = found
-                devices = names
-                SyncSelectionController.shared.setConnectedDevices(found, preferredDeviceID: shownDeviceID)
-                if let tracks = portableLibrary?.cache.tracks {
-                    ShareController.shared.update(tracks: tracks, connectedDevice: found.first)
-                }
-                if let added {
-                    // `IPPM_SELECT_MUSIC=1`: stays on Music, to look at its page and sidebar.
-                    navigation.show(ProcessInfo.processInfo.environment["IPPM_SELECT_MUSIC"] != nil ? .music : .device(added.id))
-                } else if let shown = shownDeviceID, !names.contains(shown) {
-                    navigation.show(.music)
-                }
-                if isInitialDiscovery {
-                    // The iPod the app was launched from, else the one the first page shows: the
-                    // page opens on it, with its snapshot and icon ready before anything appears.
-                    let launchRoot = PortableRoot.url.map(FileOps.canonicalPath)
-                    let launchDevice = found.first { launchRoot == FileOps.canonicalPath($0.mountPoint) } ?? added
-                    // `IPPM_SELECT_MUSIC=1` keeps Music, to look at its page.
-                    let opensOnDevice = launchDevice != nil && ProcessInfo.processInfo.environment["IPPM_SELECT_MUSIC"] == nil
-                    launchedOnDevice = opensOnDevice
-                    if opensOnDevice, let launchDevice { navigation.show(.device(launchDevice.id)) }
-                    Task {
-                        #if canImport(AppKitBackend)
-                        if let launchDevice {
-                            let icon = await MacVolumeIconLoader.shared.image(for: launchDevice)
-                            MacLaunchTransition.shared.setIcon(icon)
-                        } else {
-                            MacLaunchTransition.shared.setIcon(nil)
-                        }
-                        #endif
-                        if let launchDevice { _ = await DevicePageCache.shared.load(launchDevice) }
-                        LaunchReadiness.shared.mark(.device)
-                    }
-                    // Let the first device list commit without motion. Later mount notifications animate.
-                    DispatchQueue.main.async { didReceiveInitialDevices = true }
+            devices.onLaunch = { device in
+                // The page opens on this iPod with its snapshot and icon ready before anything appears.
+                Task {
+                    #if canImport(AppKitBackend)
+                    if let device { MacLaunchTransition.shared.setIcon(await MacVolumeIconLoader.shared.image(for: device)) }
+                    else { MacLaunchTransition.shared.setIcon(nil) }
+                    #endif
+                    if let device { _ = await DevicePageCache.shared.load(device) }
+                    LaunchReadiness.shared.mark(.device)
                 }
             }
+            await devices.watch()
         }
         #if APP_CHECKS
         .task(id: deviceBenchmarkReady) {
@@ -382,7 +255,7 @@ struct ContentView: View {
                 }
             }.padding(24).frame(width: 340)
         }
-        .alert($ejectError) {}
+        .alert($problem) {}
         .alert($subscriptionNotice) {}
         .alert(
             Binding(
@@ -464,13 +337,6 @@ struct ContentView: View {
         }
     }
 
-    var shownDeviceID: String? { if case .device(let id) = page { id } else { nil } }
-
-    func startPlayback(_ row: TrackRow, displayed: [TrackRow], library: Library) {
-        PlaybackController.shared.artworkFolder = library.artworkFolder
-        PlaybackController.shared.start(row, in: displayed)
-    }
-
     private func recordPlaybackSource(_ rows: [TrackRow]) {
         #if canImport(AppKitBackend)
         let origin = navigation.place
@@ -483,32 +349,6 @@ struct ContentView: View {
             playbackRevealRevision &+= 1
         }
         #endif
-    }
-
-    func flushPreferences() async throws {
-        try await session.flush()
-        #if canImport(AppKitBackend)
-        if settingsLoaded, let store = portableLibrary?.store, let frame = MacChrome.shared.windowFrameToSave() {
-            try await Task.detached(priority: .utility) { try store.saveWindowFrame(frame) }.value
-        }
-        #endif
-        try await PortablePreferences.shared.flush()
-        try await PodcastController.shared.flush()
-        await PhotoChoices.shared.flush()
-        try await SyncSelectionController.shared.flush()
-        try await DevicePageCache.shared.flushAll()
-    }
-
-    /// Puts the Deezer photos on the artists: a new array, so the artist list reloads.
-    func applyArtistPhotos() {
-        guard var current = library else { return }
-        current.artists = current.artists.map { artist in
-            var artist = artist
-            artist.photo = ArtistPhotoController.shared.url(for: artist.id) ?? artist.cover
-            return artist
-        }
-        current.shelfBrowse = current.shelfBrowse.mapValues { $0.withPhotos { ArtistPhotoController.shared.url(for: $0.id) ?? $0.cover } }
-        library = current
     }
 
     @State var search = ""

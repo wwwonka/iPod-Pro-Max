@@ -38,7 +38,7 @@ extension ContentView {
             log("[bench] playlist \(playlist.name): \(Int(idle.timeIntervalSince(start) * 1000)) ms")
         }
         if ProcessInfo.processInfo.environment["IPPM_BENCH_DEVICE_SIDEBAR"] != nil,
-           let device = ipods.first {
+           let device = devices.all.first {
             navigation.show(.device(device.id))
         } else {
             navigation.show(.music)
@@ -56,7 +56,7 @@ extension ContentView {
     /// fetching artwork or transferring media. Includes repeat-visit cache evidence.
     func benchLoadedViews() async {
         guard let library, let loaded = portableLibrary else { log("FAIL: views benchmark needs a portable root"); exit(1) }
-        if !ipods.isEmpty { await DevicePageCache.shared.prefetch(ipods) }
+        if !devices.all.isEmpty { await DevicePageCache.shared.prefetch(devices.all) }
         let reads = DevicePageCache.shared.readCount
         let photoStart = Date()
         _ = await PhotoInventory.shared.load(loaded.store)
@@ -65,7 +65,7 @@ extension ContentView {
         var steps: [SidebarItem] = [.music, .recentMusic, .artists, .albums, .music, .albums, .artists, .favorites, .soundtracks, .classical,
                                     .allPlaylists, .podcasts, .audiobooks, .photos, .videos]
         steps += library.playlists.prefix(3).map { .playlist($0.id) }
-        steps += ipods.map { .device($0.id) }
+        steps += devices.all.map { .device($0.id) }
         for round in 1...6 {
             for item in steps {
                 let start = Date()
@@ -76,7 +76,7 @@ extension ContentView {
             }
         }
         log("[bench] repeat navigation: additional device reads \(DevicePageCache.shared.readCount - reads), photo scans \(PhotoInventory.shared.scanCount - scans)")
-        log("[bench] populated library: \(library.allRows.count) songs, \(PodcastController.shared.shows.count) podcast shows, \(audiobookRows.count) audiobook chapters")
+        log("[bench] populated library: \(library.allRows.count) songs, \(PodcastController.shared.shows.count) podcast shows, \(model.sources.audiobookRows.count) audiobook chapters")
         await benchSidebar()
     }
 
@@ -89,12 +89,12 @@ extension ContentView {
     }
 
     var deviceBenchmarkReady: Bool {
-        ProcessInfo.processInfo.environment["IPPM_BENCH_DEVICES"] != nil && library != nil && !scanning && ipods.count >= 2
+        ProcessInfo.processInfo.environment["IPPM_BENCH_DEVICES"] != nil && library != nil && !model.sources.scanning && devices.all.count >= 2
     }
 
     /// Development-only benchmark: real native page layout, after connection data is ready.
     func benchDevicePages() async {
-        let targets = ipods
+        let targets = devices.all
         await DevicePageCache.shared.prefetch(targets)
         let reads = DevicePageCache.shared.readCount
         var times: [Double] = []
