@@ -831,22 +831,14 @@ final class SubscriptionController {
     // MARK: - Add Personal Library Tracks (Search & Append Upstream)
 
     func addLibraryTracks(_ trackIDs: [String], toPlaylistID playlistID: String) {
-        guard let sub = subscription(forPlaylistID: playlistID) else { return }
-        let wantedUUIDs = trackIDs.compactMap(UUID.init(uuidString:))
-        guard !wantedUUIDs.isEmpty else { return }
-
-        let allTracks = getTracksSnapshot()
-        let trackByID = Dictionary(allTracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let existingLocalIDs = Set(sub.tracks.compactMap(\.libraryTrackID))
-
-        var chosen: [LibraryTrack] = []
-        var seen = existingLocalIDs
-        for id in wantedUUIDs where seen.insert(id).inserted {
-            if let track = trackByID[id] {
-                chosen.append(track)
-            }
+        guard let sub = subscription(forPlaylistID: playlistID),
+              let plan = SubscriptionPlaylistEdits.prepareAdd(
+                trackIDs: trackIDs,
+                from: getTracksSnapshot(),
+                to: sub
+              ) else {
+            return
         }
-        guard !chosen.isEmpty else { return }
 
         let subID = sub.id
         let pluginID = sub.sourcePluginID
@@ -858,7 +850,7 @@ final class SubscriptionController {
                 subscriptionID: subID,
                 pluginID: pluginID,
                 sourcePlaylistID: sourcePlaylistID,
-                tracks: chosen
+                plan: plan
             )
         }
     }
@@ -867,7 +859,7 @@ final class SubscriptionController {
         subscriptionID: UUID,
         pluginID: String,
         sourcePlaylistID: String,
-        tracks: [LibraryTrack]
+        plan: SubscriptionPlaylistEdits.AddPlan
     ) async {
         defer { endActivity(subscriptionID) }
 
@@ -880,17 +872,6 @@ final class SubscriptionController {
             return
         }
 
-        let inputs = tracks.map { t in
-            PlaylistAddTrackInput(
-                title: t.title,
-                artist: t.artist ?? "",
-                album: t.album,
-                durationMs: t.durationMs > 0 ? t.durationMs : nil,
-                isrc: nil
-            )
-        }
-        let request = PlaylistAddTracksRequest(playlistID: sourcePlaylistID, tracks: inputs)
-
         let result: PlaylistAddTracksResult
         do {
             result = try await executeWithAuthRetry(
@@ -898,7 +879,7 @@ final class SubscriptionController {
                 preferredPlaylistID: sourcePlaylistID,
                 runtime: runtime,
                 operation: {
-                    try await runtime.addTracksToPlaylist(request: request)
+                    try await runtime.addTracksToPlaylist(request: plan.request)
                 }
             )
         } catch let err as PluginError where err.code == .unauthorized {
@@ -916,42 +897,18 @@ final class SubscriptionController {
         }
 
         guard let subIdx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
-        var sub = subscriptions[subIdx]
-        var nextPos = sub.tracks.count
-        var appendedLocalIDs: [UUID] = []
-
-        for item in result.added {
-            guard tracks.indices.contains(item.index) else { continue }
-            let localTrack = tracks[item.index]
-            let key = SubscribedTrackEntry.makeKey(for: item.matchedTrack, position: nextPos)
-            let entry = SubscribedTrackEntry(
-                key: key,
-                trackRef: item.matchedTrack,
-                position: nextPos,
-                libraryTrackID: localTrack.id,
-                status: .available,
-                isYouTubeFallback: false
-            )
-            sub.tracks.append(entry)
+        let outcome = SubscriptionPlaylistEdits.applyAdded(result, from: plan, to: subscriptions[subIdx])
+        for localTrack in outcome.appendedTracks {
             readyTracksByID[localTrack.id] = localTrack
-            appendedLocalIDs.append(localTrack.id)
-            nextPos += 1
         }
 
-        if result.notFoundTitles.isEmpty {
-            sub.lastError = nil
-        } else {
-            let listed = result.notFoundTitles.prefix(3).joined(separator: ", ")
-            let suffix = result.notFoundTitles.count > 3 ? " (+\(result.notFoundTitles.count - 3) more)" : ""
-            sub.lastError = "Added \(result.added.count) track(s); not found on \(serviceName): \(listed)\(suffix)."
-        }
-
+        let sub = outcome.entry
         subscriptions[subIdx] = sub
         liveStatesBySubID[sub.id] = Self.initialStates(for: sub)
         saveSubscriptionsAsync()
 
         let playlistUUID = sub.playlistID
-        let addedIDsSnapshot = appendedLocalIDs
+        let addedIDsSnapshot = outcome.appendedTracks.map(\.id)
         applyLibraryMutation { cache in
             if let pIdx = cache.playlists.firstIndex(where: { $0.id == playlistUUID }) {
                 var existing = Set(cache.playlists[pIdx].trackIDs)
@@ -1014,29 +971,30 @@ final class SubscriptionController {
     // MARK: - Rename Playlist Upstream
 
     func renamePlaylist(playlistID: String, to rawName: String) {
-        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty,
-              let subIdx = subscriptions.firstIndex(where: { $0.playlistID.uuidString == playlistID }) else { return }
+        guard let subIdx = subscriptions.firstIndex(where: { $0.playlistID.uuidString == playlistID }),
+              let plan = SubscriptionPlaylistEdits.rename(subscriptions[subIdx], to: rawName) else {
+            return
+        }
 
-        subscriptions[subIdx].title = trimmed
-        let subID = subscriptions[subIdx].id
+        subscriptions[subIdx] = plan.entry
+        let subID = plan.entry.id
+        let trimmed = plan.entry.title
         recentTitleOverrides[subID] = (trimmed, Date().addingTimeInterval(10))
         saveSubscriptionsAsync()
 
-        let playlistUUID = subscriptions[subIdx].playlistID
+        let playlistUUID = plan.entry.playlistID
         applyLibraryMutation { cache in
             if let pIdx = cache.playlists.firstIndex(where: { $0.id == playlistUUID }) {
                 cache.playlists[pIdx].name = trimmed
             }
         }
 
-        let pluginID = subscriptions[subIdx].sourcePluginID
-        let sourcePlaylistID = subscriptions[subIdx].sourcePlaylistID
+        let pluginID = plan.entry.sourcePluginID
+        let sourcePlaylistID = plan.entry.sourcePlaylistID
         beginActivity(subID)
 
         Task(priority: .utility) { [weak self] in
             guard let self else { return }
-            let request = PlaylistRenameRequest(playlistID: sourcePlaylistID, name: trimmed)
             await self.runSubscriptionMutation(
                 subscriptionID: subID,
                 pluginID: pluginID,
@@ -1045,7 +1003,7 @@ final class SubscriptionController {
                 unauthAction: "rename playlists",
                 expectedTitle: trimmed,
                 operation: { runtime in
-                    try await runtime.renamePlaylist(request: request)
+                    try await runtime.renamePlaylist(request: plan.request)
                 }
             )
         }
@@ -1055,19 +1013,19 @@ final class SubscriptionController {
 
     /// Shown at once, then sent to the service (only playlists the user owns accept it).
     func setPlaylistDescription(playlistID: String, to rawText: String) {
-        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let subIdx = subscriptions.firstIndex(where: { $0.playlistID.uuidString == playlistID }),
-              (subscriptions[subIdx].description ?? "") != text else { return }
-        subscriptions[subIdx].description = text.isEmpty ? nil : text
+              let plan = SubscriptionPlaylistEdits.setDescription(subscriptions[subIdx], to: rawText) else {
+            return
+        }
+        subscriptions[subIdx] = plan.entry
         saveSubscriptionsAsync()
         notify()
-        let subID = subscriptions[subIdx].id
-        let pluginID = subscriptions[subIdx].sourcePluginID
-        let sourcePlaylistID = subscriptions[subIdx].sourcePlaylistID
+        let subID = plan.entry.id
+        let pluginID = plan.entry.sourcePluginID
+        let sourcePlaylistID = plan.entry.sourcePlaylistID
         beginActivity(subID)
         Task(priority: .utility) { [weak self] in
             guard let self else { return }
-            let request = PlaylistDescriptionRequest(playlistID: sourcePlaylistID, description: text)
             await self.runSubscriptionMutation(
                 subscriptionID: subID,
                 pluginID: pluginID,
@@ -1076,7 +1034,7 @@ final class SubscriptionController {
                 unauthAction: "edit playlist descriptions",
                 skipPlaylistRefetch: true,
                 operation: { runtime in
-                    try await runtime.setPlaylistDescription(request: request)
+                    try await runtime.setPlaylistDescription(request: plan.request)
                 }
             )
         }

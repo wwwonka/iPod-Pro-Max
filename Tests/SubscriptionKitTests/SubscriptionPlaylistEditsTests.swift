@@ -217,6 +217,120 @@ final class SubscriptionPlaylistEditsTests: XCTestCase {
         XCTAssertNil(SubscriptionPlaylistEdits.remove(["nonexistent"], from: sub))
     }
 
+    // MARK: - Add
+
+    func testPrepareAddDropsAlreadyFollowedAndDuplicateIDsAndBuildsInputs() throws {
+        let existingID = UUID()
+        let newID1 = UUID()
+        let newID2 = UUID()
+        let missingID = UUID()
+
+        var sub = makeSubscription(trackIDs: ["t0"], uids: ["u0"])
+        sub.tracks[0].libraryTrackID = existingID
+
+        let tExisting = LibraryTrack(id: existingID, path: "/music/0.mp3", title: "Existing", artist: "Artist 0", durationMs: 180_000, fileExtension: "mp3")
+        let tNew1 = LibraryTrack(id: newID1, path: "/music/1.mp3", title: "New One", artist: "Artist 1", album: "Album 1", durationMs: 210_000, fileExtension: "mp3")
+        let tNew2 = LibraryTrack(id: newID2, path: "/music/2.mp3", title: "New Two", artist: nil, album: nil, durationMs: 0, fileExtension: "mp3")
+
+        let plan = try XCTUnwrap(SubscriptionPlaylistEdits.prepareAdd(
+            trackIDs: ["not-a-uuid", existingID.uuidString, newID1.uuidString, newID1.uuidString, missingID.uuidString, newID2.uuidString],
+            from: [tExisting, tNew1, tNew2],
+            to: sub
+        ))
+
+        XCTAssertEqual(plan.tracks.map(\.id), [newID1, newID2])
+        XCTAssertEqual(plan.request.playlistID, "pl-remote")
+        XCTAssertEqual(plan.request.tracks, [
+            PlaylistAddTrackInput(title: "New One", artist: "Artist 1", album: "Album 1", durationMs: 210_000, isrc: nil),
+            PlaylistAddTrackInput(title: "New Two", artist: "", album: nil, durationMs: nil, isrc: nil),
+        ])
+    }
+
+    func testPrepareAddReturnsNilWhenNoEligibleTracksRemain() {
+        let existingID = UUID()
+        var sub = makeSubscription(trackIDs: ["t0"], uids: ["u0"])
+        sub.tracks[0].libraryTrackID = existingID
+        let tExisting = LibraryTrack(id: existingID, path: "/music/0.mp3", title: "Existing", fileExtension: "mp3")
+
+        XCTAssertNil(SubscriptionPlaylistEdits.prepareAdd(trackIDs: [], from: [tExisting], to: sub))
+        XCTAssertNil(SubscriptionPlaylistEdits.prepareAdd(trackIDs: [existingID.uuidString, "bad-uuid"], from: [tExisting], to: sub))
+    }
+
+    func testApplyAddedAppendsAcceptedTracksAndFormatsNotFoundSummary() throws {
+        var sub = makeSubscription(trackIDs: ["t0"], uids: ["u0"])
+        sub.lastError = "Old error"
+
+        let id1 = UUID()
+        let id2 = UUID()
+        let t1 = LibraryTrack(id: id1, path: "/music/1.mp3", title: "Found Song", fileExtension: "mp3")
+        let t2 = LibraryTrack(id: id2, path: "/music/2.mp3", title: "Also Missing", fileExtension: "mp3")
+        let plan = try XCTUnwrap(SubscriptionPlaylistEdits.prepareAdd(
+            trackIDs: [id1.uuidString, id2.uuidString],
+            from: [t1, t2],
+            to: sub
+        ))
+
+        // 1. All found -> clears lastError
+        let matchedRef = TrackRef(source: "spotify", sourceID: "remote-1", title: "Found Song", artists: ["Artist"], remoteItemUID: "uid-new")
+        let allFound = SubscriptionPlaylistEdits.applyAdded(
+            PlaylistAddTracksResult(added: [PlaylistAddedTrackResult(index: 0, matchedTrack: matchedRef)], notFoundTitles: []),
+            from: plan,
+            to: sub
+        )
+        XCTAssertNil(allFound.entry.lastError)
+        XCTAssertEqual(allFound.appendedTracks.map(\.id), [id1])
+        XCTAssertEqual(allFound.entry.tracks.count, 2)
+        XCTAssertEqual(allFound.entry.tracks[1].position, 1)
+        XCTAssertEqual(allFound.entry.tracks[1].key, "spotify:remote-1")
+        XCTAssertEqual(allFound.entry.tracks[1].libraryTrackID, id1)
+        XCTAssertEqual(allFound.entry.tracks[1].status, .available)
+
+        // 2. <= 3 not found -> lists all without (+N more)
+        let fewNotFound = SubscriptionPlaylistEdits.applyAdded(
+            PlaylistAddTracksResult(
+                added: [PlaylistAddedTrackResult(index: 99, matchedTrack: matchedRef), PlaylistAddedTrackResult(index: 0, matchedTrack: matchedRef)],
+                notFoundTitles: ["Miss A", "Miss B", "Miss C"]
+            ),
+            from: plan,
+            to: sub
+        )
+        XCTAssertEqual(fewNotFound.appendedTracks.map(\.id), [id1])
+        XCTAssertEqual(fewNotFound.entry.lastError, "Added 2 track(s); not found on Spotify: Miss A, Miss B, Miss C.")
+
+        // 3. > 3 not found -> truncates to first 3 + (+N more)
+        let manyNotFound = SubscriptionPlaylistEdits.applyAdded(
+            PlaylistAddTracksResult(
+                added: [PlaylistAddedTrackResult(index: 0, matchedTrack: matchedRef)],
+                notFoundTitles: ["Miss 1", "Miss 2", "Miss 3", "Miss 4", "Miss 5"]
+            ),
+            from: plan,
+            to: sub
+        )
+        XCTAssertEqual(manyNotFound.entry.lastError, "Added 1 track(s); not found on Spotify: Miss 1, Miss 2, Miss 3 (+2 more).")
+    }
+
+    // MARK: - Metadata Edits
+
+    func testRenameAndSetDescriptionTrimAndRejectNoOps() throws {
+        var sub = makeSubscription(trackIDs: ["t0"], uids: ["u0"])
+        XCTAssertNil(SubscriptionPlaylistEdits.rename(sub, to: "   \n  "))
+
+        let renamed = try XCTUnwrap(SubscriptionPlaylistEdits.rename(sub, to: "  Road Trip  "))
+        XCTAssertEqual(renamed.entry.title, "Road Trip")
+        XCTAssertEqual(renamed.request, PlaylistRenameRequest(playlistID: "pl-remote", name: "Road Trip"))
+
+        XCTAssertNil(SubscriptionPlaylistEdits.setDescription(sub, to: "   "))
+        let setDesc = try XCTUnwrap(SubscriptionPlaylistEdits.setDescription(sub, to: "  Summer vibes  "))
+        XCTAssertEqual(setDesc.entry.description, "Summer vibes")
+        XCTAssertEqual(setDesc.request, PlaylistDescriptionRequest(playlistID: "pl-remote", description: "Summer vibes"))
+
+        sub.description = "Summer vibes"
+        XCTAssertNil(SubscriptionPlaylistEdits.setDescription(sub, to: "Summer vibes"))
+        let cleared = try XCTUnwrap(SubscriptionPlaylistEdits.setDescription(sub, to: "  "))
+        XCTAssertNil(cleared.entry.description)
+        XCTAssertEqual(cleared.request, PlaylistDescriptionRequest(playlistID: "pl-remote", description: ""))
+    }
+
     // MARK: - Helpers
 
     private func makeSubscription(trackIDs: [String], uids: [String?]) -> SubscriptionEntry {

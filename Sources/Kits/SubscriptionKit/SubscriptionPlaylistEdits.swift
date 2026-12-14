@@ -182,4 +182,127 @@ public enum SubscriptionPlaylistEdits {
             hasRemainingDuplicate: hasRemainingDuplicate
         )
     }
+
+    // MARK: - Add
+
+    /// Filtered local tracks and the upstream `PlaylistAddTracksRequest` for tracks not yet in the subscription.
+    public struct AddPlan: Sendable, Equatable {
+        public private(set) var tracks: [LibraryTrack]
+        public private(set) var request: PlaylistAddTracksRequest
+    }
+
+    /// Result of applying a service's accepted tracks back onto a `SubscriptionEntry`.
+    public struct AddOutcome: Sendable, Equatable {
+        public private(set) var entry: SubscriptionEntry
+        public private(set) var appendedTracks: [LibraryTrack]
+    }
+
+    /// Filters `trackIDs` to tracks existing in `availableTracks` that are not already followed in `entry`,
+    /// deduplicates repeated IDs, and builds `PlaylistAddTracksRequest`.
+    public static func prepareAdd(
+        trackIDs: [String],
+        from availableTracks: [LibraryTrack],
+        to entry: SubscriptionEntry
+    ) -> AddPlan? {
+        let wantedUUIDs = trackIDs.compactMap(UUID.init(uuidString:))
+        guard !wantedUUIDs.isEmpty else { return nil }
+
+        let trackByID = Dictionary(availableTracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var seen = Set(entry.tracks.compactMap(\.libraryTrackID))
+        var chosen: [LibraryTrack] = []
+        for id in wantedUUIDs where seen.insert(id).inserted {
+            if let track = trackByID[id] {
+                chosen.append(track)
+            }
+        }
+        guard !chosen.isEmpty else { return nil }
+
+        let inputs = chosen.map { track in
+            PlaylistAddTrackInput(
+                title: track.title,
+                artist: track.artist ?? "",
+                album: track.album,
+                durationMs: track.durationMs > 0 ? track.durationMs : nil,
+                isrc: nil
+            )
+        }
+        let request = PlaylistAddTracksRequest(playlistID: entry.sourcePlaylistID, tracks: inputs)
+        return AddPlan(tracks: chosen, request: request)
+    }
+
+    /// Appends the service-accepted matches onto `entry`, records any not-found summary on `lastError`,
+    /// and returns the updated entry plus the appended local tracks.
+    public static func applyAdded(
+        _ result: PlaylistAddTracksResult,
+        from plan: AddPlan,
+        to entry: SubscriptionEntry
+    ) -> AddOutcome {
+        var updated = entry
+        var nextPos = updated.tracks.count
+        var appendedTracks: [LibraryTrack] = []
+
+        for item in result.added {
+            guard plan.tracks.indices.contains(item.index) else { continue }
+            let localTrack = plan.tracks[item.index]
+            let key = SubscribedTrackEntry.makeKey(for: item.matchedTrack, position: nextPos)
+            let newEntry = SubscribedTrackEntry(
+                key: key,
+                trackRef: item.matchedTrack,
+                position: nextPos,
+                libraryTrackID: localTrack.id,
+                status: .available,
+                isYouTubeFallback: false
+            )
+            updated.tracks.append(newEntry)
+            appendedTracks.append(localTrack)
+            nextPos += 1
+        }
+
+        if result.notFoundTitles.isEmpty {
+            updated.lastError = nil
+        } else {
+            let serviceName = updated.sourceName.isEmpty ? "this service" : updated.sourceName
+            let listed = result.notFoundTitles.prefix(3).joined(separator: ", ")
+            let suffix = result.notFoundTitles.count > 3 ? " (+\(result.notFoundTitles.count - 3) more)" : ""
+            updated.lastError = "Added \(result.added.count) track(s); not found on \(serviceName): \(listed)\(suffix)."
+        }
+
+        return AddOutcome(entry: updated, appendedTracks: appendedTracks)
+    }
+
+    // MARK: - Metadata Edits
+
+    public struct RenamePlan: Sendable, Equatable {
+        public private(set) var entry: SubscriptionEntry
+        public private(set) var request: PlaylistRenameRequest
+    }
+
+    /// Trims `rawName`, returning `nil` if empty, and updates `entry.title` with the rename request.
+    public static func rename(_ entry: SubscriptionEntry, to rawName: String) -> RenamePlan? {
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        var updated = entry
+        updated.title = trimmed
+        return RenamePlan(
+            entry: updated,
+            request: PlaylistRenameRequest(playlistID: entry.sourcePlaylistID, name: trimmed)
+        )
+    }
+
+    public struct DescriptionPlan: Sendable, Equatable {
+        public private(set) var entry: SubscriptionEntry
+        public private(set) var request: PlaylistDescriptionRequest
+    }
+
+    /// Trims `rawText`, returning `nil` if unchanged, and updates `entry.description` with the request.
+    public static func setDescription(_ entry: SubscriptionEntry, to rawText: String) -> DescriptionPlan? {
+        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (entry.description ?? "") != text else { return nil }
+        var updated = entry
+        updated.description = text.isEmpty ? nil : text
+        return DescriptionPlan(
+            entry: updated,
+            request: PlaylistDescriptionRequest(playlistID: entry.sourcePlaylistID, description: text)
+        )
+    }
 }
