@@ -30,8 +30,8 @@ final class LibraryTests: XCTestCase {
                                       .song("B", album: "Opera", genre: "Opéra"), .song("C", album: "Pop", genre: "Pop")])
         XCTAssertEqual(library.shelfAlbums[.soundtracks]?.map(\.title), ["Film"])
         XCTAssertEqual(library.shelfAlbums[.classical]?.map(\.title), ["Opera"])
-        XCTAssertEqual(library.browse(for: .classical, mode: nil)?.groups.map(\.count), [1])
-        XCTAssertNil(library.browse(for: .albums, mode: nil))
+        XCTAssertEqual(library.browse(for: .classical)?.groups.map(\.count), [1])
+        XCTAssertNil(library.browse(for: .albums))
     }
 
     func testAFavoriteIsUpdatedEverywhereItShows() {

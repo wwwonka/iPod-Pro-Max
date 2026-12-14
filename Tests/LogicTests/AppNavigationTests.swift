@@ -1,0 +1,134 @@
+import LibraryKit
+import XCTest
+@testable import AppLogic
+
+@MainActor
+final class AppNavigationTests: XCTestCase {
+    private var library: TestLibrary!
+    private let preferences = PortablePreferences()
+    private lazy var navigation = AppNavigation(session: library.session, preferences: preferences)
+
+    override func setUp() async throws { library = try TestLibrary() }
+    override func tearDown() async throws { library.remove() }
+
+    private func restore(_ change: (inout PortableSettings) -> Void = { _ in }, stayingOnDevice: Bool = false) {
+        var settings = PortableSettings()
+        change(&settings)
+        navigation.restore(settings, store: library.store, stayingOnDevice: stayingOnDevice)
+    }
+
+    private func saved() async throws -> PortableSettings {
+        try await preferences.flush()
+        return try XCTUnwrap(library.store.data.read(PortableSettings.self, from: "settings.json"))
+    }
+
+    func testGoingElsewhereClosesWhatWasOpen() {
+        navigation.go(to: .albums)
+        navigation.open(album: "one")
+        navigation.select(songs: ["a"])
+        navigation.go(to: .favorites)
+        XCTAssertNil(navigation.album)
+        XCTAssertEqual(navigation.selectedSongs, [])
+    }
+
+    func testPickingThePageAgainReturnsToItsTopLevel() {
+        navigation.go(to: .allPlaylists)
+        navigation.open(playlistFolder: "folder")
+        navigation.go(to: .allPlaylists)
+        XCTAssertNil(navigation.playlistFolder)
+        XCTAssertEqual(navigation.page, .allPlaylists)
+    }
+
+    func testAConnectedIPodShowsWithoutClosingTheAlbum() {
+        var gone: [SidebarItem] = []
+        navigation.onGo = { gone.append($0) }
+        navigation.go(to: .albums)
+        navigation.open(album: "one")
+        navigation.show(.device("iPod"))
+        XCTAssertTrue(navigation.isDevicePage)
+        XCTAssertEqual(navigation.album, "one")
+        XCTAssertEqual(gone, [.albums], "The user didn't ask for the iPod's page")
+    }
+
+    func testEachSectionOpensWhereItWasLeft() {
+        restore()
+        navigation.go(to: .artists)
+        navigation.open(section: .videos)
+        XCTAssertEqual(navigation.page, .videos)
+        navigation.go(to: .movies)
+        navigation.open(section: .music)
+        XCTAssertEqual(navigation.page, .artists)
+        navigation.open(section: .videos)
+        XCTAssertEqual(navigation.page, .movies)
+        navigation.go(to: .playlist("deleted"))
+        navigation.go(to: .photos)
+        navigation.open(section: .music)
+        XCTAssertEqual(navigation.page, .music, "A deleted playlist gives way to its section")
+    }
+
+    func testBrowseViewsKeepTheirOwnGroups() {
+        navigation.go(to: .artists)
+        XCTAssertEqual(navigation.selectedGroups, [NamedGroup.allArtistsID])
+        navigation.selectedGroups = []
+        navigation.go(to: .classical)
+        navigation.selectedGroups = ["Bach"]
+        navigation.go(to: .artists)
+        XCTAssertEqual(navigation.selectedGroups, [NamedGroup.allArtistsID], "Artists always opens on something")
+        navigation.go(to: .classical)
+        XCTAssertEqual(navigation.selectedGroups, ["Bach"])
+    }
+
+    func testRevealingTheSongComesBackToWhereItStarted() {
+        navigation.go(to: .albums)
+        navigation.open(album: "one")
+        let origin = navigation.place
+        navigation.go(to: .photos)
+        navigation.go(backTo: origin, selecting: "a")
+        XCTAssertEqual(navigation.page, .albums)
+        XCTAssertEqual(navigation.album, "one")
+        XCTAssertEqual(navigation.selectedSongs, ["a"])
+    }
+
+    func testTheNextLaunchOpensTheLastPage() async throws {
+        restore()
+        navigation.go(to: .artists)
+        let settings = try await saved()
+        XCTAssertEqual(settings.lastTab, "artists")
+        XCTAssertEqual(settings.sectionTabs, ["music": "artists"])
+        XCTAssertEqual(settings.musicViewMode, "By Artist")
+
+        let next = AppNavigation(session: library.session, preferences: preferences)
+        next.restore(settings, store: library.store, stayingOnDevice: false)
+        XCTAssertEqual(next.page, .artists)
+    }
+
+    func testALaunchOnAnIPodStaysOnIt() {
+        navigation.show(.device("iPod"))
+        restore({ $0.lastTab = "albums" }, stayingOnDevice: true)
+        XCTAssertTrue(navigation.isDevicePage)
+        navigation.open(section: .music)
+        XCTAssertEqual(navigation.page, .albums)
+    }
+
+    func testALaunchNeverOpensADeletedPlaylist() {
+        restore { $0.lastTab = "videoPlaylist:gone" }
+        XCTAssertEqual(navigation.page, .videos)
+    }
+
+    func testHidingTheOpenPageLeavesIt() async throws {
+        restore()
+        navigation.go(to: .favorites)
+        navigation.toggleEntry("favorites")
+        XCTAssertEqual(navigation.page, .albums)
+        let settings = try await saved()
+        XCTAssertEqual(settings.hiddenSidebarEntries?.contains("favorites"), true)
+    }
+
+    func testOrderedRowsAreRemembered() async throws {
+        restore()
+        navigation.reorder("Music", to: [.albums, .artists])
+        let settings = try await saved()
+        XCTAssertEqual(settings.sidebarOrder, ["Music": ["albums", "artists"]])
+        XCTAssertEqual(navigation.sidebarOrder, settings.sidebarOrder)
+    }
+}

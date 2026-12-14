@@ -9,7 +9,7 @@ extension ContentView {
     var sidebarColumn: some View {
         VStack(spacing: 0) {
             #if canImport(AppKitBackend)
-            Sidebar(devices: $devices, library: Binding(get: { session.library }, set: { session.library = $0 }), selection: navigationSelection, busyDevices: $busyDevices, rememberedPage: rememberedPage(of:), sidebarOrder: sidebarOrder, hiddenSidebarEntries: hiddenSidebarEntries, editingPlaylistID: editingPlaylistID, subscriptionRevision: subscriptionRevision, onEject: eject,
+            Sidebar(devices: $devices, library: Binding(get: { session.library }, set: { session.library = $0 }), selection: shownPage, busyDevices: $busyDevices, rememberedPage: navigation.lastPage(of:), sidebarOrder: navigation.sidebarOrder, hiddenSidebarEntries: navigation.hiddenEntries, editingPlaylistID: editingPlaylistID, subscriptionRevision: subscriptionRevision, onEject: eject,
                 onAdd: { media in
                     switch media {
                     case .music: Task { await configureMusic() }
@@ -20,10 +20,8 @@ extension ContentView {
                     default: break
                     }
                 },
-                onReorder: { section, items in
-                    reorderSidebarSection(section, items: items)
-                },
-                onToggleEntry: { toggleSidebarEntry($0) },
+                onReorder: { navigation.reorder($0, to: $1) },
+                onToggleEntry: { navigation.toggleEntry($0) },
                 onAddMusicFolder: { AppCommands.addMusicFolder?() },
                 onCreatePlaylist: { isFolder in createNewPlaylist(isFolder: isFolder) },
                 onNewSubscription: { AppCommands.newSubscription?() },
@@ -40,7 +38,7 @@ extension ContentView {
                 onSendPlaylistToDevice: { id, device in sendPlaylist(id, toDevice: device) },
                 onClearEditing: { editingPlaylistID = nil })
             #else
-            Sidebar(devices: $devices, library: Binding(get: { session.library }, set: { session.library = $0 }), selection: navigationSelection, busyDevices: $busyDevices, onEject: eject,
+            Sidebar(devices: $devices, library: Binding(get: { session.library }, set: { session.library = $0 }), selection: shownPage, busyDevices: $busyDevices, onEject: eject,
                 onAdd: { media in
                     switch media {
                     case .music: Task { await configureMusic() }
@@ -62,99 +60,6 @@ extension ContentView {
         #endif
     }
 
-    private func reorderSidebarSection(_ section: String, items: [SidebarItem]) {
-        if section == "Playlists" {
-            session.reorderPlaylists(items.compactMap { item -> String? in
-                if case .device(let id) = item {
-                SyncSelectionController.shared.setConnectedDevices(ipods, preferredDeviceID: id)
-            }
-            if case .playlist(let id) = item { return id }
-                return nil
-            })
-        } else if section == "Video Playlists" {
-            session.reorderVideoPlaylists(items.compactMap { item -> String? in
-                if case .videoPlaylist(let id) = item { return id }
-                return nil
-            })
-        } else {
-            sidebarOrder[section] = items.compactMap(\.persistentName)
-            if let store = portableLibrary?.store {
-                PortablePreferences.shared.change(in: store) { [sidebarOrder] in $0.sidebarOrder.merge(sidebarOrder) { $1 } }
-            }
-        }
-    }
-
-    /// Edit Sidebar: shows or hides one Library entry, leaving its page if it was open.
-    private func toggleSidebarEntry(_ name: String) {
-        let hidden = SidebarEntries.toggling(name, hidden: hiddenSidebarEntries)
-        hiddenSidebarEntries = hidden
-        if let current = selection.persistentName, let other = SidebarEntries.replacement(for: current, hidden: hidden),
-           let item = SidebarItem(persistentName: other) {
-            selection = item
-        }
-        if let store = portableLibrary?.store {
-            PortablePreferences.shared.change(in: store) { $0.hiddenSidebarEntries = hidden }
-        }
-    }
-
-    var isDevicePage: Bool {
-        if case .device = selection { return true }
-        return false
-    }
-
-    private func validPage(_ item: SidebarItem) -> SidebarItem {
-        if case .playlist(let id) = item, !(library?.playlists.contains { $0.id == id } ?? false) { return .music }
-        if case .videoPlaylist(let id) = item, !(library?.videoPlaylists.contains { $0.id == id } ?? false) { return .videos }
-        return item
-    }
-
-    /// The page a section opens on: the one the user left it on.
-    private func rememberedPage(of section: SidebarItem) -> SidebarItem {
-        guard let key = section.persistentName else { return section }
-        let saved = sectionTabs[key].flatMap { SidebarItem(persistentName: $0) }
-        return saved?.media == section ? validPage(saved!) : section
-    }
-
-    var railSelection: Binding<SidebarItem> {
-        Binding(get: { navigationSelection.wrappedValue }, set: { item in
-            guard let section = item.media, section.persistentName != nil else {
-                navigationSelection.wrappedValue = item; return
-            }
-            navigationSelection.wrappedValue = rememberedPage(of: section)
-        })
-    }
-
-    var navigationSelection: Binding<SidebarItem> {
-        Binding(get: { selection == .music && mode == .byArtist ? .artists : selection }, set: { item in
-            let current = selection == .music && mode == .byArtist ? SidebarItem.artists : selection
-            if item == current {
-                if item.isAlbumGrid && selectedAlbumID != nil { selectedAlbumID = nil }
-                if item == .allPlaylists { playlistGridFolder = nil }
-                return
-            }
-            selectedAlbumID = nil
-            playlistGridFolder = nil
-            selectedSongIDs = []
-            if item == .artists {
-                selection = .music
-                mode = .byArtist
-                if selectedArtists.isEmpty { selectedArtists = [NamedGroup.allArtistsID] }
-            }
-            else { selection = item; if item == .music { mode = .allSongs } }
-            if case .device(let id) = item {
-                SyncSelectionController.shared.setConnectedDevices(ipods, preferredDeviceID: id)
-            }
-            if case .playlist(let id) = item {
-                SubscriptionController.shared.onPlaylistSelected(id)
-            }
-            if settingsLoaded, let store = portableLibrary?.store, let mode {
-                PortablePreferences.shared.change(in: store) { $0.musicViewMode = mode.rawValue }
-                if let tab = item.persistentName, let section = item.media?.persistentName {
-                    sectionTabs[section] = tab
-                    PortablePreferences.shared.change(in: store) { $0.lastTab = tab }
-                    PortablePreferences.shared.change(in: store) { $0.sectionTabs[section] = tab }
-                }
-            }
-        })
-    }
+    var railSelection: Binding<SidebarItem> { Binding(get: { page }, set: { navigation.open(section: $0) }) }
+    private var shownPage: Binding<SidebarItem> { Binding(get: { page }, set: { navigation.go(to: $0) }) }
 }

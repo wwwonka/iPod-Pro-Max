@@ -83,7 +83,7 @@ extension ContentView {
             library = Library.portable(PortableLibraryCache(tracks: []), source: "Resize check")
             settingsLoaded = true
             _ = await DevicePageCache.shared.load(device)
-            ipods = [device]; devices = [device.id]; selection = .device(device.id)
+            ipods = [device]; devices = [device.id]; navigation.show(.device(device.id))
             _ = await mainThreadIdle()
             checkDevicePageResize()
             flushLog(); exit(0)
@@ -116,14 +116,8 @@ extension ContentView {
             library = preview
             if let page = ProcessInfo.processInfo.environment["IPPM_PREVIEW_PAGE"],
                let item = SidebarItem(persistentName: page) {
-                if item == .artists {
-                    selection = .music
-                    mode = .byArtist
-                    if let first = preview.artists.first?.id { selectedArtists = [first] }
-                } else {
-                    selection = item
-                    if item == .music { mode = .allSongs }
-                }
+                navigation.show(item)
+                if item == .artists, let first = preview.artists.first?.id { navigation.selectedGroups = [first] }
             }
             LaunchReadiness.shared.mark(.library)
             return true
@@ -155,8 +149,7 @@ extension ContentView {
         guard let loaded = portableLibrary,
               let device = await Task.detached(priority: .utility, operation: { PortableRoot.simulatedIPod(besides: []) }).value,
               device.sysInfo["pszSerialNumber"] == "TEST0000000" else { log("FAIL: exit check requires a simulated iPod"); return }
-        mode = .byArtist
-        PortablePreferences.shared.change(in: loaded.store) { $0.musicViewMode = MusicMode.byArtist.rawValue }
+        navigation.show(.artists)
         var options = DeviceOptions()
         options.syncPodcasts = false; options.useAlbumArtistForGrouping = false
         DevicePageCache.shared.stage(options, for: device)

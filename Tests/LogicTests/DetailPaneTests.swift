@@ -4,14 +4,14 @@ import XCTest
 
 /// What each page shows, asked the way the app asks it.
 @MainActor final class DetailPaneTests: XCTestCase {
-    private func pane(_ page: SidebarItem, _ library: Library, mode: MusicMode? = .allSongs) -> DetailPane {
-        DetailPane(selection: page, mode: mode, library: library, albums: library.albums)
+    private func pane(_ page: SidebarItem, _ library: Library) -> DetailPane {
+        DetailPane(page: page, library: library, albums: library.albums)
     }
 
     func testAnEmptyLibraryExplainsEveryPage() {
         let library = Library.sample([])
         let titles: [(SidebarItem, String)] = [
-            (.music, "No Music Yet"), (.favorites, "No Favorites Yet"), (.recentMusic, "Nothing Added Recently"),
+            (.music, "No Music Yet"), (.artists, "No Music Yet"), (.favorites, "No Favorites Yet"), (.recentMusic, "Nothing Added Recently"),
             (.albums, "No Albums Yet"), (.soundtracks, "No Soundtracks Yet"), (.classical, "No Classical Yet"),
             (.podcasts, "No Podcasts Yet"), (.audiobooks, "No Audiobooks Yet"), (.movies, "No Movies Yet"),
             (.videoPlaylist("x"), "Empty Video Playlist"), (.device("gone"), "No iPod"), (.contacts, "Coming Soon"),
@@ -30,8 +30,8 @@ import XCTest
         XCTAssertEqual(songs.listKind, .allSongs)
     }
 
-    func testByArtistKeepsTheTableAsleepUntilAnArtistIsPicked() {
-        let byArtist = pane(.music, .sample([.song("A")]), mode: .byArtist)
+    func testArtistsKeepsTheTableAsleepUntilAnArtistIsPicked() {
+        let byArtist = pane(.artists, .sample([.song("A")]))
         XCTAssertNil(byArtist.rows)
         XCTAssertFalse(byArtist.tableActive)
         XCTAssertEqual(byArtist.cover?.title, "Select an Artist")
@@ -46,7 +46,7 @@ import XCTest
     func testAlbumPageShowsItsSongsOnceAnAlbumIsOpen() {
         let library = Library.sample([.song("A", album: "One"), .song("B", album: "Two")])
         XCTAssertFalse(pane(.albums, library).tableActive)
-        let open = DetailPane(selection: .albums, mode: nil, library: library,
+        let open = DetailPane(page: .albums, library: library,
                               selectedAlbumID: library.albums[1].id, albums: library.albums)
         XCTAssertTrue(open.tableActive)
         XCTAssertEqual(open.rows?.map(\.title), ["B"])
@@ -70,7 +70,7 @@ import XCTest
         let library = Library.sample([.song("A")], playlists: [folder, plain])
         XCTAssertEqual(pane(.playlist(folder.id.uuidString), library).cover, PlaylistKind.folder.emptyState)
         XCTAssertEqual(pane(.playlist(plain.id.uuidString), library).cover, PlaylistKind.standard.emptyState)
-        let subscribed = DetailPane(selection: .playlist("gone"), mode: nil, library: library, albums: [],
+        let subscribed = DetailPane(page: .playlist("gone"), library: library, albums: [],
                                     isSubscribed: { _ in true }, subscriptionIsEmpty: { _ in true })
         XCTAssertEqual(subscribed.cover, PlaylistKind.subscribed.emptyState)
     }

@@ -9,7 +9,7 @@ import SwiftCrossUI
 
 extension ContentView {
     /// The page whose list width applies: Artists, or the shelf's own.
-    var listWidthKey: String { selection.albumShelf == nil ? "artists" : selection.persistentName ?? "artists" }
+    var listWidthKey: String { page.albumShelf == nil ? "artists" : page.persistentName ?? "artists" }
     private func listWidth(_ page: String, default value: Double) -> Double { listWidths[page] ?? value }
 
     private func setListWidth(_ width: Double, page: String) {
@@ -17,11 +17,8 @@ extension ContentView {
         if let store = portableLibrary?.store { PortablePreferences.shared.change(in: store) { $0.listWidths[page] = width } }
     }
 
-    /// The Browse view's selection on this page: the artists, or this shelf's own.
-    private var browseSelection: Binding<Set<String>> {
-        if selection.albumShelf == nil { return $selectedArtists }
-        let key = selection.persistentName ?? ""
-        return Binding(get: { browseSelections[key] ?? [] }, set: { browseSelections[key] = $0 })
+    private var pickedGroups: Binding<Set<String>> {
+        Binding(get: { navigation.selectedGroups }, set: { navigation.selectedGroups = $0 })
     }
 
     /// The edge of a list column: on the Mac a 1 pt black line that resizes the column when dragged.
@@ -44,7 +41,7 @@ extension ContentView {
             VStack(spacing: 0) {
                 // The iPod scroll view reaches behind the unified toolbar. Its native content inset
                 // keeps the resting content below it, while rubber-band overscroll can fill it.
-                if !isDevicePage {
+                if !navigation.isDevicePage {
                     header(library)
                 } else {
                     #if canImport(AppKitBackend)
@@ -57,26 +54,26 @@ extension ContentView {
                 PanelAnchor().frame(width: 0, height: 0)
                 #endif
                 HStack(spacing: 0) {
-                    if let browse = library.browse(for: selection, mode: mode), !browse.groups.isEmpty {
+                    if let browse = library.browse(for: page), !browse.groups.isEmpty {
                         ArtistList(artists: browse.groups, tracksByArtist: browse.rowsByGroup,
-                                   showsAllArtists: selection == .music && mode == .byArtist,
+                                   showsAllArtists: page == .artists,
                                    showsSyncCheckboxes: true,
                                    artworkFolder: library.artworkFolder,
                                    playlists: library.playlists,
                                    onAddToPlaylist: addTracksToPlaylist,
-                                   onChoosePhoto: selection == .music && mode == .byArtist ? { chooseArtistPhoto($0) } : nil,
+                                   onChoosePhoto: page == .artists ? { chooseArtistPhoto($0) } : nil,
                                    onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: library) },
-                                   selection: browseSelection)
+                                   selection: pickedGroups)
                             .frame(width: Int(listWidth(listWidthKey, default: 250)))
                         columnEdge(width: listWidth(listWidthKey, default: 250)) { setListWidth($0, page: listWidthKey) }
                     }
-                    if selection == .podcasts && !PodcastController.shared.shows.isEmpty {
-                        PodcastShowList(revision: podcastRevision, selectedID: Binding(get: { currentShow?.id }, set: { selectedShowID = $0 }))
+                    if page == .podcasts && !PodcastController.shared.shows.isEmpty {
+                        PodcastShowList(revision: podcastRevision, selectedID: Binding(get: { currentShow?.id }, set: { navigation.open(podcastShow: $0) }))
                             .frame(width: Int(listWidth("podcasts", default: 260)))
                         columnEdge(width: listWidth("podcasts", default: 260)) { setListWidth($0, page: "podcasts") }
                     }
                     VStack(spacing: 0) {
-                    if selection.isAlbumGrid, let id = selectedAlbumID,
+                    if page.isAlbumGrid, let id = navigation.album,
                        let album = gridAlbums(library).first(where: { $0.id == id }) {
                         MusicAlbumHeader(album: album, artworkFolder: library.artworkFolder,
                             onPlay: { if let first = album.rows.first(where: { $0.path != nil }) {
@@ -84,18 +81,18 @@ extension ContentView {
                             } })
                         Divider()
                     }
-                    if selection == .podcasts, !addingPodcast, let show = currentShow {
+                    if page == .podcasts, !addingPodcast, let show = currentShow {
                         PodcastShowHeader(show: show, revision: podcastRevision, devices: ipods.filter(\.supportsPodcasts).map(\.id),
                             isBusy: { busyDevices.contains($0) },
                             onSync: { name in
                                 guard let device = ipod(named: name), let loaded = portableLibrary else { return }
                                 MusicTransfer.shared.enqueuePodcasts(shows: PodcastController.shared.shows, device: device, loaded: loaded)
                             },
-                            onUnsubscribe: { PodcastController.shared.unsubscribe(showID: show.id); selectedShowID = nil })
+                            onUnsubscribe: { PodcastController.shared.unsubscribe(showID: show.id); navigation.open(podcastShow: nil) })
                         Divider()
                     }
                     #if !canImport(AppKitBackend)
-                    if let subPlaylistID = selectedPlaylistID,
+                    if let subPlaylistID = navigation.playlistID,
                        SubscriptionController.shared.subscription(forPlaylistID: subPlaylistID) != nil {
                         SubscriptionHeaderView(
                             playlistID: subPlaylistID,
@@ -110,7 +107,7 @@ extension ContentView {
                     // clicks that pick an artist.
                     ZStack {
                         #if canImport(AppKitBackend)
-                        if let id = selectedPlaylistID, let playlist = library.playlists.first(where: { $0.id == id }) {
+                        if let id = navigation.playlistID, let playlist = library.playlists.first(where: { $0.id == id }) {
                             PlaylistPage(playlist: playlist, rows: cachedTableRows ?? [],
                                 hidingSearch: pane.search(search, hiding: cachedTableRows), artworkFolder: library.artworkFolder,
                                 playlists: library.playlists, revision: subscriptionRevision,
@@ -118,7 +115,7 @@ extension ContentView {
                                 onToggleFavorite: { ids, favorite in setFavorite(favorite, ids: ids) },
                                 onAddToPlaylist: addTracksToPlaylist, onRemoveFromPlaylist: removeTracksFromPlaylist,
                                 onReorder: { reorderPlaylistTracks($0, to: $1) },
-                                onSelection: { if selectedSongIDs != $0 { selectedSongIDs = $0 } },
+                                onSelection: { navigation.select(songs: $0) },
                                 onChangeCover: { pickCoverImage(forPlaylistID: id) },
                                 onRename: { renamePlaylist(id, to: $0) })
                         } else {
@@ -128,15 +125,15 @@ extension ContentView {
                         standardTrackTable(library, rows: cachedTableRows, pane: pane)
                         #endif
 
-                        if selection.isAlbumGrid && selectedAlbumID == nil {
+                        if page.isAlbumGrid && navigation.album == nil {
                             GridPage(section: .albums, items: gridAlbums(library), artworkFolder: library.artworkFolder, query: search,
                                      artworkSizes: gridArtworkSizes, store: portableLibrary?.store,
-                                     action: .expand(onSelect: { selectedAlbumID = $0 },
+                                     action: .expand(onSelect: { navigation.open(album: $0) },
                                                      onPlay: { row, rows in startPlayback(row, displayed: rows, library: library) }),
                                      onToggleFavorite: { ids, favorite in setFavorite(favorite, ids: ids) },
                                      onArtworkSizesChange: { gridArtworkSizes = $0 })
                         }
-                        if selection == .allPlaylists {
+                        if page == .allPlaylists {
                             GridPage(section: .playlists, items: playlistGridItems(library), artworkFolder: library.artworkFolder, query: search,
                                      artworkSizes: gridArtworkSizes, store: portableLibrary?.store,
                                      action: .expand(onSelect: { openPlaylistGridItem($0, library: library) },
@@ -144,7 +141,7 @@ extension ContentView {
                                      onArtworkSizesChange: { gridArtworkSizes = $0 })
                         }
                         ForEach(ipods, id: \.id) { device in
-                            RetainedPage(active: selection == .device(device.id)) {
+                            RetainedPage(active: page == .device(device.id)) {
                             DeviceView(device: device, library: library, libraryTracks: session.loaded?.cache.tracks ?? [], revision: contentRevision, isBusy: busyDevices.contains(device.id),
                                 isImporting: model.deviceImport.running.contains(device.id),
                                 onEject: { eject(.device(device.id)) },
@@ -170,8 +167,8 @@ extension ContentView {
                                 #endif
                             }
                         }
-                        if let browse = library.browse(for: selection, mode: mode),
-                           let group = artistSelection.group(library, index: browse, selected: browseSelection.wrappedValue) {
+                        if let browse = library.browse(for: page),
+                           let group = artistSelection.group(library, index: browse, selected: navigation.selectedGroups) {
                             ArtistDetail(artist: group.artist, albums: group.albums, artworkFolder: library.artworkFolder,
                                 playlists: library.playlists,
                                 devices: ipods.map(\.id), isBusy: { busyDevices.contains($0) },
@@ -184,7 +181,7 @@ extension ContentView {
                                     startPlayback(row, displayed: displayed, library: library)
                                 }, onToggleFavorite: { ids, favorite in setFavorite(favorite, ids: ids) })
                         }
-                        if selection == .photos {
+                        if page == .photos {
                             PhotosView(store: portableLibrary?.store, devices: ipods.filter(\.generation.supportsPhotos).map(\.id),
                                 isBusy: { busyDevices.contains($0) },
                                 onSync: { name in
@@ -194,20 +191,20 @@ extension ContentView {
                                 onAddFolder: { await addSource(kind: SourceKind.photos.rawValue, folder: $0) },
                                 onRemoveFolder: { await removeSource(id: $0) })
                         }
-                        if selection == .games {
+                        if page == .games {
                             GamesView(store: portableLibrary?.store, query: search, artworkSizes: gridArtworkSizes,
                                 onArtworkSizesChange: { gridArtworkSizes = $0 },
                                 onAddFolder: { await addSource(kind: SourceKind.games.rawValue, folder: $0) },
                                 onRemoveFolder: { await removeSource(id: $0) })
                         }
-                        if selection.media == .podcasts && addingPodcast {
-                            PodcastAddPanel(onSubscribed: { selectedShowID = $0; addingPodcast = false }, onClose: { addingPodcast = false })
+                        if page.media == .podcasts && addingPodcast {
+                            PodcastAddPanel(onSubscribed: { navigation.open(podcastShow: $0); addingPodcast = false }, onClose: { addingPodcast = false })
                         }
-                        if case .device = selection {
-                            if case .device(let id) = selection, ipod(named: id) == nil, let cover = pane.cover {
+                        if case .device = page {
+                            if case .device(let id) = page, ipod(named: id) == nil, let cover = pane.cover {
                                 EmptyState(cover)
                             }
-                        } else if let cover = pane.cover, !Self.pageDrawsOwnEmptyState(selection) {
+                        } else if let cover = pane.cover, !Self.pageDrawsOwnEmptyState(page) {
                             EmptyState(cover)
                         }
                     }
@@ -233,8 +230,8 @@ extension ContentView {
                 }
                 #if canImport(AppKitBackend)
                 // The content makes room for the sidebar, which fills the panel's left side.
-                .padding(.leading, !nativeSplitProbe && sidebarOpen && !isDevicePage ? sidebarPoints : 0)
-                .background(isDevicePage ? AnyView(DevicePageBackground()) : AnyView(WindowBackground()))
+                .padding(.leading, !nativeSplitProbe && sidebarOpen && !navigation.isDevicePage ? sidebarPoints : 0)
+                .background(navigation.isDevicePage ? AnyView(DevicePageBackground()) : AnyView(WindowBackground()))
                 // The split view's container mask rounds the corners in native mode.
                 .cornerRadius(nativeSplitProbe ? 0 : floatingPanelRadius)
                 .padding(.trailing, floatingPanelMargin)
@@ -253,20 +250,21 @@ extension ContentView {
         TrackTable(rows: rows, isActive: pane.tableActive,
 onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: library) },
                                    artworkFolder: library.artworkFolder,
-                                   playlists: selection.media == .videos ? library.videoPlaylists : library.playlists,
-                                   onAddToPlaylist: selection.media == .videos ? addVideosToPlaylist : addTracksToPlaylist,
-                                   currentPlaylistID: selection.media == .videos ? selectedVideoPlaylistID : selectedPlaylistID,
-                                   onRemoveFromPlaylist: selection.media == .videos ? removeVideosFromPlaylist : removeTracksFromPlaylist,
-                                   onReorderPlaylist: selection.media == .videos ? nil : { ids, row in reorderPlaylistTracks(ids, to: row) },
+                                   playlists: page.media == .videos ? library.videoPlaylists : library.playlists,
+                                   onAddToPlaylist: page.media == .videos ? addVideosToPlaylist : addTracksToPlaylist,
+                                   currentPlaylistID: page.media == .videos ? navigation.videoPlaylistID : navigation.playlistID,
+                                   onRemoveFromPlaylist: page.media == .videos ? removeVideosFromPlaylist : removeTracksFromPlaylist,
+                                   onReorderPlaylist: page.media == .videos ? nil : { ids, row in reorderPlaylistTracks(ids, to: row) },
                                    onSelectionChange: { ids in
-                                       guard selection == .favorites || selection == .music || selection == .recentMusic || selectedPlaylistID != nil else { return }
-                                       if ids != selectedSongIDs { selectedSongIDs = ids }
+                                       guard page == .favorites || page == .music || page == .recentMusic || navigation.playlistID != nil else { return }
+                                       navigation.select(songs: ids)
                                    },
-                                   viewKey: "\(selection)", sortScope: selection == .recentMusic ? "recent" : "",
+                                   // Artists draws over the Songs table, which keeps its rows and place underneath.
+                                   viewKey: "\(page == .artists ? .music : page)", sortScope: page == .recentMusic ? "recent" : "",
                                    listKind: pane.listKind,
                                    onToggleFavorite: showsFavoriteIcon ? { ids, favorite in setFavorite(favorite, ids: ids) } : nil,
-                                   subscriptionPlaylistID: selectedPlaylistID.flatMap { SubscriptionController.shared.subscription(forPlaylistID: $0) != nil ? $0 : nil },
-                                   subscriptionStates: selectedPlaylistID.map { SubscriptionController.shared.statusStates(forPlaylistID: $0) } ?? [:],
+                                   subscriptionPlaylistID: navigation.playlistID.flatMap { SubscriptionController.shared.subscription(forPlaylistID: $0) != nil ? $0 : nil },
+                                   subscriptionStates: navigation.playlistID.map { SubscriptionController.shared.statusStates(forPlaylistID: $0) } ?? [:],
                                    subscriptionRevision: subscriptionRevision,
                                    onRetrySubscribedTrack: { playlistID, trackKey in
                                        SubscriptionController.shared.retryTrack(playlistID: playlistID, trackKey: trackKey)
@@ -278,10 +276,13 @@ onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: li
     private func header(_ library: Library) -> some View {
         let title: String
         let subtitle: String
-        switch selection {
+        switch page {
         case .music:
-            title = mode == .byArtist ? "Artists" : "Songs"
-            subtitle = mode == .byArtist ? "\(library.artists.count) artists" : songCount(library.allRows.count)
+            title = "Songs"
+            subtitle = songCount(library.allRows.count)
+        case .artists:
+            title = "Artists"
+            subtitle = "\(library.artists.count) artists"
         case .favorites:
             title = "Favorites"
             subtitle = songCount(library.favoriteRows.count)
@@ -290,8 +291,8 @@ onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: li
             subtitle = songCount(library.recentRows.count)
         case .albums, .soundtracks, .classical:
             let albums = gridAlbums(library)
-            let album = albums.first { $0.id == selectedAlbumID }
-            title = album?.title ?? selection.title
+            let album = albums.first { $0.id == navigation.album }
+            title = album?.title ?? page.title
             subtitle = album.map { "\($0.artist) · \(songCount($0.rows.count))" } ?? "\(albums.count) albums"
         case .playlist(let id):
             title = library.playlists.first { $0.id == id }?.name ?? "Playlist"
@@ -329,31 +330,31 @@ onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: li
             let count = PodcastController.shared.shows.count
             subtitle = count == 0 ? "" : "\(count) podcast\(count == 1 ? "" : "s")"
         default:
-            title = selection.title
+            title = page.title
             subtitle = ""
         }
         return DetailHeader(title: title, subtitle: subtitle) {
-            if selection == .music || selection == .recentMusic || selection.isAlbumGrid || selection.albumShelf != nil || selection == .favorites {
+            if page == .music || page == .artists || page == .recentMusic || page.isAlbumGrid || page.albumShelf != nil || page == .favorites {
                 ToolbarButton(icon: "plus") { Task { await configureMusic() } }
                 ToolbarButton(icon: "arrow.clockwise") { Task { await loadPortable(refresh: true) } }
-                if selection.isAlbumGrid && selectedAlbumID != nil {
-                    Button("All \(selection.title)") { selectedAlbumID = nil }.titleBarControl()
+                if page.isAlbumGrid && navigation.album != nil {
+                    Button("All \(page.title)") { navigation.open(album: nil) }.titleBarControl()
                 }
-                if selection == .allPlaylists && playlistGridFolder != nil {
-                    Button("All Playlists") { playlistGridFolder = nil }.titleBarControl()
+                if page == .allPlaylists && navigation.playlistFolder != nil {
+                    Button("All Playlists") { navigation.open(playlistFolder: nil) }.titleBarControl()
                 }
-            } else if selection.media == .podcasts {
+            } else if page.media == .podcasts {
                 ToolbarButton(icon: "plus") { addingPodcast.toggle() }
                 ToolbarButton(icon: "arrow.clockwise") { Task { await PodcastController.shared.refreshAll() } }
-            } else if case .videoPlaylist(let id) = selection {
+            } else if case .videoPlaylist(let id) = page {
                 #if canImport(AppKitBackend)
                 Button("Rename…") { renameVideoPlaylist(id) }.titleBarControl()
                 Button("Delete…") { deleteVideoPlaylist(id) }.titleBarControl()
                 #endif
-            } else if selection == .audiobooks {
+            } else if page == .audiobooks {
                 ToolbarButton(icon: "plus") { Task { await configureAudiobooks() } }
                 ToolbarButton(icon: "arrow.clockwise") { Task { await loadPortable(refresh: true) } }
-            } else if case .device(let id) = selection, let device = ipod(named: id) {
+            } else if case .device(let id) = page, let device = ipod(named: id) {
                 ToolbarButton(icon: "arrow.clockwise") {
                     DevicePageCache.shared.invalidate(device)
                     contentRevision += 1
@@ -365,13 +366,13 @@ onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: li
 
     /// The detail pane's decision for the current page (`DetailPane`).
     private func detailPane(_ library: Library) -> DetailPane {
-        DetailPane(selection: selection, mode: mode, library: library, selectedAlbumID: selectedAlbumID,
+        DetailPane(page: page, library: library, selectedAlbumID: navigation.album,
                    albums: gridAlbums(library), addingPodcast: addingPodcast,
                    noPodcasts: PodcastController.shared.shows.isEmpty,
                    podcastRows: { podcastRows.rows(for: currentShow, revision: PodcastController.shared.contentRevision) },
                    recentPodcastRows: { podcastRows.recentRows(shows: PodcastController.shared.shows, revision: PodcastController.shared.contentRevision) },
                    audiobookRows: audiobookRows, scanning: scanning,
-                   artistSelected: library.browse(for: selection, mode: mode).flatMap { artistSelection.group(library, index: $0, selected: browseSelection.wrappedValue) } != nil,
+                   artistSelected: library.browse(for: page).flatMap { artistSelection.group(library, index: $0, selected: navigation.selectedGroups) } != nil,
                    favoriteIcon: ListAppearance.shared.favoriteIcon.rawValue,
                    subscribedRows: { SubscriptionController.shared.rows(for: $0, library: library) },
                    isSubscribed: { SubscriptionController.shared.subscription(forPlaylistID: $0) != nil },
@@ -381,9 +382,9 @@ onPlay: { row, displayed in startPlayback(row, displayed: displayed, library: li
     func tableRows(_ library: Library) -> [TrackRow]? { detailPane(library).rows.map(filtered) }
 
     /// On the Mac, a playlist's page draws its empty state itself, under its header.
-    static func pageDrawsOwnEmptyState(_ selection: SidebarItem) -> Bool {
+    static func pageDrawsOwnEmptyState(_ page: SidebarItem) -> Bool {
         #if canImport(AppKitBackend)
-        if case .playlist = selection { return true }
+        if case .playlist = page { return true }
         #endif
         return false
     }

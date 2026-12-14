@@ -23,6 +23,9 @@ struct ContentView: View {
     @State private var watchedModel = Watched(AppModel.shared, \.didChange)
     var model: AppModel { watchedModel.value }
     var session: LibrarySession { model.session }
+    var navigation: AppNavigation { model.navigation }
+    /// The page shown.
+    var page: SidebarItem { navigation.page }
     var portableLibrary: LoadedPortableLibrary? { session.loaded }
     var library: Library? {
         get { session.library }
@@ -32,7 +35,6 @@ struct ContentView: View {
     @State var busyDevices: Set<String> = []
     @State var transferStatus = ""
     @State var scanning = false
-    @State var selectedSongIDs: [String] = []
     @State var settingsLoaded = false
     @State var didBenchDevices = false
     @State var contentRevision = 0
@@ -40,14 +42,12 @@ struct ContentView: View {
     @State var podcastsLoaded = false
     @State var audiobooks: [AudiobookEntry] = []
     @State var audiobookRows: [TrackRow] = []
-    @State var selectedShowID: Foundation.UUID?
     @State var addingPodcast = false
     @State var podcastRows = PodcastRowsCache()
     @State var ipods: [IPodDevice] = []
     /// The iPods' names, for the sidebar.
     @State var devices: [String] = []
     @State var ejectError: String?
-    @State var selection: SidebarItem = .music
     /// Followed from the system on Linux (GTK doesn't tell SwiftCrossUI); AppKit handles macOS.
     @State var colorScheme: ColorScheme = .light
     @State var playerVisible = false
@@ -59,10 +59,6 @@ struct ContentView: View {
     /// Widths of the list columns beside the content (artists, podcast shows), resized by their edge.
     /// Width of each list column beside the content, by page (`listWidthKey`), kept in settings.json.
     @State var listWidths: [String: Double] = [:]
-    @State var sectionTabs: [String: String] = [:]
-    @State var sidebarOrder: [String: [String]] = [:]
-    /// Library entries hidden with Edit Sidebar; nil keeps the defaults (`SidebarEntries`).
-    @State var hiddenSidebarEntries: [String]? = nil
     @State var editingPlaylistID: String? = nil
     @State private var appearanceRevision = 0
     @State private var pluginSheetRevision = 0
@@ -80,9 +76,6 @@ struct ContentView: View {
     @State private var newSubscriptionInitialURL = ""
     @State private var subscriptionNotice: String?
     private let appearanceToken = AppearanceObserverToken()
-    @State var selectedAlbumID: String?
-    /// The folder open in the All Playlists grid; nil at its top level.
-    @State var playlistGridFolder: String?
     @State var playlistEditorVisible = false
     @State var playlistEditorName = ""
     @State var didReceiveInitialDevices = false
@@ -104,10 +97,10 @@ struct ContentView: View {
         let currentTableRows = library.flatMap { tableRows($0) }
         #if canImport(AppKitBackend)
         // Before the layout of this pass, so the sidebar and the page change in the same frame.
-        let _: Void = MacChrome.shared.setSidebarAvailable(!isDevicePage)
+        let _: Void = MacChrome.shared.setSidebarAvailable(!navigation.isDevicePage)
         let _: Void = ipods.forEach { MacVolumeIconLoader.shared.prewarm($0.mountPoint) }
-        let _: Void = PlayerDisplayController.shared.setIdleDevices(ipods, selectedID: { if case .device(let id) = selection { return id }; return nil }())
-        let _: Void = MacChrome.shared.setPlaybackSelection(rows: currentTableRows ?? [], selectedIDs: selectedSongIDs, onStart: { row, rows in if let library { startPlayback(row, displayed: rows, library: library) } })
+        let _: Void = PlayerDisplayController.shared.setIdleDevices(ipods, selectedID: shownDeviceID)
+        let _: Void = MacChrome.shared.setPlaybackSelection(rows: currentTableRows ?? [], selectedIDs: navigation.selectedSongs, onStart: { row, rows in if let library { startPlayback(row, displayed: rows, library: library) } })
         #endif
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .bottom) {
@@ -165,6 +158,13 @@ struct ContentView: View {
                 else { await chooseAndAdd(.audiobooks, title: "Choose Audiobooks Folder") }
             } }
             AppCommands.addPhotosFolder = { Task { await addPhotosFolder() } }
+            navigation.onGo = { page in
+                switch page {
+                case .device(let id): SyncSelectionController.shared.setConnectedDevices(ipods, preferredDeviceID: id)
+                case .playlist(let id): SubscriptionController.shared.onPlaylistSelected(id)
+                default: break
+                }
+            }
             PlaybackController.shared.host.didReset = { PlayerDisplayController.shared.clearSources() }
             PlaybackController.shared.host.didEnqueue = { rows in recordPlaybackSource(rows) }
             PlaybackController.shared.host.startSelection = { row, rows in if let library { startPlayback(row, displayed: rows, library: library) } }
@@ -203,7 +203,7 @@ struct ContentView: View {
                 newSubscriptionVisible = true
             }
             AppCommands.openPlaylistByID = { id in
-                navigationSelection.wrappedValue = .playlist(id)
+                navigation.go(to: .playlist(id))
             }
             AppCommands.addSource = { kind, folder in Task { await addSource(kind: kind, folder: folder) } }
             AppCommands.removeSource = { id in Task { await removeSource(id: id) } }
@@ -322,16 +322,15 @@ struct ContentView: View {
                 }
                 ipods = found
                 devices = names
-                let preferredDeviceID: String? = { if case .device(let id) = selection { return id }; return nil }()
-                SyncSelectionController.shared.setConnectedDevices(found, preferredDeviceID: preferredDeviceID)
+                SyncSelectionController.shared.setConnectedDevices(found, preferredDeviceID: shownDeviceID)
                 if let tracks = portableLibrary?.cache.tracks {
                     ShareController.shared.update(tracks: tracks, connectedDevice: found.first)
                 }
                 if let added {
                     // `IPPM_SELECT_MUSIC=1`: stays on Music, to look at its page and sidebar.
-                    selection = ProcessInfo.processInfo.environment["IPPM_SELECT_MUSIC"] != nil ? .music : .device(added.id)
-                } else if case .device(let name) = selection, !names.contains(name) {
-                    selection = .music
+                    navigation.show(ProcessInfo.processInfo.environment["IPPM_SELECT_MUSIC"] != nil ? .music : .device(added.id))
+                } else if let shown = shownDeviceID, !names.contains(shown) {
+                    navigation.show(.music)
                 }
                 if isInitialDiscovery {
                     // The iPod the app was launched from, else the one the first page shows: the
@@ -341,7 +340,7 @@ struct ContentView: View {
                     // `IPPM_SELECT_MUSIC=1` keeps Music, to look at its page.
                     let opensOnDevice = launchDevice != nil && ProcessInfo.processInfo.environment["IPPM_SELECT_MUSIC"] == nil
                     launchedOnDevice = opensOnDevice
-                    if opensOnDevice, let launchDevice { selection = .device(launchDevice.id) }
+                    if opensOnDevice, let launchDevice { navigation.show(.device(launchDevice.id)) }
                     Task {
                         #if canImport(AppKitBackend)
                         if let launchDevice {
@@ -465,6 +464,8 @@ struct ContentView: View {
         }
     }
 
+    var shownDeviceID: String? { if case .device(let id) = page { id } else { nil } }
+
     func startPlayback(_ row: TrackRow, displayed: [TrackRow], library: Library) {
         PlaybackController.shared.artworkFolder = library.artworkFolder
         PlaybackController.shared.start(row, in: displayed)
@@ -472,13 +473,13 @@ struct ContentView: View {
 
     private func recordPlaybackSource(_ rows: [TrackRow]) {
         #if canImport(AppKitBackend)
-        let origin = selection, originMode = mode, album = selectedAlbumID, artists = selectedArtists, shelves = browseSelections, show = selectedShowID
+        let origin = navigation.place
         PlayerDisplayController.shared.registerSource(rows.map(\.id)) { id in
             guard PlayerDisplayController.shared.canReveal(id) else { return }
-            selection = origin; mode = originMode; selectedAlbumID = album; selectedArtists = artists; browseSelections = shelves
-            if origin == .podcasts || origin == .recentPodcasts { selectedShowID = show; addingPodcast = false }
-            search = ""; selectedSongIDs = [id]
-            NativePlaybackReveal.request(id, kind: origin.isAlbumGrid ? .album : (origin == .music && originMode == .byArtist) || origin.albumShelf != nil ? .artist : .table)
+            navigation.go(backTo: origin, selecting: id)
+            if origin.page.media == .podcasts { addingPodcast = false }
+            search = ""
+            NativePlaybackReveal.request(id, kind: origin.page.isAlbumGrid ? .album : library?.browse(for: origin.page) != nil ? .artist : .table)
             playbackRevealRevision &+= 1
         }
         #endif
@@ -491,13 +492,6 @@ struct ContentView: View {
             try await Task.detached(priority: .utility) { try store.saveWindowFrame(frame) }.value
         }
         #endif
-        if settingsLoaded, let store = portableLibrary?.store, let mode {
-            PortablePreferences.shared.change(in: store) { $0.musicViewMode = mode.rawValue }
-            if let tab = navigationSelection.wrappedValue.persistentName, let section = navigationSelection.wrappedValue.media?.persistentName {
-                PortablePreferences.shared.change(in: store) { $0.lastTab = tab }
-                PortablePreferences.shared.change(in: store) { $0.sectionTabs[section] = tab }
-            }
-        }
         try await PortablePreferences.shared.flush()
         try await PodcastController.shared.flush()
         await PhotoChoices.shared.flush()
@@ -517,11 +511,7 @@ struct ContentView: View {
         library = current
     }
 
-    @State var mode: MusicMode? = .allSongs
     @State var search = ""
-    @State var selectedArtists: Set<String> = [NamedGroup.allArtistsID]
-    /// The selected group of each other Browse view (Soundtracks, Classical), by page name.
-    @State var browseSelections: [String: Set<String>] = [:]
     @State var artistSelection = ArtistSelectionCache()
 
     @State var searchCache = SearchCache()

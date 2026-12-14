@@ -54,6 +54,7 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | Question | Réponse |
 |---|---|
 | Que montre cette page (chansons, message si vide, table active) ? | `DetailPane` |
+| Où est-on, où retourne-t-on, qu'est-ce qui rouvre au lancement ? | `AppNavigation` |
 | Que montre la barre latérale, et dans quel ordre ? | `sidebarSections`, `SidebarItem`, `RailOrder` |
 | Que contient la bibliothèque, déjà triée et regroupée ? | `Library`, `BrowseIndex`, `ArtistSelectionCache` |
 | Qu'est-ce qui correspond à la recherche ? | `SearchCache` |

@@ -68,7 +68,7 @@ extension ContentView {
 
     func createNewPlaylist(isFolder: Bool) {
         let id = session.createPlaylist(base: isFolder ? "New Folder" : "New Playlist", isFolder: isFolder)
-        selection = .playlist(id)
+        navigation.show(.playlist(id))
         editingPlaylistID = id
     }
 
@@ -87,13 +87,8 @@ extension ContentView {
     }
 
     func reorderPlaylistTracks(_ ids: [String], to targetRow: Int) {
-        guard let playlistID = selectedPlaylistID else { return }
+        guard let playlistID = navigation.playlistID else { return }
         session.reorderTracks(ids, to: targetRow, inPlaylist: playlistID)
-    }
-
-    var selectedPlaylistID: String? {
-        if case .playlist(let id) = selection { return id }
-        return nil
     }
 
     func addVideosToPlaylist(_ ids: [String], _ playlistID: String) {
@@ -102,11 +97,6 @@ extension ContentView {
 
     func removeVideosFromPlaylist(_ ids: [String], _ playlistID: String) {
         session.removeVideos(ids, fromPlaylist: playlistID)
-    }
-
-    var selectedVideoPlaylistID: String? {
-        if case .videoPlaylist(let id) = selection { return id }
-        return nil
     }
 
     func unsubscribePlaylist(_ id: String) {
@@ -121,8 +111,8 @@ extension ContentView {
                 }
                 Button("Unsubscribe and Remove Everything") {
                     SubscriptionController.shared.unsubscribeRemoveEverything(playlistID: id)
-                    if selectedPlaylistID == id {
-                        navigationSelection.wrappedValue = .music
+                    if navigation.playlistID == id {
+                        navigation.go(to: .music)
                     }
                 }
                 Button("Cancel") {}
@@ -174,7 +164,7 @@ extension ContentView {
         alert.addButton(withTitle: "Delete"); alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         session.deletePlaylist(id)
-        navigationSelection.wrappedValue = .music
+        navigation.go(to: .music)
     }
 
     func renameVideoPlaylist(_ id: String) {
@@ -193,7 +183,7 @@ extension ContentView {
         alert.addButton(withTitle: "Delete"); alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         session.deleteVideoPlaylist(id)
-        navigationSelection.wrappedValue = .videos
+        navigation.go(to: .videos)
     }
 #endif
     /// The albums of the current cover-grid page: all of them, or one shelf's.
@@ -216,7 +206,7 @@ extension ContentView {
             }
             return playlist.isFolder ? nil : rows.first(where: { $0.artworkKey != nil })?.artworkKey
         }
-        return library.playlists.filter { $0.parentID == playlistGridFolder }.map { playlist in
+        return library.playlists.filter { $0.parentID == navigation.playlistFolder }.map { playlist in
             let rows = songs(playlist)
             let sub = SubscriptionController.shared.subscription(forPlaylistID: playlist.id)
             return AlbumInfo(id: "playlist:" + playlist.id, title: playlist.name, year: "", genre: nil,
@@ -232,17 +222,17 @@ extension ContentView {
         let playlistID = id.hasPrefix("playlist:") ? String(id.dropFirst("playlist:".count)) : id
         guard let playlist = library.playlists.first(where: { $0.id == playlistID }) else { return }
         // Exactly as a click in the sidebar: the same navigation, so the same page in the same state.
-        if playlist.isFolder { playlistGridFolder = playlist.id } else { navigationSelection.wrappedValue = .playlist(playlist.id) }
+        if playlist.isFolder { navigation.open(playlistFolder: playlist.id) } else { navigation.go(to: .playlist(playlist.id)) }
     }
 
     func gridAlbums(_ library: Library) -> [AlbumInfo] {
-        selection.albumShelf.map { library.shelfAlbums[$0] ?? [] } ?? library.albums
+        page.albumShelf.map { library.shelfAlbums[$0] ?? [] } ?? library.albums
     }
 
     /// The lists whose rows are songs: only those show the favorite icon.
     var showsFavoriteIcon: Bool {
-        switch selection {
-        case .music, .favorites, .recentMusic, .albums, .soundtracks, .classical, .playlist: return true
+        switch page {
+        case .music, .artists, .favorites, .recentMusic, .albums, .soundtracks, .classical, .playlist: return true
         default: return false
         }
     }
@@ -250,6 +240,6 @@ extension ContentView {
     /// The icon changes at once (`ListAppearance`); the library is saved and reindexed behind it.
     /// The selection is left as it is.
     func setFavorite(_ favorite: Bool, ids: [String]? = nil) {
-        session.setFavorite(favorite, ids: ids ?? selectedSongIDs)
+        session.setFavorite(favorite, ids: ids ?? navigation.selectedSongs)
     }
 }

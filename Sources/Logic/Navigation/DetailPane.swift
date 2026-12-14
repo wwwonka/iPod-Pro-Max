@@ -4,8 +4,7 @@ import Foundation
 /// song table is live, and the empty state that covers it. `ContentView` gathers the inputs, the
 /// pages draw the answers. Building one is free: each answer is worked out when asked.
 @MainActor public struct DetailPane {
-    private let selection: SidebarItem
-    private let mode: MusicMode?
+    private let page: SidebarItem
     private let library: Library
     private let selectedAlbumID: String?
     /// The albums of the current cover-grid page (all of them, or one shelf's).
@@ -16,14 +15,14 @@ import Foundation
     private let recentPodcastRows: () -> [TrackRow]
     private let audiobookRows: [TrackRow]
     private let scanning: Bool
-    /// By Artist: an artist is selected.
+    /// In a Browse view: an artist is picked.
     private let artistSelected: Bool
     private let favoriteIcon: String
     private let subscribedRows: (PlaylistInfo) -> [TrackRow]
     private let isSubscribed: (String) -> Bool
     private let subscriptionIsEmpty: (String) -> Bool
 
-    public init(selection: SidebarItem, mode: MusicMode?, library: Library, selectedAlbumID: String? = nil,
+    public init(page: SidebarItem, library: Library, selectedAlbumID: String? = nil,
                 albums: [AlbumInfo], addingPodcast: Bool = false, noPodcasts: Bool = true,
                 podcastRows: @escaping () -> [TrackRow] = { [] },
                 recentPodcastRows: @escaping () -> [TrackRow] = { [] }, audiobookRows: [TrackRow] = [],
@@ -31,8 +30,7 @@ import Foundation
                 subscribedRows: @escaping (PlaylistInfo) -> [TrackRow] = { _ in [] },
                 isSubscribed: @escaping (String) -> Bool = { _ in false },
                 subscriptionIsEmpty: @escaping (String) -> Bool = { _ in false }) {
-        self.selection = selection
-        self.mode = mode
+        self.page = page
         self.library = library
         self.selectedAlbumID = selectedAlbumID
         self.albums = albums
@@ -51,7 +49,7 @@ import Foundation
 
     /// Which list kind's column configuration applies to the active table.
     public var listKind: TrackListKind {
-        switch selection {
+        switch page {
         case .music: return .allSongs
         case .recentMusic: return .recentMusic
         case .favorites: return .favorites
@@ -69,8 +67,8 @@ import Foundation
 
     /// Keeping native rows for reuse must never keep an obscured table interactive.
     public var tableActive: Bool {
-        switch selection {
-        case .music: return mode != .byArtist && !library.allRows.isEmpty
+        switch page {
+        case .music: return !library.allRows.isEmpty
         case .favorites: return !library.favoriteRows.isEmpty
         case .podcasts, .recentPodcasts: return !addingPodcast && !noPodcasts
         case .audiobooks: return !audiobookRows.isEmpty
@@ -85,9 +83,7 @@ import Foundation
     /// The rows the table shows, before search; nil for sections without a table, which keeps the last rows so
     /// the table underneath doesn't reload for nothing.
     public var rows: [TrackRow]? {
-        switch selection {
-        case .music where mode == .byArtist:
-            return nil
+        switch page {
         case .music:
             return library.allRows
         case .favorites:
@@ -95,7 +91,7 @@ import Foundation
         case .recentMusic:
             // Newest first, as indexed; the table keeps that order until a header is clicked.
             return library.recentRows
-        case .soundtracks, .classical:
+        case .artists, .soundtracks, .classical:
             return nil
         case .albums:
             return selectedAlbumID.flatMap { id in albums.first { $0.id == id } }.map { $0.rows }
@@ -152,15 +148,15 @@ import Foundation
 
     /// What hides the table: empty states and the sections the prototype doesn't have yet.
     public var cover: EmptyStateContent? {
-        switch selection {
-        case .music where library.allRows.isEmpty:
+        switch page {
+        case .music where library.allRows.isEmpty, .artists where library.allRows.isEmpty:
             return EmptyStateContent(icon: "music.note", title: "No Music Yet",
                                      message: "Add MP3, AAC, Apple Lossless, WAV or AIFF files, or import your Music app library. FLAC and other formats are converted to AAC when syncing.")
         case .soundtracks where library.shelfAlbums[.soundtracks, default: []].isEmpty,
              .classical where library.shelfAlbums[.classical, default: []].isEmpty:
-            return EmptyStateContent(icon: selection.icon, title: "No \(selection.title) Yet",
-                                     message: "Albums whose genre is \(selection == .soundtracks ? "Soundtrack or Score" : "Classical, Opera or Baroque") appear here.")
-        case .music where mode == .byArtist && !artistSelected,
+            return EmptyStateContent(icon: page.icon, title: "No \(page.title) Yet",
+                                     message: "Albums whose genre is \(page == .soundtracks ? "Soundtrack or Score" : "Classical, Opera or Baroque") appear here.")
+        case .artists where !artistSelected,
              .soundtracks where !artistSelected, .classical where !artistSelected:
             return EmptyStateContent(icon: "music.mic", title: "Select an Artist",
                                      message: "Pick an artist in the list to see their songs.")
@@ -176,7 +172,7 @@ import Foundation
              .tvShows where library.videoRowsByCategory[.tvShow, default: []].isEmpty,
              .webVideos where library.videoRowsByCategory[.webVideo, default: []].isEmpty,
              .musicVideos where library.videoRowsByCategory[.musicVideo, default: []].isEmpty:
-            return EmptyStateContent(icon: selection.icon, title: "No \(selection.title) Yet",
+            return EmptyStateContent(icon: page.icon, title: "No \(page.title) Yet",
                                      message: "Videos added to the library will appear here according to their category.")
         case .videoPlaylist(let id) where library.rowsByVideoPlaylist[id, default: []].isEmpty:
             return EmptyStateContent(icon: "film.stack", title: "Empty Video Playlist",
@@ -210,8 +206,8 @@ import Foundation
             // The iPod is gone (its page is drawn before the cover).
             return EmptyStateContent(icon: "ipod", title: "No iPod", message: "This iPod is no longer connected.")
         default:
-            return EmptyStateContent(icon: selection.icon, title: "Coming Soon",
-                                     message: "\(selection.title) isn't available yet.")
+            return EmptyStateContent(icon: page.icon, title: "Coming Soon",
+                                     message: "\(page.title) isn't available yet.")
         }
     }
 

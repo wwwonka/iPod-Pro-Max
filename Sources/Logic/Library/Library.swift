@@ -74,9 +74,9 @@ public struct Library {
     public var artistBrowse: BrowseIndex { BrowseIndex(groups: artists, albumsByGroup: albumsByArtist, rowsByGroup: rowsByArtist) }
 
     /// The Browse view a page shows, or nil when the page isn't one.
-    public func browse(for selection: SidebarItem, mode: MusicMode?) -> BrowseIndex? {
-        if selection == .music && mode == .byArtist { return artistBrowse }
-        if let shelf = selection.albumShelf { return shelfBrowse[shelf] ?? BrowseIndex(groups: [], albumsByGroup: [:], rowsByGroup: [:]) }
+    public func browse(for page: SidebarItem) -> BrowseIndex? {
+        if page == .artists { return artistBrowse }
+        if let shelf = page.albumShelf { return shelfBrowse[shelf] ?? BrowseIndex(groups: [], albumsByGroup: [:], rowsByGroup: [:]) }
         return nil
     }
 

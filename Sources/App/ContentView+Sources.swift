@@ -17,7 +17,7 @@ extension ContentView {
     /// The show picked in the list, or the first one.
     var currentShow: PodcastShow? {
         let controller = PodcastController.shared
-        return selectedShowID.flatMap { controller.show(id: $0) } ?? controller.shows.first
+        return navigation.podcastShow.flatMap { controller.show(id: $0) } ?? controller.shows.first
     }
 
     func configureAudiobooks() async {
@@ -123,7 +123,7 @@ extension ContentView {
                         session.write("subscription", apply: mutation)
                     },
                     onSelectPlaylist: { [self] pid in
-                        navigationSelection.wrappedValue = .playlist(pid)
+                        navigation.go(to: .playlist(pid))
                     }
                 )
             }
@@ -135,30 +135,9 @@ extension ContentView {
             if !settingsLoaded {
                 let settings = await Task.detached(priority: .utility) { loaded.store.data.read(PortableSettings.self, from: "settings.json") }.value
                 gridArtworkSizes = settings?.gridArtworkSizes ?? [:]
-                mode = MusicMode(rawValue: settings?.musicViewMode ?? "") ?? .allSongs
-                sectionTabs = settings?.sectionTabs ?? [:]
-                sidebarOrder = settings?.sidebarOrder ?? [:]
-                hiddenSidebarEntries = settings?.hiddenSidebarEntries
                 listWidths = settings?.listWidths ?? [:]
-                if let name = selection.persistentName, let other = SidebarEntries.replacement(for: name, hidden: hiddenSidebarEntries), let item = SidebarItem(persistentName: other) { selection = item }
-                if let name = settings?.lastTab, let item = SidebarItem(persistentName: name), let key = item.media?.persistentName, sectionTabs[key] == nil {
-                    sectionTabs[key] = name
-                    PortablePreferences.shared.change(in: loaded.store) { $0.sectionTabs[key] = name }
-                }
-                // The page shown last time (a deleted playlist falls back to Music).
                 // A launch with an iPod opens on its page, not on the page shown last time.
-                if !launchedOnDevice, let name = settings?.lastTab, let item = SidebarItem(persistentName: name) {
-                    if case .playlist(let id) = item, !(library?.playlists.contains { $0.id == id } ?? false) {
-                        selection = .music
-                    } else if case .videoPlaylist(let id) = item, !(library?.videoPlaylists.contains { $0.id == id } ?? false) {
-                        selection = .videos
-                    } else if item == .artists {
-                        selection = .music; mode = .byArtist
-                    } else {
-                        selection = item
-                        if item == .music { mode = .allSongs }
-                    }
-                }
+                navigation.restore(settings, store: loaded.store, stayingOnDevice: launchedOnDevice)
                 let store = loaded.store
                 let width = settings?.sidebarWidth ?? sidebarWidth
                 let open = settings?.sidebarOpen ?? true

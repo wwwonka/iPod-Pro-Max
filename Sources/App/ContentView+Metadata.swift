@@ -10,8 +10,8 @@ extension ContentView {
     private func currentCommandRows() -> [TrackRow] {
         let active = TrackInfoCommand.currentSelection()
         if !active.isEmpty { return active }
-        guard !selectedSongIDs.isEmpty, let rows = library?.allRows else { return [] }
-        let ids = Set(selectedSongIDs)
+        guard !navigation.selectedSongs.isEmpty, let rows = library?.allRows else { return [] }
+        let ids = Set(navigation.selectedSongs)
         return rows.filter { ids.contains($0.id) }
     }
 

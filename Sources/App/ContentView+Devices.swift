@@ -41,7 +41,7 @@ extension ContentView {
         PlaybackController.shared.artworkFolder = artworkFolder
         PlaybackController.shared.start(row, in: displayed)
         PlayerDisplayController.shared.registerSource(displayed.map(\.id)) { _ in
-            selection = .device(deviceID)
+            navigation.show(.device(deviceID))
         }
     }
 

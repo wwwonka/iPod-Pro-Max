@@ -5,6 +5,7 @@ public final class AppModel {
     public static let shared = AppModel()
 
     public let session = LibrarySession()
+    public let navigation: AppNavigation
     public let organization: MusicFolderOrganization
     public let metadata: MetadataEdits
     public let deviceImport: DeviceSongImport
@@ -14,6 +15,7 @@ public final class AppModel {
 
     private init() {
         let settings = SettingsController.shared, activity = PlayerActivityController.shared
+        navigation = AppNavigation(session: session, preferences: .shared)
         organization = MusicFolderOrganization(session: session, settings: settings, activity: activity)
         metadata = MetadataEdits(session: session, organization: organization, activity: activity)
         deviceImport = DeviceSongImport(session: session, settings: settings, activity: activity)
@@ -22,6 +24,6 @@ public final class AppModel {
         settings.onUndoOrganization = { [organization] in Task { await organization.undoLastMoves() } }
         metadata.lyricsProviders = { PluginController.shared.activeLyricsProviders() }
         metadata.onSaved = { PlaybackController.shared.refreshMetadata($0) }
-        observations = [session.didChange, deviceImport.didChange].map { $0.observe { [didChange] in didChange.send() } }
+        observations = [session.didChange, navigation.didChange, deviceImport.didChange].map { $0.observe { [didChange] in didChange.send() } }
     }
 }

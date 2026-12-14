@@ -1,0 +1,185 @@
+import Foundation
+import LibraryKit
+
+/// Where the user is: the page shown, what is open or picked in it, and the page each section goes
+/// back to. Remembers it all between launches. Views read it and say where the user wants to go.
+@MainActor
+public final class AppNavigation {
+    /// A page as the user left it, to come back to exactly that.
+    public struct Place {
+        public internal(set) var page: SidebarItem = .music
+        /// The album open in the Albums grid.
+        var album: String?
+        /// The folder open in the All Playlists grid; nil at its top level.
+        var playlistFolder: String?
+        /// The groups picked in each Browse view (Artists, Soundtracks, Classical), by page name.
+        var groups: [String: Set<String>] = ["artists": [NamedGroup.allArtistsID]]
+        var podcastShow: UUID?
+    }
+
+    public let didChange = ChangeSignal()
+    public private(set) var place = Place()
+    public private(set) var selectedSongs: [String] = []
+    /// The order the user gave the rows of each sidebar section, by section title.
+    public private(set) var sidebarOrder: [String: [String]] = [:]
+    /// Library entries hidden with Edit Sidebar; nil keeps the defaults (`SidebarEntries`).
+    public private(set) var hiddenEntries: [String]?
+    /// The user went to this page (not one the app shows by itself).
+    public var onGo: (SidebarItem) -> Void = { _ in }
+
+    /// The page last shown in each section, by section name.
+    private var lastPages: [String: String] = [:]
+    /// Where the choices are saved, once the saved ones are back.
+    private var store: PortableLibraryStore?
+    private let session: LibrarySession
+    private let preferences: PortablePreferences
+
+    public init(session: LibrarySession, preferences: PortablePreferences) {
+        self.session = session
+        self.preferences = preferences
+    }
+
+    // MARK: Where we are
+
+    public var page: SidebarItem { place.page }
+    public var album: String? { place.album }
+    public var playlistFolder: String? { place.playlistFolder }
+    public var podcastShow: UUID? { place.podcastShow }
+    public var isDevicePage: Bool { if case .device = page { true } else { false } }
+    public var playlistID: String? { if case .playlist(let id) = page { id } else { nil } }
+    public var videoPlaylistID: String? { if case .videoPlaylist(let id) = page { id } else { nil } }
+
+    /// The groups picked in this page's Browse view.
+    public var selectedGroups: Set<String> {
+        get { place.groups[browseKey] ?? [] }
+        set { place.groups[browseKey] = newValue; didChange.send() }
+    }
+    private var browseKey: String { page.albumShelf == nil ? "artists" : page.persistentName ?? "" }
+
+    // MARK: Going somewhere
+
+    /// The user picked a page. Picking the one already shown closes what is open in it.
+    public func go(to page: SidebarItem) {
+        if page == place.page {
+            if page.isAlbumGrid, album != nil { open(album: nil) }
+            if page == .allPlaylists, playlistFolder != nil { open(playlistFolder: nil) }
+            return
+        }
+        place.album = nil
+        place.playlistFolder = nil
+        selectedSongs = []
+        if page == .artists, place.groups["artists"]?.isEmpty != false { place.groups["artists"] = [NamedGroup.allArtistsID] }
+        show(page)
+        onGo(page)
+    }
+
+    /// The user picked a section in the rail: it opens on the page they left it on.
+    public func open(section: SidebarItem) {
+        let isSection = section.media?.persistentName != nil
+        go(to: isSection ? lastPage(of: section.media!) : section)
+    }
+
+    /// Shows a page without closing what is open in the others (an iPod just connected).
+    public func show(_ page: SidebarItem) {
+        place.page = page
+        if let section = page.media?.persistentName, let name = page.persistentName { lastPages[section] = name }
+        save()
+        didChange.send()
+    }
+
+    /// Back to a place, with this song picked in it.
+    public func go(backTo place: Place, selecting song: String) {
+        self.place = place
+        selectedSongs = [song]
+        save()
+        didChange.send()
+    }
+
+    public func open(album: String?) { place.album = album; didChange.send() }
+    public func open(playlistFolder: String?) { place.playlistFolder = playlistFolder; didChange.send() }
+    public func open(podcastShow: UUID?) { place.podcastShow = podcastShow; didChange.send() }
+    public func select(songs: [String]) {
+        guard songs != selectedSongs else { return }
+        selectedSongs = songs
+        didChange.send()
+    }
+
+    /// The page a section opens on.
+    public func lastPage(of section: SidebarItem) -> SidebarItem {
+        guard let key = section.persistentName, let saved = lastPages[key].flatMap(SidebarItem.init(persistentName:)),
+              saved.media == section else { return section }
+        return existing(saved)
+    }
+
+    /// The page itself, or its section's own once its playlist is deleted.
+    private func existing(_ page: SidebarItem) -> SidebarItem {
+        let library = session.library
+        switch page {
+        case .playlist(let id) where library?.playlists.contains(where: { $0.id == id }) != true: return .music
+        case .videoPlaylist(let id) where library?.videoPlaylists.contains(where: { $0.id == id }) != true: return .videos
+        default: return page
+        }
+    }
+
+    // MARK: Arranging the sidebar
+
+    /// The rows of a section, dragged to another order. Playlists keep theirs in the library.
+    public func reorder(_ section: String, to items: [SidebarItem]) {
+        switch section {
+        case "Playlists":
+            session.reorderPlaylists(items.compactMap { if case .playlist(let id) = $0 { id } else { nil } })
+        case "Video Playlists":
+            session.reorderVideoPlaylists(items.compactMap { if case .videoPlaylist(let id) = $0 { id } else { nil } })
+        default:
+            let names = items.compactMap(\.persistentName)
+            sidebarOrder[section] = names
+            if let store { preferences.change(in: store) { $0.sidebarOrder[section] = names } }
+            didChange.send()
+        }
+    }
+
+    /// Edit Sidebar: shows or hides one Library entry, leaving its page if it was open.
+    public func toggleEntry(_ name: String) {
+        let hidden = SidebarEntries.toggling(name, hidden: hiddenEntries)
+        hiddenEntries = hidden
+        if let store { preferences.change(in: store) { $0.hiddenSidebarEntries = hidden } }
+        leaveHiddenPage()
+        didChange.send()
+    }
+
+    private func leaveHiddenPage() {
+        if let name = page.persistentName, let other = SidebarEntries.replacement(for: name, hidden: hiddenEntries),
+           let item = SidebarItem(persistentName: other) { show(item) }
+    }
+
+    // MARK: Between launches
+
+    /// Brings back what the user left, and remembers from now on. `stayingOnDevice`: the launch
+    /// opened an iPod's page, which the last page must not replace.
+    public func restore(_ settings: PortableSettings?, store: PortableLibraryStore, stayingOnDevice: Bool) {
+        lastPages = settings?.sectionTabs ?? [:]
+        sidebarOrder = settings?.sidebarOrder ?? [:]
+        hiddenEntries = settings?.hiddenSidebarEntries
+        if page == .music, settings?.musicViewMode == Self.artistsMode { place.page = .artists }
+        self.store = store
+        leaveHiddenPage()
+        if let last = settings?.lastTab.flatMap(SidebarItem.init(persistentName:)) {
+            if let section = last.media?.persistentName, lastPages[section] == nil { lastPages[section] = last.persistentName }
+            if !stayingOnDevice { return show(existing(last)) }
+        }
+        didChange.send()
+    }
+
+    private func save() {
+        guard let store else { return }
+        let page = page
+        preferences.change(in: store) {
+            // Artists was once a way to show Songs; the file still says it for older versions.
+            if page == .artists || page == .music { $0.musicViewMode = page == .artists ? Self.artistsMode : "All Songs" }
+            guard let name = page.persistentName, let section = page.media?.persistentName else { return }
+            $0.lastTab = name
+            $0.sectionTabs[section] = name
+        }
+    }
+    private nonisolated static let artistsMode = "By Artist"
+}

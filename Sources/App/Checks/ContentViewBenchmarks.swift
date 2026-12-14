@@ -14,35 +14,34 @@ extension ContentView {
         let steps: [SidebarItem] = Array(repeating: [.podcasts, .music, .videos, .music, .audiobooks, .music, .photos, .music], count: rounds).flatMap { $0 }
         for item in steps {
             let start = Date()
-            selection = item
+            navigation.show(item)
             let idle = await mainThreadIdle()
             log("[bench] \(item.title): \(Int(idle.timeIntervalSince(start) * 1000)) ms")
         }
-        mode = .byArtist
-        selection = .music
+        navigation.show(.artists)
         for artist in library?.artists.prefix(8) ?? [] {
             let start = Date()
-            selectedArtists = [artist.id]
+            navigation.selectedGroups = [artist.id]
             let idle = await mainThreadIdle()
             log("[bench] artist \(artist.id): \(Int(idle.timeIntervalSince(start) * 1000)) ms")
         }
         if let ids = library?.artists.prefix(3).map(\.id), !ids.isEmpty {
             let start = Date()
-            selectedArtists = Set(ids)
+            navigation.selectedGroups = Set(ids)
             let idle = await mainThreadIdle()
             log("[bench] 3 artists: \(Int(idle.timeIntervalSince(start) * 1000)) ms")
         }
         for playlist in library?.playlists.prefix(3) ?? [] {
             let start = Date()
-            selection = .playlist(playlist.id)
+            navigation.show(.playlist(playlist.id))
             let idle = await mainThreadIdle()
             log("[bench] playlist \(playlist.name): \(Int(idle.timeIntervalSince(start) * 1000)) ms")
         }
         if ProcessInfo.processInfo.environment["IPPM_BENCH_DEVICE_SIDEBAR"] != nil,
            let device = ipods.first {
-            selection = .device(device.id)
+            navigation.show(.device(device.id))
         } else {
-            selection = .music
+            navigation.show(.music)
         }
         _ = await mainThreadIdle()
         // The chrome logs how many frames each slide drew ([bench] sidebar ...).
@@ -57,7 +56,6 @@ extension ContentView {
     /// fetching artwork or transferring media. Includes repeat-visit cache evidence.
     func benchLoadedViews() async {
         guard let library, let loaded = portableLibrary else { log("FAIL: views benchmark needs a portable root"); exit(1) }
-        mode = .allSongs
         if !ipods.isEmpty { await DevicePageCache.shared.prefetch(ipods) }
         let reads = DevicePageCache.shared.readCount
         let photoStart = Date()
@@ -71,7 +69,7 @@ extension ContentView {
         for round in 1...6 {
             for item in steps {
                 let start = Date()
-                selection = item
+                navigation.show(item)
                 _ = await mainThreadIdle()
                 drawVisibleWindows()
                 log("[bench] views round \(round) \(item.title): \(String(format: "%.1f", Date().timeIntervalSince(start) * 1000)) ms")
@@ -103,7 +101,7 @@ extension ContentView {
         for _ in 0..<10 {
             for device in targets {
                 let start = Date()
-                selection = .device(device.id)
+                navigation.show(.device(device.id))
                 let idle = await mainThreadIdle()
                 times.append(idle.timeIntervalSince(start) * 1000)
             }
