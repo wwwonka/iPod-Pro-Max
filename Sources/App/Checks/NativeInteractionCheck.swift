@@ -13,7 +13,6 @@ func checkNativeMusicInteractions() async {
     }
     checkNativeAlbumGrid()
     checkSongListAppearance()
-    try! await checkPortableFavoriteRecovery()
     await checkNativeSidebarPersistence()
     checkPlaybackController()
     await checkMacVolumeIcon()

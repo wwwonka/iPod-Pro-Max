@@ -25,14 +25,14 @@ Les registres d'identité/propriété endommagés utilisent `.bak`; si les deux 
 
 ```sh
 swift test
-Tools/Checks/PortableCheck/run.sh '<music-folder>' '<nouveau-dossier-ipod-de-test>'
+swift run -c release ImportBench '<dossier-musique>' '<nouveau-dossier>'   # mesure les trois chargements
 ```
 
-Le contrôle portable lit les fichiers originaux, crée uniquement un nouvel iPod simulé, mesure les trois chargements puis transfère deux pistes, dont une nécessitant une conversion lorsqu’il y en a dans la source. Il teste le même point d'entrée privé que les dépôts, refuse du texte externe et une cible inconnue, puis vérifie qu'un second dépôt ne duplique rien.
+`MusicTransferTests` copie vraiment des chansons sur un iPod simulé : un second dépôt ne duplique rien, rien ne démarre pendant une éjection, et une cible inconnue est refusée. `PortableLoadingTests` vérifie qu'une chanson garde son favori, sa note et ses playlists quand son dossier est débranché, déplacé ou imbriqué dans un autre.
 
 Mesures initiales sur le Mac de développement, 2026-10-31, 5 299 pistes, iPod simulé sur SSD : premier scan **9,600 s**, chargement du cache + contrôle d'accessibilité **0,122 s**, scan incrémental **0,995 s**. Ces chiffres ne mesurent pas le disque dur d'un iPod physique.
 
-Le contrôle a également réussi avec un MP3 et un FLAC réel, converti en AAC sur l’iPod simulé. Les caches de la CLI sont eux aussi placés dans `Hosts/<id>/CLI Cache/`, sans cache local.
+Un transfert a aussi réussi avec un MP3 et un FLAC réel, converti en AAC sur l’iPod simulé. Les caches de la CLI sont eux aussi placés dans `Hosts/<id>/CLI Cache/`, sans cache local.
 
 Les tests couvrent aussi les fichiers manquants, la reprise après commit interrompu, la déduplication inter-hôtes, les sauvegardes, les hôtes séparés et la préservation des anciennes pochettes et playlists.
 
@@ -48,7 +48,7 @@ La recherche macOS remonte désormais les nœuds USB même lorsqu'un nœud de st
 
 La page native est réutilisée lors du passage direct entre deux appareils. Ses options sont rechargées depuis la mémoire et les sauvegardes différées appartiennent au cache, afin de survivre à la navigation. L'éjection attend leur écriture. Aucun timer de rafraîchissement ne tourne au repos.
 
-`Tools/Checks/DevicePageCheck/run.sh '<ipod-simulé-existant>'` vérifie les accès répétés et la sauvegarde des options. Le mode interne `IPPM_BENCH_DEVICES=1` mesure la navigation native; `IPPM_BENCH_DEVICE_FOLDER` peut ajouter un second appareil simulé au banc de mesure.
+`MusicTransferTests` vérifie les accès répétés et la sauvegarde des options. Le mode interne `IPPM_BENCH_DEVICES=1` mesure la navigation native; `IPPM_BENCH_DEVICE_FOLDER` peut ajouter un second appareil simulé au banc de mesure.
 
 Mesure native macOS release du 2026-10-31 : **30 changements, médiane 180 ms, maximum 212 ms, zéro lecture supplémentaire**, entre un iPod physique et deux appareils simulés, pendant les compilations finales. Le contrôle du cache seul effectue 200 accès en 0,206 ms; ce dernier chiffre exclut la mise en page native.
 
@@ -56,7 +56,7 @@ Mesure native macOS release du 2026-10-31 : **30 changements, médiane 180 ms, m
 
 Sur AppKit, la cible lit chaque `NSPasteboardItem` : la chaîne globale peut concaténer les nonces de plusieurs lignes et ne correspond alors plus au jeton privé. Les listes d'artistes natives utilisent l'index `rowsByArtist` déjà en mémoire pour déposer toutes les pistes de l'artiste, sans rescanner les fichiers.
 
-Le dernier résumé de capacité reste affichable pendant son actualisation. Un transfert sans nouvel ajout ne l'invalide pas. Les lectures répétées du cache et le maintien de l'ancien résumé lors d'une invalidation sont vérifiés par `DevicePageCheck` (deux appareils simulés possibles avec `--extra-ipod`).
+Le dernier résumé de capacité reste affichable pendant son actualisation. Un transfert sans nouvel ajout ne l'invalide pas. Les lectures répétées du cache et le maintien de l'ancien résumé lors d'une invalidation sont vérifiés par `MusicTransferTests`.
 
 Les lignes sélectionnées gardent un fond gris, même avec le focus. Le pictogramme d'éjection mesure 10 points dans une cible de 20 points. Pendant toute la préparation, la copie et la publication du manifeste, il est remplacé par une flèche circulaire qui tourne dans le sens horaire. AppKit utilise `arrow.trianglehead.2.clockwise` avec repli pour les systèmes plus anciens; les autres interfaces utilisent leur glyphe disponible. L'animation native s'arrête quand la file est vide. L'éjection de la page est également désactivée; une réservation interdit qu'une nouvelle copie démarre pendant une éjection déjà engagée.
 

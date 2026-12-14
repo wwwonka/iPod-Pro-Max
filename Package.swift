@@ -140,6 +140,8 @@ let package = Package(
             ]
         ),
         .executableTarget(name: "ipodpromax", dependencies: ["LibraryKit", "iPodKit", "PluginKit", "MediaKit", "DeviceKit"], path: "Sources/CLI"),
+        // Times the import of a music folder. Never ships.
+        .executableTarget(name: "ImportBench", dependencies: ["AppLogic", "iPodKit"], path: "Tools/Benchmarks/ImportBench"),
         .executableTarget(name: "FAT32LabelHelper", dependencies: ["DeviceKit"], path: "Sources/Kits/DeviceKit/FAT32LabelHelper"),
         .target(name: "CSockets", path: "Plugins/Soulseek/Libraries/CSockets", linkerSettings: [
             .linkedLibrary("ws2_32", .when(platforms: [.windows])),

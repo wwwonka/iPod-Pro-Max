@@ -41,6 +41,10 @@ extension ContentView {
             await checkNativeSidebarPersistence()
             exit(0)
         }
+        if ProcessInfo.processInfo.environment["IPPM_CHECK_WINDOW"] != nil {
+            checkWindowReopen()
+            flushLog(); exit(0)
+        }
         if ProcessInfo.processInfo.environment["IPPM_CHECK_SCROLL"] != nil {
             checkSongListScrollPerformance()
             flushLog(); exit(0)

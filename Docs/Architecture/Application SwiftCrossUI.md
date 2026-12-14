@@ -83,4 +83,4 @@ Comment ça marche :
 
 Les délégués AppKit d'origine restent destinataires des autres callbacks, notamment le redimensionnement et l'ouverture d'URL. Une fermeture réelle libère les délégués associés; Cmd-Q conserve le comportement de terminaison de l'application. Cet état est conservé pour la session courante, pas après avoir quitté l'app.
 
-`Tools/Checks/WindowReopenCheck/run.sh` vérifie trois cycles de fermeture/réouverture sur une fenêtre AppKit, l'identité et le contenu de la vue, ainsi que la transmission des callbacks d'origine.
+`IPPM_CHECK_WINDOW=1` (build de développement) vérifie trois cycles de fermeture/réouverture sur une fenêtre AppKit, l'identité et le contenu de la vue, ainsi que la transmission des callbacks d'origine.

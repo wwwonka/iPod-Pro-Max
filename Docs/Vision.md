@@ -19,7 +19,7 @@
 - **Tous les cœurs pour le travail lourd.** Fenêtre glissante `withTaskGroup` dimensionnée par `activeProcessorCount`.
 - **Le thread principal reste libre.** Mises à jour de l'état observé groupées toutes les ~500 ms.
 - **Zéro travail au repos.** Pas de timer ni de polling, y compris pour la détection d'iPod sur Windows et Linux (voir [[DeviceKit]]).
-- **Mesurer, ne pas deviner.** `Tools/Benchmarks/DbTest/run.sh --import-bench` sert de référence : 8,7 s pour 5 299 fichiers. Aucune phase ne doit faire régresser ce chiffre.
+- **Mesurer, ne pas deviner.** `swift run -c release ImportBench <dossier musique> <nouveau dossier>` sert de référence : 8,7 s pour 5 299 fichiers. Aucune phase ne doit faire régresser ce chiffre.
 
 ## Non-objectifs
 - Les iPod nano 5G et plus, shuffle et touch (hash72/hashAB) : hors périmètre, comme aujourd'hui.
