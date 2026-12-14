@@ -91,6 +91,14 @@ public final class AppModel {
         Task { if status == message, devices.transferring == nil { activity.notice(message) } }
     }
 
+    // MARK: What a sheet works on
+
+    public func newSubscription(at address: String) -> NewSubscription {
+        NewSubscription(at: address, plugins: plugins, subscriptions: subscriptions)
+    }
+
+    public func playlistImport() -> PlaylistImport { PlaylistImport(plugins: plugins, subscriptions: subscriptions) }
+
     // MARK: Library
 
     private func connectLibrary() {

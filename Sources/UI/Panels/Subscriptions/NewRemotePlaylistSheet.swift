@@ -16,17 +16,6 @@ struct NewRemotePlaylistSheet: View {
     @State private var isSubmitting = false
     @State private var errorMessage: String?
 
-    private var targetPlugin: DiscoveredPlugin? {
-        return plugins.value.plugin(pluginID)
-    }
-
-    private var isSignedIn: Bool {
-        if case .signedIn = plugins.value.accounts[pluginID].phase {
-            return true
-        }
-        return false
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("New \(serviceName) Playlist")
@@ -42,7 +31,7 @@ struct NewRemotePlaylistSheet: View {
             TextField("Optional description", text: $descriptionText)
                 .frame(maxWidth: .infinity)
 
-            if !isSignedIn {
+            if !plugins.value.accounts.isSignedIn(pluginID) {
                 HStack(spacing: 8) {
                     Symbol(
                         name: "exclamationmark.triangle.fill",
@@ -84,7 +73,7 @@ struct NewRemotePlaylistSheet: View {
                 Button("Create") {
                     submit()
                 }
-                .disabled(isSubmitting || targetPlugin == nil || nameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(isSubmitting || plugins.value.plugin(pluginID) == nil || nameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(20)
@@ -92,26 +81,16 @@ struct NewRemotePlaylistSheet: View {
     }
 
     private func submit() {
-        let trimmed = nameText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            errorMessage = "Enter a playlist name."
-            return
-        }
-        guard let plugin = targetPlugin else {
-            errorMessage = "\(serviceName) plug-in is not installed."
-            return
-        }
-        if !plugins.value.isEnabled(plugin.id) {
-            plugins.value.enable(plugin)
-        }
+        guard let plugin = plugins.value.plugin(pluginID) else { return }
+        if !plugins.value.isEnabled(plugin.id) { plugins.value.enable(plugin) }
         errorMessage = nil
         isSubmitting = true
-        let desc = descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let description = descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
             defer { isSubmitting = false }
             do {
                 try await AppModel.shared.subscriptions.createPlaylist(
-                    named: trimmed, description: desc.isEmpty ? nil : desc, pluginID: pluginID)
+                    named: nameText, description: description.isEmpty ? nil : description, pluginID: pluginID)
                 isPresented = false
             } catch {
                 errorMessage = error.localizedDescription

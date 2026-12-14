@@ -6,124 +6,11 @@ import SwiftCrossUI
 /// Modal sheet to browse and multi-import existing playlists from signed-in music plug-ins without copying URLs.
 struct ImportRemotePlaylistsSheet: View {
     @Binding var isPresented: Bool
-    @State private var plugins = Watched(AppModel.shared.plugins, \.didChange)
-    @State private var subscribed = Watched(AppModel.shared.subscriptions.playlists, \.didChange)
-    var onNoDownloadSource: (() -> Void)? = nil
+    /// Called once every chosen playlist is imported, with what to tell the user, if anything.
+    var onDone: (String?) -> Void
 
-    @State private var selectedPluginID = ""
-    @State private var playlistsByPlugin: [String: [RemotePlaylistSummary]] = AppModel.shared.subscriptions.accountPlaylists
-    @State private var selectedIDs: Set<String> = []
-    @State private var searchQuery = ""
-    @State private var markLikedAsFavorites = true
-    @State private var loadingPluginIDs: Set<String> = []
-    @State private var lastLoadedTokenByPlugin: [String: Int] = [:]
-    @State private var isImporting = false
-    @State private var needsAuthByPlugin: Set<String> = []
-    @State private var errorMessage: String?
-    @State private var reloadToken = 0
-
-    private var availablePlugins: [DiscoveredPlugin] {
-        return plugins.value.plugins.filter { plugin in
-            !plugin.overriddenByUnpacked
-                && plugin.isEnabledEligible
-                && (plugin.manifest?.knownRoles.contains(.playlistSource) ?? false)
-                && plugin.manifest?.accountSettingDefinition != nil
-        }
-    }
-
-    private var activePlugin: DiscoveredPlugin? {
-        if let match = availablePlugins.first(where: { $0.id == selectedPluginID }) {
-            return match
-        }
-        // Prefer an enabled + signed-in service when opening the sheet for the first time.
-        if let signedIn = availablePlugins.first(where: { plugin in
-            plugins.value.isEnabled(plugin.id) && isSignedIn(pluginID: plugin.id)
-        }) {
-            return signedIn
-        }
-        return availablePlugins.first
-    }
-
-    private var activeServiceName: String {
-        activePlugin?.manifest?.serviceName ?? activePlugin?.name ?? "Account"
-    }
-
-    private var isActiveEnabled: Bool {
-        guard let plugin = activePlugin else { return false }
-        return plugins.value.isEnabled(plugin.id)
-    }
-
-    private var isActiveSignedIn: Bool {
-        guard let plugin = activePlugin else { return false }
-        return isSignedIn(pluginID: plugin.id)
-    }
-
-    private var subscribedIDs: Set<String> {
-        guard let plugin = activePlugin else { return [] }
-        return AppModel.shared.subscriptions.subscribedIDs(at: plugin.id)
-    }
-
-    private var playlists: [RemotePlaylistSummary] {
-        guard let pid = activePlugin?.id else { return [] }
-        return playlistsByPlugin[pid] ?? AppModel.shared.subscriptions.accountPlaylists[pid] ?? []
-    }
-
-    private var hasCachedPlaylistsForActive: Bool {
-        guard let pid = activePlugin?.id else { return false }
-        return playlistsByPlugin[pid] != nil || AppModel.shared.subscriptions.accountPlaylists[pid] != nil
-    }
-
-    private var isLoading: Bool {
-        guard let pid = activePlugin?.id else { return false }
-        return loadingPluginIDs.contains(pid)
-    }
-
-    private var needsAuth: Bool {
-        guard let pid = activePlugin?.id else { return false }
-        return needsAuthByPlugin.contains(pid)
-    }
-
-    private var hasLikedSongsVisibleOrSelected: Bool {
-        filteredPlaylists.contains(where: \.isLikedSongs)
-            || playlists.contains(where: { $0.isLikedSongs && selectedIDs.contains($0.id) })
-    }
-
-    private var filteredPlaylists: [RemotePlaylistSummary] {
-        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return playlists }
-        return playlists.filter { item in
-            item.title.localizedCaseInsensitiveContains(query)
-                || (item.owner?.localizedCaseInsensitiveContains(query) ?? false)
-        }
-    }
-
-    private var importableFilteredIDs: [String] {
-        let existing = subscribedIDs
-        return filteredPlaylists.map(\.id).filter { !existing.contains($0) }
-    }
-
-    private var allFilteredSelected: Bool {
-        let candidates = importableFilteredIDs
-        return !candidates.isEmpty && candidates.allSatisfy { selectedIDs.contains($0) }
-    }
-
-    private var importableSelectionCount: Int {
-        let existing = subscribedIDs
-        return playlists.filter { selectedIDs.contains($0.id) && !existing.contains($0.id) }.count
-    }
-
-    private var accountPhaseState: String {
-        guard let plugin = activePlugin else { return "signedOut" }
-        switch plugins.value.accounts[plugin.id].phase {
-        case .signedIn: return "signedIn"
-        case .signingIn, .waitingForBrowser: return "signingIn"
-        case .signedOut: return "signedOut"
-        }
-    }
-
-    private var taskKey: String {
-        "\(activePlugin?.id ?? "none")-\(isActiveEnabled)-\(accountPhaseState)-\(reloadToken)"
-    }
+    @State private var form = Watched(AppModel.shared.playlistImport(), \.didChange)
+    @State private var plugins = AppModel.shared.plugins
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -136,27 +23,23 @@ struct ImportRemotePlaylistsSheet: View {
                         .foregroundColor(MacColor.secondaryText)
                 }
                 Spacer()
-                if isLoading && !playlists.isEmpty {
+                if form.value.isLoading, case .playlists = form.value.page {
                     ProgressView()
                 }
-                Button("Refresh") {
-                    reloadToken += 1
-                }
-                .disabled(isLoading || isImporting || activePlugin == nil || !isActiveEnabled)
+                Button("Refresh") { form.value.refresh() }
+                    .disabled(!form.value.canRefresh)
             }
 
-            if !availablePlugins.isEmpty {
+            if !form.value.services.isEmpty {
                 HStack(spacing: 8) {
-                    ForEach(availablePlugins, id: \.id) { plugin in
-                        let selected = plugin.id == activePlugin?.id
+                    ForEach(form.value.services, id: \.id) { plugin in
+                        let selected = plugin.id == form.value.service?.id
                         Button {
-                            guard selectedPluginID != plugin.id else { return }
-                            selectedPluginID = plugin.id
-                            errorMessage = nil
+                            form.value.choose(plugin)
                         } label: {
                             HStack(spacing: 6) {
                                 PluginBadgeView(badge: plugin.badgeSVG, size: 15)
-                                Text(plugin.manifest?.serviceName ?? plugin.name)
+                                Text(form.value.name(of: plugin))
                                     .font(.system(size: 12, weight: selected ? .semibold : .regular))
                             }
                             .padding(.horizontal, 10)
@@ -173,7 +56,7 @@ struct ImportRemotePlaylistsSheet: View {
                 }
             }
 
-            TextField("Filter playlists…", text: $searchQuery)
+            TextField("Filter playlists…", text: Binding(get: { form.value.search }, set: { form.value.search = $0 }))
                 .frame(maxWidth: .infinity)
                 .disabled(isImporting)
 
@@ -183,16 +66,16 @@ struct ImportRemotePlaylistsSheet: View {
                 .background(Color(red: 0.5, green: 0.5, blue: 0.5, opacity: 0.08))
                 .cornerRadius(8)
 
-            if hasLikedSongsVisibleOrSelected {
+            if form.value.offersFavorites {
                 HStack(spacing: 8) {
-                    Toggle("Also add Liked Songs tracks to Favorites", isOn: $markLikedAsFavorites)
+                    Toggle("Also add Liked Songs tracks to Favorites", isOn: Binding(get: { form.value.likedAsFavorites }, set: { form.value.likedAsFavorites = $0 }))
                         .disabled(isImporting)
                     Spacer()
                 }
             }
 
-            if let errorMessage, !errorMessage.isEmpty {
-                Text(errorMessage)
+            if let problem = form.value.problem {
+                Text(problem)
                     .font(.system(size: 12))
                     .foregroundColor(Color(red: 0.85, green: 0.25, blue: 0.20))
             }
@@ -204,11 +87,9 @@ struct ImportRemotePlaylistsSheet: View {
                 }
                 .disabled(isImporting)
 
-                if !importableFilteredIDs.isEmpty {
-                    Button(allFilteredSelected ? "Clear Selection" : "Select All") {
-                        toggleSelectAll()
-                    }
-                    .disabled(isImporting || isLoading)
+                if let all = form.value.isAllSelected {
+                    Button(all ? "Clear Selection" : "Select All") { form.value.toggleAll() }
+                        .disabled(isImporting || form.value.isLoading)
                 }
 
                 Spacer()
@@ -222,160 +103,138 @@ struct ImportRemotePlaylistsSheet: View {
                     ProgressView()
                 }
 
-                let count = importableSelectionCount
+                let count = form.value.selectedCount
                 Button(count > 0 ? "Import (\(count))" : "Import") {
-                    Task { await runImport() }
+                    Task {
+                        guard await form.value.start() else { return }
+                        isPresented = false
+                        onDone(form.value.notice)
+                    }
                 }
-                .disabled(isImporting || isLoading || count == 0 || activePlugin == nil)
+                .disabled(isImporting || form.value.isLoading || count == 0)
             }
         }
         .padding(20)
         .frame(width: 520)
-        .task(id: taskKey) {
-            await loadPlaylists()
-        }
+        .onAppear { form.value.open() }
     }
+
+    private var isImporting: Bool { form.value.isImporting }
 
     @ViewBuilder
     private var contentArea: some View {
-        if availablePlugins.isEmpty {
-            VStack(spacing: 8) {
-                Spacer()
+        switch form.value.page {
+        case .noService:
+            centered(spacing: 8) {
                 Text("No account-capable playlist plug-ins are installed.")
                     .font(.system(size: 13, weight: .medium))
                 Text("Install a service plug-in (such as Spotify or YouTube Music) in Settings › Accounts.")
                     .font(.system(size: 12))
                     .foregroundColor(MacColor.secondaryText)
-                Spacer()
             }
-            .padding(16)
-        } else if let plugin = activePlugin, !isActiveEnabled {
-            VStack(spacing: 10) {
-                Spacer()
+        case .disabled(let plugin, let consent):
+            centered {
                 Text("\(plugin.name) plug-in is currently disabled.")
                     .font(.system(size: 13, weight: .medium))
-                if let msg = plugins.value.needsConsent(for: plugin)?.alertMessage(pluginName: plugin.name, serviceName: activeServiceName) {
-                    Text(msg)
+                if let consent {
+                    Text(consent)
                         .font(.system(size: 12))
                         .foregroundColor(MacColor.secondaryText)
                 }
-                Button("Enable \(plugin.name)") {
-                    plugins.value.enable(plugin)
-                    reloadToken += 1
-                }
-                Spacer()
+                Button("Enable \(plugin.name)") { plugins.enable(plugin) }
             }
-            .padding(16)
-        } else if isLoading && playlists.isEmpty {
-            VStack(spacing: 10) {
-                Spacer()
+        case .loading:
+            centered {
                 ProgressView()
-                Text("Loading your \(activeServiceName) playlists…")
+                Text("Loading your \(form.value.serviceName) playlists…")
                     .font(.system(size: 12))
                     .foregroundColor(MacColor.secondaryText)
-                Spacer()
             }
-            .padding(16)
-        } else if needsAuth, let plugin = activePlugin {
-            let accState = plugins.value.accounts[plugin.id]
-            let authInFlight: Bool = {
-                switch accState.phase {
-                case .signingIn, .waitingForBrowser: return true
-                default: return false
-                }
-            }()
-            VStack(spacing: 10) {
-                Spacer()
-                if authInFlight {
-                    ProgressView()
-                    Text("Complete sign in to \(activeServiceName) in the login window…")
-                        .font(.system(size: 13, weight: .medium))
-                    Button("Cancel Sign In") {
-                        plugins.value.accounts.cancelSignIn(plugin.id)
-                    }
-                } else {
-                    Symbol(
-                        name: "person.crop.circle.badge.exclamationmark",
-                        size: 24,
-                        pointSize: 20,
-                        tint: .color(SystemColor(light: 0xB87300, dark: 0xF5B82E))
-                    )
-                    Text("Sign in to \(activeServiceName) to list your playlists.")
-                        .font(.system(size: 13, weight: .medium))
-                    Text("After signing in, your playlists will appear here automatically.")
-                        .font(.system(size: 12))
-                        .foregroundColor(MacColor.secondaryText)
-                    if let signInErr = accState.errorMessage, !signInErr.isEmpty {
-                        Text(signInErr)
-                            .font(.system(size: 11))
-                            .foregroundColor(Color(red: 0.85, green: 0.25, blue: 0.20))
-                    }
-                    HStack(spacing: 10) {
-                        if plugin.manifest?.accountSettingDefinition != nil {
-                            Button("Sign In to \(activeServiceName)…") {
-                                plugins.value.accounts.signIn(plugin.id)
-                            }
-                            if plugins.value.accounts.canImportFromBrowser(plugin.id) {
-                                Button("Import from Browser…") {
-                                    plugins.value.accounts.importFromBrowser(plugin.id)
-                                }
-                            }
-                        }
-                        Button("Plug-in Settings…") {
-                            isPresented = false
-                            AppCommands.openSettings?()
-                        }
-                    }
-                    if let choice = plugins.value.accounts.browserChoice, choice.pluginID == plugin.id {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Multiple browser sessions found — choose one:")
-                                .font(.system(size: 11))
-                                .foregroundColor(MacColor.secondaryText)
-                            ForEach(choice.sessions) { candidate in
-                                HStack(spacing: 8) {
-                                    Text(candidate.title)
-                                        .font(.system(size: 12))
-                                    Button("Use") {
-                                        plugins.value.accounts.choose(candidate)
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.top, 4)
-                    }
-                }
-                Spacer()
-            }
-            .padding(16)
-        } else if filteredPlaylists.isEmpty {
-            VStack(spacing: 8) {
-                Spacer()
-                Text(playlists.isEmpty
-                    ? "No playlists found in your \(activeServiceName) account."
-                    : "No playlists match your filter.")
+        case .signIn(let plugin):
+            centered { signIn(plugin) }
+        case .message(let text):
+            centered(spacing: 8) {
+                Text(text)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(MacColor.secondaryText)
-                Spacer()
             }
-            .padding(16)
-        } else {
+        case .playlists(let rows):
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(filteredPlaylists, id: \.id) { item in
-                        playlistRow(item)
-                    }
+                    ForEach(rows, id: \.id) { playlistRow($0) }
                 }
                 .padding(8)
             }
         }
     }
 
+    private func centered<Content: View>(spacing: Int = 10, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(spacing: spacing) {
+            Spacer()
+            content()
+            Spacer()
+        }
+        .padding(16)
+    }
+
     @ViewBuilder
-    private func playlistRow(_ item: RemotePlaylistSummary) -> some View {
-        let alreadySubscribed = subscribedIDs.contains(item.id)
-        let isSelected = selectedIDs.contains(item.id)
+    private func signIn(_ plugin: DiscoveredPlugin) -> some View {
+        let account = plugins.accounts[plugin.id], name = form.value.serviceName
+        switch account.phase {
+        case .signingIn, .waitingForBrowser:
+            ProgressView()
+            Text("Complete sign in to \(name) in the login window…")
+                .font(.system(size: 13, weight: .medium))
+            Button("Cancel Sign In") { plugins.accounts.cancelSignIn(plugin.id) }
+        case .signedIn, .signedOut:
+            Symbol(
+                name: "person.crop.circle.badge.exclamationmark",
+                size: 24,
+                pointSize: 20,
+                tint: .color(SystemColor(light: 0xB87300, dark: 0xF5B82E))
+            )
+            Text("Sign in to \(name) to list your playlists.")
+                .font(.system(size: 13, weight: .medium))
+            Text("After signing in, your playlists will appear here automatically.")
+                .font(.system(size: 12))
+                .foregroundColor(MacColor.secondaryText)
+            if let problem = account.errorMessage, !problem.isEmpty {
+                Text(problem)
+                    .font(.system(size: 11))
+                    .foregroundColor(Color(red: 0.85, green: 0.25, blue: 0.20))
+            }
+            HStack(spacing: 10) {
+                Button("Sign In to \(name)…") { plugins.accounts.signIn(plugin.id) }
+                if plugins.accounts.canImportFromBrowser(plugin.id) {
+                    Button("Import from Browser…") { plugins.accounts.importFromBrowser(plugin.id) }
+                }
+                Button("Plug-in Settings…") {
+                    isPresented = false
+                    AppCommands.openSettings?()
+                }
+            }
+            if let choice = plugins.accounts.browserChoice, choice.pluginID == plugin.id {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Multiple browser sessions found — choose one:")
+                        .font(.system(size: 11))
+                        .foregroundColor(MacColor.secondaryText)
+                    ForEach(choice.sessions) { candidate in
+                        HStack(spacing: 8) {
+                            Text(candidate.title)
+                                .font(.system(size: 12))
+                            Button("Use") { plugins.accounts.choose(candidate) }
+                        }
+                    }
+                }
+                .padding(.top, 4)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func playlistRow(_ row: PlaylistImport.Row) -> some View {
         HStack(spacing: 10) {
-            if alreadySubscribed {
+            if row.isSubscribed {
                 Symbol(
                     name: "checkmark.circle.fill",
                     size: 16,
@@ -383,27 +242,15 @@ struct ImportRemotePlaylistsSheet: View {
                     tint: .color(SystemColor(light: 0x1D8348, dark: 0x58D68D))
                 )
             } else {
-                Toggle(
-                    "",
-                    isOn: Binding(
-                        get: { isSelected },
-                        set: { checked in
-                            if checked {
-                                selectedIDs.insert(item.id)
-                            } else {
-                                selectedIDs.remove(item.id)
-                            }
-                        }
-                    )
-                )
-                .disabled(isImporting)
+                Toggle("", isOn: Binding(get: { row.isSelected }, set: { if $0 != row.isSelected { form.value.toggle(row.id) } }))
+                    .disabled(isImporting)
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
+                Text(row.title)
                     .font(.system(size: 13, weight: .medium))
-                if let subtitle = subtitleText(for: item, alreadySubscribed: alreadySubscribed) {
-                    Text(subtitle)
+                if !row.detail.isEmpty {
+                    Text(row.detail)
                         .font(.system(size: 11))
                         .foregroundColor(MacColor.secondaryText)
                 }
@@ -411,141 +258,17 @@ struct ImportRemotePlaylistsSheet: View {
 
             Spacer()
 
-            if !alreadySubscribed {
-                Button(isSelected ? "Selected" : "Select") {
-                    if isSelected {
-                        selectedIDs.remove(item.id)
-                    } else {
-                        selectedIDs.insert(item.id)
-                    }
-                }
-                .buttonStyle(.borderless)
-                .disabled(isImporting)
+            if !row.isSubscribed {
+                Button(row.isSelected ? "Selected" : "Select") { form.value.toggle(row.id) }
+                    .buttonStyle(.borderless)
+                    .disabled(isImporting)
             }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(isSelected && !alreadySubscribed
+        .background(row.isSelected && !row.isSubscribed
             ? Color(red: 0.25, green: 0.50, blue: 0.95, opacity: 0.12)
             : Color.clear)
         .cornerRadius(6)
-    }
-
-    private func subtitleText(for item: RemotePlaylistSummary, alreadySubscribed: Bool) -> String? {
-        var parts: [String] = []
-        if item.isLikedSongs {
-            parts.append("Liked Songs")
-        } else if item.isOwned == true {
-            parts.append("By you")
-        } else if let owner = item.owner?.trimmingCharacters(in: .whitespacesAndNewlines), !owner.isEmpty {
-            parts.append(owner)
-        }
-        if let count = item.trackCount {
-            parts.append(count == 1 ? "1 song" : "\(count) songs")
-        }
-        if alreadySubscribed {
-            parts.append("Already in library")
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " • ")
-    }
-
-    private func isSignedIn(pluginID: String) -> Bool {
-        if case .signedIn = plugins.value.accounts[pluginID].phase {
-            return true
-        }
-        return false
-    }
-
-    private func toggleSelectAll() {
-        let candidates = importableFilteredIDs
-        if allFilteredSelected {
-            for id in candidates { selectedIDs.remove(id) }
-        } else {
-            for id in candidates { selectedIDs.insert(id) }
-        }
-    }
-
-    private func loadPlaylists() async {
-        guard let plugin = activePlugin else { return }
-        if selectedPluginID != plugin.id {
-            selectedPluginID = plugin.id
-        }
-        guard plugins.value.isEnabled(plugin.id) else {
-            needsAuthByPlugin.remove(plugin.id)
-            return
-        }
-        // Do not start or interrupt playlist fetching while an interactive sign-in flow is active.
-        if accountPhaseState == "signingIn" {
-            loadingPluginIDs.remove(plugin.id)
-            needsAuthByPlugin.insert(plugin.id)
-            return
-        }
-
-        let explicitRefresh = (reloadToken > 0 && lastLoadedTokenByPlugin[plugin.id] != reloadToken)
-        // Skip network fetch when switching back to a tab that is already cached unless Refresh was requested
-        // or the account just completed sign-in cleanly.
-        if hasCachedPlaylistsForActive && !explicitRefresh && !needsAuthByPlugin.contains(plugin.id) {
-            return
-        }
-
-        loadingPluginIDs.insert(plugin.id)
-        needsAuthByPlugin.remove(plugin.id)
-        errorMessage = nil
-        defer { loadingPluginIDs.remove(plugin.id) }
-
-        do {
-            let fetched = try await AppModel.shared.subscriptions.loadAccountPlaylists(at: plugin.id)
-            guard !Task.isCancelled else { return }
-            // In-place update preserves already-rendered rows & selections cleanly during refresh.
-            if playlistsByPlugin[plugin.id] != fetched {
-                playlistsByPlugin[plugin.id] = fetched
-            }
-            lastLoadedTokenByPlugin[plugin.id] = reloadToken
-        } catch is CancellationError {
-            return
-        } catch let subErr as SubscribeError {
-            guard !Task.isCancelled else { return }
-            if case .unauthorized = subErr {
-                needsAuthByPlugin.insert(plugin.id)
-                playlistsByPlugin.removeValue(forKey: plugin.id)
-            } else {
-                errorMessage = subErr.localizedDescription
-            }
-        } catch {
-            guard !Task.isCancelled else { return }
-            if let pErr = error as? PluginError, pErr.code == .cancelled { return }
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    private func runImport() async {
-        guard let plugin = activePlugin else { return }
-        let existing = subscribedIDs
-        let chosen = playlists.filter { selectedIDs.contains($0.id) && !existing.contains($0.id) }
-        guard !chosen.isEmpty else { return }
-
-        isImporting = true
-        errorMessage = nil
-        defer { isImporting = false }
-
-        do {
-            let summary = try await AppModel.shared.subscriptions.importPlaylists(
-                chosen, from: plugin, likedAsFavorites: markLikedAsFavorites)
-            selectedIDs.subtract(chosen.map(\.id))
-            if summary.failed.isEmpty {
-                let resolvers = plugins.value.downloadSources
-                isPresented = false
-                if summary.importedCount > 0 && resolvers.isEmpty {
-                    onNoDownloadSource?()
-                }
-            } else if summary.importedCount > 0 {
-                let failedNames = summary.failed.map(\.title).joined(separator: ", ")
-                errorMessage = "Imported \(summary.importedCount) playlist(s). Could not import: \(failedNames) (\(summary.failed.first?.error ?? ""))."
-            } else {
-                errorMessage = summary.failed.first?.error ?? "Failed to import selected playlists."
-            }
-        } catch {
-            errorMessage = error.localizedDescription
-        }
     }
 }

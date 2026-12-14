@@ -12,6 +12,7 @@ final class TestLibrary {
     let session: LibrarySession
     let store: PortableLibraryStore
     var music: URL { base.appendingPathComponent("Music Source") }
+    var plugins: URL { base.appendingPathComponent("iPod/iPod Pro Max/Plug-ins") }
 
     /// `model`: the library is opened in this app instead of alone.
     init(in model: AppModel? = nil) throws {

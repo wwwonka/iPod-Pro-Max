@@ -23,10 +23,7 @@ final class PluginControllerTests: XCTestCase {
     override func tearDown() async throws {
         await controller?.shutdown()
         library?.remove()
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        for folder in [caches, FileManager.default.temporaryDirectory] {
-            for id in [id, id + "-2"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent("iPodProMax/Plug-ins/\(id)")) }
-        }
+        TestPlugin.removeCaches(of: [id, id + "-2"])
     }
 
     // MARK: On and off
@@ -178,7 +175,7 @@ final class PluginControllerTests: XCTestCase {
         controller.setDeveloperMode(true)
         XCTAssertTrue(controller.developerMode)
         let folder = library.base.appendingPathComponent("Unpacked")
-        try write(id, name: "My Copy", in: folder)
+        try TestPlugin.write(id, name: "My Copy", in: folder)
         controller.installer.loadUnpacked(folder)
         try await until { self.controller.plugin(self.id)?.isUnpacked == true }
         XCTAssertEqual(controller.plugin(id)?.manifest?.name, "My Copy")
@@ -228,43 +225,6 @@ final class PluginControllerTests: XCTestCase {
         try XCTUnwrap(controller.plugin(id)?.manifest?.settings?.first { $0.key == key })
     }
 
-    private func install(_ id: String) throws {
-        try write(id, name: "Test Service", in: library.base.appendingPathComponent("iPod/iPod Pro Max/Plug-ins/\(id)"))
-    }
-
-    private func write(_ id: String, name: String, in folder: URL) throws {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let manifest = """
-        {"id": "\(id)", "name": "\(name)", "version": "1.0.0", "apiVersion": 1, "description": "Test",
-         "roles": ["resolver", "share"], "executable": {"\(PluginPlatform.current.executableKeys[0])": "plugin.py"},
-         "account": {"id": "test", "name": "Test", "method": "credentials", "fields": [{"key": "user", "label": "User"}]},
-         "settings": [{"key": "bonus", "type": "bool", "label": "Bonus", "default": false},
-                      {"key": "count", "type": "int", "label": "Count", "default": 1},
-                      {"key": "folder", "type": "folder", "label": "Folder"},
-                      {"key": "hello", "type": "action", "label": "Say hello"}]}
-        """
-        try Data(manifest.utf8).write(to: folder.appendingPathComponent("plugin.json"))
-        let script = folder.appendingPathComponent("plugin.py")
-        try Data("""
-        #!/usr/bin/python3
-        import json, sys
-        user = None
-        for line in sys.stdin:
-            call = json.loads(line)
-            if "id" not in call: continue
-            method, params, result = call["method"], call.get("params") or {}, {}
-            if method == "initialize": result = {"roles": ["resolver", "share"], "version": "1.0.0"}
-            if method == "action/hello": result = {"message": "Hello!"}
-            if method == "account/login":
-                user = params["fields"].get("user")
-            if method == "account/logout": user = None
-            if method.startswith("account/"):
-                result = {"status": "signedIn", "displayName": user} if user else {"status": "signedOut"}
-                if user == "wrong": result = {"status": "error", "message": "Wrong password."}
-            print(json.dumps({"jsonrpc": "2.0", "id": call["id"], "result": result}), flush=True)
-            if method == "shutdown": break
-        """.utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-    }
+    private func install(_ id: String) throws { try TestPlugin.write(id, in: library.plugins.appendingPathComponent(id)) }
 }
 #endif

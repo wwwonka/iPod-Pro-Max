@@ -241,27 +241,10 @@ public struct ContentView: View {
             PluginInstallSheet()
         }
         .sheet(isPresented: $newSubscriptionVisible) {
-            NewSubscriptionSheet(
-                isPresented: $newSubscriptionVisible,
-                urlText: $newSubscriptionInitialURL,
-                onNoDownloadSource: {
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 350_000_000)
-                        subscriptionNotice = "Playlist Subscribed\n\nNo download source is currently enabled. Missing tracks will remain as unavailable placeholders until you enable a download source in Settings › Advanced."
-                    }
-                }
-            )
+            NewSubscriptionSheet(isPresented: $newSubscriptionVisible, address: newSubscriptionInitialURL, onDone: tell)
         }
         .sheet(isPresented: $importRemotePlaylistsVisible) {
-            ImportRemotePlaylistsSheet(
-                isPresented: $importRemotePlaylistsVisible,
-                onNoDownloadSource: {
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 350_000_000)
-                        subscriptionNotice = "Playlists Imported\n\nNo download source is currently enabled. Missing tracks will remain as unavailable placeholders until you enable a download source in Settings › Advanced."
-                    }
-                }
-            )
+            ImportRemotePlaylistsSheet(isPresented: $importRemotePlaylistsVisible, onDone: tell)
         }
         .sheet(
             isPresented: Binding(
@@ -279,6 +262,15 @@ public struct ContentView: View {
                     serviceName: target.serviceName
                 )
             }
+        }
+    }
+
+    /// Shows this once the sheet that says it has gone.
+    private func tell(_ notice: String?) {
+        guard let notice else { return }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            subscriptionNotice = notice
         }
     }
 

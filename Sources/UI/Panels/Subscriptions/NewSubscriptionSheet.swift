@@ -5,32 +5,15 @@ import SwiftCrossUI
 
 /// Modal sheet for pasting a playlist URL and subscribing via an installed playlist plug-in (`SUB-1`).
 struct NewSubscriptionSheet: View {
-    private struct PendingConsent {
-        let plugin: DiscoveredPlugin
-        let consent: PluginConsentType?
-        let title: String
-        let message: String
-    }
-
     @Binding var isPresented: Bool
-    @Binding var urlText: String
-    @State private var plugins = Watched(AppModel.shared.plugins, \.didChange)
-    var onNoDownloadSource: (() -> Void)? = nil
+    /// Called once subscribed, with what to tell the user, if anything.
+    var onDone: (String?) -> Void
+    @State private var form: Watched<NewSubscription>
 
-    @State private var isSubmitting = false
-    @State private var errorMessage: String?
-    @State private var pendingConsent: PendingConsent?
-
-    private var match: (url: URL, plugin: DiscoveredPlugin?)? {
-        return AppModel.shared.subscriptions.source(at: urlText)
-    }
-
-    private var activeConsent: PendingConsent? {
-        guard let pendingConsent,
-              pendingConsent.plugin.id == match?.plugin?.id else {
-            return nil
-        }
-        return pendingConsent
+    init(isPresented: Binding<Bool>, address: String, onDone: @escaping (String?) -> Void) {
+        _isPresented = isPresented
+        self.onDone = onDone
+        _form = State(wrappedValue: Watched(AppModel.shared.newSubscription(at: address), \.didChange))
     }
 
     var body: some View {
@@ -42,32 +25,22 @@ struct NewSubscriptionSheet: View {
                 .font(.system(size: 12))
                 .foregroundColor(MacColor.secondaryText)
 
-            TextField("https://open.spotify.com/playlist/… or music.youtube.com/…", text: $urlText)
+            TextField("https://open.spotify.com/playlist/… or music.youtube.com/…", text: Binding(get: { form.value.address }, set: { form.value.address = $0 }))
                 .frame(maxWidth: .infinity)
 
             statusRow
 
-            if let activeConsent {
+            if let question = form.value.question {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(activeConsent.title)
+                    Text(question.title)
                         .font(.system(size: 13, weight: .semibold))
-                    Text(activeConsent.message)
+                    Text(question.detail)
                         .font(.system(size: 12))
                         .foregroundColor(MacColor.secondaryText)
                     HStack(spacing: 10) {
                         Spacer()
-                        Button("Back") {
-                            pendingConsent = nil
-                        }
-                        .disabled(isSubmitting)
-                        Button("Enable & Subscribe") {
-                            let plugin = activeConsent.plugin
-                            let consent = activeConsent.consent
-                            plugins.value.enable(plugin)
-                            pendingConsent = nil
-                            Task { await runSubscribe(plugin: plugin) }
-                        }
-                        .disabled(isSubmitting)
+                        Button(question.cancel) { form.value.goBack() }
+                        Button(question.action) { finish { await $0.confirm() } }
                     }
                 }
                 .padding(10)
@@ -75,44 +48,38 @@ struct NewSubscriptionSheet: View {
                 .cornerRadius(8)
             }
 
-            if let errorMessage, !errorMessage.isEmpty {
-                Text(errorMessage)
+            if let problem = form.value.problem {
+                Text(problem)
                     .font(.system(size: 12))
                     .foregroundColor(Color(red: 0.85, green: 0.25, blue: 0.20))
             }
 
             HStack(spacing: 10) {
                 Button("Browse My Playlists…") {
-                    pendingConsent = nil
-                    errorMessage = nil
                     isPresented = false
                     AppCommands.importRemotePlaylists?()
                 }
-                .disabled(isSubmitting)
+                .disabled(form.value.isWorking)
 
                 Button("Accounts…") {
                     isPresented = false
                     AppCommands.openSettings?()
                 }
-                .disabled(isSubmitting)
+                .disabled(form.value.isWorking)
 
                 Spacer()
 
                 Button("Cancel") {
-                    pendingConsent = nil
-                    errorMessage = nil
                     isPresented = false
                 }
-                .disabled(isSubmitting)
+                .disabled(form.value.isWorking)
 
-                if isSubmitting {
+                if form.value.isWorking {
                     ProgressView()
                 }
 
-                Button("Subscribe") {
-                    submit()
-                }
-                .disabled(isSubmitting || match?.plugin == nil || activeConsent != nil)
+                Button("Subscribe") { finish { await $0.subscribe() } }
+                    .disabled(!form.value.canSubscribe)
             }
         }
         .padding(20)
@@ -121,70 +88,28 @@ struct NewSubscriptionSheet: View {
 
     @ViewBuilder
     private var statusRow: some View {
-        let trimmed = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            Text("Waiting for a playlist URL…")
-                .font(.system(size: 12))
-                .foregroundColor(MacColor.secondaryText)
-        } else if let m = match, let plugin = m.plugin {
-            let enabled = plugins.value.isEnabled(plugin.id)
-            HStack(spacing: 8) {
+        HStack(spacing: 8) {
+            switch form.value.status {
+            case .waiting: note("Waiting for a playlist URL…")
+            case .found(let plugin, let text):
                 PluginBadgeView(badge: plugin.badgeSVG, size: 18)
-                Text(enabled
-                    ? "Will subscribe using \(plugin.name)"
-                    : "Will enable \(plugin.name) and subscribe")
-                    .font(.system(size: 12))
-                    .foregroundColor(MacColor.secondaryText)
-            }
-        } else {
-            HStack(spacing: 8) {
-                Text("No installed plug-in supports this URL.")
-                    .font(.system(size: 12))
-                    .foregroundColor(MacColor.secondaryText)
+                note(text)
+            case .unsupported: note("No installed plug-in supports this URL.")
             }
         }
     }
 
-    private func submit() {
-        guard let m = match, let plugin = m.plugin else {
-            errorMessage = "Enter a URL supported by an installed playlist plug-in."
-            return
-        }
-        errorMessage = nil
-        if !plugin.isEnabledEligible {
-            errorMessage = "\(plugin.name) is unavailable on this platform."
-            return
-        }
-        if !plugins.value.isEnabled(plugin.id) {
-            let consent = plugins.value.needsConsent(for: plugin)
-            let title = consent?.alertTitle(pluginName: plugin.name) ?? "Enable \(plugin.name)?"
-            let detail = consent?.alertMessage(pluginName: plugin.name, serviceName: plugin.manifest?.serviceName)
-                ?? "\(plugin.name) needs to be enabled to subscribe to playlists from this URL."
-            pendingConsent = PendingConsent(
-                plugin: plugin,
-                consent: consent,
-                title: title,
-                message: detail
-            )
-            return
-        }
-        Task { await runSubscribe(plugin: plugin) }
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundColor(MacColor.secondaryText)
     }
 
-    private func runSubscribe(plugin: DiscoveredPlugin) async {
-        isSubmitting = true
-        defer { isSubmitting = false }
-        do {
-            try await AppModel.shared.subscriptions.subscribe(to: urlText, with: plugin)
-            let resolvers = plugins.value.downloadSources
-            pendingConsent = nil
-            errorMessage = nil
+    private func finish(_ answer: @escaping (NewSubscription) async -> Bool) {
+        Task {
+            guard await answer(form.value) else { return }
             isPresented = false
-            if resolvers.isEmpty {
-                onNoDownloadSource?()
-            }
-        } catch {
-            errorMessage = error.localizedDescription
+            onDone(form.value.notice)
         }
     }
 }
