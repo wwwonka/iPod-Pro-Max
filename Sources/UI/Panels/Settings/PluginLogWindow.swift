@@ -5,11 +5,13 @@ import SwiftCrossUI
 
 // MARK: - Developer Mode Live Log Window (PLG-14)
 
-struct PluginLogWindowView: View {
+public struct PluginLogWindowView: View {
+    public init() {}
+
     @State private var plugins = Watched(AppModel.shared.plugins, \.didChange)
     private var logs: PluginLogs { plugins.value.logs }
 
-    var body: some View {
+    public var body: some View {
         let pluginID = logs.openPluginID ?? ""
         let entries = logs[pluginID]
         let pluginName = plugins.value.plugins.first { $0.id == pluginID }?.name ?? (pluginID.isEmpty ? "Plug-in" : pluginID)

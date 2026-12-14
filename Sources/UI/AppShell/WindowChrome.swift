@@ -19,7 +19,7 @@ import SwiftCrossUI
 //   the title follows the edge and stops clear of the traffic lights, with no state change.
 
 /// The app's identifier: bundle identifier on macOS, application id (and icon name) on Linux.
-let appIdentifier = "com.ipodpromax.proto"
+public let appIdentifier = "com.ipodpromax.proto"
 
 /// Width of the open sidebar, at first.
 let sidebarWidth = 203.0

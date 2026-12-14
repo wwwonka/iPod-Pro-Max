@@ -47,8 +47,13 @@ let package = Package(
         .package(url: "https://github.com/stackotter/swift-image-formats", from: "0.5.0"),
     ],
     targets: [
-        .executableTarget(
-            name: "iPodProMaxApp",
+        // The entry point: the app's windows and its menu.
+        .executableTarget(name: "iPodProMaxApp", dependencies: [
+            "AppUI", .product(name: "SwiftCrossUI", package: "swift-cross-ui"), .product(name: "DefaultBackend", package: "swift-cross-ui"),
+        ], path: "Sources/App"),
+        // What the app looks like, and how each OS draws it.
+        .target(
+            name: "AppUI",
             dependencies: [
                 "AppLogic", "MacTheme",
                 "LibraryKit", "iPodKit", "DeviceKit", "MediaKit", "PlaybackKit", "PluginKit", "MetadataKit", "SubscriptionKit",
@@ -57,11 +62,11 @@ let package = Package(
             ],
             path: "Sources",
             exclude: [
-                "Kits", "CLI", "Launcher", "Logic",
+                "App", "Kits", "CLI", "Launcher", "Logic",
                 "Platforms/Mac/CMacAuth", "Platforms/Windows/CWinDevices",
                 "Platforms/Linux/CGStreamerPlayback", "Platforms/Linux/GStreamer",
             ] + macTheme.map { "UI/MacTheme/" + $0 },
-            sources: ["App", "UI", "Platforms"],
+            sources: ["UI", "Platforms"],
             // The built-in checks (Sources/UI/Checks) never ship. To measure an optimized build:
             // swift build -c release -Xswiftc -DAPP_CHECKS
             swiftSettings: [.define("APP_CHECKS", .when(configuration: .debug))]

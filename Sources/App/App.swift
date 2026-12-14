@@ -1,9 +1,6 @@
-import AppLogic
+import AppUI
 import Foundation
 import SwiftCrossUI
-#if canImport(AppKitBackend)
-    import AppKit
-#endif
 
 @main
 struct IPodProMaxApp: App {
@@ -13,27 +10,7 @@ struct IPodProMaxApp: App {
         AppMetadata(identifier: appIdentifier, version: "0.1", additionalMetadata: [:])
     }
 
-    init() {
-        #if canImport(AppKitBackend)
-        // First thing: the launch panel is up before anything loads.
-        MainActor.assumeIsolated { MacChrome.shared.beginLaunch() }
-        #endif
-        MainActor.assumeIsolated { connectPlatform() }
-        #if canImport(AppKitBackend)
-        MainActor.assumeIsolated { AppMenuMac.shared.install() }
-        #endif
-    }
-
-    /// Gives Logic what only this OS can do, before anything uses it.
-    @MainActor private func connectPlatform() {
-        AppModel.shared.plugins.accounts.webSignIns = .platform
-        #if os(macOS)
-        AppModel.shared.devices.renaming.requestApproval = DeviceRenameApprovalMac.requestApproval
-        #endif
-        #if canImport(AppKitBackend)
-        AppModel.shared.devices.cache.onForget = { MacVolumeIconLoader.shared.remove($0.mountPoint) }
-        #endif
-    }
+    init() { MainActor.assumeIsolated { startInterface() } }
 
     private var initialWindowWidth: Int {
         #if canImport(AppKitBackend)
@@ -45,15 +22,7 @@ struct IPodProMaxApp: App {
 
     var body: some Scene {
         WindowGroup("iPod Pro Max") {
-            #if APP_CHECKS
-            if let path = ProcessInfo.processInfo.environment["IPPM_CHECK_AUDIO"] {
-                AudioCheckView(path: path)
-            } else {
-                ContentView()
-            }
-            #else
             ContentView()
-            #endif
         }
         .defaultSize(width: initialWindowWidth, height: 700)
         .commands {

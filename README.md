@@ -47,7 +47,7 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 - `Pages/<Type de page>/` : ListPage (tables de chansons), GridPage (grilles de pochettes), BrowsePage (artistes), CollectionPage (album, playlist), DevicePage (iPod).
 - Suffixe `Mac`, `Gtk` ou `WinUI` : ce fichier dessine pour un seul OS. Sans suffixe, il vaut pour tous.
 - `Type+Sujet.swift` : un gros type réparti par sujet. Exemple : `AppShell/Window/ContentView+Pages.swift`, `AppShell/WindowChrome+SearchMac.swift`, `MetadataEditor/MetadataEditor+UndoMac.swift`.
-- `UI/Checks/` : contrôles, lancés par des variables `IPPM_CHECK_*` et mesures qui pilotent la vraie app ; aucune fonctionnalité. Ils n'existent que dans les builds de développement (`APP_CHECKS`). Pour mesurer un build optimisé : `swift build -c release -Xswiftc -DAPP_CHECKS`.
+- `UI/Checks/` : contrôles (`IPPM_CHECK_*`) et mesures qui pilotent la vraie app ; aucune fonctionnalité. Ils n'existent que dans les builds de développement (`APP_CHECKS`). Pour mesurer un build optimisé : `swift build -c release -Xswiftc -DAPP_CHECKS`.
 
 **Où se prennent les décisions.** Tout `Sources/Logic/` forme le module `AppLogic`, sans interface graphique : le compilateur refuse qu'il touche à une vue. Chaque question y a une seule réponse, la même pour tous les OS :
 
@@ -80,11 +80,13 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | Quels fichiers télécharger, et où les ranger ? | `DownloadPreferences` |
 | Quelles chansons partage-t-on avec les autres ? | `LibrarySharing` |
 
-**Comment les morceaux se parlent.** Les vues appellent Logic ; Logic ne connaît pas les vues. Quand un contrôleur change, il le dit par son `didChange` (`ChangeSignal`), et qui l'affiche se redessine. `AppModel` est le seul endroit qui crée les contrôleurs et dit qui parle à qui : chacun reçoit ce dont il a besoin, aucun ne va le chercher. Une question à l'utilisateur est une `Question` : Logic écrit les mots, l'OS montre la fenêtre. Ce que seul l'OS sait faire (fenêtre de connexion, accord pour renommer un iPod) est branché au lancement, à un seul endroit : `connectPlatform()` dans `App/App.swift`.
+**Les modules.** L'app empile trois modules, et le compilateur interdit de remonter : `AppLogic` (Logic), puis `AppUI` (UI et Platforms, qui ont besoin l'un de l'autre), puis `iPodProMaxApp` (App), qui ouvre les fenêtres. Les Kits sont dessous.
+
+**Comment les morceaux se parlent.** Les vues appellent Logic ; Logic ne connaît pas les vues. Quand un contrôleur change, il le dit par son `didChange` (`ChangeSignal`), et qui l'affiche se redessine. `AppModel` est le seul endroit qui crée les contrôleurs et dit qui parle à qui : chacun reçoit ce dont il a besoin, aucun ne va le chercher. Une question à l'utilisateur est une `Question` : Logic écrit les mots, l'OS montre la fenêtre. Ce que seul l'OS sait faire (fenêtre de connexion, accord pour renommer un iPod) est branché au lancement, à un seul endroit : `startInterface()` dans `Platforms/Startup.swift`.
 
 `MacTheme` contient les valeurs visuelles ; les fichiers déjà dans le module testé sont listés en haut de `Package.swift` (`macTheme`).
 
-**Ce qui reste en transition.** UI, Platforms et App sont encore compilés ensemble dans `iPodProMaxApp`. Des vues contiennent encore des décisions et des valeurs visuelles. Le module `AppUI` viendra plus tard. SwiftCrossUI reste utilisé mais ne fait pas partie de la cible à long terme.
+**Ce qui reste en transition.** Des vues contiennent encore des décisions et des valeurs visuelles. SwiftCrossUI reste utilisé mais ne fait pas partie de la cible à long terme.
 
 Un seul `Package.swift` à la racine décrit l’application, les bibliothèques et la CLI. Les dossiers utilisent une majuscule initiale ; les noms techniques existants comme `iPodKit`, `ipodpromax` et les dossiers cachés des outils gardent leur orthographe. Aucun dossier vide n’est ajouté pour les fonctionnalités futures.
 

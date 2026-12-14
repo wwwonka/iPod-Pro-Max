@@ -57,7 +57,9 @@ Les étapes 1 à 3 sont faites pour tous les dossiers. Placements retenus pendan
 - `Resources/` : tous les assets de l'app (choix du propriétaire). Les badges restent avec leur plug-in et les images du site avec le site. La petite cible `AppAssets` y rend les icônes d'iPod lisibles en développement et dans les tests.
 - Sur l'iPod, le dossier installé reste `iPod Pro Max/Plug-ins/` : seul le dossier du dépôt devient `Plugins/`.
 
-Restent : le module `AppUI` et les décisions encore prises dans des vues.
+Le module `AppUI` réunit `UI` et `Platforms`, parce que chaque vue Mac dessine avec l'OS et que l'OS dessine nos vues ; les séparer demanderait un contrat de dessin complet, prévu avec le portage. `App` ne garde que le point d'entrée.
+
+Restent : les décisions et les valeurs visuelles encore écrites dans des vues.
 
 **Un seul endroit relie les contrôleurs.** `AppModel` crée chaque contrôleur et lui donne ce dont il a besoin. Un essai en crée donc un vrai, avec une bibliothèque jetable. Gardent un `shared` : `PortablePreferences`, `ApplicationLifecycle`, `PhotoInventory`, `GameCatalog` et `TemporaryMediaCache`, uniques par nature pour toute l'app.
 

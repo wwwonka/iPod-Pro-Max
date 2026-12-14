@@ -13,7 +13,10 @@ import UniformTypeIdentifiers
     let nativeSplitProbe = ProcessInfo.processInfo.environment["IPPM_LEGACY_SPLIT"] == nil
 #endif
 
-struct ContentView: View {
+/// The main window.
+public struct ContentView: View {
+    public init() {}
+
     @Environment(\.chooseFile) var chooseFile
     @Environment(\.openWindow) private var openWindow
     @Environment(\.presentAlert) var presentAlert
@@ -68,7 +71,7 @@ struct ContentView: View {
         #endif
     }
 
-    var body: some View {
+    public var body: some View {
         let _ = playbackRevealRevision
         let currentTableRows = model.shown.rows(matching: search)
         #if canImport(AppKitBackend)

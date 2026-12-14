@@ -48,7 +48,9 @@ enum SettingsTab: String, CaseIterable {
 /// from Mac preferences (a row of icon tabs, then grouped settings). It never polls: the shared
 /// `SettingsController` calls back when the main window attaches a library or a value changes.
 /// Folders are chosen here, in this window; the main window only does the resulting work.
-struct SettingsView: View {
+public struct SettingsView: View {
+    public init() {}
+
     @Environment(\.chooseFile) private var chooseFile
     @State private var settings = Watched(AppModel.shared.settings, \.didChange)
     @State private var appearance = Watched(AppModel.shared.appearance, \.didChange)
@@ -57,7 +59,7 @@ struct SettingsView: View {
     @State private var tab: SettingsTab = .general
     @State private var hoveredTab: SettingsTab?
 
-    var body: some View {
+    public var body: some View {
         VStack(spacing: 0) {
             tabBar
             ScrollView {
