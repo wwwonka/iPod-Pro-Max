@@ -6,7 +6,7 @@ import DeviceKit
 enum DeviceRenameApprovalMac {
     /// Prompts once on the main thread when the background helper still requires Login Items approval.
     @Sendable
-    static func requestApproval() -> FAT32HelperService.ApprovalDecision {
+    static func requestApproval() -> VolumeRenamer.ApprovalDecision {
         guard #available(macOS 13.0, *) else { return .usePasswordInstead }
         return DispatchQueue.main.sync {
             let alert = NSAlert()

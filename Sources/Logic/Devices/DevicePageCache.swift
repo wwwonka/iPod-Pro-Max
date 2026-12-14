@@ -29,9 +29,7 @@ final class DevicePageCache {
         guard var value = await snapshots.load(for: device, using: { dev in
             var snapshot = Snapshot(contents: DeviceContentsSummary.read(from: dev), options:
                 DeviceDataFolder(mountPoint: dev.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName) ?? DeviceOptions())
-            #if os(macOS)
-            snapshot.nameInputRules = MacVolumeRename.inputRules(for: dev)
-            #endif
+            snapshot.nameInputRules = VolumeRenamer.inputRules(for: dev)
             return snapshot
         }) else { return nil }
         if let options = pending[device] {

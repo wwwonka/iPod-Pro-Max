@@ -12,12 +12,6 @@ public enum FAT32HelperService {
     public static let plistName = "com.ipodpromax.fat32helper.plist"
     public static let appBundleID = "com.ipodpromax.proto"
 
-    public enum ApprovalDecision: Sendable {
-        case openedSettings
-        case usePasswordInstead
-        case cancelled
-    }
-
     public static func currentSigningTeamID() -> String? {
         var code: SecCode?
         guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return nil }
@@ -52,7 +46,7 @@ public struct FAT32RenameRequest: Codable, Sendable {
 }
 
 public enum MacVolumeRename {
-    public static func inputRules(for device: IPodDevice) -> DeviceNameInputRules {
+    static func inputRules(for device: IPodDevice) -> DeviceNameInputRules {
         guard !device.isSimulated else { return .general }
         var status = statfs()
         guard statfs(device.mountPoint.path, &status) == 0 else { return .general }
@@ -81,7 +75,7 @@ public enum MacVolumeRename {
     }
 
     /// Validate a FAT name before the database is touched. Identity is rechecked during rename.
-    public static func validateName(_ name: String, on device: IPodDevice) throws {
+    static func validateName(_ name: String, on device: IPodDevice) throws {
         let disk = try info(device.mountPoint.path)
         if disk["FilesystemType"] as? String == "msdos" {
             guard disk["FilesystemName"] as? String == "MS-DOS FAT32" else {
@@ -92,11 +86,11 @@ public enum MacVolumeRename {
     }
 
     /// Synchronous, blocking I/O: call off the main actor. Returns the volume's mount point.
-    public static func rename(
+    static func rename(
         _ device: IPodDevice,
         to name: String,
         helper: URL,
-        requestDaemonApproval: (@Sendable () -> FAT32HelperService.ApprovalDecision)? = nil
+        requestDaemonApproval: (@Sendable () -> VolumeRenamer.ApprovalDecision)? = nil
     ) throws -> URL {
         let disk = try info(device.mountPoint.path)
         guard let id = disk["DeviceIdentifier"] as? String, let uuid = disk["VolumeUUID"] as? String,
@@ -157,7 +151,7 @@ public enum MacVolumeRename {
     private static func performElevatedRename(
         _ request: FAT32RenameRequest,
         helper: URL,
-        requestDaemonApproval: (@Sendable () -> FAT32HelperService.ApprovalDecision)?
+        requestDaemonApproval: (@Sendable () -> VolumeRenamer.ApprovalDecision)?
     ) throws {
         if #available(macOS 13.0, *), isDaemonServiceAvailableInBundle() {
             let service = SMAppService.daemon(plistName: FAT32HelperService.plistName)
