@@ -24,6 +24,10 @@ func checkNativeSidebarPersistence() async {
         split.layoutSubtreeIfNeeded()
         return window
     }
+    /// Waits for the sidebar's slide, which takes longer on a busy Mac or behind a locked screen.
+    func reopened(_ split: NSCustomSplitView, at width: CGFloat) async {
+        for _ in 0..<60 where !split.isSidebarOpen || !split.dividerDragEnabled || abs(split.subviews[0].frame.width - width) >= 2 { try? await Task.sleep(nanoseconds: 50_000_000) }
+    }
     func verifyWidth(_ split: NSCustomSplitView, _ expected: CGFloat, _ message: String) {
         precondition(abs(split.subviews[0].frame.width - expected) < 2, "\(message): got \(split.subviews[0].frame.width), expected \(expected)")
         precondition(abs(CGFloat(backend.sidebarWidth(ofSplitView: split)) - expected) < 2, "\(message): backend width out of sync")
@@ -79,7 +83,7 @@ func checkNativeSidebarPersistence() async {
         closedWindow.layoutIfNeeded()
         precondition(!closed.isSidebarOpen && backend.sidebarWidth(ofSplitView: closed) == 0, "window resize must keep sidebar closed")
         chrome.toggleSidebar()
-        try? await Task.sleep(nanoseconds: 500_000_000)
+        await reopened(closed, at: 325)
         precondition(closed.isSidebarOpen && closed.dividerDragEnabled, "user toggle must open sidebar")
         verifyWidth(closed, 325, "MacChrome toggle must restore saved width")
         chrome.toggleSidebar()
@@ -106,7 +110,7 @@ func checkNativeSidebarPersistence() async {
         try? await Task.sleep(nanoseconds: 500_000_000)
         precondition(!savedOpen.isSidebarOpen, "first sidebar action after iPod must close sidebar")
         openChrome.toggleSidebar()
-        try? await Task.sleep(nanoseconds: 500_000_000)
+        await reopened(savedOpen, at: 295)
         precondition(savedOpen.isSidebarOpen, "second sidebar action after iPod must reopen sidebar")
         verifyWidth(savedOpen, 295, "toolbar reopens at saved width")
         savedOpenWindow.close()
@@ -128,7 +132,7 @@ func checkNativeSidebarPersistence() async {
         deferred.sidebarHierarchyDidChange()
         precondition(!deferredSplit.isSidebarOpen, "late split must retain the requested closed state")
         deferred.toggleSidebar()
-        try? await Task.sleep(nanoseconds: 500_000_000)
+        await reopened(deferredSplit, at: 312)
         precondition(deferredSplit.isSidebarOpen, "first enabled click must open the late split")
         verifyWidth(deferredSplit, 312, "late split restores saved width")
         deferredWindow.close()
@@ -146,7 +150,7 @@ func checkNativeSidebarPersistence() async {
         precondition(!chosen && !earlySplit.isSidebarOpen, "late settings must not undo the user's early close")
         precondition(earlyWidths == [337], "early resize must be saved after settings load")
         earlyChrome.toggleSidebar()
-        try? await Task.sleep(nanoseconds: 500_000_000)
+        await reopened(earlySplit, at: 337)
         verifyWidth(earlySplit, 337, "early user width must override the older saved width")
         earlyWindow.close()
 
@@ -205,7 +209,7 @@ func checkNativeSidebarPersistence() async {
         dragWindow.layoutIfNeeded()
         precondition(!dragSplit.isSidebarOpen && abs(dragSplit.subviews[1].frame.width - dragSplit.bounds.width) < 1.5, "a window resize keeps it closed and the content full width")
         dragChrome.toggleSidebar()
-        try? await Task.sleep(nanoseconds: 500_000_000)
+        await reopened(dragSplit, at: 250)
         precondition(dragSplit.isSidebarOpen && dragSplit.dividerDragEnabled, "the toolbar reopens a sidebar closed by a drag")
         verifyWidth(dragSplit, 250, "reopening restores the width from before the drag")
         dragWindow.close()
@@ -244,7 +248,7 @@ func checkNativeSidebarPersistence() async {
         nextChrome.setSidebarAvailable(true)
         precondition(!next.isSidebarOpen, "relaunch through iPod must retain saved closed choice")
         nextChrome.toggleSidebar()
-        try? await Task.sleep(nanoseconds: 500_000_000)
+        await reopened(next, at: 319)
         verifyWidth(next, 319, "button reopens the reloaded sidebar at its saved width")
         nextWindow.close()
         log("PASS: toolbar close persists before debounce and restores through iPod on relaunch")
