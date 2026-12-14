@@ -69,7 +69,7 @@ extension ContentView {
         if ProcessInfo.processInfo.environment["IPPM_CHECK_PLAYER"] != nil {
             checkPlaybackController()
             #if canImport(AppKitBackend)
-            MacChrome.shared.checkPlayerToolbarLayout()
+            await MacChrome.shared.checkPlayerToolbarLayout()
             await checkPlayerDisplayOwnership()
             guard await ToolbarPlaybackButton.checkHoverFeedback() else { flushLog(); exit(2) }
             checkMacMediaSession()

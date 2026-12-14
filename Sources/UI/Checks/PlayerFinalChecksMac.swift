@@ -162,7 +162,7 @@ import MediaKit
     guard require(!MacChrome.shared.playerUsesFullScreenSpacing && MacChrome.shared.exitButtonLayoutSamples > 0 && MacChrome.shared.exitButtonClippedSamples == 0,
                   "native buttons stay unclipped during fullscreen exit layout passes") else { return false }
     log("PASS: fullscreen spacing collapses; exit button layouts=\(MacChrome.shared.exitButtonLayoutSamples), clipped=\(MacChrome.shared.exitButtonClippedSamples)")
-    MacChrome.shared.checkPlayerToolbarLayout()
+    await MacChrome.shared.checkPlayerToolbarLayout()
     // Check after the next main-loop turn too: AppKit restores its saved style late.
     await Task.yield()
     guard require(window.styleMask.contains(.titled) && window.standardWindowButton(.closeButton)?.window === window, "native window buttons remain after final AppKit style restoration") else { return false }

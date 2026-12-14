@@ -157,9 +157,14 @@ import MacTheme
     coordinator.openPage(0, in: collection, animated: true)
     let flight = host.layer?.sublayers?.first { $0.name == "albumFlyingCover" }
     let animation = flight?.animation(forKey: "flight") as? CAAnimationGroup
-    precondition(animation?.animations?.allSatisfy { $0.duration == animation?.duration } == true, "Every part of the flight must span its full duration")
-    precondition(animation?.animations?.contains { ($0 as? CABasicAnimation)?.keyPath == "shadowOpacity" } == true,
-                 "The flying cover must carry an animated shadow")
+    if AlbumPageTransition.simpleFade {
+        precondition(flight == nil && coordinator.page?.coverShadow.layer?.animation(forKey: "fade") != nil,
+                     "The current album entrance rises in place without a flying cover")
+    } else {
+        precondition(animation?.animations?.allSatisfy { $0.duration == animation?.duration } == true, "Every part of the flight must span its full duration")
+        precondition(animation?.animations?.contains { ($0 as? CABasicAnimation)?.keyPath == "shadowOpacity" } == true,
+                     "The flying cover must carry an animated shadow")
+    }
     let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                                   windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
                                   charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!

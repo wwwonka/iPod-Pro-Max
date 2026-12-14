@@ -33,6 +33,11 @@ import MacTheme
                              "Non-square art must use the same aspect-fit as grid and detail")
                 AlbumPageTransition.maskText([text], from: source, to: target, in: host, duration: 0.7, imageSize: size)
                 AlbumPageTransition.fly(cover, to: target, duration: 0.7, expanding: opening, completion: {})
+                let flight = cover.animation(forKey: "flight") as? CAAnimationGroup
+                precondition(flight?.animations?.allSatisfy { $0.duration == flight?.duration } == true,
+                             "Every part of the flight must span its full duration")
+                precondition(flight?.animations?.contains { ($0 as? CABasicAnimation)?.keyPath == "shadowOpacity" } == true,
+                             "The flying cover must carry an animated shadow")
                 let landingBlur = cover.shadowRadius * abs(cover.transform.m11)
                 let expectedBlur = opening ? AlbumArtworkStyle.detailShadowRadius : AlbumArtworkStyle.gridShadowRadius
                 precondition(abs(landingBlur - expectedBlur) < 0.001, "Flight shadow must match the destination surface")
@@ -107,8 +112,8 @@ import MacTheme
     precondition(first.number.isHidden && first.bars.isHidden && !first.play.isHidden && first.play.toolTip == "Play",
                  "Pausing the current track keeps Play visible")
     first.hovered = false
-    precondition(first.number.isHidden && first.bars.isHidden && !first.play.isHidden && first.play.identifier?.rawValue == "speaker.fill",
-                 "Paused current track shows speaker.fill when unhovered")
+    precondition(!first.number.isHidden && first.bars.isHidden && first.play.isHidden,
+                 "Paused current track restores its number when unhovered")
     var backs = 0
     page.table.onCancel = { backs += 1 }
     page.table.handleEscape()

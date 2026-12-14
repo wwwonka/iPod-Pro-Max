@@ -6,8 +6,16 @@ import AppKitBackend
 import Foundation
 
 extension MacChrome {
-    func checkPlayerToolbarLayout() {
+    func checkPlayerToolbarLayout() async {
         guard let window else { preconditionFailure("Player layout check requires a window") }
+        // Standalone checks run before library loading. Let the launch timeout grow the window
+        // and lift its input-blocking veil before checking the controls underneath it.
+        let deadline = ProcessInfo.processInfo.systemUptime + 10
+        while MacLaunchTransition.shared.isRunning && ProcessInfo.processInfo.systemUptime < deadline {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        precondition(!MacLaunchTransition.shared.isRunning, "Launch must finish before testing toolbar clicks")
+        try? await Task.sleep(nanoseconds: 500_000_000) // The veil fades after window growth ends.
         TransportSymbolView.checkTransportAlignment()
         player.checkVolumeSlider()
         precondition(window.level == .normal, "Main window must remain a standard Mission Control window")

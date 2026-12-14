@@ -272,7 +272,13 @@ import iPodKit
         fixture.click("Rename")
         _ = fixture.coordinator.control(fixture.view.field, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:)))
     }
-    try? await Task.sleep(nanoseconds: 250_000_000)
+    // Interrupted crossfades can finish after their nominal duration. Wait for completion,
+    // with a deadline, rather than assuming that AppKit has hidden the controls after 250 ms.
+    let deadline = ProcessInfo.processInfo.systemUptime + 2
+    while (!fixture.button("Confirm rename").isHidden || !fixture.button("Cancel rename").isHidden)
+        && ProcessInfo.processInfo.systemUptime < deadline {
+        try? await Task.sleep(nanoseconds: 20_000_000)
+    }
     precondition(!fixture.button("Rename").isHidden && fixture.button("Confirm rename").isHidden && fixture.button("Cancel rename").isHidden)
     log("PASS: FAT32 typing/paste stops at 11 bytes with alert; replacement, Escape and interrupted crossfades remain usable")
 }
