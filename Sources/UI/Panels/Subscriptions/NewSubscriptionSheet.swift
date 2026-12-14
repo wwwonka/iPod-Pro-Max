@@ -14,7 +14,7 @@ struct NewSubscriptionSheet: View {
 
     @Binding var isPresented: Bool
     @Binding var urlText: String
-    var pluginRevision: Int = 0
+    @State private var plugins = Watched(AppModel.shared.plugins, \.didChange)
     var onNoDownloadSource: (() -> Void)? = nil
 
     @State private var isSubmitting = false
@@ -22,7 +22,6 @@ struct NewSubscriptionSheet: View {
     @State private var pendingConsent: PendingConsent?
 
     private var match: (url: URL, plugin: DiscoveredPlugin?)? {
-        let _ = pluginRevision
         return AppModel.shared.subscriptions.source(at: urlText)
     }
 
@@ -35,7 +34,6 @@ struct NewSubscriptionSheet: View {
     }
 
     var body: some View {
-        let _ = pluginRevision
         VStack(alignment: .leading, spacing: 14) {
             Text("New Playlist Subscription")
                 .font(.system(size: 16, weight: .semibold))
@@ -65,7 +63,7 @@ struct NewSubscriptionSheet: View {
                         Button("Enable & Subscribe") {
                             let plugin = activeConsent.plugin
                             let consent = activeConsent.consent
-                            PluginController.shared.enableWithConsent(pluginID: plugin.id, consent: consent)
+                            plugins.value.enable(plugin)
                             pendingConsent = nil
                             Task { await runSubscribe(plugin: plugin) }
                         }
@@ -129,7 +127,7 @@ struct NewSubscriptionSheet: View {
                 .font(.system(size: 12))
                 .foregroundColor(MacColor.secondaryText)
         } else if let m = match, let plugin = m.plugin {
-            let enabled = PluginController.shared.isEnabled(plugin.id)
+            let enabled = plugins.value.isEnabled(plugin.id)
             HStack(spacing: 8) {
                 PluginBadgeView(badge: plugin.badgeSVG, size: 18)
                 Text(enabled
@@ -157,8 +155,8 @@ struct NewSubscriptionSheet: View {
             errorMessage = "\(plugin.name) is unavailable on this platform."
             return
         }
-        if !PluginController.shared.isEnabled(plugin.id) {
-            let consent = PluginController.shared.needsConsent(for: plugin)
+        if !plugins.value.isEnabled(plugin.id) {
+            let consent = plugins.value.needsConsent(for: plugin)
             let title = consent?.alertTitle(pluginName: plugin.name) ?? "Enable \(plugin.name)?"
             let detail = consent?.alertMessage(pluginName: plugin.name, serviceName: plugin.manifest?.serviceName)
                 ?? "\(plugin.name) needs to be enabled to subscribe to playlists from this URL."
@@ -178,7 +176,7 @@ struct NewSubscriptionSheet: View {
         defer { isSubmitting = false }
         do {
             try await AppModel.shared.subscriptions.subscribe(to: urlText, with: plugin)
-            let resolvers = PluginController.shared.enabledResolvers
+            let resolvers = plugins.value.downloadSources
             pendingConsent = nil
             errorMessage = nil
             isPresented = false

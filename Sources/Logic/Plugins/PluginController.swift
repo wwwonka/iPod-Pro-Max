@@ -2,1490 +2,267 @@ import Foundation
 import LibraryKit
 import MediaKit
 import PluginKit
+import SubscriptionKit
 
-/// Coordinates plug-in discovery, per-plug-in settings/secrets/accounts, quality policy,
-/// consent, `.ippmplugin` installation, and Developer Mode live logs (`PLG-5`, `PLG-7`,
-/// `PLG-9`, `PLG-10`, `PLG-11`, `PLG-13`, `PLG-14`).
+/// The plug-ins on the iPod: finding them, turning them on and running them. What they declare has
+/// its own place: `settings`, `accounts`, `downloads`; `installer` adds and removes them, and
+/// `logs` shows what they write in Developer Mode.
 ///
-/// Event-driven only: zero timers or polling loops. Heavy I/O runs off the main actor.
+/// Event-driven only: no timer, no polling. Disk work runs off the main actor.
 @MainActor
 public final class PluginController {
-    public static let shared = PluginController()
+    public let settings: PluginSettings
+    public let accounts: ServiceAccounts
+    public let downloads: DownloadPreferences
+    public let installer: PluginInstaller
+    public let logs: PluginLogs
+    public var didChange: ChangeSignal { installed.didChange }
 
-    /// How this computer signs in to web services, set by the app at launch.
-    public var webSignIns = WebSignInServices()
-
-    public typealias AccountUIState = PluginAccountState
-
-    public struct ActionUIState: Equatable {
-        public var running = false
-        public var message: String?
-        public var isError = false
-
-        public init(running: Bool = false, message: String? = nil, isError: Bool = false) {
-            self.running = running
-            self.message = message
-            self.isError = isError
-        }
-    }
-
-    public typealias PendingPackageInstall = PluginInstallReview
-
-    private(set) var store: PortableLibraryStore?
-    /// The user left this plug-in's account.
-    var onSignedOut: (String) -> Void = { _ in }
-
-    public private(set) var registry: PluginRegistry?
-    public private(set) var plugins: [DiscoveredPlugin] = []
-    public private(set) var playlistCommands: [PluginPlaylistCommand] = []
-    public private(set) var accounts: [DiscoveredAccount] = []
-    private(set) var enabledIDs: Set<String> = []
-    private(set) var resolverOrder: [String] = ["soulseek", "yt-dlp"]
     public private(set) var developerMode = false
-    public private(set) var runtimeStates: [String: ExternalPluginProcessState] = [:]
-    public private(set) var runtimeStatuses: [String: PluginStatusUpdate] = [:]
-    public private(set) var settingsValues: [String: [String: JSONValue]] = [:]
-    private(set) var folderOverrides: [String: [String: String]] = [:]
-    public private(set) var missingFolderKeys: [String: Set<String>] = [:]
-    public private(set) var accountStates: [String: AccountUIState] = [:]
-    private(set) var accountStatesByAccountID: [String: AccountUIState] = [:]
-    public private(set) var actionStates: [String: ActionUIState] = [:]
-    public private(set) var logsByPlugin: [String: [PluginLogEntry]] = [:]
-    public private(set) var activeLogPluginID: String?
+    /// The services that can make a playlist, for the menus.
+    public private(set) var playlistCommands: [PluginPlaylistCommand] = []
 
-    // PLG-9 Downloads card state
-    public private(set) var preferredFormats: [String] = QualityPolicy.defaultPreferredFormats
-    public private(set) var minimumBitrateKbps: Int = 192
-    public private(set) var acceptYouTubeFallback: Bool = true
-    public private(set) var downloadFolderOverride: String?
-    public private(set) var downloadFolderMissing: Bool = false
+    /// What is shared with others may change: a plug-in that shares was turned on, off or set up.
+    var onSharingChanged: () -> Void = {}
 
-    // PLG-13 Install / Drag-and-drop state
-    public var pendingInstall: PendingPackageInstall?
-    public var isInstalling = false
-    public var installErrorMessage: String?
-    public var dragHoveringPackage = false
-    public var settingsPluginsTabActive = false
+    private let installed = InstalledPlugins()
+    private var runtimeStates: [String: ExternalPluginProcessState] = [:]
+    private var runtimeStatuses: [String: PluginStatusUpdate] = [:]
+    private var discovery: Task<Void, Never>?
+    private var isStarted = false
 
-    // On-demand browser cookie import choices
-    public private(set) var browserImportChoices: [BrowserSession] = []
-    public private(set) var browserImportPluginID: String?
-    private var browserImportSetting: PluginSettingDefinition?
-
-    private var observers: [String: @MainActor () -> Void] = [:]
-
-    public func observe(_ key: String, _ handler: @escaping @MainActor () -> Void) {
-        observers[key] = handler
+    init() {
+        settings = PluginSettings(plugins: installed)
+        accounts = ServiceAccounts(plugins: installed)
+        downloads = DownloadPreferences(plugins: installed)
+        installer = PluginInstaller(plugins: installed)
+        logs = PluginLogs(plugins: installed)
+        settings.onSharingChanged = { [unowned self] in onSharingChanged() }
+        installer.onChanged = { [unowned self] in discover() }
     }
 
-    /// Enabled external plug-ins implementing the `lyricsProvider` role.
-    public func activeLyricsProviders() -> [any LyricsLookupProvider] {
-        guard let registry else { return [] }
-        return plugins.compactMap { plugin in
-            guard enabledIDs.contains(plugin.id),
-                  plugin.manifest?.knownRoles.contains(.lyricsProvider) == true,
-                  let runtime = registry.runtime(for: plugin.id) else {
-                return nil
-            }
-            return runtime
+    // MARK: The open library
+
+    /// Finds the plug-ins of this library. They keep running when the same library is read again.
+    func open(_ store: PortableLibraryStore) {
+        if installed.registry == nil || installed.store?.data.url != store.data.url {
+            installed.registry = makeRegistry(for: store)
+            isStarted = false
         }
+        installed.store = store
+        discover()
     }
 
-    public func refreshObservers() {
-        notifyObservers()
+    private func makeRegistry(for store: PortableLibraryStore) -> PluginRegistry {
+        let root = store.data.url.deletingLastPathComponent().deletingLastPathComponent()
+        let registry = PluginRegistry(iPodRoot: root, appVersion: "0.1", onIPod: true, ffmpegPath: FFmpeg.binaryPath())
+        registry.onLogEntry = { [weak self] id, entry in Task { @MainActor in self?.logs.add(entry, to: id) } }
+        registry.onRuntimeStateChanged = { [weak self] id, state, status in Task { @MainActor in self?.show(state, status, of: id) } }
+        registry.onAccountStatusChanged = { [weak self] id, status in Task { @MainActor in self?.accounts.received(status, from: id) } }
+        return registry
     }
 
-    private func notifyObservers() {
-        for handler in observers.values {
-            handler()
-        }
+    private func show(_ state: ExternalPluginProcessState, _ status: PluginStatusUpdate?, of id: String) {
+        runtimeStates[id] = state
+        if let status { runtimeStatuses[id] = status } else if case .stopped = state { runtimeStatuses[id] = nil }
+        didChange.send()
     }
 
-    private var discoverTask: Task<Void, Never>?
-    private var launchWebRefreshTask: Task<Void, Never>?
-    private var debounceTasks: [String: Task<Void, Never>] = [:]
-    private var accountTasks: [String: Task<Void, Never>] = [:]
-    private var oauthContinuations: [String: CheckedContinuation<PluginAccountStatus, Error>] = [:]
-    private var activeOperationsByPlugin: [String: Int] = [:]
-
-    private init() {}
-
-    // MARK: - Attachment & Discovery
-
-    func attach(_ store: PortableLibraryStore?) {
-        self.store = store
-        discoverTask?.cancel()
-        launchWebRefreshTask?.cancel()
-        launchWebRefreshTask = nil
-
-        guard let store else {
-            registry = nil
-            plugins = []
-            playlistCommands = []
-            accounts = []
-            enabledIDs = []
-            runtimeStates = [:]
-            runtimeStatuses = [:]
-            settingsValues = [:]
-            folderOverrides = [:]
-            missingFolderKeys = [:]
-            accountStates = [:]
-            accountStatesByAccountID = [:]
-            actionStates = [:]
-            notifyObservers()
-            return
-        }
-
-        let iPodRoot = store.data.url.deletingLastPathComponent().deletingLastPathComponent()
-        let ffmpeg = FFmpeg.binaryPath()
-        let reg = PluginRegistry(iPodRoot: iPodRoot, appVersion: "0.1", onIPod: true, ffmpegPath: ffmpeg)
-        reg.onLogEntry = { [weak self] pluginID, entry in
-            Task { @MainActor in
-                self?.appendLog(pluginID: pluginID, entry: entry)
-            }
-        }
-        reg.onRuntimeStateChanged = { [weak self] pluginID, procState, status in
-            Task { @MainActor in
-                self?.runtimeStates[pluginID] = procState
-                if let status {
-                    self?.runtimeStatuses[pluginID] = status
-                } else if case .stopped = procState {
-                    self?.runtimeStatuses.removeValue(forKey: pluginID)
-                }
-                self?.notifyObservers()
-            }
-        }
-        reg.onAccountStatusChanged = { [weak self] pluginID, status in
-            Task { @MainActor in
-                self?.handleAccountStatusUpdate(pluginID: pluginID, status: status)
-            }
-        }
-        self.registry = reg
-
-        discoverTask = Task {
-            let result = await Task.detached(priority: .utility) {
-                let settings = store.data.read(PortableSettings.self, from: "settings.json")
+    /// Looks again at what is on the disk.
+    private func discover() {
+        guard let store = installed.store, let registry = installed.registry else { return }
+        discovery?.cancel()
+        discovery = Task {
+            let (preferences, host, found, settings, names) = await Task.detached(priority: .utility) {
                 let host = store.currentHost()
-                reg.setHostConfiguration(
-                    unpackedFolders: host?.unpackedPlugins ?? [],
-                    folderOverrides: host?.pluginFolders ?? [:]
-                )
-                let discovered = reg.discover()
-                let regState = reg.currentState()
-                let snapshot = Self.buildSettingsSnapshot(
-                    discovered: discovered,
-                    registry: reg,
-                    host: host
-                )
-                return (settings, host, discovered, regState, snapshot)
+                registry.setHostConfiguration(unpackedFolders: host?.unpackedPlugins ?? [], folderOverrides: host?.pluginFolders ?? [:])
+                let found = registry.discover()
+                return (store.data.read(PortableSettings.self, from: "settings.json"), host, found,
+                        PluginSettings.read(found, registry: registry, host: host), ServiceAccounts.readNames(found, registry: registry))
             }.value
             guard !Task.isCancelled else { return }
-
-            let (settings, host, discovered, regState, snapshot) = result
-            self.preferredFormats = Self.normalizedFormats(settings?.preferredFormats)
-            self.minimumBitrateKbps = max(0, settings?.minimumBitrateKbps ?? 192)
-            self.acceptYouTubeFallback = settings?.acceptYouTubeFallback ?? true
-            self.downloadFolderOverride = host?.downloadFolder
-            self.downloadFolderMissing = Self.isCustomFolderMissing(host?.downloadFolder)
-
-            self.applyDiscovery(discovered: discovered, regState: regState, snapshot: snapshot)
-            self.launchEnabledSharePlugins()
-            self.scheduleLaunchWebSessionRefreshes()
+            let state = registry.currentState()
+            installed.all = found
+            installed.enabled = Set(state.enabledIDs)
+            developerMode = state.developerMode
+            playlistCommands = PluginPlaylistCommand.commands(manifests: installed.inUse.compactMap(\.manifest))
+            self.settings.show(settings)
+            accounts.show(names: names)
+            downloads.showFolder(of: host)
+            for warning in settings.warnings { logs.add(PluginLogEntry(kind: .log, text: "[warning] \(warning.message)"), to: warning.pluginID) }
+            if !isStarted {
+                isStarted = true
+                downloads.show(preferences)
+                for plugin in installed.inUse where plugin.isEnabledEligible && isEnabled(plugin.id) { startSharing(plugin) }
+                accounts.renewAll()
+            }
+            didChange.send()
         }
     }
 
-    private func savedSecretValue(_ key: String, pluginID: String, registry: PluginRegistry) -> String? {
-        if let accID = accountID(for: pluginID),
-           let record = registry.accountStore().load(accountID: accID),
-           let fromAcc = record.credentials[key]?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !fromAcc.isEmpty {
-            return fromAcc
-        }
-        if let fromPlugin = registry.settingsStore(for: pluginID).loadSecretsDict()[key]?.stringValue?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-           !fromPlugin.isEmpty {
-            return fromPlugin
-        }
-        return nil
-    }
+    // MARK: Finding one
 
-    private func hasSavedAccountCredentials(pluginID: String, registry: PluginRegistry) -> Bool {
-        if let accID = accountID(for: pluginID),
-           registry.accountStore().load(accountID: accID)?.hasCredentials == true {
-            return true
-        }
-        return registry.settingsStore(for: pluginID).hasAccountSecrets
-    }
+    public var plugins: [DiscoveredPlugin] { installed.all }
 
-    private func scheduleLaunchWebSessionRefreshes() {
-        var pluginIDsToRefresh: [String] = []
-        for pid in webSignIns.pluginIDs {
-            guard webSignIns.signIn(for: pid) != nil,
-                  enabledIDs.contains(pid),
-                  plugins.contains(where: { $0.id == pid && !$0.overriddenByUnpacked && $0.isEnabledEligible }),
-                  let registry else { continue }
-            let hasSecrets = hasSavedAccountCredentials(pluginID: pid, registry: registry)
-            let isSignedIn: Bool = {
-                if case .signedIn = accountStates[pid]?.phase { return true }
-                return false
-            }()
-            if hasSecrets || isSignedIn {
-                pluginIDsToRefresh.append(pid)
-            }
-        }
-        guard !pluginIDsToRefresh.isEmpty else { return }
-
-        launchWebRefreshTask?.cancel()
-        launchWebRefreshTask = Task(priority: .utility) { [weak self] in
-            guard let self, !Task.isCancelled else { return }
-            // Immediately push saved credentials into plug-in runtimes
-            // if a plug-in's internal Data/ session is missing, before sync tasks start.
-            for pid in pluginIDsToRefresh {
-                guard !Task.isCancelled else { return }
-                await self.restoreSavedWebSessionIfMissing(pluginID: pid)
-            }
-            for pid in pluginIDsToRefresh {
-                guard !Task.isCancelled else { return }
-                _ = await self.refreshWebSessionIfPossible(pluginID: pid, preferredPlaylistID: nil)
-            }
-        }
-    }
-
-    private func restoreSavedWebSessionIfMissing(pluginID: String) async {
-        guard let registry,
-              let runtime = registry.runtime(for: pluginID) else { return }
-        let status = try? await runtime.accountStatus()
-        if status?.status == "signedIn" {
-            return
-        }
-        let pStore = registry.settingsStore(for: pluginID)
-
-        guard let webSignIn = webSignIns.signIn(for: pluginID) else { return }
-        let fields = webSignIn.fieldPolicy.restoredLoginFields { savedSecretValue($0, pluginID: pluginID, registry: registry) }
-        guard !fields.isEmpty,
-              let restored = try? await runtime.login(key: "account", fields: fields),
-              restored.status == "signedIn",
-              let plugin = plugins.first(where: { $0.id == pluginID && !$0.overriddenByUnpacked }),
-              let setting = plugin.manifest?.accountSettingDefinition else {
-            return
-        }
-        applyAccountResult(pluginID: pluginID, status: restored, setting: setting, pStore: pStore)
-    }
-
-    func refreshDiscovery() {
-        guard let store, let reg = registry else { return }
-        discoverTask?.cancel()
-        discoverTask = Task {
-            let result = await Task.detached(priority: .utility) {
-                let host = store.currentHost()
-                reg.setHostConfiguration(
-                    unpackedFolders: host?.unpackedPlugins ?? [],
-                    folderOverrides: host?.pluginFolders ?? [:]
-                )
-                let discovered = reg.discover()
-                let regState = reg.currentState()
-                let snapshot = Self.buildSettingsSnapshot(discovered: discovered, registry: reg, host: host)
-                return (host, discovered, regState, snapshot)
-            }.value
-            guard !Task.isCancelled else { return }
-            self.downloadFolderOverride = result.0?.downloadFolder
-            self.downloadFolderMissing = Self.isCustomFolderMissing(result.0?.downloadFolder)
-            self.applyDiscovery(discovered: result.1, regState: result.2, snapshot: result.3)
-        }
-    }
-
-    private struct SettingsSnapshot: Sendable {
-        var values: [String: [String: JSONValue]]
-        var folderOverrides: [String: [String: String]]
-        var missingFolders: [String: Set<String>]
-        var cachedAccountNames: [String: String]
-        var hasAccountSecrets: [String: Bool]
-        var storedAccounts: [String: StoredAccountRecord]
-        var warnings: [(String, String)]
-    }
-
-    private nonisolated static func buildSettingsSnapshot(
-        discovered: [DiscoveredPlugin],
-        registry: PluginRegistry,
-        host: KnownHost?
-    ) -> SettingsSnapshot {
-        var values: [String: [String: JSONValue]] = [:]
-        var overrides: [String: [String: String]] = [:]
-        var missing: [String: Set<String>] = [:]
-        var cachedNames: [String: String] = [:]
-        var hasSecrets: [String: Bool] = [:]
-        var storedAccounts: [String: StoredAccountRecord] = [:]
-        var warnings: [(String, String)] = []
-
-        let hostFolders = host?.pluginFolders ?? [:]
-        for plugin in discovered where !plugin.overriddenByUnpacked {
-            guard let manifest = plugin.manifest else { continue }
-            let pStore = registry.settingsStore(for: plugin.id)
-            let pOverrides = hostFolders[plugin.id] ?? [:]
-            overrides[plugin.id] = pOverrides
-
-            let storedSettings = pStore.loadSettingsDict()
-            let storedSecrets = pStore.loadSecretsDict()
-            var uiVals: [String: JSONValue] = [:]
-            var missingKeys = Set<String>()
-
-            for def in manifest.settings ?? [] {
-                if def.isFolder {
-                    if let custom = pOverrides[def.key], !custom.isEmpty {
-                        uiVals[def.key] = .string(custom)
-                        var isDir: ObjCBool = false
-                        if !FileManager.default.fileExists(atPath: custom, isDirectory: &isDir) || !isDir.boolValue {
-                            missingKeys.insert(def.key)
-                        }
-                    } else if let defVal = pStore.resolveFolderValue(def: def, override: nil) {
-                        uiVals[def.key] = .string(defVal)
-                    }
-                    continue
-                }
-                guard !def.isDisplayOnly else { continue }
-                let raw = def.isSecret ? storedSecrets[def.key] : storedSettings[def.key]
-                if let raw {
-                    if let valid = pStore.validateValue(raw, for: def) {
-                        uiVals[def.key] = valid
-                    } else {
-                        warnings.append((plugin.id, "Setting '\(def.key)' has unexpected type; using default."))
-                        if let defVal = pStore.defaultValue(for: def) { uiVals[def.key] = defVal }
-                    }
-                } else if let defVal = pStore.defaultValue(for: def) {
-                    uiVals[def.key] = defVal
-                }
-            }
-
-            values[plugin.id] = uiVals
-            if !missingKeys.isEmpty { missing[plugin.id] = missingKeys }
-            if let cached = storedSettings["_accountDisplayName"]?.stringValue, !cached.isEmpty {
-                cachedNames[plugin.id] = cached
-            }
-            hasSecrets[plugin.id] = pStore.hasAccountSecrets
-        }
-
-        // Load or migrate shared account records (`Persistent Data/Accounts/<accountID>.json`)
-        let accountStore = registry.accountStore()
-        for account in DiscoveredAccount.group(from: discovered) {
-            if let existing = accountStore.load(accountID: account.id) {
-                storedAccounts[account.id] = existing
-                continue
-            }
-            var migratedCreds: [String: String] = [:]
-            var migratedName: String?
-            for pid in account.pluginIDs {
-                let pStore = registry.settingsStore(for: pid)
-                let secrets = pStore.loadSecretsDict()
-                for (k, v) in secrets {
-                    if let s = v.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
-                        migratedCreds[k] = s
-                    }
-                }
-                if migratedName == nil, let cached = cachedNames[pid], !cached.isEmpty {
-                    migratedName = cached
-                }
-            }
-            if !migratedCreds.isEmpty || migratedName != nil {
-                let record = StoredAccountRecord(
-                    accountID: account.id,
-                    displayName: migratedName,
-                    credentials: migratedCreds
-                )
-                try? accountStore.save(record)
-                storedAccounts[account.id] = record
-            }
-        }
-
-        return SettingsSnapshot(
-            values: values,
-            folderOverrides: overrides,
-            missingFolders: missing,
-            cachedAccountNames: cachedNames,
-            hasAccountSecrets: hasSecrets,
-            storedAccounts: storedAccounts,
-            warnings: warnings
-        )
-    }
-
-    private func applyDiscovery(
-        discovered: [DiscoveredPlugin],
-        regState: PluginsStateFile,
-        snapshot: SettingsSnapshot
-    ) {
-        self.plugins = discovered
-        self.playlistCommands = PluginPlaylistCommand.commands(manifests: discovered.filter { !$0.overriddenByUnpacked }.compactMap(\.manifest))
-        self.accounts = DiscoveredAccount.group(from: discovered)
-        self.enabledIDs = Set(regState.enabledIDs)
-        self.resolverOrder = regState.resolverOrder
-        self.developerMode = regState.developerMode
-        self.settingsValues = snapshot.values
-        self.folderOverrides = snapshot.folderOverrides
-        self.missingFolderKeys = snapshot.missingFolders
-
-        for (pluginID, msg) in snapshot.warnings {
-            appendLog(pluginID: pluginID, entry: PluginLogEntry(kind: .log, text: "[warning] \(msg)"))
-        }
-
-        for plugin in discovered where !plugin.overriddenByUnpacked {
-            if runtimeStates[plugin.id] == nil {
-                runtimeStates[plugin.id] = .stopped
-            }
-            var acc = accountStates[plugin.id] ?? AccountUIState()
-            if case .signedOut = acc.phase, let cached = snapshot.cachedAccountNames[plugin.id] {
-                acc.restoreCachedName(cached)
-            }
-            accountStates[plugin.id] = acc
-        }
-
-        for account in self.accounts {
-            var state = accountStatesByAccountID[account.id] ?? AccountUIState()
-            if case .signedOut = state.phase {
-                let storedName = snapshot.storedAccounts[account.id]?.displayName
-                    ?? account.pluginIDs.compactMap { snapshot.cachedAccountNames[$0] }.first
-                if let storedName, !storedName.isEmpty {
-                    state.restoreCachedName(storedName)
-                }
-            }
-            accountStatesByAccountID[account.id] = state
-            for pid in account.pluginIDs {
-                var pState = accountStates[pid] ?? AccountUIState()
-                if case .signedOut = pState.phase, case .signedIn(let name) = state.phase {
-                    pState.restoreCachedName(name)
-                    accountStates[pid] = pState
-                }
-            }
-        }
-
-        notifyObservers()
-    }
-
-    private func launchEnabledSharePlugins() {
-        guard let registry else { return }
-        for plugin in plugins where !plugin.overriddenByUnpacked && plugin.isEnabledEligible {
-            guard enabledIDs.contains(plugin.id),
-                  let roles = plugin.manifest?.knownRoles,
-                  roles.contains(.share),
-                  let runtime = registry.runtime(for: plugin.id) else { continue }
-            let shareEnabled = settingsValues[plugin.id]?["share"]?.boolValue ?? true
-            if shareEnabled {
-                Task {
-                    await runtime.setShareLease(true)
-                    _ = try? await runtime.initializeOnly()
-                }
-            }
-        }
-    }
+    /// The plug-in in use under this id: an unpacked copy replaces the installed one.
+    public func plugin(_ id: String) -> DiscoveredPlugin? { installed[id] }
 
     public func serviceName(for pluginID: String) -> String {
-        plugins.first { $0.id == pluginID && !$0.overriddenByUnpacked }?.manifest?.serviceDisplayName
-            ?? pluginID.replacingOccurrences(of: "-", with: " ").capitalized
+        plugin(pluginID)?.manifest?.serviceDisplayName ?? pluginID.replacingOccurrences(of: "-", with: " ").capitalized
     }
 
-    public func supportsPlaylistDescription(pluginID: String) -> Bool {
-        plugins.first { $0.id == pluginID && !$0.overriddenByUnpacked }?.manifest?.canEditPlaylistDescriptions == true
+    /// What finds songs to download, in the order they are tried.
+    public var downloadSources: [DiscoveredPlugin] { installed.registry?.orderedEnabledResolvers() ?? [] }
+
+    public func moveDownloadSource(from index: Int, to destination: Int) {
+        guard let order = PluginSetup.movedResolverOrder(downloadSources.map(\.id), from: index, to: destination),
+              (try? installed.registry?.reorderEnabledResolvers(order)) != nil else { return }
+        didChange.send()
     }
 
-    // MARK: - Preferences Tab Open
-
-    /// Refreshes account status ONLY for plug-ins already running or with saved account secrets,
-    /// without launching any dormant process just to render Preferences (PLG-10).
-    func onPluginsTabOpened() {
-        onAccountsTabOpened()
+    var lyricsProviders: [any LyricsLookupProvider] {
+        installed.all.filter { isEnabled($0.id) && $0.manifest?.knownRoles.contains(.lyricsProvider) == true }
+            .compactMap { installed.runtime($0.id) }
     }
 
-    public func onAccountsTabOpened() {
-        guard let registry else { return }
-        for plugin in plugins where !plugin.overriddenByUnpacked && enabledIDs.contains(plugin.id) {
-            guard let manifest = plugin.manifest,
-                  manifest.accountSettingDefinition != nil,
-                  let runtime = registry.runtime(for: plugin.id) else { continue }
-            let hasSecrets = registry.settingsStore(for: plugin.id).hasAccountSecrets
-            let hasStoredAccount = manifest.account.flatMap { registry.accountStore().load(accountID: $0.id)?.hasCredentials } ?? false
-            let hasCachedAccount: Bool = {
-                if case .signedIn = accountStates[plugin.id]?.phase { return true }
-                return false
-            }()
-            Task {
-                let running = await runtime.isRunning()
-                guard running || hasSecrets || hasStoredAccount || hasCachedAccount else { return }
-                if let status = try? await runtime.accountStatus() {
-                    handleAccountStatusUpdate(pluginID: plugin.id, status: status)
-                    if status.status == "signedIn" && webSignIns.signIn(for: plugin.id)?.fieldPolicy.needsAccountNameResolution(status.displayName) == true {
-                        _ = await self.refreshWebSessionIfPossible(pluginID: plugin.id, preferredPlaylistID: nil)
-                    }
-                }
-            }
-        }
-    }
+    // MARK: On and off
 
-    // MARK: - Enable / Disable / Consent / Restart
+    public func isEnabled(_ pluginID: String) -> Bool { installed.enabled.contains(pluginID) }
 
-    public func isEnabled(_ pluginID: String) -> Bool {
-        enabledIDs.contains(pluginID)
-    }
+    /// What the user must accept before this plug-in is turned on.
+    public func needsConsent(for plugin: DiscoveredPlugin) -> PluginConsentType? { installed.registry?.needsConsent(for: plugin) }
 
-    public func needsConsent(for plugin: DiscoveredPlugin) -> PluginConsentType? {
-        registry?.needsConsent(for: plugin)
-    }
-
-    public func enableWithConsent(pluginID: String, consent: PluginConsentType?) {
-        guard let registry else { return }
+    /// Turns a plug-in on. The user accepted what `needsConsent` says, if anything.
+    public func enable(_ plugin: DiscoveredPlugin) {
+        guard let registry = installed.registry else { return }
         do {
-            if let consent {
-                try registry.grantConsentAndEnable(pluginID: pluginID, type: consent)
-            } else {
-                try registry.setEnabled(true, pluginID: pluginID)
-            }
-            enabledIDs.insert(pluginID)
-            if let plugin = plugins.first(where: { $0.id == pluginID && !$0.overriddenByUnpacked }),
-               plugin.manifest?.knownRoles.contains(.share) == true,
-               settingsValues[pluginID]?["share"]?.boolValue ?? true,
-               let runtime = registry.runtime(for: pluginID) {
-                Task {
-                    await runtime.setShareLease(true)
-                    _ = try? await runtime.initializeOnly()
-                    ShareController.shared.refreshIfShareEnabled()
-                }
-            }
-            notifyObservers()
+            if let consent = needsConsent(for: plugin) { try registry.grantConsentAndEnable(pluginID: plugin.id, type: consent) }
+            else { try registry.setEnabled(true, pluginID: plugin.id) }
+            installed.enabled.insert(plugin.id)
+            startSharing(plugin) { [weak self] in self?.onSharingChanged() }
+            didChange.send()
         } catch {
-            appendLog(pluginID: pluginID, entry: PluginLogEntry(kind: .error, text: error.localizedDescription))
+            logs.add(error, to: plugin.id)
         }
     }
 
-    public func isPluginInUse(_ pluginID: String) async -> Bool {
-        if (activeOperationsByPlugin[pluginID] ?? 0) > 0 { return true }
-        guard let runtime = registry?.runtime(for: pluginID) else { return false }
-        return await runtime.isRunning()
-    }
-
-    public func disablePlugin(_ pluginID: String) async {
-        guard let registry else { return }
-        if let runtime = registry.runtime(for: pluginID) {
+    public func disable(_ pluginID: String) async {
+        guard let registry = installed.registry else { return }
+        if let runtime = installed.runtime(pluginID) {
             await runtime.setShareLease(false)
-            await runtime.shutdown(timeoutSeconds: 2.0)
+            await runtime.shutdown(timeoutSeconds: 2)
         }
         do {
             try registry.setEnabled(false, pluginID: pluginID)
-            enabledIDs.remove(pluginID)
-            notifyObservers()
-            ShareController.shared.refreshIfShareEnabled()
+            installed.enabled.remove(pluginID)
+            didChange.send()
+            onSharingChanged()
         } catch {
-            appendLog(pluginID: pluginID, entry: PluginLogEntry(kind: .error, text: error.localizedDescription))
+            logs.add(error, to: pluginID)
         }
     }
-
-    public func restartPlugin(_ pluginID: String) async {
-        guard let runtime = registry?.runtime(for: pluginID) else { return }
-        await runtime.restart()
-        runtimeStates[pluginID] = .stopped
-        runtimeStatuses.removeValue(forKey: pluginID)
-        notifyObservers()
-    }
-
-    // MARK: - Settings & Secrets Mutation (PLG-7)
-
-    public func updateSetting(
-        pluginID: String,
-        definition: PluginSettingDefinition,
-        value: JSONValue,
-        immediate: Bool
-    ) {
-        var map = settingsValues[pluginID] ?? [:]
-        map[definition.key] = value
-        settingsValues[pluginID] = map
-        notifyObservers()
-        if definition.key == "share" {
-            ShareController.shared.refreshIfShareEnabled()
-        }
-
-        let taskKey = "\(pluginID)::\(definition.key)"
-        debounceTasks[taskKey]?.cancel()
-
-        let persist: @MainActor () -> Void = { [weak self] in
-            self?.commitSettingToDiskAndPlugin(pluginID: pluginID, definition: definition, value: value)
-        }
-
-        if immediate {
-            persist()
-        } else {
-            debounceTasks[taskKey] = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                guard !Task.isCancelled else { return }
-                self?.debounceTasks.removeValue(forKey: taskKey)
-                persist()
-            }
-        }
-    }
-
-    private func commitSettingToDiskAndPlugin(
-        pluginID: String,
-        definition: PluginSettingDefinition,
-        value: JSONValue
-    ) {
-        guard let registry, let store else { return }
-        let pStore = registry.settingsStore(for: pluginID)
-
-        if definition.isFolder, let path = value.stringValue {
-            var overrides = folderOverrides[pluginID] ?? [:]
-            overrides[definition.key] = path
-            folderOverrides[pluginID] = overrides
-            var missing = missingFolderKeys[pluginID] ?? []
-            var isDir: ObjCBool = false
-            if FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue {
-                missing.remove(definition.key)
-            } else {
-                missing.insert(definition.key)
-            }
-            missingFolderKeys[pluginID] = missing
-            Task.detached(priority: .utility) {
-                try? store.updateCurrentHost { host in
-                    var folders = host.pluginFolders ?? [:]
-                    var p = folders[pluginID] ?? [:]
-                    p[definition.key] = path
-                    folders[pluginID] = p
-                    host.pluginFolders = folders
-                }
-            }
-        } else {
-            Task.detached(priority: .utility) {
-                if definition.isSecret {
-                    var dict = pStore.loadSecretsDict()
-                    dict[definition.key] = value
-                    try? pStore.saveSecretsDict(dict)
-                } else {
-                    var dict = pStore.loadSettingsDict()
-                    dict[definition.key] = value
-                    try? pStore.saveSettingsDict(dict)
-                }
-            }
-        }
-
-        pushSettingsChangedToRunningPlugin(pluginID: pluginID)
-    }
-
-    public func resetFolderSetting(pluginID: String, definition: PluginSettingDefinition) {
-        guard let registry, let store else { return }
-        let pStore = registry.settingsStore(for: pluginID)
-        var overrides = folderOverrides[pluginID] ?? [:]
-        overrides.removeValue(forKey: definition.key)
-        folderOverrides[pluginID] = overrides
-        missingFolderKeys[pluginID]?.remove(definition.key)
-
-        if let defaultPath = pStore.resolveFolderValue(def: definition, override: nil) {
-            var map = settingsValues[pluginID] ?? [:]
-            map[definition.key] = .string(defaultPath)
-            settingsValues[pluginID] = map
-        } else {
-            settingsValues[pluginID]?.removeValue(forKey: definition.key)
-        }
-        notifyObservers()
-
-        Task.detached(priority: .utility) {
-            try? store.updateCurrentHost { host in
-                var folders = host.pluginFolders ?? [:]
-                folders[pluginID]?.removeValue(forKey: definition.key)
-                if folders[pluginID]?.isEmpty == true { folders.removeValue(forKey: pluginID) }
-                host.pluginFolders = folders.isEmpty ? nil : folders
-            }
-        }
-        pushSettingsChangedToRunningPlugin(pluginID: pluginID)
-    }
-
-    private func pushSettingsChangedToRunningPlugin(pluginID: String) {
-        guard let registry,
-              let plugin = plugins.first(where: { $0.id == pluginID && !$0.overriddenByUnpacked }),
-              let manifest = plugin.manifest,
-              let runtime = registry.runtime(for: pluginID) else { return }
-        let overrides = folderOverrides[pluginID] ?? [:]
-        registry.setHostConfiguration(
-            unpackedFolders: plugins.filter(\.isUnpacked).map { $0.rootURL.path },
-            folderOverrides: folderOverrides
-        )
-        let pStore = registry.settingsStore(for: pluginID)
-        let resolved = pStore.resolvedSettings(for: manifest, folderOverrides: overrides)
-        Task {
-            await runtime.notifySettingsChanged(resolved)
-        }
-    }
-
-    // MARK: - Accounts & OAuth (ADR-008 + PLG-10)
-
-    func accountID(for pluginID: String) -> String? {
-        plugins.first(where: { $0.id == pluginID && !$0.overriddenByUnpacked })?.manifest?.account?.id
-    }
-
-    func plugins(forAccount accountID: String) -> [DiscoveredPlugin] {
-        plugins.filter { !$0.overriddenByUnpacked && $0.manifest?.account?.id == accountID }
-    }
-
-    public func accountState(for accountID: String) -> AccountUIState {
-        if let state = accountStatesByAccountID[accountID] {
-            return state
-        }
-        if let primary = plugins(forAccount: accountID).first {
-            return accountStates[primary.id] ?? AccountUIState()
-        }
-        return AccountUIState()
-    }
-
-    func pluginsNeedingConsent(forAccount account: DiscoveredAccount) -> [(plugin: DiscoveredPlugin, consent: PluginConsentType)] {
-        plugins(forAccount: account.id).compactMap { plugin in
-            guard let consent = needsConsent(for: plugin) else { return nil }
-            return (plugin, consent)
-        }
-    }
-
-    public func consentPrompt(forAccount account: DiscoveredAccount) -> (title: String, message: String)? {
-        PluginSetup.consentPrompt(account: account, pending: pluginsNeedingConsent(forAccount: account))
-    }
-
-    public func grantConsentAndEnable(forAccount account: DiscoveredAccount) {
-        for plugin in plugins(forAccount: account.id) where plugin.isEnabledEligible {
-            let consent = needsConsent(for: plugin)
-            if consent != nil || !isEnabled(plugin.id) {
-                enableWithConsent(pluginID: plugin.id, consent: consent)
-            }
-        }
-    }
-
-    private func ensureAccountPluginsEnabled(_ account: DiscoveredAccount) {
-        for plugin in plugins(forAccount: account.id) where plugin.isEnabledEligible && !isEnabled(plugin.id) && needsConsent(for: plugin) == nil {
-            enableWithConsent(pluginID: plugin.id, consent: nil)
-        }
-    }
-
-    public func updateAccountField(accountID: String, key: String, value: String) {
-        var acc = accountState(for: accountID)
-        acc.setField(key, value: value)
-        setSharedAccountState(acc, forAccountID: accountID)
-        notifyObservers()
-    }
-
-    public func signIn(account: DiscoveredAccount) {
-        ensureAccountPluginsEnabled(account)
-        signIn(pluginID: account.primaryPluginID, setting: account.accountSettingDefinition)
-    }
-
-    public func importAccountFromBrowser(account: DiscoveredAccount) {
-        ensureAccountPluginsEnabled(account)
-        importAccountFromBrowser(pluginID: account.primaryPluginID, setting: account.accountSettingDefinition)
-    }
-
-    public func cancelSignIn(account: DiscoveredAccount) {
-        cancelSignIn(pluginID: account.primaryPluginID)
-    }
-
-    public func signOut(account: DiscoveredAccount) {
-        guard let registry else { return }
-        cancelBrowserImportChoices()
-        let accountPlugins = plugins(forAccount: account.id)
-        let accStore = registry.accountStore()
-        Task {
-            for pid in webSignIns.pluginIDs where account.pluginIDs.contains(pid) {
-                await webSignIns.signIn(for: pid)?.signOut()
-            }
-            try? accStore.clear(accountID: account.id)
-            for plugin in accountPlugins {
-                _ = try? await registry.runtime(for: plugin.id)?.logout()
-                try? registry.settingsStore(for: plugin.id).clearAccountSecrets()
-                onSignedOut(plugin.id)
-            }
-            var acc = accountState(for: account.id)
-            acc.signOut(clearExpiry: true)
-            setSharedAccountState(acc, forAccountID: account.id)
-            notifyObservers()
-        }
-    }
-
-    public func removeCommunityPlugins(forAccount account: DiscoveredAccount, deleteData: Bool) {
-        guard let registry else { return }
-        let communityIDs = plugins(forAccount: account.id)
-            .filter { !PluginManifest.isBuiltIn($0.id) && !$0.isUnpacked }
-            .map(\.id)
-        let unpackedPlugins = plugins(forAccount: account.id).filter { $0.isUnpacked }
-        let remainingBuiltIn = plugins(forAccount: account.id).filter { PluginManifest.isBuiltIn($0.id) }
-        Task {
-            for pid in communityIDs {
-                try? await registry.uninstall(pluginID: pid, deleteSettings: deleteData)
-            }
-            for unpacked in unpackedPlugins {
-                removeUnpackedPlugin(unpacked)
-            }
-            if deleteData && remainingBuiltIn.isEmpty {
-                try? registry.accountStore().clear(accountID: account.id)
-                accountStatesByAccountID.removeValue(forKey: account.id)
-            }
-            refreshDiscovery()
-        }
-    }
-
-    private func setSharedAccountState(_ state: AccountUIState, forAccountID accountID: String) {
-        accountStatesByAccountID[accountID] = state
-        for plugin in plugins(forAccount: accountID) {
-            accountStates[plugin.id] = state
-        }
-    }
-
-    private func setAccountStateForPlugin(_ state: AccountUIState, pluginID: String) {
-        if let accID = accountID(for: pluginID) {
-            setSharedAccountState(state, forAccountID: accID)
-        } else {
-            accountStates[pluginID] = state
-        }
-    }
-
-    public func updateAccountField(pluginID: String, key: String, value: String) {
-        var acc = accountStates[pluginID] ?? AccountUIState()
-        acc.setField(key, value: value)
-        setAccountStateForPlugin(acc, pluginID: pluginID)
-        notifyObservers()
-    }
-
-    public func setAccountMode(pluginID: String, mode: String) {
-        var acc = accountStates[pluginID] ?? AccountUIState()
-        acc.setMode(mode)
-        setAccountStateForPlugin(acc, pluginID: pluginID)
-        notifyObservers()
-    }
-
-    public func signIn(pluginID: String, setting: PluginSettingDefinition) {
-        guard let runtime = registry?.runtime(for: pluginID),
-              let registry else { return }
-        accountTasks[pluginID]?.cancel()
-        browserImportChoices = []
-        browserImportPluginID = nil
-        browserImportSetting = nil
-
-        var acc = accountStates[pluginID] ?? AccountUIState()
-        acc.beginSignIn()
-        let submittedFields = acc.fields
-        setAccountStateForPlugin(acc, pluginID: pluginID)
-        notifyObservers()
-
-        let pStore = registry.settingsStore(for: pluginID)
-
-        accountTasks[pluginID] = Task {
-            do {
-                let res = try await runtime.login(key: setting.key, fields: submittedFields)
-                guard !Task.isCancelled else { return }
-
-                if let openURLStr = res.openURL, let url = URL(string: openURLStr) {
-                    if let webSignIn = webSignIns.signIn(for: pluginID) {
-                        var state = self.accountStates[pluginID] ?? AccountUIState()
-                        state.waitForBrowser(url, openFailed: false)
-                        self.setAccountStateForPlugin(state, pluginID: pluginID)
-                        self.notifyObservers()
-
-                        let fields = try await webSignIn.interactiveLoginFields()
-                        guard !Task.isCancelled else { return }
-                        let finalStatus = try await runtime.login(key: setting.key, fields: fields)
-                        guard !Task.isCancelled else { return }
-                        self.persistAccountAndPluginSecrets(pluginID: pluginID, fields: fields, pStore: pStore)
-                        self.applyAccountResult(pluginID: pluginID, status: finalStatus, setting: setting, pStore: pStore)
-                    } else {
-                        let opened = SafeStorage.openURL(url)
-                        var state = self.accountStates[pluginID] ?? AccountUIState()
-                        state.waitForBrowser(url, openFailed: !opened)
-                        self.setAccountStateForPlugin(state, pluginID: pluginID)
-                        self.notifyObservers()
-
-                        let finalStatus = try await self.waitForOAuthCompletion(pluginID: pluginID, timeoutSeconds: 300)
-                        guard !Task.isCancelled else { return }
-                        self.applyAccountResult(pluginID: pluginID, status: finalStatus, setting: setting, pStore: pStore)
-                    }
-                } else {
-                    self.persistAccountAndPluginSecrets(pluginID: pluginID, fields: submittedFields, pStore: pStore)
-                    if let webSignIn = webSignIns.signIn(for: pluginID),
-                       await webSignIn.seedLoginFields(submittedFields),
-                       await self.refreshWebSessionIfPossible(pluginID: pluginID, preferredPlaylistID: nil) {
-                        return
-                    }
-                    self.applyAccountResult(pluginID: pluginID, status: res, setting: setting, pStore: pStore)
-                }
-            } catch {
-                guard !Task.isCancelled else { return }
-                self.failAccountSignIn(pluginID: pluginID, message: error.localizedDescription, setting: setting)
-            }
-        }
-    }
-
-    private func waitForOAuthCompletion(pluginID: String, timeoutSeconds: Double) async throws -> PluginAccountStatus {
-        try await withThrowingTaskGroup(of: PluginAccountStatus.self) { group in
-            group.addTask { @MainActor in
-                try await withCheckedThrowingContinuation { cont in
-                    self.oauthContinuations[pluginID]?.resume(throwing: PluginError(code: .cancelled, message: "Cancelled"))
-                    self.oauthContinuations[pluginID] = cont
-                }
-            }
-            group.addTask {
-                try await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
-                throw PluginError(code: .startTimeout, message: "Sign in timed out after 5 minutes.")
-            }
-            guard let first = try await group.next() else {
-                throw PluginError(code: .cancelled, message: "Cancelled")
-            }
-            group.cancelAll()
-            return first
-        }
-    }
-
-    private func handleAccountStatusUpdate(pluginID: String, status: PluginAccountStatus) {
-        if let cont = oauthContinuations.removeValue(forKey: pluginID) {
-            cont.resume(returning: status)
-            return
-        }
-        guard let plugin = plugins.first(where: { $0.id == pluginID && !$0.overriddenByUnpacked }),
-              let setting = plugin.manifest?.accountSettingDefinition,
-              let pStore = registry?.settingsStore(for: pluginID) else {
-            return
-        }
-        applyAccountResult(pluginID: pluginID, status: status, setting: setting, pStore: pStore)
-    }
-
-    private func applyAccountResult(
-        pluginID: String,
-        status: PluginAccountStatus,
-        setting: PluginSettingDefinition,
-        pStore: PluginSettingsStore
-    ) {
-        var acc = accountStates[pluginID] ?? AccountUIState()
-        let persistence = acc.apply(status, setting: setting)
-        let accID = accountID(for: pluginID)
-        let accStore = registry?.accountStore()
-        setAccountStateForPlugin(acc, pluginID: pluginID)
-        if case .cacheDisplayName(let name) = persistence {
-            Task.detached(priority: .utility) {
-                try? pStore.setCachedAccountDisplayName(name)
-                if let name, let accID, let accStore {
-                    var record = accStore.load(accountID: accID) ?? StoredAccountRecord(accountID: accID)
-                    record.displayName = name
-                    record.updatedAt = Date()
-                    try? accStore.save(record)
-                }
-            }
-        }
-        notifyObservers()
-    }
-
-    func markAccountSessionExpired(pluginID: String) {
-        var acc = accountStates[pluginID] ?? AccountUIState()
-        acc.markSessionExpired()
-        setAccountStateForPlugin(acc, pluginID: pluginID)
-        notifyObservers()
-    }
-
-    private func failAccountSignIn(pluginID: String, message: String, setting: PluginSettingDefinition) {
-        var acc = accountStates[pluginID] ?? AccountUIState()
-        acc.fail(message: message, setting: setting)
-        setAccountStateForPlugin(acc, pluginID: pluginID)
-        notifyObservers()
-    }
-
-    public func cancelSignIn(pluginID: String) {
-        cancelBrowserImportChoices()
-        webSignIns.signIn(for: pluginID)?.cancelInteractiveSignIn()
-        accountTasks[pluginID]?.cancel()
-        accountTasks.removeValue(forKey: pluginID)
-        if let cont = oauthContinuations.removeValue(forKey: pluginID) {
-            cont.resume(throwing: PluginError(code: .cancelled, message: "Cancelled"))
-        }
-        var acc = accountStates[pluginID] ?? AccountUIState()
-        acc.cancelSignIn()
-        setAccountStateForPlugin(acc, pluginID: pluginID)
-        notifyObservers()
-    }
-
-    public func signOut(pluginID: String) {
-        if let accID = accountID(for: pluginID),
-           let account = accounts.first(where: { $0.id == accID }) {
-            signOut(account: account)
-            return
-        }
-        guard let registry else { return }
-        cancelBrowserImportChoices()
-        let pStore = registry.settingsStore(for: pluginID)
-        let runtime = registry.runtime(for: pluginID)
-        Task {
-            await webSignIns.signIn(for: pluginID)?.signOut()
-            _ = try? await runtime?.logout()
-            try? pStore.clearAccountSecrets()
-            onSignedOut(pluginID)
-            var acc = accountStates[pluginID] ?? AccountUIState()
-            acc.signOut()
-            setAccountStateForPlugin(acc, pluginID: pluginID)
-            notifyObservers()
-        }
-    }
-
-    public func canImportFromBrowser(pluginID: String) -> Bool { webSignIns[pluginID]?.browserSessions != nil }
-
-    public func importAccountFromBrowser(pluginID: String, setting: PluginSettingDefinition) {
-        guard let browserSessions = webSignIns[pluginID]?.browserSessions else { return }
-        accountTasks[pluginID]?.cancel()
-        browserImportChoices = []
-        browserImportPluginID = nil
-        browserImportSetting = nil
-
-        var acc = accountStates[pluginID] ?? AccountUIState()
-        acc.beginSignIn()
-        setAccountStateForPlugin(acc, pluginID: pluginID)
-        notifyObservers()
-
-        accountTasks[pluginID] = Task {
-            let found = await Task.detached(priority: .userInitiated) { Result(catching: browserSessions) }.value
-            guard !Task.isCancelled else { return }
-
-            let sessions: [BrowserSession]
-            switch found {
-            case .success(let value): sessions = value
-            case .failure(let error):
-                self.failAccountSignIn(pluginID: pluginID, message: error.localizedDescription, setting: setting)
-                return
-            }
-
-            if sessions.count == 1, let only = sessions.first {
-                self.browserImportSetting = setting
-                self.browserImportPluginID = pluginID
-                self.selectBrowserImportCandidate(only)
-                return
-            }
-
-            var signedOutAcc = self.accountStates[pluginID] ?? AccountUIState()
-            signedOutAcc.signOut()
-            self.setAccountStateForPlugin(signedOutAcc, pluginID: pluginID)
-            self.browserImportChoices = sessions
-            self.browserImportPluginID = pluginID
-            self.browserImportSetting = setting
-            self.notifyObservers()
-        }
-    }
-
-    public func selectBrowserImportCandidate(_ candidate: BrowserSession) {
-        guard let pluginID = browserImportPluginID,
-              let setting = browserImportSetting,
-              let runtime = registry?.runtime(for: pluginID),
-              let registry else { return }
-
-        browserImportChoices = []
-        browserImportPluginID = nil
-        browserImportSetting = nil
-
-        var acc = accountStates[pluginID] ?? AccountUIState()
-        acc.beginSignIn()
-        setAccountStateForPlugin(acc, pluginID: pluginID)
-        notifyObservers()
-
-        let pStore = registry.settingsStore(for: pluginID)
-        accountTasks[pluginID]?.cancel()
-        accountTasks[pluginID] = Task {
-            do {
-                let fields = try await Task.detached(priority: .userInitiated) { try candidate.loginFields() }.value
-                guard !Task.isCancelled else { return }
-
-                self.persistAccountAndPluginSecrets(pluginID: pluginID, fields: fields, pStore: pStore)
-                if let webSignIn = webSignIns.signIn(for: pluginID),
-                   await webSignIn.seedLoginFields(fields),
-                   await self.refreshWebSessionIfPossible(pluginID: pluginID, preferredPlaylistID: nil) {
-                    return
-                }
-                let finalStatus = try await runtime.login(key: setting.key, fields: fields)
-                guard !Task.isCancelled else { return }
-                self.applyAccountResult(pluginID: pluginID, status: finalStatus, setting: setting, pStore: pStore)
-            } catch {
-                guard !Task.isCancelled else { return }
-                self.failAccountSignIn(pluginID: pluginID, message: error.localizedDescription, setting: setting)
-            }
-        }
-    }
-
-    public func cancelBrowserImportChoices() {
-        guard !browserImportChoices.isEmpty || browserImportPluginID != nil else { return }
-        browserImportChoices = []
-        browserImportPluginID = nil
-        browserImportSetting = nil
-        notifyObservers()
-    }
-
-    /// Renews a web session on demand; the platform bridge owns service sequencing.
-    func refreshWebSessionIfPossible(pluginID: String, preferredPlaylistID: String?) async -> Bool {
-        guard let registry, let runtime = registry.runtime(for: pluginID),
-              let webSignIn = webSignIns.signIn(for: pluginID) else { return false }
-        return await WebSignInFlow.refresh(
-            webSignIn,
-            savedSecret: { self.savedSecretValue($0, pluginID: pluginID, registry: registry) },
-            preferredPlaylistID: preferredPlaylistID,
-            login: { fields in
-                await self.commitRefreshedWebLogin(pluginID: pluginID, fields: fields, runtime: runtime, registry: registry)
-            },
-            expired: { self.markAccountSessionExpired(pluginID: pluginID) }
-        )
-    }
-
-    private func commitRefreshedWebLogin(
-        pluginID: String,
-        fields: [String: String],
-        runtime: ExternalPlugin,
-        registry: PluginRegistry
-    ) async -> Bool {
-        let pStore = registry.settingsStore(for: pluginID)
-        persistAccountAndPluginSecrets(pluginID: pluginID, fields: fields, pStore: pStore)
-        guard let status = try? await runtime.login(key: "account", fields: fields) else {
-            return false
-        }
-        if let plugin = plugins.first(where: { $0.id == pluginID && !$0.overriddenByUnpacked }),
-           let setting = plugin.manifest?.accountSettingDefinition {
-            applyAccountResult(pluginID: pluginID, status: status, setting: setting, pStore: pStore)
-        }
-        return status.status == "signedIn"
-    }
-
-    private func persistAccountAndPluginSecrets(
-        pluginID: String,
-        fields: [String: String],
-        pStore: PluginSettingsStore
-    ) {
-        persistWebSecretsIfPresent(pluginID: pluginID, fields: fields, pStore: pStore)
-        guard let registry, let accID = accountID(for: pluginID) else { return }
-        let accStore = registry.accountStore()
-        var record = accStore.load(accountID: accID) ?? StoredAccountRecord(accountID: accID)
-        var changed = false
-        for (k, v) in webSignIns.persistentAccountFields(fields) {
-            let trimmed = v.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { continue }
-            if k == "displayName" {
-                if record.displayName != trimmed {
-                    record.displayName = trimmed
-                    changed = true
-                }
-            } else {
-                if record.credentials[k] != trimmed {
-                    record.credentials[k] = trimmed
-                    changed = true
-                }
-            }
-        }
-        if changed {
-            record.updatedAt = Date()
-            try? accStore.save(record)
-        }
-        // Propagate only this account's credentials to sibling plug-ins sharing `accID`
-        let siblingIDs = plugins(forAccount: accID).map(\.id).filter { $0 != pluginID }
-        for siblingID in siblingIDs {
-            let siblingStore = registry.settingsStore(for: siblingID)
-            persistWebSecretsIfPresent(pluginID: siblingID, fields: fields, pStore: siblingStore)
-        }
-    }
-
-    private func persistWebSecretsIfPresent(
-        pluginID: String,
-        fields: [String: String],
-        pStore: PluginSettingsStore
-    ) {
-        let keys = webSignIns[pluginID]?.fieldPolicy.savedSecretKeys ?? []
-        guard !keys.isEmpty else { return }
-        var updates: [String: String] = [:]
-        for k in keys {
-            if let val = fields[k]?.trimmingCharacters(in: .whitespacesAndNewlines), !val.isEmpty {
-                updates[k] = val
-            }
-        }
-        guard !updates.isEmpty else { return }
-        var secrets = pStore.loadSecretsDict()
-        var changed = false
-        for (k, v) in updates where secrets[k]?.stringValue != v {
-            secrets[k] = .string(v)
-            changed = true
-        }
-        if changed {
-            try? pStore.saveSecretsDict(secrets)
-        }
-    }
-
-    // MARK: - Actions (action/<key>)
-
-    public func performAction(pluginID: String, key: String) {
-        guard let runtime = registry?.runtime(for: pluginID) else { return }
-        actionStates["\(pluginID)::\(key)"] = ActionUIState(running: true, message: nil, isError: false)
-        notifyObservers()
-        Task {
-            do {
-                let res = try await runtime.performAction(key: key)
-                actionStates["\(pluginID)::\(key)"] = ActionUIState(running: false, message: res.message, isError: false)
-            } catch {
-                actionStates["\(pluginID)::\(key)"] = ActionUIState(running: false, message: error.localizedDescription, isError: true)
-            }
-            notifyObservers()
-        }
-    }
-
-    // MARK: - PLG-9 Download Sources & Downloads Card
-
-    public var enabledResolvers: [DiscoveredPlugin] {
-        registry?.orderedEnabledResolvers() ?? []
-    }
-
-    public func moveResolver(from index: Int, to destination: Int) {
-        guard let current = PluginSetup.movedResolverOrder(enabledResolvers.map(\.id), from: index, to: destination) else { return }
-        do {
-            try registry?.reorderEnabledResolvers(current)
-            if let state = registry?.currentState() {
-                resolverOrder = state.resolverOrder
-            }
-            notifyObservers()
-        } catch {
-            // keep existing order on write failure
-        }
-    }
-
-    public func movePreferredFormat(from index: Int, to destination: Int) {
-        guard index >= 0, index < preferredFormats.count, destination >= 0, destination < preferredFormats.count, index != destination else { return }
-        let item = preferredFormats.remove(at: index)
-        preferredFormats.insert(item, at: destination)
-        persistQualityPolicy()
-        notifyObservers()
-    }
-
-    public func setMinimumBitrate(_ value: Int) {
-        let clamped = min(max(value, 64), 320)
-        guard clamped != minimumBitrateKbps else { return }
-        minimumBitrateKbps = clamped
-        persistQualityPolicy()
-        notifyObservers()
-    }
-
-    public func setAcceptYouTubeFallback(_ value: Bool) {
-        guard value != acceptYouTubeFallback else { return }
-        acceptYouTubeFallback = value
-        persistQualityPolicy()
-        notifyObservers()
-    }
-
-    private func persistQualityPolicy() {
-        guard let store else { return }
-        PortablePreferences.shared.change(in: store) { [preferredFormats, minimumBitrateKbps, acceptYouTubeFallback] in
-            $0.preferredFormats = preferredFormats
-            $0.minimumBitrateKbps = minimumBitrateKbps
-            $0.acceptYouTubeFallback = acceptYouTubeFallback
-        }
-    }
-
-    public var effectiveDownloadFolderDisplay: String {
-        if let custom = downloadFolderOverride, !custom.isEmpty {
-            return custom
-        }
-        return "Downloads › iPod Pro Max (default)"
-    }
-
-    public func setDownloadFolder(_ folder: URL) {
-        guard let store else { return }
-        let path = folder.path
-        downloadFolderOverride = path
-        downloadFolderMissing = Self.isCustomFolderMissing(path)
-        notifyObservers()
-        Task.detached(priority: .utility) {
-            try? store.updateCurrentHost { host in
-                host.downloadFolder = path
-            }
-        }
-    }
-
-    public func resetDownloadFolder() {
-        guard let store else { return }
-        downloadFolderOverride = nil
-        downloadFolderMissing = false
-        notifyObservers()
-        Task.detached(priority: .utility) {
-            try? store.updateCurrentHost { host in
-                host.downloadFolder = nil
-            }
-        }
-    }
-
-    private nonisolated static func normalizedFormats(_ raw: [String]?) -> [String] {
-        let defaults = QualityPolicy.defaultPreferredFormats
-        guard let raw, !raw.isEmpty else { return defaults }
-        let validSet = Set(defaults)
-        var filtered = raw.filter { validSet.contains($0) }
-        for item in defaults where !filtered.contains(item) && item != "other" {
-            filtered.append(item)
-        }
-        return filtered.isEmpty ? defaults : filtered
-    }
-
-    private nonisolated static func isCustomFolderMissing(_ path: String?) -> Bool {
-        guard let path, !path.isEmpty else { return false }
-        var isDir: ObjCBool = false
-        return !FileManager.default.fileExists(atPath: path, isDirectory: &isDir) || !isDir.boolValue
-    }
-
-    public static func formatDisplayName(_ key: String) -> String {
-        switch key {
-        case "flac": "FLAC"
-        case "alac": "ALAC"
-        case "mp3-320": "MP3 320"
-        case "aac-256": "AAC 256+"
-        case "mp3-v0": "MP3 V0"
-        case "other": "Any other format"
-        default: key
-        }
-    }
-
-    // MARK: - PLG-13 Install / Uninstall Packages
-
-    public func inspectPackageForInstall(at fileURL: URL) {
-        let currentPlugins = self.plugins
-        Task {
-            let result = await Task.detached(priority: .userInitiated) { () -> Result<VerifiedPluginPackage, Error> in
-                do { return .success(try PluginPackage.verify(packageURL: fileURL)) }
-                catch { return .failure(error) }
-            }.value
-
-            let inUse: Bool
-            if case .success(let verified) = result {
-                inUse = await isPluginInUse(verified.manifest.id)
-            } else {
-                inUse = false
-            }
-            pendingInstall = PluginSetup.reviewInstall(fileURL: fileURL, verification: result, installedPlugins: currentPlugins, isInUse: inUse)
-            notifyObservers()
-        }
-    }
-
-    public func confirmInstall() {
-        guard let pending = pendingInstall, let verified = pending.verified, let registry else {
-            pendingInstall = nil
-            notifyObservers()
-            return
-        }
-        isInstalling = true
-        installErrorMessage = nil
-        notifyObservers()
-
-        Task {
-            do {
-                _ = try await registry.install(package: verified)
-                isInstalling = false
-                pendingInstall = nil
-                refreshDiscovery()
-            } catch {
-                isInstalling = false
-                installErrorMessage = error.localizedDescription
-                notifyObservers()
-            }
-        }
-    }
-
-    public func cancelInstall() {
-        guard !isInstalling else { return }
-        pendingInstall = nil
-        installErrorMessage = nil
-        notifyObservers()
-    }
-
-    public func uninstallPlugin(pluginID: String, deleteSettings: Bool) {
-        guard let registry else { return }
-        Task {
-            try? await registry.uninstall(pluginID: pluginID, deleteSettings: deleteSettings)
-            refreshDiscovery()
-        }
-    }
-
-    // MARK: - PLG-14 Developer Mode & Live Logs
 
     public func setDeveloperMode(_ enabled: Bool) {
-        guard let registry else { return }
-        do {
-            try registry.setDeveloperMode(enabled)
-            developerMode = enabled
-            notifyObservers()
-        } catch {}
+        guard let registry = installed.registry, (try? registry.setDeveloperMode(enabled)) != nil else { return }
+        developerMode = enabled
+        didChange.send()
     }
 
-    public func loadUnpackedPlugin(folderURL: URL) {
-        guard let store else { return }
-        let path = folderURL.path
+    // MARK: Running
+
+    /// What the plug-in is doing, and the last thing it said of it.
+    public func runtime(of pluginID: String) -> (state: ExternalPluginProcessState, status: PluginStatusUpdate?) {
+        (runtimeStates[pluginID] ?? .stopped, runtimeStatuses[pluginID])
+    }
+
+    public func isRunning(_ pluginID: String) async -> Bool { await installed.runtime(pluginID)?.isRunning() ?? false }
+
+    public func restart(_ pluginID: String) async {
+        await installed.runtime(pluginID)?.restart()
+        show(.stopped, nil, of: pluginID)
+    }
+
+    func shutdown() async { await installed.registry?.shutdownAll(timeoutSeconds: 2) }
+
+    // MARK: Sharing
+
+    private func canShare(_ plugin: DiscoveredPlugin) -> Bool { plugin.manifest?.knownRoles.contains(.share) == true }
+
+    /// Keeps a plug-in that shares the library running, so that others can reach it.
+    private func startSharing(_ plugin: DiscoveredPlugin, then started: @escaping () -> Void = {}) {
+        guard canShare(plugin), settings.shares(plugin.id), let runtime = installed.runtime(plugin.id) else { return }
         Task {
-            await Task.detached(priority: .utility) {
-                try? store.updateCurrentHost { host in
-                    var list = host.unpackedPlugins ?? []
-                    if !list.contains(path) { list.append(path) }
-                    host.unpackedPlugins = list
-                }
-            }.value
-            refreshDiscovery()
+            await runtime.setShareLease(true)
+            _ = try? await runtime.initializeOnly()
+            started()
         }
     }
 
-    public func reloadUnpackedPlugin(_ plugin: DiscoveredPlugin) {
-        guard let registry else { return }
+    /// The plug-ins that share the library now.
+    var sharing: [ExternalPlugin] {
+        installed.all.filter { canShare($0) && isEnabled($0.id) && $0.isEnabledEligible && settings.shares($0.id) }
+            .compactMap { installed.runtime($0.id) }
+    }
+
+    /// Every plug-in able to share, whether it does or not.
+    var sharers: [ExternalPlugin] { installed.all.filter(canShare).compactMap { installed.runtime($0.id) } }
+
+    // MARK: Accounts
+
+    private func plugins(of account: DiscoveredAccount) -> [DiscoveredPlugin] {
+        installed.inUse.filter { $0.manifest?.account?.id == account.id }
+    }
+
+    /// What to ask before connecting this account. Nil when its plug-ins were all accepted.
+    public func consentPrompt(for account: DiscoveredAccount) -> (title: String, message: String)? {
+        PluginSetup.consentPrompt(account: account, pending: plugins(of: account).compactMap { plugin in needsConsent(for: plugin).map { (plugin, $0) } })
+    }
+
+    public enum Connection { case signIn, browser }
+
+    /// Turns on the account's plug-ins, then signs in. The user accepted `consentPrompt`, if any.
+    public func connect(_ account: DiscoveredAccount, by connection: Connection) {
+        for plugin in plugins(of: account) where plugin.isEnabledEligible && (!isEnabled(plugin.id) || needsConsent(for: plugin) != nil) { enable(plugin) }
+        switch connection {
+        case .signIn: accounts.signIn(account.primaryPluginID)
+        case .browser: accounts.importFromBrowser(account.primaryPluginID)
+        }
+    }
+
+    /// Removes the plug-ins the user added for this account. The app's own stay.
+    public func removeAddedPlugins(of account: DiscoveredAccount, deletingData: Bool) {
+        guard let registry = installed.registry else { return }
+        let all = plugins(of: account)
         Task {
-            if let runtime = registry.runtime(for: plugin.id) {
-                await runtime.shutdown(timeoutSeconds: 2.0)
+            for plugin in all where !plugin.isUnpacked && !PluginManifest.isBuiltIn(plugin.id) {
+                try? await registry.uninstall(pluginID: plugin.id, deleteSettings: deletingData)
             }
-            refreshDiscovery()
+            for plugin in all where plugin.isUnpacked { installer.removeUnpacked(plugin) }
+            if deletingData, !all.contains(where: { PluginManifest.isBuiltIn($0.id) }) { accounts.forget(account) }
+            discover()
+        }
+    }
+}
+
+extension PluginController: OnlineServices {
+    public var isReady: Bool { installed.registry != nil }
+    public var downloadQuality: QualityPolicy { downloads.quality }
+
+    public func plugin(forPlaylistAt address: String) -> DiscoveredPlugin? {
+        installed.registry?.matchPlaylistSource(for: address, includeDisabled: true)
+    }
+
+    public func service(_ pluginID: String) -> (any OnlinePlaylistService)? { installed.runtime(pluginID) }
+
+    public func makeDownloadHost() -> (any SubscriptionPluginHost)? {
+        installed.registry.map { registry in
+            RegistryPluginHost(registry: registry) { [weak self] in await self?.signInAgain(to: $0, forPlaylist: nil) ?? false }
         }
     }
 
-    public func removeUnpackedPlugin(_ plugin: DiscoveredPlugin) {
-        guard let store, let registry else { return }
-        let path = plugin.rootURL.path
-        Task {
-            if let runtime = registry.runtime(for: plugin.id) {
-                await runtime.shutdown(timeoutSeconds: 2.0)
-            }
-            await Task.detached(priority: .utility) {
-                try? store.updateCurrentHost { host in
-                    var list = host.unpackedPlugins ?? []
-                    list.removeAll { $0 == path }
-                    host.unpackedPlugins = list.isEmpty ? nil : list
-                }
-            }.value
-            refreshDiscovery()
-        }
-    }
-
-    public func openLogWindow(for pluginID: String) {
-        if let prev = activeLogPluginID, prev != pluginID, let prevRuntime = registry?.runtime(for: prev) {
-            Task { await prevRuntime.setRPCLoggingEnabled(false) }
-        }
-        activeLogPluginID = pluginID
-        if let runtime = registry?.runtime(for: pluginID) {
-            Task { await runtime.setRPCLoggingEnabled(true) }
-        }
-        notifyObservers()
-    }
-
-    func closeLogWindow() {
-        if let prev = activeLogPluginID, let prevRuntime = registry?.runtime(for: prev) {
-            Task { await prevRuntime.setRPCLoggingEnabled(false) }
-        }
-        activeLogPluginID = nil
-        notifyObservers()
-    }
-
-    public func clearLogs(for pluginID: String) {
-        logsByPlugin[pluginID] = []
-        notifyObservers()
-    }
-
-    public func formattedLogText(for pluginID: String) -> String {
-        let entries = logsByPlugin[pluginID] ?? []
-        let formatter = ISO8601DateFormatter()
-        return entries.map { entry in
-            "[\(formatter.string(from: entry.timestamp))] [\(entry.kind.rawValue)] \(entry.text)"
-        }.joined(separator: "\n")
-    }
-
-    private func appendLog(pluginID: String, entry: PluginLogEntry) {
-        var list = logsByPlugin[pluginID] ?? []
-        list.append(entry)
-        if list.count > 2000 {
-            list.removeFirst(list.count - 2000)
-        }
-        logsByPlugin[pluginID] = list
-        if activeLogPluginID == pluginID {
-            notifyObservers()
-        }
+    public func signInAgain(to pluginID: String, forPlaylist playlistID: String?) async -> Bool {
+        if await accounts.renew(pluginID, forPlaylist: playlistID) { return true }
+        accounts.markExpired(pluginID)
+        return false
     }
 }

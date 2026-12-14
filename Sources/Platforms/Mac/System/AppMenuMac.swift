@@ -9,6 +9,7 @@ import PluginKit
 final class AppMenuMac: NSObject, NSMenuItemValidation {
     static let shared = AppMenuMac()
     private var observation: NSKeyValueObservation?
+    private var pluginObservation: ChangeObservation?
     private var windowObserver: NSObjectProtocol?
     private var playlistCommands: [PluginPlaylistCommand] = []
 
@@ -17,9 +18,9 @@ final class AppMenuMac: NSObject, NSMenuItemValidation {
         observation = NSApplication.shared.observe(\.mainMenu, options: [.initial, .new]) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.updateMenus() }
         }
-        PluginController.shared.observe("AppMenuMac.playlists") { [weak self] in
+        pluginObservation = AppModel.shared.plugins.didChange.observe { [weak self] in
             guard let self else { return }
-            let commands = PluginController.shared.playlistCommands
+            let commands = AppModel.shared.plugins.playlistCommands
             guard self.playlistCommands != commands else { return }
             self.playlistCommands = commands
             self.addFileMenuItems()
@@ -87,7 +88,7 @@ final class AppMenuMac: NSObject, NSMenuItemValidation {
         for item in fileMenu.items where item.action == #selector(newRemotePlaylist(_:)) {
             fileMenu.removeItem(item)
         }
-        for (offset, command) in PluginController.shared.playlistCommands.enumerated() {
+        for (offset, command) in AppModel.shared.plugins.playlistCommands.enumerated() {
             let item = NSMenuItem(title: command.title, action: #selector(newRemotePlaylist(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = command.pluginID

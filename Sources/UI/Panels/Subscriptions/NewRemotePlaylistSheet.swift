@@ -9,7 +9,7 @@ struct NewRemotePlaylistSheet: View {
     @Binding var isPresented: Bool
     var pluginID: String
     var serviceName: String
-    var pluginRevision: Int = 0
+    @State private var plugins = Watched(AppModel.shared.plugins, \.didChange)
 
     @State private var nameText = ""
     @State private var descriptionText = ""
@@ -17,20 +17,17 @@ struct NewRemotePlaylistSheet: View {
     @State private var errorMessage: String?
 
     private var targetPlugin: DiscoveredPlugin? {
-        let _ = pluginRevision
-        return PluginController.shared.plugins.first(where: { $0.id == pluginID && !$0.overriddenByUnpacked })
+        return plugins.value.plugin(pluginID)
     }
 
     private var isSignedIn: Bool {
-        let _ = pluginRevision
-        if case .signedIn = PluginController.shared.accountStates[pluginID]?.phase {
+        if case .signedIn = plugins.value.accounts[pluginID].phase {
             return true
         }
         return false
     }
 
     var body: some View {
-        let _ = pluginRevision
         VStack(alignment: .leading, spacing: 14) {
             Text("New \(serviceName) Playlist")
                 .font(.system(size: 16, weight: .semibold))
@@ -104,11 +101,8 @@ struct NewRemotePlaylistSheet: View {
             errorMessage = "\(serviceName) plug-in is not installed."
             return
         }
-        if !PluginController.shared.isEnabled(plugin.id) {
-            PluginController.shared.enableWithConsent(
-                pluginID: plugin.id,
-                consent: PluginController.shared.needsConsent(for: plugin)
-            )
+        if !plugins.value.isEnabled(plugin.id) {
+            plugins.value.enable(plugin)
         }
         errorMessage = nil
         isSubmitting = true

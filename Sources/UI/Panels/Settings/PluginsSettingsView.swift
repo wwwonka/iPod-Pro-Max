@@ -14,7 +14,8 @@ struct PluginsSettingsTabView: View {
     @State private var revealedSecrets: Set<String> = []
     @State private var intDrafts: [String: String] = [:]
 
-    private var controller: PluginController { .shared }
+    private var controller: PluginController { plugins.value }
+    private var signIns: ServiceAccounts { controller.accounts }
     private var hasLibrary: Bool { SettingsController.shared.hasLibrary }
 
     private var advancedPlugins: [DiscoveredPlugin] {
@@ -26,10 +27,11 @@ struct PluginsSettingsTabView: View {
         }
     }
 
+    @State private var plugins = Watched(AppModel.shared.plugins, \.didChange)
+    @State private var sharing = Watched(AppModel.shared.sharing, \.didChange)
     @State private var subscribed = Watched(AppModel.shared.subscriptions.playlists, \.didChange)
 
     var body: some View {
-        let _ = revision
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Download Sources & Advanced")
@@ -46,7 +48,7 @@ struct PluginsSettingsTabView: View {
                     pluginCard(plugin)
                 }
 
-                if !controller.enabledResolvers.isEmpty {
+                if !controller.downloadSources.isEmpty {
                     downloadSourcesCard
                 }
             }
@@ -55,10 +57,8 @@ struct PluginsSettingsTabView: View {
             footerSection
         }
         .task {
-            controller.settingsPluginsTabActive = true
-            controller.observe("plugins-tab") { revision += 1 }
-            ShareController.shared.observe("plugins-tab") { revision += 1 }
-            controller.onAccountsTabOpened()
+            controller.installer.isReviewedInSettings = true
+            signIns.check()
         }
     }
 
@@ -80,8 +80,7 @@ struct PluginsSettingsTabView: View {
 
     private func pluginCard(_ plugin: DiscoveredPlugin) -> some View {
         let enabled = controller.isEnabled(plugin.id) && plugin.isEnabledEligible
-        let procState = controller.runtimeStates[plugin.id] ?? .stopped
-        let statusUpdate = controller.runtimeStatuses[plugin.id]
+        let (procState, statusUpdate) = controller.runtime(of: plugin.id)
         let isRunning = procState == .starting || procState == .running
         let errorMessage = cardErrorMessage(plugin: plugin, procState: procState, status: statusUpdate)
         let isUnavailable: Bool = {
@@ -180,7 +179,7 @@ struct PluginsSettingsTabView: View {
                         Spacer()
                         if case .error = procState {
                             Button("Restart") {
-                                Task { await controller.restartPlugin(plugin.id) }
+                                Task { await controller.restart(plugin.id) }
                             }
                         }
                     }
@@ -201,7 +200,7 @@ struct PluginsSettingsTabView: View {
                 // Share index status summary (SUB-17)
                 if enabled, plugin.manifest?.knownRoles.contains(.share) == true {
                     Divider()
-                    Text(ShareController.shared.shareStatusSummary)
+                    Text(sharing.value.summary)
                         .font(.system(size: 11))
                         .foregroundColor(MacColor.secondaryText)
                         .padding(.horizontal, 12)
@@ -209,15 +208,10 @@ struct PluginsSettingsTabView: View {
                 }
 
                 // Body (manifest settings)
-                if enabled, let manifest = plugin.manifest, let defs = manifest.settings, !defs.isEmpty {
-                    let values = controller.settingsValues[plugin.id] ?? [:]
-                    let pStore = controller.registry?.settingsStore(for: plugin.id)
-                    let visibleDefs = defs.filter { pStore?.isVisible($0, values: values) ?? true }
-                    if !visibleDefs.isEmpty {
-                        ForEach(Array(visibleDefs.enumerated()), id: \.offset) { _, def in
-                            Divider()
-                            settingRow(plugin: plugin, definition: def, values: values)
-                        }
+                if enabled {
+                    ForEach(Array(controller.settings.shown(of: plugin).enumerated()), id: \.offset) { _, def in
+                        Divider()
+                        settingRow(plugin: plugin, definition: def, values: controller.settings[plugin.id])
                     }
                 }
 
@@ -226,19 +220,19 @@ struct PluginsSettingsTabView: View {
                     Divider()
                     HStack(spacing: 10) {
                         if plugin.isUnpacked {
-                            Button("Reload") { controller.reloadUnpackedPlugin(plugin) }
+                            Button("Reload") { controller.installer.reloadUnpacked(plugin) }
                             Button("Show Log") {
-                                controller.openLogWindow(for: plugin.id)
+                                controller.logs.open(plugin.id)
                                 openWindow(id: "plugin-log")
                             }
                             Spacer()
-                            Button("Remove") { controller.removeUnpackedPlugin(plugin) }
+                            Button("Remove") { controller.installer.removeUnpacked(plugin) }
                                 .buttonStyle(.borderless)
                                 .foregroundColor(MacColor.secondaryText)
                         } else {
                             if controller.developerMode {
                                 Button("Show Log") {
-                                    controller.openLogWindow(for: plugin.id)
+                                    controller.logs.open(plugin.id)
                                     openWindow(id: "plugin-log")
                                 }
                             }
@@ -297,25 +291,25 @@ struct PluginsSettingsTabView: View {
                 Task {
                     await presentAlert("\(title)\n\n\(body)") {
                         Button("Enable") {
-                            controller.enableWithConsent(pluginID: plugin.id, consent: consent)
+                            controller.enable(plugin)
                         }
                         Button("Cancel") {}
                     }
                 }
             } else {
-                controller.enableWithConsent(pluginID: plugin.id, consent: nil)
+                controller.enable(plugin)
             }
         } else {
             Task {
-                if await controller.isPluginInUse(plugin.id) {
+                if await controller.isRunning(plugin.id) {
                     await presentAlert("\(plugin.name) is in use. Disable it anyway?") {
                         Button("Disable") {
-                            Task { await controller.disablePlugin(plugin.id) }
+                            Task { await controller.disable(plugin.id) }
                         }
                         Button("Cancel") {}
                     }
                 } else {
-                    await controller.disablePlugin(plugin.id)
+                    await controller.disable(plugin.id)
                 }
             }
         }
@@ -325,10 +319,10 @@ struct PluginsSettingsTabView: View {
         Task {
             await presentAlert("Remove “\(plugin.name)”?\n\nDo you also want to delete its settings and account data from this iPod?") {
                 Button("Keep Settings") {
-                    controller.uninstallPlugin(pluginID: plugin.id, deleteSettings: false)
+                    controller.installer.uninstall(plugin.id, deletingSettings: false)
                 }
                 Button("Delete Settings Too") {
-                    controller.uninstallPlugin(pluginID: plugin.id, deleteSettings: true)
+                    controller.installer.uninstall(plugin.id, deletingSettings: true)
                 }
                 Button("Cancel") {}
             }
@@ -354,7 +348,7 @@ struct PluginsSettingsTabView: View {
                         "",
                         isOn: Binding(
                             get: { current },
-                            set: { controller.updateSetting(pluginID: plugin.id, definition: def, value: .bool($0), immediate: true) }
+                            set: { controller.settings.set(.bool($0), for: def, of: plugin.id, now: true) }
                         )
                     )
                     .toggleStyle(.switch)
@@ -369,7 +363,7 @@ struct PluginsSettingsTabView: View {
                         def.placeholder ?? "",
                         text: Binding(
                             get: { current },
-                            set: { controller.updateSetting(pluginID: plugin.id, definition: def, value: .string($0), immediate: false) }
+                            set: { controller.settings.set(.string($0), for: def, of: plugin.id, now: false) }
                         )
                     )
                     .frame(width: 220)
@@ -381,7 +375,7 @@ struct PluginsSettingsTabView: View {
                 let current = values[def.key]?.stringValue ?? ""
                 let binding = Binding<String>(
                     get: { current },
-                    set: { controller.updateSetting(pluginID: plugin.id, definition: def, value: .string($0), immediate: false) }
+                    set: { controller.settings.set(.string($0), for: def, of: plugin.id, now: false) }
                 )
                 HStack(spacing: 8) {
                     Text(def.label ?? def.key)
@@ -408,7 +402,7 @@ struct PluginsSettingsTabView: View {
                         intDrafts[draftKey] = raw
                         if let parsed = Int(raw.trimmingCharacters(in: .whitespaces)) {
                             let clamped = min(max(parsed, lo), hi)
-                            controller.updateSetting(pluginID: plugin.id, definition: def, value: .int(clamped), immediate: false)
+                            controller.settings.set(.int(clamped), for: def, of: plugin.id, now: false)
                         }
                     }
                 )
@@ -420,7 +414,7 @@ struct PluginsSettingsTabView: View {
                             let parsed = Int((intDrafts[draftKey] ?? "\(current)").trimmingCharacters(in: .whitespaces)) ?? current
                             let clamped = min(max(parsed, lo), hi)
                             intDrafts.removeValue(forKey: draftKey)
-                            controller.updateSetting(pluginID: plugin.id, definition: def, value: .int(clamped), immediate: true)
+                            controller.settings.set(.int(clamped), for: def, of: plugin.id, now: true)
                         }
                         .frame(width: 64)
                     if let unit = def.unit, !unit.isEmpty {
@@ -429,12 +423,12 @@ struct PluginsSettingsTabView: View {
                     Button("−") {
                         let next = min(max(current - 1, lo), hi)
                         intDrafts.removeValue(forKey: draftKey)
-                        controller.updateSetting(pluginID: plugin.id, definition: def, value: .int(next), immediate: true)
+                        controller.settings.set(.int(next), for: def, of: plugin.id, now: true)
                     }
                     Button("+") {
                         let next = min(max(current + 1, lo), hi)
                         intDrafts.removeValue(forKey: draftKey)
-                        controller.updateSetting(pluginID: plugin.id, definition: def, value: .int(next), immediate: true)
+                        controller.settings.set(.int(next), for: def, of: plugin.id, now: true)
                     }
                 }
 
@@ -452,7 +446,7 @@ struct PluginsSettingsTabView: View {
                                 get: { selected },
                                 set: { next in
                                     guard let next else { return }
-                                    controller.updateSetting(pluginID: plugin.id, definition: def, value: .string(next.value), immediate: true)
+                                    controller.settings.set(.string(next.value), for: def, of: plugin.id, now: true)
                                 }
                             )
                         )
@@ -475,14 +469,14 @@ struct PluginsSettingsTabView: View {
                                 guard idx > 0 else { return }
                                 var copy = currentOrder
                                 copy.swapAt(idx, idx - 1)
-                                controller.updateSetting(pluginID: plugin.id, definition: def, value: .array(copy.map { .string($0) }), immediate: true)
+                                controller.settings.set(.array(copy.map { .string($0) }), for: def, of: plugin.id, now: true)
                             }
                             .disabled(idx == 0)
                             Button("↓") {
                                 guard idx + 1 < currentOrder.count else { return }
                                 var copy = currentOrder
                                 copy.swapAt(idx, idx + 1)
-                                controller.updateSetting(pluginID: plugin.id, definition: def, value: .array(copy.map { .string($0) }), immediate: true)
+                                controller.settings.set(.array(copy.map { .string($0) }), for: def, of: plugin.id, now: true)
                             }
                             .disabled(idx + 1 >= currentOrder.count)
                         }
@@ -491,7 +485,7 @@ struct PluginsSettingsTabView: View {
 
             case .folder:
                 let path = values[def.key]?.stringValue ?? ""
-                let missing = controller.missingFolderKeys[plugin.id]?.contains(def.key) ?? false
+                let missing = controller.settings.isFolderMissing(def, of: plugin.id)
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(def.label ?? def.key)
@@ -508,7 +502,7 @@ struct PluginsSettingsTabView: View {
                     Spacer()
                     if def.defaultValue != nil {
                         Button("Reset") {
-                            controller.resetFolderSetting(pluginID: plugin.id, definition: def)
+                            controller.settings.resetFolder(def, of: plugin.id)
                         }
                     }
                     Button("Choose…") {
@@ -519,7 +513,7 @@ struct PluginsSettingsTabView: View {
                                 allowSelectingFiles: false,
                                 allowSelectingDirectories: true
                             ) else { return }
-                            controller.updateSetting(pluginID: plugin.id, definition: def, value: .string(folder.path), immediate: true)
+                            controller.settings.set(.string(folder.path), for: def, of: plugin.id, now: true)
                         }
                     }
                 }
@@ -528,10 +522,10 @@ struct PluginsSettingsTabView: View {
                 accountBlock(plugin: plugin, setting: def)
 
             case .action:
-                let state = controller.actionStates["\(plugin.id)::\(def.key)"] ?? .init()
+                let state = controller.settings.action(def, of: plugin.id)
                 HStack(spacing: 10) {
                     Button(def.label ?? def.key) {
-                        controller.performAction(pluginID: plugin.id, key: def.key)
+                        controller.settings.run(def, of: plugin.id)
                     }
                     .disabled(state.running)
                     if state.running { ProgressView() }
@@ -564,7 +558,7 @@ struct PluginsSettingsTabView: View {
 
     @ViewBuilder
     private func accountBlock(plugin: DiscoveredPlugin, setting: PluginSettingDefinition) -> some View {
-        let state = controller.accountStates[plugin.id] ?? .init()
+        let state = signIns[plugin.id]
         VStack(alignment: .leading, spacing: 8) {
             if let label = setting.label {
                 Text(label).font(.system(size: 12, weight: .medium))
@@ -580,7 +574,7 @@ struct PluginsSettingsTabView: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
                             .background(RoundedRectangle(cornerRadius: 6).fill(Color(white: 1, opacity: selected ? 0.11 : 0.03)))
-                            .onTapGesture { controller.setAccountMode(pluginID: plugin.id, mode: mode) }
+                            .onTapGesture { signIns.setMode(mode, of: plugin.id) }
                     }
                 }
             }
@@ -596,7 +590,7 @@ struct PluginsSettingsTabView: View {
                     Button("New Identity") {
                         Task {
                             await presentAlert("Generate a new automatic identity for \(plugin.name)?") {
-                                Button("New Identity") { controller.signOut(pluginID: plugin.id) }
+                                Button("New Identity") { signIns.signOut(plugin.id) }
                                 Button("Cancel") {}
                             }
                         }
@@ -609,7 +603,7 @@ struct PluginsSettingsTabView: View {
                         Text("Signed in as \(name)")
                             .font(.system(size: 12))
                         Spacer()
-                        Button("Sign Out") { controller.signOut(pluginID: plugin.id) }
+                        Button("Sign Out") { signIns.signOut(plugin.id) }
                     }
 
                 case .signingIn:
@@ -619,7 +613,7 @@ struct PluginsSettingsTabView: View {
                             .font(.system(size: 12))
                             .foregroundColor(MacColor.secondaryText)
                         Spacer()
-                        Button("Cancel") { controller.cancelSignIn(pluginID: plugin.id) }
+                        Button("Cancel") { signIns.cancelSignIn(plugin.id) }
                     }
 
                 case .waitingForBrowser(let url, let openFailed):
@@ -630,7 +624,7 @@ struct PluginsSettingsTabView: View {
                                 .font(.system(size: 12))
                                 .foregroundColor(MacColor.secondaryText)
                             Spacer()
-                            Button("Cancel") { controller.cancelSignIn(pluginID: plugin.id) }
+                            Button("Cancel") { signIns.cancelSignIn(plugin.id) }
                         }
                         if openFailed {
                             HStack(spacing: 8) {
@@ -652,7 +646,7 @@ struct PluginsSettingsTabView: View {
                         ForEach(fields, id: \.key) { field in
                             let binding = Binding<String>(
                                 get: { state.fields[field.key] ?? "" },
-                                set: { controller.updateAccountField(pluginID: plugin.id, key: field.key, value: $0) }
+                                set: { signIns.setField(field.key, to: $0, of: plugin.id) }
                             )
                             HStack(spacing: 8) {
                                 Text(field.label).frame(width: 110, alignment: .leading)
@@ -664,36 +658,36 @@ struct PluginsSettingsTabView: View {
                             }
                         }
                         HStack {
-                            if controller.canImportFromBrowser(pluginID: plugin.id) {
+                            if signIns.canImportFromBrowser(plugin.id) {
                                 Button("Import from Browser…") {
-                                    controller.importAccountFromBrowser(pluginID: plugin.id, setting: setting)
+                                    signIns.importFromBrowser(plugin.id)
                                 }
                             }
                             Spacer()
                             Button(setting.oauth == true ? "Sign In…" : "Sign In") {
-                                controller.signIn(pluginID: plugin.id, setting: setting)
+                                signIns.signIn(plugin.id)
                             }
                             .disabled(missingRequired)
                         }
-                        if controller.browserImportPluginID == plugin.id && !controller.browserImportChoices.isEmpty {
+                        if let choice = signIns.browserChoice, choice.pluginID == plugin.id {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("\(plugin.name) session found in multiple browsers — choose one:")
                                     .font(.system(size: 11))
                                     .foregroundColor(MacColor.secondaryText)
-                                ForEach(controller.browserImportChoices) { candidate in
+                                ForEach(choice.sessions) { candidate in
                                     HStack {
                                         Text(candidate.title)
                                             .font(.system(size: 12))
                                         Spacer()
                                         Button("Import") {
-                                            controller.selectBrowserImportCandidate(candidate)
+                                            signIns.choose(candidate)
                                         }
                                     }
                                 }
                                 HStack {
                                     Spacer()
                                     Button("Cancel") {
-                                        controller.cancelBrowserImportChoices()
+                                        signIns.cancelBrowserChoice()
                                     }
                                     .buttonStyle(.borderless)
                                 }
@@ -715,7 +709,7 @@ struct PluginsSettingsTabView: View {
     // MARK: - Download Sources & Downloads Cards (PLG-9)
 
     private var downloadSourcesCard: some View {
-        let resolvers = controller.enabledResolvers
+        let resolvers = controller.downloadSources
         return group("Download Sources") {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(resolvers.enumerated()), id: \.offset) { idx, resolver in
@@ -724,9 +718,9 @@ struct PluginsSettingsTabView: View {
                         PluginBadgeView(badge: resolver.badgeSVG, size: 18)
                         Text(resolver.name)
                         Spacer()
-                        Button("↑") { controller.moveResolver(from: idx, to: idx - 1) }
+                        Button("↑") { controller.moveDownloadSource(from: idx, to: idx - 1) }
                             .disabled(idx == 0)
-                        Button("↓") { controller.moveResolver(from: idx, to: idx + 1) }
+                        Button("↓") { controller.moveDownloadSource(from: idx, to: idx + 1) }
                             .disabled(idx + 1 >= resolvers.count)
                         Text("≡")
                             .foregroundColor(MacColor.secondaryText)
@@ -739,9 +733,10 @@ struct PluginsSettingsTabView: View {
     }
 
     private var downloadsCard: some View {
-        let formats = controller.preferredFormats
+        let downloads = controller.downloads
+        let formats = downloads.quality.preferredFormats
         let ytdlpEnabled = controller.isEnabled("yt-dlp")
-            && controller.plugins.contains { $0.id == "yt-dlp" && !$0.overriddenByUnpacked && $0.isEnabledEligible }
+            && controller.plugin("yt-dlp")?.isEnabledEligible == true
 
         return group("Downloads") {
             VStack(alignment: .leading, spacing: 0) {
@@ -751,12 +746,12 @@ struct PluginsSettingsTabView: View {
                         .font(.system(size: 12, weight: .medium))
                     ForEach(Array(formats.enumerated()), id: \.offset) { idx, fmt in
                         HStack(spacing: 8) {
-                            Text(PluginController.formatDisplayName(fmt))
+                            Text(DownloadPreferences.name(ofFormat: fmt))
                                 .font(.system(size: 12))
                             Spacer()
-                            Button("↑") { controller.movePreferredFormat(from: idx, to: idx - 1) }
+                            Button("↑") { downloads.moveFormat(from: idx, to: idx - 1) }
                                 .disabled(idx == 0)
-                            Button("↓") { controller.movePreferredFormat(from: idx, to: idx + 1) }
+                            Button("↓") { downloads.moveFormat(from: idx, to: idx + 1) }
                                 .disabled(idx + 1 >= formats.count)
                             Text("≡")
                                 .foregroundColor(MacColor.secondaryText)
@@ -775,10 +770,10 @@ struct PluginsSettingsTabView: View {
                     TextField(
                         "192",
                         text: Binding(
-                            get: { "\(controller.minimumBitrateKbps)" },
+                            get: { "\(downloads.quality.minimumBitrateKbps)" },
                             set: { raw in
                                 if let val = Int(raw.trimmingCharacters(in: .whitespaces)) {
-                                    controller.setMinimumBitrate(val)
+                                    downloads.setMinimumBitrate(val)
                                 }
                             }
                         )
@@ -787,8 +782,8 @@ struct PluginsSettingsTabView: View {
                     Text("kbps")
                         .font(.system(size: 11))
                         .foregroundColor(MacColor.secondaryText)
-                    Button("−") { controller.setMinimumBitrate(controller.minimumBitrateKbps - 32) }
-                    Button("+") { controller.setMinimumBitrate(controller.minimumBitrateKbps + 32) }
+                    Button("−") { downloads.setMinimumBitrate(downloads.quality.minimumBitrateKbps - 32) }
+                    Button("+") { downloads.setMinimumBitrate(downloads.quality.minimumBitrateKbps + 32) }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -801,8 +796,8 @@ struct PluginsSettingsTabView: View {
                         Toggle(
                             "",
                             isOn: Binding(
-                                get: { controller.acceptYouTubeFallback },
-                                set: { controller.setAcceptYouTubeFallback($0) }
+                                get: { downloads.quality.acceptYouTubeFallback },
+                                set: { downloads.setAcceptsYouTube($0) }
                             )
                         )
                         .toggleStyle(.switch)
@@ -817,19 +812,19 @@ struct PluginsSettingsTabView: View {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Download folder")
-                        Text(controller.effectiveDownloadFolderDisplay)
+                        Text(downloads.folderTitle)
                             .font(.system(size: 11))
-                            .foregroundColor(controller.downloadFolderMissing ? MacColor.red : MacColor.secondaryText)
+                            .foregroundColor(downloads.folderIsMissing ? MacColor.red : MacColor.secondaryText)
                             .lineLimit(1)
-                        if controller.downloadFolderMissing {
+                        if downloads.folderIsMissing {
                             Text("Folder not found")
                                 .font(.system(size: 11))
                                 .foregroundColor(MacColor.red)
                         }
                     }
                     Spacer()
-                    if controller.downloadFolderOverride != nil {
-                        Button("Reset") { controller.resetDownloadFolder() }
+                    if downloads.folder != nil {
+                        Button("Reset") { downloads.setFolder(nil) }
                     }
                     Button("Choose…") {
                         Task {
@@ -839,7 +834,7 @@ struct PluginsSettingsTabView: View {
                                 allowSelectingFiles: false,
                                 allowSelectingDirectories: true
                             ) else { return }
-                            controller.setDownloadFolder(folder)
+                            downloads.setFolder(folder)
                         }
                     }
                 }
@@ -907,7 +902,7 @@ struct PluginsSettingsTabView: View {
                 allowSelectingFiles: true,
                 allowSelectingDirectories: false
             ) else { return }
-            controller.inspectPackageForInstall(at: file)
+            controller.installer.open(file)
         }
     }
 
@@ -919,7 +914,7 @@ struct PluginsSettingsTabView: View {
                 allowSelectingFiles: false,
                 allowSelectingDirectories: true
             ) else { return }
-            controller.loadUnpackedPlugin(folderURL: folder)
+            controller.installer.loadUnpacked(folder)
         }
     }
 

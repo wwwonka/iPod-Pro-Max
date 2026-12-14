@@ -51,6 +51,7 @@ enum SettingsTab: String, CaseIterable {
 struct SettingsView: View {
     @Environment(\.chooseFile) private var chooseFile
     @State private var revision = 0
+    @State private var plugins = Watched(AppModel.shared.plugins, \.didChange)
     @State private var tab: SettingsTab = .general
     @State private var hoveredTab: SettingsTab?
 
@@ -86,22 +87,21 @@ struct SettingsView: View {
         .settingsWindowChrome(title: tab.rawValue)
         .pluginPackageDropTarget()
         .onChange(of: tab) {
-            PluginController.shared.settingsPluginsTabActive = (tab == .accounts || tab == .advanced)
+            plugins.value.installer.isReviewedInSettings = (tab == .accounts || tab == .advanced)
         }
         .sheet(
             isPresented: Binding(
                 get: {
                     let _ = revision
-                    return PluginController.shared.pendingInstall != nil && PluginController.shared.settingsPluginsTabActive
+                    return plugins.value.installer.review != nil && plugins.value.installer.isReviewedInSettings
                 },
-                set: { if !$0 { PluginController.shared.cancelInstall() } }
+                set: { if !$0 { plugins.value.installer.cancel() } }
             )
         ) {
             PluginInstallSheet()
         }
         .task {
             SettingsController.shared.onChange = { revision += 1 }
-            PluginController.shared.observe("settings-sheet") { revision += 1 }
             TemporaryCacheController.shared.onChange = { revision += 1 }
             if ProcessInfo.processInfo.environment["IPPM_SETTINGS_SNAPSHOT"] != nil {
                 if ProcessInfo.processInfo.environment["IPPM_SETTINGS_SNAPSHOT_TAB"] == "accounts" {

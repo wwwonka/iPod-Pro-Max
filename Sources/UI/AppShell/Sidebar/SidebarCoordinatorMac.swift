@@ -68,7 +68,7 @@ extension Sidebar {
             menu.addItem(newFolder)
             menu.addItem(newSub)
             menu.addItem(importPlaylists)
-            for command in PluginController.shared.playlistCommands {
+            for command in AppModel.shared.plugins.playlistCommands {
                 let item = NSMenuItem(title: command.title, action: #selector(menuNewRemotePlaylist(_:)), keyEquivalent: "")
                 item.target = self
                 item.representedObject = command.pluginID
@@ -285,7 +285,7 @@ extension Sidebar {
             }
             if node.subscriptionID != nil {
                 let badge = node.sourcePluginID.flatMap { pid in
-                    PluginController.shared.plugins.first(where: { $0.id == pid })?.badgeSVG
+                    AppModel.shared.plugins.plugins.first(where: { $0.id == pid })?.badgeSVG
                 }
                 // The row style's symbol size, like "clock" for Recently Added (11/13/15 pt).
                 let rowSymbolSize: Double

@@ -93,33 +93,3 @@ extension OnlineServices {
         plugin(pluginID)?.manifest?.canEditPlaylistDescriptions == true
     }
 }
-
-extension PluginController: OnlineServices {
-    public var isReady: Bool { registry != nil }
-
-    public var downloadQuality: QualityPolicy {
-        QualityPolicy(preferredFormats: preferredFormats, minimumBitrateKbps: minimumBitrateKbps, acceptYouTubeFallback: acceptYouTubeFallback)
-    }
-
-    public func plugin(_ id: String) -> DiscoveredPlugin? {
-        plugins.first { $0.id == id && !$0.overriddenByUnpacked }
-    }
-
-    public func plugin(forPlaylistAt address: String) -> DiscoveredPlugin? {
-        registry?.matchPlaylistSource(for: address, includeDisabled: true)
-    }
-
-    public func service(_ pluginID: String) -> (any OnlinePlaylistService)? { registry?.runtime(for: pluginID) }
-
-    public func makeDownloadHost() -> (any SubscriptionPluginHost)? {
-        registry.map { registry in
-            RegistryPluginHost(registry: registry) { [weak self] in await self?.signInAgain(to: $0, forPlaylist: nil) ?? false }
-        }
-    }
-
-    public func signInAgain(to pluginID: String, forPlaylist playlistID: String?) async -> Bool {
-        if await refreshWebSessionIfPossible(pluginID: pluginID, preferredPlaylistID: playlistID) { return true }
-        markAccountSessionExpired(pluginID: pluginID)
-        return false
-    }
-}

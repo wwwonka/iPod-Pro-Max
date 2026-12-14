@@ -6,14 +6,13 @@ import SwiftCrossUI
 // MARK: - Package Install Confirmation Sheet (PLG-13)
 
 struct PluginInstallSheet: View {
-    @State private var revision = 0
-    private var controller: PluginController { .shared }
+    @State private var plugins = Watched(AppModel.shared.plugins, \.didChange)
+    private var installer: PluginInstaller { plugins.value.installer }
 
     var body: some View {
-        let _ = revision
-        let pending = controller.pendingInstall
+        let pending = installer.review
         VStack(alignment: .leading, spacing: 14) {
-            if let error = controller.installErrorMessage ?? pending?.verificationError {
+            if let error = installer.problem ?? pending?.verificationError {
                 Text("Couldn't Install Plug-in")
                     .font(.system(size: 16, weight: .semibold))
                 Text(error)
@@ -21,7 +20,7 @@ struct PluginInstallSheet: View {
                     .foregroundColor(MacColor.red)
                 HStack {
                     Spacer()
-                    Button("OK") { controller.cancelInstall() }
+                    Button("OK") { installer.cancel() }
                 }
             } else if let pending, let verified = pending.verified {
                 let m = verified.manifest
@@ -55,25 +54,24 @@ struct PluginInstallSheet: View {
                     }
                 }
 
-                if controller.isInstalling {
+                if installer.isInstalling {
                     ProgressView(value: Double?.none)
                 }
 
                 HStack {
-                    Button("Cancel") { controller.cancelInstall() }
-                        .disabled(controller.isInstalling)
+                    Button("Cancel") { installer.cancel() }
+                        .disabled(installer.isInstalling)
                     Spacer()
-                    Button("Install") { controller.confirmInstall() }
-                        .disabled(controller.isInstalling)
+                    Button("Install") { installer.confirm() }
+                        .disabled(installer.isInstalling)
                 }
             }
         }
         .padding(22)
         .frame(width: 400)
-        .task { controller.observe("install-sheet") { revision += 1 } }
     }
 
-    private func sheetTitle(manifest: PluginManifest, pending: PluginController.PendingPackageInstall) -> String {
+    private func sheetTitle(manifest: PluginManifest, pending: PluginInstallReview) -> String {
         if let existing = pending.existingInstalled {
             let verb = pending.isDowngrade ? "Downgrade" : "Update"
             return "\(verb) \(manifest.name) \(existing.version) → \(manifest.version)"

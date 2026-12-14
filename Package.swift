@@ -171,7 +171,7 @@ let package = Package(
             dependencies: ["PluginKit"],
             path: "Plugins/Template/Sources/TemplatePlugin"
         ),
-        .testTarget(name: "AppLogicTests", dependencies: ["AppLogic", "MediaKit", "PlaybackKit", "LibraryKit", "iPodKit"], path: "Tests/LogicTests"),
+        .testTarget(name: "AppLogicTests", dependencies: ["AppLogic", "MediaKit", "PlaybackKit", "LibraryKit", "PluginKit", "iPodKit"], path: "Tests/LogicTests"),
         .testTarget(name: "MacThemeTests", dependencies: ["MacTheme"]),
         .testTarget(name: "LibraryKitTests", dependencies: ["LibraryKit"]),
         .testTarget(name: "iPodKitTests", dependencies: ["LibraryKit", "iPodKit"]),

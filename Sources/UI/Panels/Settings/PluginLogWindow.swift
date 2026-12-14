@@ -6,14 +6,13 @@ import SwiftCrossUI
 // MARK: - Developer Mode Live Log Window (PLG-14)
 
 struct PluginLogWindowView: View {
-    @State private var revision = 0
-    private var controller: PluginController { .shared }
+    @State private var plugins = Watched(AppModel.shared.plugins, \.didChange)
+    private var logs: PluginLogs { plugins.value.logs }
 
     var body: some View {
-        let _ = revision
-        let pluginID = controller.activeLogPluginID ?? ""
-        let entries = controller.logsByPlugin[pluginID] ?? []
-        let pluginName = controller.plugins.first { $0.id == pluginID }?.name ?? (pluginID.isEmpty ? "Plug-in" : pluginID)
+        let pluginID = logs.openPluginID ?? ""
+        let entries = logs[pluginID]
+        let pluginName = plugins.value.plugins.first { $0.id == pluginID }?.name ?? (pluginID.isEmpty ? "Plug-in" : pluginID)
 
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -21,10 +20,10 @@ struct PluginLogWindowView: View {
                     .font(.system(size: 14, weight: .semibold))
                 Spacer()
                 Button("Clear") {
-                    if !pluginID.isEmpty { controller.clearLogs(for: pluginID) }
+                    if !pluginID.isEmpty { logs.clear(pluginID) }
                 }
                 Button("Copy") {
-                    if !pluginID.isEmpty { copyToClipboard(controller.formattedLogText(for: pluginID)) }
+                    if !pluginID.isEmpty { copyToClipboard(logs.text(of: pluginID)) }
                 }
             }
             Divider()
@@ -47,7 +46,6 @@ struct PluginLogWindowView: View {
         }
         .padding(16)
         .frame(width: 680, height: 420)
-        .task { controller.observe("log-window") { revision += 1 } }
     }
 
     private func entryColor(_ kind: PluginLogEntry.Kind) -> Color {

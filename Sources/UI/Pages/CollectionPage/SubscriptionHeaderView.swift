@@ -18,7 +18,7 @@ struct SubscriptionHeaderView: View {
     private var sub: SubscriptionEntry? { playlists[playlistID] }
     private var badgeData: ParsedSVGBadge? {
         guard let sub else { return nil }
-        return PluginController.shared.plugins.first(where: { $0.id == sub.sourcePluginID })?.badgeSVG
+        return AppModel.shared.plugins.plugins.first(where: { $0.id == sub.sourcePluginID })?.badgeSVG
     }
 
     var body: some View {

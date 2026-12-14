@@ -14,16 +14,19 @@ struct IPodProMaxApp: App {
     }
 
     init() {
-        MainActor.assumeIsolated { connectPlatform() }
         #if canImport(AppKitBackend)
         // First thing: the launch panel is up before anything loads.
-        MainActor.assumeIsolated { MacChrome.shared.beginLaunch(); AppMenuMac.shared.install() }
+        MainActor.assumeIsolated { MacChrome.shared.beginLaunch() }
+        #endif
+        MainActor.assumeIsolated { connectPlatform() }
+        #if canImport(AppKitBackend)
+        MainActor.assumeIsolated { AppMenuMac.shared.install() }
         #endif
     }
 
     /// Gives Logic what only this OS can do, before anything uses it.
     @MainActor private func connectPlatform() {
-        PluginController.shared.webSignIns = .platform
+        AppModel.shared.plugins.accounts.webSignIns = .platform
         #if os(macOS)
         DeviceRenameController.shared.requestApproval = DeviceRenameApprovalMac.requestApproval
         #endif

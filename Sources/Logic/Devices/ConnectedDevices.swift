@@ -17,6 +17,8 @@ public final class ConnectedDevices {
     public private(set) var openedOnDevice = false
 
     /// Once, after the first look: the iPod whose page opens the app, if any.
+    /// The iPods mounted changed, before the page shown follows.
+    var onFound: ([IPodDevice]) -> Void = { _ in }
     public var onLaunch: (IPodDevice?) -> Void = { _ in }
     /// What an action answers, for the player; and what went wrong, for a dialog.
     var say: (String) -> Void = { _ in }
@@ -88,10 +90,7 @@ public final class ConnectedDevices {
         for device in found { pages[device.id]?.show(device) }
         didChange.send()
         let shownID = navigation.page.deviceID
-        SyncSelectionController.shared.setConnectedDevices(found, preferredDeviceID: shownID)
-        if let tracks = session.loaded?.cache.tracks {
-            ShareController.shared.update(tracks: tracks, connectedDevice: found.first)
-        }
+        onFound(found)
         if let first = arrived.first {
             navigation.show(staysOnMusic ? .music : .device(first.id))
         } else if let shownID, !names.contains(shownID) {

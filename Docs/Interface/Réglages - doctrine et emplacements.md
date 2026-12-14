@@ -66,7 +66,7 @@ Tous les fichiers persistants se trouvent sous `<iPod>/iPod Pro Max/Persistent D
 | `sync-selection.json` *(ou registre dédié sur l'iPod)* | Par iPod (tous hôtes) | Liste des morceaux inclus/exclus pour cet iPod, identifiés par empreinte audio (avec titre, artiste, chemin relatif en secours) | `SyncSelectionStore` (`iPodKit`) |
 | `manifest.json` | Par iPod (tous hôtes) | Propriété des pistes par hôte (`owner`, `sourceID`, `fingerprint` audio + empreinte fichier entier, `references`, `dbid`) | `TransferManifest` / `PortableMusicTransfer` |
 | `plugins.json` | Globale (par iPod) | Plug-ins activés, ordre des résolveurs, consentements par type de risque et plug-in | `PluginRegistry` (`PluginKit`) |
-| `Plug-ins/<id>/settings.json` | Par plug-in | Valeurs des réglages non sensibles du manifeste, `_accountDisplayName` | `PluginController` / `PluginRegistry` |
+| `Plug-ins/<id>/settings.json` | Par plug-in | Valeurs des réglages non sensibles du manifeste, `_accountDisplayName` | `PluginSettings` / `PluginRegistry` |
 | `Plug-ins/<id>/secrets.json` | Par plug-in | Mots de passe, jetons, identité P2P (non chiffré sur l'iPod, mention explicite dans l'UI) | `PluginRegistry` |
 | `Hosts/<hostID>/library.json` | Par hôte | Cache des pistes (`LibraryTrack`), playlists, favoris hors ligne, historique des racines | `PortableLibraryCache` (`LibraryKit`) |
 | `Hosts/<hostID>/Lyrics/` | Par hôte | Fichiers `.lrc` indexés par empreinte et cache négatif des recherches de paroles | `LyricsCache` (`MediaKit`) |

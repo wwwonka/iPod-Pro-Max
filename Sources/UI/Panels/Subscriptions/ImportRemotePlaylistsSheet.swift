@@ -6,8 +6,8 @@ import SwiftCrossUI
 /// Modal sheet to browse and multi-import existing playlists from signed-in music plug-ins without copying URLs.
 struct ImportRemotePlaylistsSheet: View {
     @Binding var isPresented: Bool
-    var pluginRevision: Int = 0
-    var subscriptionRevision: Int = 0
+    @State private var plugins = Watched(AppModel.shared.plugins, \.didChange)
+    @State private var subscribed = Watched(AppModel.shared.subscriptions.playlists, \.didChange)
     var onNoDownloadSource: (() -> Void)? = nil
 
     @State private var selectedPluginID = ""
@@ -23,8 +23,7 @@ struct ImportRemotePlaylistsSheet: View {
     @State private var reloadToken = 0
 
     private var availablePlugins: [DiscoveredPlugin] {
-        let _ = pluginRevision
-        return PluginController.shared.plugins.filter { plugin in
+        return plugins.value.plugins.filter { plugin in
             !plugin.overriddenByUnpacked
                 && plugin.isEnabledEligible
                 && (plugin.manifest?.knownRoles.contains(.playlistSource) ?? false)
@@ -38,7 +37,7 @@ struct ImportRemotePlaylistsSheet: View {
         }
         // Prefer an enabled + signed-in service when opening the sheet for the first time.
         if let signedIn = availablePlugins.first(where: { plugin in
-            PluginController.shared.isEnabled(plugin.id) && isSignedIn(pluginID: plugin.id)
+            plugins.value.isEnabled(plugin.id) && isSignedIn(pluginID: plugin.id)
         }) {
             return signedIn
         }
@@ -51,18 +50,15 @@ struct ImportRemotePlaylistsSheet: View {
 
     private var isActiveEnabled: Bool {
         guard let plugin = activePlugin else { return false }
-        let _ = pluginRevision
-        return PluginController.shared.isEnabled(plugin.id)
+        return plugins.value.isEnabled(plugin.id)
     }
 
     private var isActiveSignedIn: Bool {
         guard let plugin = activePlugin else { return false }
-        let _ = pluginRevision
         return isSignedIn(pluginID: plugin.id)
     }
 
     private var subscribedIDs: Set<String> {
-        let _ = subscriptionRevision
         guard let plugin = activePlugin else { return [] }
         return AppModel.shared.subscriptions.subscribedIDs(at: plugin.id)
     }
@@ -118,8 +114,7 @@ struct ImportRemotePlaylistsSheet: View {
 
     private var accountPhaseState: String {
         guard let plugin = activePlugin else { return "signedOut" }
-        let _ = pluginRevision
-        switch PluginController.shared.accountStates[plugin.id]?.phase {
+        switch plugins.value.accounts[plugin.id].phase {
         case .signedIn: return "signedIn"
         case .signingIn, .waitingForBrowser: return "signingIn"
         case .signedOut, nil: return "signedOut"
@@ -131,8 +126,6 @@ struct ImportRemotePlaylistsSheet: View {
     }
 
     var body: some View {
-        let _ = pluginRevision
-        let _ = subscriptionRevision
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -261,16 +254,13 @@ struct ImportRemotePlaylistsSheet: View {
                 Spacer()
                 Text("\(plugin.name) plug-in is currently disabled.")
                     .font(.system(size: 13, weight: .medium))
-                if let msg = PluginController.shared.needsConsent(for: plugin)?.alertMessage(pluginName: plugin.name, serviceName: activeServiceName) {
+                if let msg = plugins.value.needsConsent(for: plugin)?.alertMessage(pluginName: plugin.name, serviceName: activeServiceName) {
                     Text(msg)
                         .font(.system(size: 12))
                         .foregroundColor(MacColor.secondaryText)
                 }
                 Button("Enable \(plugin.name)") {
-                    PluginController.shared.enableWithConsent(
-                        pluginID: plugin.id,
-                        consent: PluginController.shared.needsConsent(for: plugin)
-                    )
+                    plugins.value.enable(plugin)
                     reloadToken += 1
                 }
                 Spacer()
@@ -287,9 +277,9 @@ struct ImportRemotePlaylistsSheet: View {
             }
             .padding(16)
         } else if needsAuth, let plugin = activePlugin {
-            let accState = PluginController.shared.accountStates[plugin.id]
+            let accState = plugins.value.accounts[plugin.id]
             let authInFlight: Bool = {
-                switch accState?.phase {
+                switch accState.phase {
                 case .signingIn, .waitingForBrowser: return true
                 default: return false
                 }
@@ -301,7 +291,7 @@ struct ImportRemotePlaylistsSheet: View {
                     Text("Complete sign in to \(activeServiceName) in the login window…")
                         .font(.system(size: 13, weight: .medium))
                     Button("Cancel Sign In") {
-                        PluginController.shared.cancelSignIn(pluginID: plugin.id)
+                        plugins.value.accounts.cancelSignIn(plugin.id)
                     }
                 } else {
                     Symbol(
@@ -315,19 +305,19 @@ struct ImportRemotePlaylistsSheet: View {
                     Text("After signing in, your playlists will appear here automatically.")
                         .font(.system(size: 12))
                         .foregroundColor(MacColor.secondaryText)
-                    if let signInErr = accState?.errorMessage, !signInErr.isEmpty {
+                    if let signInErr = accState.errorMessage, !signInErr.isEmpty {
                         Text(signInErr)
                             .font(.system(size: 11))
                             .foregroundColor(Color(red: 0.85, green: 0.25, blue: 0.20))
                     }
                     HStack(spacing: 10) {
-                        if let accountSetting = plugin.manifest?.accountSettingDefinition {
+                        if plugin.manifest?.accountSettingDefinition != nil {
                             Button("Sign In to \(activeServiceName)…") {
-                                PluginController.shared.signIn(pluginID: plugin.id, setting: accountSetting)
+                                plugins.value.accounts.signIn(plugin.id)
                             }
-                            if PluginController.shared.canImportFromBrowser(pluginID: plugin.id) {
+                            if plugins.value.accounts.canImportFromBrowser(plugin.id) {
                                 Button("Import from Browser…") {
-                                    PluginController.shared.importAccountFromBrowser(pluginID: plugin.id, setting: accountSetting)
+                                    plugins.value.accounts.importFromBrowser(plugin.id)
                                 }
                             }
                         }
@@ -336,17 +326,17 @@ struct ImportRemotePlaylistsSheet: View {
                             AppCommands.openSettings?()
                         }
                     }
-                    if PluginController.shared.browserImportPluginID == plugin.id && !PluginController.shared.browserImportChoices.isEmpty {
+                    if let choice = plugins.value.accounts.browserChoice, choice.pluginID == plugin.id {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Multiple browser sessions found — choose one:")
                                 .font(.system(size: 11))
                                 .foregroundColor(MacColor.secondaryText)
-                            ForEach(PluginController.shared.browserImportChoices) { candidate in
+                            ForEach(choice.sessions) { candidate in
                                 HStack(spacing: 8) {
                                     Text(candidate.title)
                                         .font(.system(size: 12))
                                     Button("Use") {
-                                        PluginController.shared.selectBrowserImportCandidate(candidate)
+                                        plugins.value.accounts.choose(candidate)
                                     }
                                 }
                             }
@@ -460,7 +450,7 @@ struct ImportRemotePlaylistsSheet: View {
     }
 
     private func isSignedIn(pluginID: String) -> Bool {
-        if case .signedIn = PluginController.shared.accountStates[pluginID]?.phase {
+        if case .signedIn = plugins.value.accounts[pluginID].phase {
             return true
         }
         return false
@@ -480,7 +470,7 @@ struct ImportRemotePlaylistsSheet: View {
         if selectedPluginID != plugin.id {
             selectedPluginID = plugin.id
         }
-        guard PluginController.shared.isEnabled(plugin.id) else {
+        guard plugins.value.isEnabled(plugin.id) else {
             needsAuthByPlugin.remove(plugin.id)
             return
         }
@@ -543,7 +533,7 @@ struct ImportRemotePlaylistsSheet: View {
                 chosen, from: plugin, likedAsFavorites: markLikedAsFavorites)
             selectedIDs.subtract(chosen.map(\.id))
             if summary.failed.isEmpty {
-                let resolvers = PluginController.shared.enabledResolvers
+                let resolvers = plugins.value.downloadSources
                 isPresented = false
                 if summary.importedCount > 0 && resolvers.isEmpty {
                     onNoDownloadSource?()

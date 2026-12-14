@@ -10,27 +10,27 @@ struct AccountsSettingsTabView: View {
     @Environment(\.chooseFile) private var chooseFile
     @Environment(\.presentAlert) private var presentAlert
 
-    @State private var revision = 0
+    @State private var plugins = Watched(AppModel.shared.plugins, \.didChange)
     @State private var expandedManualAccountIDs: Set<String> = []
     @State private var showAddAccountPicker = false
 
-    private var controller: PluginController { .shared }
+    private var controller: PluginController { plugins.value }
+    private var signIns: ServiceAccounts { controller.accounts }
     private var hasLibrary: Bool { SettingsController.shared.hasLibrary }
 
     private var allAccounts: [DiscoveredAccount] {
-        controller.accounts
+        signIns.all
     }
 
     private var activeAccounts: [DiscoveredAccount] {
-        allAccounts.filter { isAccountConnectedOrActive($0.id) }
+        allAccounts.filter(isConnectedOrConnecting)
     }
 
     private var disconnectedAccounts: [DiscoveredAccount] {
-        allAccounts.filter { !isAccountConnectedOrActive($0.id) }
+        allAccounts.filter { !isConnectedOrConnecting($0) }
     }
 
     var body: some View {
-        let _ = revision
         VStack(alignment: .leading, spacing: 22) {
             if !hasLibrary {
                 Caption("Open an iPod library to connect and store accounts.")
@@ -48,9 +48,8 @@ struct AccountsSettingsTabView: View {
             Caption("Account tokens and cookies are stored on this iPod, unencrypted.")
         }
         .task {
-            controller.settingsPluginsTabActive = true
-            controller.observe("accounts-tab") { revision += 1 }
-            controller.onAccountsTabOpened()
+            controller.installer.isReviewedInSettings = true
+            signIns.check()
         }
     }
 
@@ -95,7 +94,7 @@ struct AccountsSettingsTabView: View {
 
     @ViewBuilder
     private func connectedAccountRow(_ account: DiscoveredAccount) -> some View {
-        let state = controller.accountState(for: account.id)
+        let state = signIns[account.primaryPluginID]
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 10) {
                 accountIcon(account, size: 24)
@@ -123,11 +122,11 @@ struct AccountsSettingsTabView: View {
                         if state.sessionExpired {
                             if supportsBrowserImport(for: account) {
                                 Button("Import from Browser…") {
-                                    startBrowserImport(account: account)
+                                    connect(account, by: .browser)
                                 }
                                 .disabled(!hasLibrary || !account.isAvailable)
                             }
-                            Button("Sign In Again…") { startSignIn(account: account) }
+                            Button("Sign In Again…") { connect(account, by: .signIn) }
                                 .disabled(!hasLibrary || !account.isAvailable)
                         }
                         if account.hasCommunityPlugin || account.isUnpacked {
@@ -135,15 +134,15 @@ struct AccountsSettingsTabView: View {
                                 .buttonStyle(.borderless)
                                 .foregroundColor(MacColor.secondaryText)
                         }
-                        Button("Sign Out") { controller.signOut(account: account) }
+                        Button("Sign Out") { signIns.signOut(account.primaryPluginID) }
                     }
                 case .signingIn, .waitingForBrowser:
                     HStack(spacing: 8) {
                         ProgressView()
-                        Button("Cancel") { controller.cancelSignIn(account: account) }
+                        Button("Cancel") { signIns.cancelSignIn(account.primaryPluginID) }
                     }
                 case .signedOut:
-                    Button("Sign In…") { startSignIn(account: account) }
+                    Button("Sign In…") { connect(account, by: .signIn) }
                         .disabled(!hasLibrary || !account.isAvailable)
                 }
             }
@@ -175,7 +174,7 @@ struct AccountsSettingsTabView: View {
     }
 
     @ViewBuilder
-    private func statusSubtitle(account: DiscoveredAccount, state: PluginController.AccountUIState) -> some View {
+    private func statusSubtitle(account: DiscoveredAccount, state: PluginAccountState) -> some View {
         switch state.phase {
         case .signedIn(let name):
             let detail = serviceHint(for: account)
@@ -232,7 +231,7 @@ struct AccountsSettingsTabView: View {
 
     @ViewBuilder
     private func addAccountRow(_ account: DiscoveredAccount) -> some View {
-        let state = controller.accountState(for: account.id)
+        let state = signIns[account.primaryPluginID]
         let manualExpanded = expandedManualAccountIDs.contains(account.id)
         let fields = account.fields
         let missingRequired = fields.contains { f in
@@ -281,13 +280,13 @@ struct AccountsSettingsTabView: View {
 
                 if supportsBrowserImport(for: account) {
                     Button("Import from Browser…") {
-                        startBrowserImport(account: account)
+                        connect(account, by: .browser)
                     }
                     .disabled(!hasLibrary || !account.isAvailable)
                 }
 
                 Button(account.oauth ? "Sign In…" : "Sign In") {
-                    startSignIn(account: account)
+                    connect(account, by: .signIn)
                 }
                 .disabled(!hasLibrary || !account.isAvailable || (!account.oauth && missingRequired))
             }
@@ -308,7 +307,7 @@ struct AccountsSettingsTabView: View {
                     ForEach(fields, id: \.key) { field in
                         let binding = Binding<String>(
                             get: { state.fields[field.key] ?? "" },
-                            set: { controller.updateAccountField(accountID: account.id, key: field.key, value: $0) }
+                            set: { signIns.setField(field.key, to: $0, of: account.primaryPluginID) }
                         )
                         HStack(spacing: 8) {
                             Text(field.label)
@@ -320,7 +319,7 @@ struct AccountsSettingsTabView: View {
                                 TextField(field.placeholder ?? "", text: binding)
                             }
                             Button("Sign In") {
-                                startSignIn(account: account)
+                                connect(account, by: .signIn)
                             }
                             .disabled(!hasLibrary || !account.isAvailable || (state.fields[field.key] ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
                         }
@@ -367,25 +366,25 @@ struct AccountsSettingsTabView: View {
 
     @ViewBuilder
     private func browserImportChoicesView(for account: DiscoveredAccount) -> some View {
-        if controller.browserImportPluginID == account.primaryPluginID && !controller.browserImportChoices.isEmpty {
+        if let choice = signIns.browserChoice, choice.pluginID == account.primaryPluginID {
             VStack(alignment: .leading, spacing: 6) {
                 Text("\(account.name) session found in multiple browsers — choose one:")
                     .font(.system(size: 11))
                     .foregroundColor(MacColor.secondaryText)
-                ForEach(controller.browserImportChoices) { candidate in
+                ForEach(choice.sessions) { candidate in
                     HStack {
                         Text(candidate.title)
                             .font(.system(size: 12))
                         Spacer()
                         Button("Import") {
-                            controller.selectBrowserImportCandidate(candidate)
+                            signIns.choose(candidate)
                         }
                     }
                 }
                 HStack {
                     Spacer()
                     Button("Cancel") {
-                        controller.cancelBrowserImportChoices()
+                        signIns.cancelBrowserChoice()
                     }
                     .buttonStyle(.borderless)
                 }
@@ -394,18 +393,12 @@ struct AccountsSettingsTabView: View {
         }
     }
 
-    private func isAccountConnectedOrActive(_ accountID: String) -> Bool {
-        let state = controller.accountState(for: accountID)
-        switch state.phase {
-        case .signedIn, .signingIn, .waitingForBrowser:
-            return true
-        case .signedOut:
-            return false
-        }
+    private func isConnectedOrConnecting(_ account: DiscoveredAccount) -> Bool {
+        signIns[account.primaryPluginID].phase != .signedOut
     }
 
     private func supportsBrowserImport(for account: DiscoveredAccount) -> Bool {
-        account.pluginIDs.contains { controller.canImportFromBrowser(pluginID: $0) }
+        account.pluginIDs.contains { signIns.canImportFromBrowser($0) }
     }
 
     private func serviceHint(for account: DiscoveredAccount) -> String {
@@ -425,35 +418,13 @@ struct AccountsSettingsTabView: View {
         return parts
     }
 
-    private func startSignIn(account: DiscoveredAccount) {
-        if let prompt = controller.consentPrompt(forAccount: account) {
-            Task {
-                await presentAlert("\(prompt.title)\n\n\(prompt.message)") {
-                    Button("Continue") {
-                        controller.grantConsentAndEnable(forAccount: account)
-                        controller.signIn(account: account)
-                    }
-                    Button("Cancel") {}
-                }
+    private func connect(_ account: DiscoveredAccount, by connection: PluginController.Connection) {
+        guard let prompt = controller.consentPrompt(for: account) else { return controller.connect(account, by: connection) }
+        Task {
+            await presentAlert("\(prompt.title)\n\n\(prompt.message)") {
+                Button("Continue") { controller.connect(account, by: connection) }
+                Button("Cancel") {}
             }
-        } else {
-            controller.signIn(account: account)
-        }
-    }
-
-    private func startBrowserImport(account: DiscoveredAccount) {
-        if let prompt = controller.consentPrompt(forAccount: account) {
-            Task {
-                await presentAlert("\(prompt.title)\n\n\(prompt.message)") {
-                    Button("Continue") {
-                        controller.grantConsentAndEnable(forAccount: account)
-                        controller.importAccountFromBrowser(account: account)
-                    }
-                    Button("Cancel") {}
-                }
-            }
-        } else {
-            controller.importAccountFromBrowser(account: account)
         }
     }
 
@@ -461,10 +432,10 @@ struct AccountsSettingsTabView: View {
         Task {
             await presentAlert("Remove community plug-in for “\(account.name)”?\n\nDo you also want to remove its stored account data from this iPod?") {
                 Button("Keep Account Data") {
-                    controller.removeCommunityPlugins(forAccount: account, deleteData: false)
+                    controller.removeAddedPlugins(of: account, deletingData: false)
                 }
                 Button("Delete Data Too") {
-                    controller.removeCommunityPlugins(forAccount: account, deleteData: true)
+                    controller.removeAddedPlugins(of: account, deletingData: true)
                 }
                 Button("Cancel") {}
             }
@@ -479,7 +450,7 @@ struct AccountsSettingsTabView: View {
                 allowSelectingFiles: true,
                 allowSelectingDirectories: false
             ) else { return }
-            controller.inspectPackageForInstall(at: file)
+            controller.installer.open(file)
         }
     }
 

@@ -52,7 +52,7 @@ struct ContentView: View {
     @State var listWidths: [String: Double] = [:]
     @State var editingPlaylistID: String? = nil
     @State private var appearanceRevision = 0
-    @State private var pluginSheetRevision = 0
+    @State private var plugins = Watched(AppModel.shared.plugins, \.didChange)
     @State private var playbackRevealRevision = 0
     private struct RemotePlaylistTarget: Equatable {
         var pluginID: String
@@ -131,7 +131,6 @@ struct ContentView: View {
         .pluginPackageDropTarget()
 
         .task {
-            PluginController.shared.observe("main-window") { pluginSheetRevision += 1 }
             ListAppearance.shared.observe(appearanceToken) { appearanceRevision += 1 }
             // With a library open the menu adds a folder (as Settings does); the first one sets it up.
             AppCommands.addMusicFolder = { Task {
@@ -154,7 +153,7 @@ struct ContentView: View {
                 importRemotePlaylistsVisible = true
             }
             AppCommands.newRemotePlaylist = { pluginID in
-                newRemotePlaylistTarget = RemotePlaylistTarget(pluginID: pluginID, serviceName: PluginController.shared.serviceName(for: pluginID))
+                newRemotePlaylistTarget = RemotePlaylistTarget(pluginID: pluginID, serviceName: plugins.value.serviceName(for: pluginID))
             }
             AppCommands.newSubscriptionWithURL = { url in
                 newSubscriptionInitialURL = url
@@ -269,10 +268,9 @@ struct ContentView: View {
         .sheet(
             isPresented: Binding(
                 get: {
-                    let _ = pluginSheetRevision
-                    return PluginController.shared.pendingInstall != nil && !PluginController.shared.settingsPluginsTabActive
+                    return plugins.value.installer.review != nil && !plugins.value.installer.isReviewedInSettings
                 },
-                set: { if !$0 { PluginController.shared.cancelInstall() } }
+                set: { if !$0 { plugins.value.installer.cancel() } }
             )
         ) {
             PluginInstallSheet()
@@ -281,7 +279,6 @@ struct ContentView: View {
             NewSubscriptionSheet(
                 isPresented: $newSubscriptionVisible,
                 urlText: $newSubscriptionInitialURL,
-                pluginRevision: pluginSheetRevision,
                 onNoDownloadSource: {
                     Task { @MainActor in
                         try? await Task.sleep(nanoseconds: 350_000_000)
@@ -293,8 +290,6 @@ struct ContentView: View {
         .sheet(isPresented: $importRemotePlaylistsVisible) {
             ImportRemotePlaylistsSheet(
                 isPresented: $importRemotePlaylistsVisible,
-                pluginRevision: pluginSheetRevision,
-                subscriptionRevision: subscriptions.playlists.revision,
                 onNoDownloadSource: {
                     Task { @MainActor in
                         try? await Task.sleep(nanoseconds: 350_000_000)
@@ -316,8 +311,7 @@ struct ContentView: View {
                         set: { if !$0 { newRemotePlaylistTarget = nil } }
                     ),
                     pluginID: target.pluginID,
-                    serviceName: target.serviceName,
-                    pluginRevision: pluginSheetRevision
+                    serviceName: target.serviceName
                 )
             }
         }

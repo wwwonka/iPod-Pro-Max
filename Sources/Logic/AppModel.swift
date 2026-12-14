@@ -15,6 +15,9 @@ public final class AppModel {
     public let organization: MusicFolderOrganization
     public let metadata: MetadataEdits
     public let subscriptions: SubscriptionController
+    public let plugins = PluginController()
+    /// The songs offered to others by the plug-ins that share music.
+    public let sharing: LibrarySharing
     /// The last thing said to the user: what is being done, what it gave, or why it can't be.
     public private(set) var status = "" { didSet { didChange.send() } }
     /// Something the window shows changed in one of them.
@@ -26,8 +29,8 @@ public final class AppModel {
     public var saveWindow: () async throws -> Void = {}
 
     private let transfer = MusicTransfer.shared, podcasts = PodcastController.shared, photos = PhotoChoices.shared
-    private let artistPhotos = ArtistPhotoController.shared, plugins = PluginController.shared
-    private let selection = SyncSelectionController.shared, sharing = ShareController.shared
+    private let artistPhotos = ArtistPhotoController.shared
+    private let selection = SyncSelectionController.shared
     private let playback = PlaybackController.shared, player = PlayerDisplayController.shared
     private var observations: [ChangeObservation] = []
     private var opened = false
@@ -37,6 +40,7 @@ public final class AppModel {
         navigation = AppNavigation(session: session, preferences: .shared)
         sources = LibrarySources(session: session, settings: settings)
         organization = MusicFolderOrganization(session: session, settings: settings, activity: activity)
+        sharing = LibrarySharing(plugins: plugins)
         subscriptions = SubscriptionController(session: session, services: plugins)
         metadata = MetadataEdits(session: session, organization: organization, activity: activity)
         devices = ConnectedDevices(session: session, navigation: navigation, transfer: transfer,
@@ -44,7 +48,7 @@ public final class AppModel {
 
         settings.onSetKeepMusicFoldersOrganized = { [organization] enabled in Task { await organization.setEnabled(enabled) } }
         settings.onUndoOrganization = { [organization] in Task { await organization.undoLastMoves() } }
-        metadata.lyricsProviders = { [plugins] in plugins.activeLyricsProviders() }
+        metadata.lyricsProviders = { [plugins] in plugins.lyricsProviders }
         metadata.onSaved = { [playback] in playback.refreshMetadata($0) }
         connectLibrary()
         connectSubscriptions()
@@ -63,7 +67,7 @@ public final class AppModel {
         session.onError = { [unowned self] in say($0) }
         session.onReindexed = { [unowned self] in
             showArtistPhotos()
-            sharing.update(tracks: session.loaded?.cache.tracks ?? [], connectedDevice: devices.all.first)
+            sharing.update(tracks: session.loaded?.cache.tracks ?? [], device: devices.all.first)
             selection.updateLibrary(session.loaded)
         }
         sources.say = { [unowned self] in say($0) }
@@ -84,7 +88,7 @@ public final class AppModel {
     private func libraryOpened(_ loaded: LoadedPortableLibrary, indexed: Library) async {
         let store = loaded.store
         selection.updateLibrary(loaded)
-        SettingsController.shared.attach(store)
+        showSettings(of: store)
         await artistPhotos.load(store: store)
         showArtistPhotos()
         if ProcessInfo.processInfo.environment["IPPM_BENCH_VIEWS"] == nil { artistPhotos.fetchMissing(indexed.artists.map(\.id)) }
@@ -95,12 +99,17 @@ public final class AppModel {
             await podcasts.load(store: store)
             Task { await subscriptions.open(store) }
         }
-        sharing.attach(store: store, tracks: loaded.cache.tracks, connectedDevice: devices.all.first)
+        sharing.open(store, tracks: loaded.cache.tracks, device: devices.all.first)
         if first {
             let saved = await Task.detached(priority: .utility) { store.data.read(PortableSettings.self, from: "settings.json") }.value
             navigation.restore(saved, store: store, stayingOnDevice: devices.openedOnDevice)
             await onFirstOpen(saved, store)
         }
+    }
+
+    private func showSettings(of store: PortableLibraryStore) {
+        SettingsController.shared.attach(store)
+        plugins.open(store)
     }
 
     private func showArtistPhotos() {
@@ -114,13 +123,18 @@ public final class AppModel {
         session.subscriptions = subscriptions
         subscriptions.onSubscribed = { [navigation] in navigation.go(to: .playlist($0)) }
         subscriptions.onSongsRemoved = { [playback] in playback.removeTracks(ids: $0) }
-        subscriptions.onMusicSourceAdded = { SettingsController.shared.attach($0) }
-        plugins.onSignedOut = { [subscriptions] in subscriptions.forgetAccountPlaylists(at: $0) }
+        subscriptions.onMusicSourceAdded = { [unowned self] in showSettings(of: $0) }
+        plugins.accounts.onSignedOut = { [subscriptions] in subscriptions.forgetAccountPlaylists(at: $0) }
     }
 
     // MARK: iPods
 
     private func connectDevices() {
+        devices.onFound = { [unowned self] found in
+            selection.setConnectedDevices(found, preferredDeviceID: navigation.page.deviceID)
+            if let tracks = session.loaded?.cache.tracks { sharing.update(tracks: tracks, device: found.first) }
+        }
+        plugins.onSharingChanged = { [sharing] in sharing.sharingChanged() }
         devices.say = { [unowned self] in say($0) }
         devices.flush = { [unowned self] in try await flush() }
         transfer.beforeTransfer = { [unowned self] _ in try await flush() }
@@ -194,9 +208,9 @@ public final class AppModel {
             defer { transfer.acceptingDrops = true }
             try await flush()
             await subscriptions.finish()
-            await sharing.shutdown()
+            await sharing.stop()
             await transfer.finishActiveTransfers()
-            await plugins.registry?.shutdownAll(timeoutSeconds: 2.0)
+            await plugins.shutdown()
             try await flush()
             await playback.prepareForExit()
             await TemporaryCacheController.shared.exitCleanup()

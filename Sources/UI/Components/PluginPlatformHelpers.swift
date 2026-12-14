@@ -191,26 +191,20 @@ private final class PackageDropOverlayView: NSView {
             return window?.contentView.flatMap { imageDrop.update(sender, in: $0) } ?? []
         }
         updateBadgeAppearance(hovering: true)
-        PluginController.shared.dragHoveringPackage = true
-        PluginController.shared.refreshObservers()
         return .copy
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
         imageDrop.clear()
         updateBadgeAppearance(hovering: false)
-        PluginController.shared.dragHoveringPackage = false
-        PluginController.shared.refreshObservers()
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         updateBadgeAppearance(hovering: false)
-        PluginController.shared.dragHoveringPackage = false
         guard let url = packageURL(from: sender) else {
-            PluginController.shared.refreshObservers()
             return imageDrop.perform(sender)
         }
-        PluginController.shared.inspectPackageForInstall(at: url)
+        AppModel.shared.plugins.installer.open(url)
         return true
     }
 }

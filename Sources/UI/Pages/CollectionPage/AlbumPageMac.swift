@@ -318,7 +318,7 @@ enum PageMetrics {
         artist.links = []
         if let plugin = album.sourcePluginID, let font = artist.font {
             // "[logo] Playlist by wwwonka": only the owner's name is a link, to their profile.
-            let badge = PluginController.shared.plugins.first(where: { $0.id == plugin })?.badgeSVG
+            let badge = AppModel.shared.plugins.plugins.first(where: { $0.id == plugin })?.badgeSVG
             let symbol = serviceLogo(pluginID: plugin, side: ceil(font.capHeight * 1.15)) {
                 subscriptionSidebarSymbol(pluginID: plugin, parsedBadge: badge, description: nil, pointSize: Double(font.capHeight))
             }

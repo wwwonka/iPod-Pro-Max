@@ -59,7 +59,7 @@ Les étapes 1 à 3 sont faites pour tous les dossiers. Placements retenus pendan
 
 Restent : le module `AppUI`, les décisions encore prises dans des vues et les contrôleurs qui s'appellent par leur `shared`.
 
-**Découpage des fichiers fourre-tout.** Les pages, la coque, les panneaux et `App.swift` sont découpés, sans changer le code, avec une partie par fichier. Le dessin GTK et WinUI est dans `Platforms/`, les contrôles intégrés dans `App/Checks/`. `SubscriptionController` et `PluginController` restent chacun dans un seul fichier : les répartir obligerait à rendre leur état modifiable de partout. Ils seront allégés en leur retirant des modules, pas en les coupant.
+**Découpage des fichiers fourre-tout.** Les pages, la coque, les panneaux et `App.swift` sont découpés, sans changer le code, avec une partie par fichier. Le dessin GTK et WinUI est dans `Platforms/`, les contrôles intégrés dans `App/Checks/`. Un contrôleur trop gros n'est pas coupé en morceaux, ce qui rendrait son état modifiable de partout : on lui retire des modules, chacun avec son état et ses tests. `SubscriptionController` et `PluginController` ont été allégés ainsi (dossiers `Subscriptions/` et `Plugins/` de Logic).
 
 **Un métier par Kit** (accord du propriétaire, 2026-12-13). Un Kit marcherait dans une autre app et cache beaucoup de travail derrière quelques commandes. En conséquence :
 
