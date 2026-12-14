@@ -1,11 +1,16 @@
 import Foundation
 import LibraryKit
 import PluginKit
+import SubscriptionKit
 
 /// Which files to accept from download sources, and the folder they go to (`PLG-9`).
 @MainActor
 public final class DownloadPreferences {
     public private(set) var quality = QualityPolicy()
+    /// How many songs download at once, over all playlists.
+    public private(set) var simultaneousCount = SubscriptionDownloads.defaultSimultaneousCount
+    public static let simultaneousCounts = SubscriptionDownloads.simultaneousCounts
+    var onSimultaneousCountChanged: () -> Void = {}
     /// The folder the user chose. Nil for the usual one.
     public private(set) var folder: String?
     public private(set) var folderIsMissing = false
@@ -18,7 +23,10 @@ public final class DownloadPreferences {
         quality = QualityPolicy(preferredFormats: Self.completed(settings?.preferredFormats),
                                 minimumBitrateKbps: max(0, settings?.minimumBitrateKbps ?? 192),
                                 acceptYouTubeFallback: settings?.acceptYouTubeFallback ?? true)
+        simultaneousCount = Self.allowed(settings?.simultaneousDownloads ?? SubscriptionDownloads.defaultSimultaneousCount)
     }
+
+    private static func allowed(_ count: Int) -> Int { min(max(count, simultaneousCounts.lowerBound), simultaneousCounts.upperBound) }
 
     func showFolder(of host: KnownHost?) {
         folder = host?.downloadFolder.flatMap { $0.isEmpty ? nil : $0 }
@@ -32,6 +40,17 @@ public final class DownloadPreferences {
         guard saved?.isEmpty == false else { return known }
         let result = kept + known.filter { !kept.contains($0) && $0 != "other" }
         return result.isEmpty ? known : result
+    }
+
+    // MARK: Pace
+
+    public func setSimultaneousCount(_ count: Int) {
+        let count = Self.allowed(count)
+        guard count != simultaneousCount else { return }
+        simultaneousCount = count
+        if let store = plugins.store { PortablePreferences.shared.change(in: store) { $0.simultaneousDownloads = count } }
+        plugins.didChange.send()
+        onSimultaneousCountChanged()
     }
 
     // MARK: Quality

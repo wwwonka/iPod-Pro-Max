@@ -229,6 +229,80 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertNil(subscriptions.edits.coverRefusal)
     }
 
+    // MARK: Downloading
+
+    private func row(_ title: String, in id: String) throws -> TrackRow {
+        let library = try XCTUnwrap(test.session.library), playlist = try XCTUnwrap(library.playlists.first { $0.id == id })
+        return try XCTUnwrap(subscriptions.playlists.rows(for: playlist, library: library).first { $0.title == title })
+    }
+    private func phase(_ title: String, in id: String) throws -> DownloadPhase? {
+        subscriptions.playlists.download(of: try row(title, in: id), in: id)
+    }
+    private func until(_ what: String, _ isTrue: () async throws -> Bool) async throws {
+        for _ in 0..<150 { if try await isTrue() { return }; try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTFail("never happened: \(what)")
+    }
+    /// The service's playlist with a download source: one song is here, three aren't.
+    private func subscribeWithSource() async throws -> String {
+        await service.addSource(songs: 2)
+        try await subscriptions.subscribe(to: "example.com/mix", with: services.plugin)
+        let id = try XCTUnwrap(subscriptions.playlists.all.first).playlistID.uuidString
+        try await until("the playlist in the library") { self.test.session.library?.playlists.contains { $0.id == id } == true }
+        return id
+    }
+
+    func testDownloadsFollowTheChosenNumberAndSayHowFarTheyAre() async throws {
+        let id = try await subscribeWithSource()
+        try await until("half of the first song") { try self.phase("Not here", in: id) == .downloading(0.5) }
+        XCTAssertNil(try phase("Hyperballad", in: id))
+        XCTAssertEqual(try phase("More 0", in: id), .waiting)
+        XCTAssertEqual(subscriptions.playlists.download(of: [id]), .downloading(0.5 / 3))
+        let one = await service.downloading
+        XCTAssertEqual(one, ["Not here"])
+        services.simultaneousDownloads = 2
+        subscriptions.simultaneousDownloadsChanged()
+        try await until("a second song") { await self.service.downloading.count == 2 }
+    }
+
+    func testStoppingOneSongLeavesTheOthersAndHoldsUntilAskedAgain() async throws {
+        let id = try await subscribeWithSource()
+        try await until("the first song") { try self.phase("Not here", in: id) == .downloading(0.5) }
+        subscriptions.toggleDownload(of: try row("Not here", in: id), in: id)
+        XCTAssertEqual(try phase("Not here", in: id), .offered)
+        try await until("the next song") { try self.phase("More 0", in: id) == .downloading(0.5) }
+        XCTAssertTrue(subscriptions.playlists.isSyncing(id))
+
+        // Asked again, it goes ahead of the one still waiting.
+        subscriptions.toggleDownload(of: try row("Not here", in: id), in: id)
+        XCTAssertEqual(try phase("Not here", in: id), .waiting)
+        subscriptions.toggleDownload(of: try row("More 0", in: id), in: id)
+        try await until("the song asked for") { try self.phase("Not here", in: id) == .downloading(0.5) }
+        XCTAssertEqual(try phase("More 1", in: id), .waiting)
+    }
+
+    func testStoppedSongsAreNotDownloadedByThemselvesAgain() async throws {
+        let id = try await subscribeWithSource()
+        try await until("the first song") { try self.phase("Not here", in: id) == .downloading(0.5) }
+        subscriptions.toggleDownload(of: [id])
+        try await settle(id)
+        XCTAssertEqual(subscriptions.playlists.download(of: [id]), .offered)
+        XCTAssertNil(subscriptions.playlists[id]?.lastError)
+
+        subscriptions.refresh(id)
+        try await settle(id)
+        let none = await service.downloading
+        XCTAssertEqual(none, [])
+        XCTAssertEqual(try phase("More 1", in: id), .offered)
+
+        // After a relaunch too, and the button still brings them all.
+        await subscriptions.finish()
+        subscriptions = await opened()
+        XCTAssertEqual(subscriptions.playlists.download(of: [id]), .offered)
+        subscriptions.toggleDownload(of: [id])
+        try await until("the first song again") { try self.phase("Not here", in: id) == .downloading(0.5) }
+        XCTAssertEqual(try phase("More 1", in: id), .waiting)
+    }
+
     // MARK: Leaving
 
     func testLeavingKeepsThePlaylistOrRemovesIt() async throws {
@@ -257,6 +331,7 @@ private final class FakeServices: OnlineServices {
     var isReady = true, enabled = true, running = true, canRenew = false
     private(set) var renewals = 0
     var downloadQuality: QualityPolicy { QualityPolicy() }
+    var simultaneousDownloads = 1
 
     init(_ fake: FakeService) {
         self.fake = fake
@@ -320,9 +395,24 @@ private actor FakeService: OnlinePlaylistService, SubscriptionPluginHost {
     func setPlaylistArtwork(request: PlaylistArtworkRequest) throws { try edit("cover") }
 
     func fetchPlaylist(pluginID: String, url: String) throws -> PlaylistFetchResult { try fetch(url: URL(string: url)!) }
-    func orderedResolvers(includeYouTubeFallback: Bool) -> [String] { [] }
-    func searchCandidates(resolverID: String, track: TrackRef, policy: QualityPolicy, onPartial: @escaping @Sendable ([Candidate]) -> Void) -> [Candidate] { [] }
-    func downloadCandidate(resolverID: String, candidate: Candidate, destinationDir: URL, onProgress: @escaping @Sendable (Double) -> Void) throws -> URL {
+
+    /// With a source, downloads reach half and stay there until they are stopped or refused.
+    private var hasSource = false
+    private(set) var downloading: [String] = []
+    func addSource(songs: Int) {
+        hasSource = true
+        tracks += (0..<songs).map { Self.song("more-\($0)", "More \($0)") }
+    }
+    func orderedResolvers(includeYouTubeFallback: Bool) -> [String] { hasSource ? ["source"] : [] }
+    func searchCandidates(resolverID: String, track: TrackRef, policy: QualityPolicy, onPartial: @escaping @Sendable ([Candidate]) -> Void) -> [Candidate] {
+        // Nothing better than the song that is here.
+        track.title == "Hyperballad" ? [] : [Candidate(resolver: "source", token: track.title, displayName: track.title, title: track.title, artist: "Björk", container: "mp3", codec: "mp3", bitrateKbps: 320)]
+    }
+    func downloadCandidate(resolverID: String, candidate: Candidate, destinationDir: URL, onProgress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        downloading.append(candidate.token)
+        onProgress(0.5)
+        defer { downloading.removeAll { $0 == candidate.token } }
+        try await Task.sleep(nanoseconds: 60_000_000_000)
         throw PluginError(code: .unsupported, message: "")
     }
 }

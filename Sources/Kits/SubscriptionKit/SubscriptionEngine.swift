@@ -2,45 +2,6 @@ import Foundation
 import LibraryKit
 import PluginKit
 
-/// Async counting semaphore for bounding plugin search and download concurrency (`SUB-12`).
-actor AsyncSemaphore {
-    private var permits: Int
-    private var waiters: [CheckedContinuation<Void, Error>] = []
-
-    init(permits: Int) {
-        self.permits = max(1, permits)
-    }
-
-    func acquire() async throws {
-        try Task.checkCancellation()
-        if permits > 0 {
-            permits -= 1
-            return
-        }
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                waiters.append(continuation)
-            }
-        } onCancel: {
-            Task { await self.cancelAllWaitersIfNeeded() }
-        }
-    }
-
-    func release() {
-        while !waiters.isEmpty {
-            let next = waiters.removeFirst()
-            next.resume()
-            return
-        }
-        permits += 1
-    }
-
-    private func cancelAllWaitersIfNeeded() {
-        // Note: Individual cancellation is checked on resume; if task is cancelled while queued,
-        // release next slot on resume. Here we only fail callers whose tasks were cancelled.
-    }
-}
-
 /// Runtime adapter passed into `SubscriptionEngine` so tests and app controllers share one sync pipeline (`SUB-9`, `SUB-12`, `SUB-18`).
 public protocol SubscriptionPluginHost: Sendable {
     func playlistManifest(pluginID: String) async -> PluginManifest?
@@ -169,17 +130,19 @@ public struct SubscriptionSyncResult: Sendable {
 /// Runs a complete or incremental playlist subscription sync cleanly off the main actor (`SUB-9`, `SUB-12`, `SUB-14`, `SUB-15`).
 public actor SubscriptionEngine {
     private let host: any SubscriptionPluginHost
-    private let searchSemaphore = AsyncSemaphore(permits: 3)
-    private let downloadSemaphore = AsyncSemaphore(permits: 4)
-    private let ytdlpSemaphore = AsyncSemaphore(permits: 2)
-    private let stagingLock = NSLock()
+    private let slots: DownloadSlots
 
-    public init(host: any SubscriptionPluginHost) {
+    /// `simultaneousDownloads` counts the songs of all playlists together.
+    public init(host: any SubscriptionPluginHost, simultaneousDownloads: Int = SubscriptionDownloads.defaultSimultaneousCount) {
         self.host = host
+        slots = DownloadSlots(simultaneousDownloads)
     }
 
+    public func setSimultaneousDownloads(_ count: Int) async { await slots.setLimit(count) }
+
     /// Syncs one subscribed playlist end to end, returning updated entries, linked/new `LibraryTrack`s,
-    /// and emitting grouped progress updates about every 500 ms.
+    /// and emitting grouped progress updates about every 500 ms. Songs the user stopped are left alone
+    /// unless `includeStopped`; `downloads` asks for songs or stops them meanwhile.
     public func sync(
         subscription: SubscriptionEntry,
         existingTracks: [LibraryTrack],
@@ -189,10 +152,13 @@ public actor SubscriptionEngine {
         retryFailedCooldownOverride: Bool = false,
         attemptQualityUpgrades: Bool = false,
         singleTrackKey: String? = nil,
+        includeStopped: Bool = false,
+        downloads: SubscriptionDownloads = SubscriptionDownloads(),
         onTrackReady: @escaping @Sendable ([SubscribedTrackEntry], LibraryTrack, UUID?) async -> Void = { _, _, _ in },
         onCheckpointSave: @escaping @Sendable ([SubscribedTrackEntry], [LibraryTrack]) async -> Void = { _, _ in },
         onProgress: @escaping @Sendable (SubscriptionSyncProgress) async -> Void = { _ in }
     ) async -> SubscriptionSyncResult {
+        defer { downloads.close() }
         var entry = subscription
         let now = Date()
         let artworkCache = AlbumArtworkCache(artworkDir: artworkDir)
@@ -359,7 +325,14 @@ public actor SubscriptionEngine {
             let item = updatedItems[idx]
             if let singleTrackKey, item.key != singleTrackKey { return false }
             guard item.libraryTrackID == nil else { return false }
+            if downloads.isAsked(item.key) { return true }
+            if downloads.isStopped(item.key) { return false }
+            if item.isStopped == true, !includeStopped, singleTrackKey == nil { return false }
             return shouldRetry(item: item, now: now, forceRetry: retryFailedCooldownOverride || singleTrackKey != nil)
+        }
+        for idx in targetIndices { updatedItems[idx].isStopped = nil }
+        for idx in updatedItems.indices where updatedItems[idx].libraryTrackID == nil && downloads.isStopped(updatedItems[idx].key) {
+            updatedItems[idx].isStopped = true
         }
         let targetKeySet = Set(targetIndices.map { updatedItems[$0].key })
 
@@ -436,9 +409,8 @@ public actor SubscriptionEngine {
         let subArtworkURL = entry.artworkURL
         let subArtworkKey = entry.artworkKey
 
-        let emitProgress: @Sendable (Bool) async -> Void = { force in
-            let snapshot = stateBox.snapshot(force: force)
-            guard let snapshot else { return }
+        let sendProgress: @Sendable () async -> Void = {
+            let snapshot = stateBox.snapshot()
             await onProgress(SubscriptionSyncProgress(
                 subscriptionID: subID,
                 title: subTitle,
@@ -457,58 +429,66 @@ public actor SubscriptionEngine {
             ))
         }
 
-        await emitProgress(true)
+        let pace = ProgressPace(send: sendProgress)
+        await sendProgress()
 
-        // 5. Pass 1: missing tracks, bounded by global semaphores + .utility CPU pool.
+        // 5. Pass 1: missing tracks, and those asked for meanwhile, as slots come free.
         let partRootDir = downloadFolder.appendingPathComponent(".ippm-parts", isDirectory: true)
         try? FileManager.default.createDirectory(at: partRootDir, withIntermediateDirectories: true)
 
+        let songs = updatedItems
+        let indexByKey = Dictionary(songs.enumerated().map { ($1.key, $0) }, uniquingKeysWith: { first, _ in first })
         await withTaskGroup(of: Void.self) { group in
-            for idx in actionableTargets {
-                if Task.isCancelled || stateBox.isDiskFullPaused || stateBox.areAllResolversBlocked() {
-                    break
-                }
-                let item = updatedItems[idx]
-                let itemResolvers = (item.trackRef.isVideo == true) ? ytOnlyResolvers : resolverIDs
-                group.addTask(priority: .utility) { [weak stateBox] in
-                    guard let stateBox else { return }
-                    await self.processTrack(
-                        index: idx,
-                        item: item,
-                        resolverIDs: itemResolvers,
-                        qualityPolicy: qualityPolicy,
-                        serviceName: entry.sourceName,
-                        downloadFolder: downloadFolder,
-                        partRootDir: partRootDir,
-                        artworkDir: artworkDir,
-                        artworkCache: artworkCache,
-                        stateBox: stateBox,
-                        onTrackReady: onTrackReady,
-                        onCheckpoint: { itemsSnapshot, addedSnapshot in
-                            await onCheckpointSave(itemsSnapshot, addedSnapshot)
-                        },
-                        emitProgress: {
-                            await emitProgress(false)
+            for await request in downloads.open(actionableTargets.map { songs[$0].key }) {
+                let place = await slots.reserve(urgent: request.isUrgent)
+                group.addTask(priority: .utility) {
+                    await downloads.run(request.key) {
+                        guard let idx = indexByKey[request.key], songs[idx].libraryTrackID == nil else { return }
+                        let itemResolvers = songs[idx].trackRef.isVideo == true ? ytOnlyResolvers : resolverIDs
+                        guard !itemResolvers.isEmpty else { return }
+                        stateBox.begin(index: idx)
+                        pace.changed()
+                        if (try? await self.slots.turn(of: place)) != nil {
+                            await self.processTrack(
+                                index: idx,
+                                item: songs[idx],
+                                resolverIDs: itemResolvers,
+                                qualityPolicy: qualityPolicy,
+                                serviceName: subSourceName,
+                                downloadFolder: downloadFolder,
+                                partRootDir: partRootDir,
+                                artworkDir: artworkDir,
+                                artworkCache: artworkCache,
+                                stateBox: stateBox,
+                                pace: pace,
+                                onTrackReady: onTrackReady,
+                                onCheckpoint: onCheckpointSave
+                            )
                         }
-                    )
+                        stateBox.end(index: idx, wasStopped: downloads.isStopped(request.key))
+                        pace.changed()
+                    }
+                    await self.slots.giveBack(place)
                 }
             }
         }
 
         // 6. Pass 2: quality upgrade attempt for lower-quality / YouTube fallback tracks already on disk.
-        if !upgradeIndices.isEmpty && !Task.isCancelled && !stateBox.isDiskFullPaused {
+        if !upgradeIndices.isEmpty && !Task.isCancelled && !downloads.isStopped && !stateBox.isDiskFullPaused {
             for idx in upgradeIndices {
                 stateBox.setState(for: updatedItems[idx].key, state: .waiting)
             }
-            await emitProgress(true)
+            pace.changed()
 
             await withTaskGroup(of: Void.self) { group in
                 for idx in upgradeIndices {
-                    if Task.isCancelled || stateBox.isDiskFullPaused { break }
+                    if Task.isCancelled || downloads.isStopped || stateBox.isDiskFullPaused { break }
                     let item = updatedItems[idx]
                     guard let tid = item.libraryTrackID, let localTrack = matchedByID[tid] else { continue }
-                    group.addTask(priority: .utility) { [weak stateBox] in
-                        guard let stateBox else { return }
+                    let place = await slots.reserve(urgent: false)
+                    group.addTask(priority: .utility) {
+                        defer { Task { await self.slots.giveBack(place) } }
+                        guard (try? await self.slots.turn(of: place)) != nil, !downloads.isStopped else { return }
                         await self.processUpgradeTrack(
                             index: idx,
                             item: item,
@@ -521,20 +501,18 @@ public actor SubscriptionEngine {
                             artworkDir: artworkDir,
                             artworkCache: artworkCache,
                             stateBox: stateBox,
+                            pace: pace,
                             onTrackReady: onTrackReady,
-                            onCheckpoint: { itemsSnapshot, addedSnapshot in
-                                await onCheckpointSave(itemsSnapshot, addedSnapshot)
-                            },
-                            emitProgress: {
-                                await emitProgress(false)
-                            }
+                            onCheckpoint: onCheckpointSave
                         )
                     }
                 }
             }
         }
 
-        let final = stateBox.snapshot(force: true)!
+        await pace.finish()
+        stateBox.settle()
+        let final = stateBox.snapshot()
         entry.tracks = final.items
         entry.lastSyncedAt = Date()
         entry.lastError = final.errorBanner
@@ -566,7 +544,7 @@ public actor SubscriptionEngine {
         artworkDir: URL,
         artworkCache: AlbumArtworkCache,
         stateBox: SyncStateBox,
-        emitProgress: @escaping @Sendable () async -> Void,
+        pace: ProgressPace,
         candidateFilter: (Candidate) -> Bool
     ) async -> AttemptOutcome {
         var lastReason: String?
@@ -584,23 +562,16 @@ public actor SubscriptionEngine {
             if resolverID == "yt-dlp" && stateBox.isYTDLPRateLimited { continue }
 
             stateBox.setState(for: item.key, state: .searching(resolver: resolverID))
-            await emitProgress()
+            pace.changed()
 
             let searchResults: [Candidate]
             do {
-                try await searchSemaphore.acquire()
-                do {
-                    searchResults = try await host.searchCandidates(
-                        resolverID: resolverID,
-                        track: item.trackRef,
-                        policy: qualityPolicy,
-                        onPartial: { _ in }
-                    )
-                    await searchSemaphore.release()
-                } catch {
-                    await searchSemaphore.release()
-                    throw error
-                }
+                searchResults = try await host.searchCandidates(
+                    resolverID: resolverID,
+                    track: item.trackRef,
+                    policy: qualityPolicy,
+                    onPartial: { _ in }
+                )
             } catch let pErr as PluginError {
                 if pErr.code == .rateLimited && resolverID == "yt-dlp" {
                     stateBox.markYTDLPRateLimited()
@@ -629,7 +600,7 @@ public actor SubscriptionEngine {
                 if resolverID == "yt-dlp" && stateBox.isYTDLPRateLimited { break }
 
                 stateBox.setState(for: item.key, state: .downloading(resolver: resolverID, progress: 0))
-                await emitProgress()
+                pace.changed()
 
                 let isYT = (resolverID == "yt-dlp")
                 let trackTempDir = partRootDir.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -637,33 +608,16 @@ public actor SubscriptionEngine {
                 defer { try? FileManager.default.removeItem(at: trackTempDir) }
 
                 do {
-                    try await downloadSemaphore.acquire()
-                    if isYT {
-                        do {
-                            try await ytdlpSemaphore.acquire()
-                        } catch {
-                            await downloadSemaphore.release()
-                            throw error
+                    let downloadedFileURL = try await host.downloadCandidate(
+                        resolverID: resolverID,
+                        candidate: candidate,
+                        destinationDir: trackTempDir,
+                        onProgress: { fraction in
+                            stateBox.setProgress(fraction, of: item.key)
+                            pace.changed()
                         }
-                    }
-
-                    let downloadedFileURL: URL
-                    do {
-                        downloadedFileURL = try await host.downloadCandidate(
-                            resolverID: resolverID,
-                            candidate: candidate,
-                            destinationDir: trackTempDir,
-                            onProgress: { pct in
-                                stateBox.setState(for: item.key, state: .downloading(resolver: resolverID, progress: pct))
-                            }
-                        )
-                        if isYT { await ytdlpSemaphore.release() }
-                        await downloadSemaphore.release()
-                    } catch {
-                        if isYT { await ytdlpSemaphore.release() }
-                        await downloadSemaphore.release()
-                        throw error
-                    }
+                    )
+                    try Task.checkCancellation()
 
                     // Ensure downloaded file lives as `.part` before verify+finalize.
                     let sourceFile = downloadedFileURL
@@ -722,9 +676,9 @@ public actor SubscriptionEngine {
         artworkDir: URL,
         artworkCache: AlbumArtworkCache,
         stateBox: SyncStateBox,
+        pace: ProgressPace,
         onTrackReady: @escaping @Sendable ([SubscribedTrackEntry], LibraryTrack, UUID?) async -> Void,
-        onCheckpoint: @escaping @Sendable ([SubscribedTrackEntry], [LibraryTrack]) async -> Void,
-        emitProgress: @escaping @Sendable () async -> Void
+        onCheckpoint: @escaping @Sendable ([SubscribedTrackEntry], [LibraryTrack]) async -> Void
     ) async {
         guard !Task.isCancelled, !stateBox.isDiskFullPaused else { return }
 
@@ -738,7 +692,7 @@ public actor SubscriptionEngine {
             artworkDir: artworkDir,
             artworkCache: artworkCache,
             stateBox: stateBox,
-            emitProgress: emitProgress,
+            pace: pace,
             candidateFilter: { _ in true }
         )
 
@@ -746,9 +700,10 @@ public actor SubscriptionEngine {
         case .downloaded(let newTrack, let isYT):
             stateBox.markSuccess(index: index, track: newTrack, isYouTubeFallback: isYT)
             let (itemsSnap, addedSnap) = stateBox.checkpointData()
-            await emitProgress()
+            pace.changed()
             await onTrackReady(itemsSnap, newTrack, nil)
             await onCheckpoint(itemsSnap, addedSnap)
+        case .unsuccessful where Task.isCancelled: break
         case .unsuccessful(let anyCandidatesFound, let lastReason):
             let finalStatus: PersistedSubscribedTrackStatus = anyCandidatesFound ? .failed : .notFound
             let shouldCheckpoint = stateBox.markFailure(
@@ -757,7 +712,7 @@ public actor SubscriptionEngine {
                 status: finalStatus,
                 reason: lastReason ?? (anyCandidatesFound ? "Download failed" : "Not found")
             )
-            await emitProgress()
+            pace.changed()
             if shouldCheckpoint {
                 let (itemsSnap, addedSnap) = stateBox.checkpointData()
                 await onCheckpoint(itemsSnap, addedSnap)
@@ -777,9 +732,9 @@ public actor SubscriptionEngine {
         artworkDir: URL,
         artworkCache: AlbumArtworkCache,
         stateBox: SyncStateBox,
+        pace: ProgressPace,
         onTrackReady: @escaping @Sendable ([SubscribedTrackEntry], LibraryTrack, UUID?) async -> Void,
-        onCheckpoint: @escaping @Sendable ([SubscribedTrackEntry], [LibraryTrack]) async -> Void,
-        emitProgress: @escaping @Sendable () async -> Void
+        onCheckpoint: @escaping @Sendable ([SubscribedTrackEntry], [LibraryTrack]) async -> Void
     ) async {
         guard !Task.isCancelled, !stateBox.isDiskFullPaused else { return }
 
@@ -793,7 +748,7 @@ public actor SubscriptionEngine {
             artworkDir: artworkDir,
             artworkCache: artworkCache,
             stateBox: stateBox,
-            emitProgress: emitProgress,
+            pace: pace,
             candidateFilter: { cand in
                 CandidateScorer.isStrictlyBetterUpgrade(
                     candidate: cand,
@@ -810,12 +765,12 @@ public actor SubscriptionEngine {
         case .downloaded(let upgradedTrack, let isYT):
             stateBox.markUpgrade(index: index, track: upgradedTrack, replacedTrackID: localTrack.id, isYouTubeFallback: isYT)
             let (itemsSnap, addedSnap) = stateBox.checkpointData()
-            await emitProgress()
+            pace.changed()
             await onTrackReady(itemsSnap, upgradedTrack, localTrack.id)
             await onCheckpoint(itemsSnap, addedSnap)
         case .unsuccessful:
             stateBox.restoreAvailable(index: index)
-            await emitProgress()
+            pace.changed()
         }
     }
 
@@ -844,8 +799,7 @@ private final class SyncStateBox: @unchecked Sendable {
     private var replacedTrackIDs: [UUID] = []
     private var completedCount = 0
     private var failureCheckpointCounter = 0
-    private let totalToDownload: Int
-    private var lastEmit = Date.distantPast
+    private var totalToDownload: Int
     private(set) var ytdlpRateLimited = false
     private(set) var diskFullMessage: String?
 
@@ -865,11 +819,6 @@ private final class SyncStateBox: @unchecked Sendable {
         return ytdlpRateLimited
     }
 
-    func areAllResolversBlocked() -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return diskFullMessage != nil
-    }
-
     func markYTDLPRateLimited() {
         lock.lock(); ytdlpRateLimited = true; lock.unlock()
     }
@@ -882,6 +831,43 @@ private final class SyncStateBox: @unchecked Sendable {
         lock.lock()
         liveStates[key] = state
         lock.unlock()
+    }
+
+    /// Ignored once the song is done: a late report must not bring its progress back.
+    func setProgress(_ fraction: Double, of key: String) {
+        lock.withLock {
+            guard case .downloading(let resolver, _) = liveStates[key] else { return }
+            liveStates[key] = .downloading(resolver: resolver, progress: fraction)
+        }
+    }
+
+    /// One that wasn't waiting was asked for during the sync, and adds to the total.
+    func begin(index: Int) {
+        lock.withLock {
+            items[index].isStopped = nil
+            if liveStates[items[index].key] != .waiting { totalToDownload += 1 }
+            liveStates[items[index].key] = .waiting
+        }
+    }
+
+    /// The end of a song's turn. One that neither arrived nor failed was interrupted.
+    func end(index: Int, wasStopped: Bool) {
+        lock.withLock {
+            let key = items[index].key
+            guard liveStates[key]?.isUnderWay == true else { return }
+            if wasStopped { items[index].isStopped = true }
+            totalToDownload -= 1
+            liveStates[key] = .notDownloaded
+        }
+    }
+
+    /// Nothing is under way any more: what is left is simply not here.
+    func settle() {
+        lock.withLock {
+            for item in items where liveStates[item.key]?.isUnderWay == true {
+                liveStates[item.key] = item.status == .available ? .available(isYouTubeFallback: item.isYouTubeFallback) : .notDownloaded
+            }
+        }
     }
 
     func markSuccess(index: Int, track: LibraryTrack, isYouTubeFallback: Bool) {
@@ -951,13 +937,8 @@ private final class SyncStateBox: @unchecked Sendable {
         var totalToDownload: Int
     }
 
-    func snapshot(force: Bool) -> Snapshot? {
+    func snapshot() -> Snapshot {
         lock.lock(); defer { lock.unlock() }
-        let now = Date()
-        if !force && now.timeIntervalSince(lastEmit) < 0.5 {
-            return nil
-        }
-        lastEmit = now
         return Snapshot(
             items: items,
             liveStates: liveStates,

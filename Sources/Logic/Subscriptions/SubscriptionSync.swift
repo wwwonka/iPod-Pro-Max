@@ -16,6 +16,8 @@ final class SubscriptionSync {
         case subscribed
         /// The user asked: also looks for better versions of the songs already here.
         case refresh
+        /// The user asked for every song that is missing, even those they had stopped.
+        case download
         /// One song only, by its key.
         case song(String)
     }
@@ -26,8 +28,14 @@ final class SubscriptionSync {
     private let services: any OnlineServices
     private let session: LibrarySession
     private var engine: SubscriptionEngine?
-    private var running: [UUID: Task<Void, Never>] = [:]
+    private var running: [UUID: Run] = [:]
     private var launch: Task<Void, Never>?
+
+    /// A sync under way, and the songs it downloads.
+    private final class Run {
+        let downloads = SubscriptionDownloads()
+        var task: Task<Void, Never>?
+    }
 
     init(playlists: SubscribedPlaylists, services: any OnlineServices, session: LibrarySession) {
         self.playlists = playlists
@@ -46,34 +54,66 @@ final class SubscriptionSync {
             try? await Task.sleep(nanoseconds: 10_000_000_000)
             for id in playlists.all.map(\.id) {
                 guard !Task.isCancelled else { return }
-                if running[id] == nil { await run(id, .automatic) }
+                if running[id] == nil { await start(id, .automatic).value }
             }
         }
     }
 
     /// Starts over when this playlist was already syncing.
-    func start(_ id: UUID, _ reason: Reason) {
-        running[id]?.cancel()
-        running[id] = Task(priority: .utility) { await run(id, reason) }
+    @discardableResult
+    func start(_ id: UUID, _ reason: Reason) -> Task<Void, Never> {
+        let previous = running[id], run = Run()
+        previous?.task?.cancel()
+        let task = Task(priority: .utility) {
+            // What the one before found is kept first.
+            await previous?.task?.value
+            if !Task.isCancelled { await sync(id, reason, run.downloads) }
+            if running[id] === run { running[id] = nil }
+        }
+        run.task = task
+        running[id] = run
+        return task
     }
 
-    func stop(_ id: UUID) {
-        running[id]?.cancel()
-        running[id] = nil
+    /// Stops reading and downloading this playlist, for good when it is about to go.
+    func stop(_ id: UUID, forGood: Bool = false) {
+        // Once songs are downloading, the sync ends by itself and remembers which ones were stopped.
+        if !forGood, let run = running[id], run.downloads.stopAll() { return }
+        running[id]?.task?.cancel()
         playlists.endAllActivity(id)
+    }
+
+    /// Downloads one song, next to those already downloading.
+    func download(_ key: String, of id: UUID) {
+        if running[id]?.downloads.request(key) != true { start(id, .song(key)) }
+        playlists.setState(.waiting, of: key, in: id)
+    }
+
+    func stopDownload(_ key: String, of id: UUID) {
+        guard let run = running[id] else { return }
+        run.downloads.stop(key)
+        playlists.setState(.notDownloaded, of: key, in: id)
+    }
+
+    /// Every missing song. Those already downloading go on.
+    func downloadAll(of id: UUID) {
+        guard let run = running[id] else { start(id, .download); return }
+        let missing = playlists[id]?.tracks.filter { $0.libraryTrackID == nil }.map(\.key) ?? []
+        if !missing.allSatisfy(run.downloads.request) { start(id, .download) }
     }
 
     /// Stops everything and waits for it.
     func finish() async {
         launch?.cancel()
-        for task in running.values { task.cancel() }
-        for task in running.values { await task.value }
+        let tasks = running.values.compactMap(\.task)
+        for task in tasks { task.cancel() }
+        for task in tasks { await task.value }
         running = [:]
     }
 
     // MARK: One sync
 
-    private func run(_ id: UUID, _ reason: Reason) async {
+    private func sync(_ id: UUID, _ reason: Reason, _ downloads: SubscriptionDownloads) async {
         guard let store = playlists.store, let entry = playlists[id], let engine = readyEngine() else { return }
         let folder = DownloadFolder(for: store)
         if folder.isFallback { playlists.setDownloadNotice("Custom download folder unavailable — using iPod storage.") }
@@ -81,13 +121,15 @@ final class SubscriptionSync {
 
         playlists.beginActivity(id)
         let before = await songs(in: folder)
-        var retry = true, upgrade = false, song: String?
+        var retry = true, upgrade = false, includesStopped = false, song: String?
         switch reason {
         case .automatic: retry = false
         case .subscribed: break
         case .refresh: upgrade = true
+        case .download: includesStopped = true
         case .song(let key): song = key
         }
+        await engine.setSimultaneousDownloads(services.simultaneousDownloads)
         let result = await engine.sync(
             subscription: entry,
             existingTracks: before,
@@ -97,12 +139,19 @@ final class SubscriptionSync {
             retryFailedCooldownOverride: retry,
             attemptQualityUpgrades: upgrade,
             singleTrackKey: song,
+            includeStopped: includesStopped,
+            downloads: downloads,
             onTrackReady: { [weak self] in await self?.songReady($1, replacing: $2, items: $0, of: id) },
             onCheckpointSave: { [weak self] in await self?.checkpoint($0, added: $1, of: id) },
-            onProgress: { [weak self] in await self?.show($0) }
+            onProgress: { [weak self] in await self?.playlists.show($0) }
         )
-        if !Task.isCancelled { running[id] = nil }
         apply(result, to: id, tracksBefore: before, folder: folder)
+    }
+
+    /// The number of songs downloading at once changed in Settings.
+    func applySimultaneousDownloads() {
+        guard let engine else { return }
+        Task { await engine.setSimultaneousDownloads(services.simultaneousDownloads) }
     }
 
     private func readyEngine() -> SubscriptionEngine? {
@@ -132,19 +181,9 @@ final class SubscriptionSync {
 
     // MARK: What a sync brings
 
-    private func show(_ progress: SubscriptionSyncProgress) {
-        playlists.setDownloads((progress.downloadStats.active, progress.downloadStats.totalToDownload), of: progress.subscriptionID)
-        playlists.update(progress.subscriptionID, songs: .live(progress.liveStates), saved: false) { entry in
-            entry.tracks = progress.entries
-            entry.lastError = progress.errorBanner
-            if let url = progress.artworkURL { entry.artworkURL = url }
-            if let key = progress.artworkKey { entry.artworkKey = key }
-        }
-    }
-
     private func songReady(_ song: LibraryTrack, replacing replaced: UUID?, items: [SubscribedTrackEntry], of id: UUID) {
         playlists.addReadySongs([song], replacing: [replaced].compactMap { $0 })
-        guard let entry = playlists.update(id, songs: .reset, { $0.tracks = items }) else { return }
+        guard let entry = playlists.update(id, { $0.tracks = items }) else { return }
         write([song], to: entry)
     }
 

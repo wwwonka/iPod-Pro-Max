@@ -274,11 +274,12 @@ public struct PortableSettings: Codable, Equatable, Sendable {
     public var preferredFormats: [String]?
     public var minimumBitrateKbps: Int?
     public var acceptYouTubeFallback: Bool?
+    public var simultaneousDownloads: Int?
     public init() {}
     private enum CodingKeys: String, CodingKey {
         case version, syncArtwork, musicViewMode, sidebarWidth, lastTab, sectionTabs, sidebarOpen, gridArtworkSizes, favoriteIcon, hiddenTrackColumns, hiddenTrackColumnsByList, sidebarOrder, hiddenSidebarEntries, listWidths
         case temporaryCacheLimitMB, clearSpectrumOnExit, clearWaveformsOnExit, playerLCDMode, playerShowsRemaining
-        case preferredFormats, minimumBitrateKbps, acceptYouTubeFallback
+        case preferredFormats, minimumBitrateKbps, acceptYouTubeFallback, simultaneousDownloads
     }
     private enum LegacyKeys: String, CodingKey { case albumArtworkSize, gameArtworkSize }
     public init(from decoder: Decoder) throws {
@@ -310,6 +311,7 @@ public struct PortableSettings: Codable, Equatable, Sendable {
         preferredFormats = try values.decodeIfPresent([String].self, forKey: .preferredFormats)
         minimumBitrateKbps = try values.decodeIfPresent(Int.self, forKey: .minimumBitrateKbps)
         acceptYouTubeFallback = try values.decodeIfPresent(Bool.self, forKey: .acceptYouTubeFallback)
+        simultaneousDownloads = try values.decodeIfPresent(Int.self, forKey: .simultaneousDownloads)
     }
 }
 

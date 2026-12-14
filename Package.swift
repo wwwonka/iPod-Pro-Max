@@ -62,7 +62,7 @@ let package = Package(
             ],
             path: "Sources",
             exclude: [
-                "App", "Kits", "CLI", "Launcher", "Logic",
+                "App", "Kits", "CLI", "Logic",
                 "Platforms/Mac/CMacAuth", "Platforms/Windows/CWinDevices",
                 "Platforms/Linux/CGStreamerPlayback", "Platforms/Linux/GStreamer",
             ] + macTheme.map { "UI/MacTheme/" + $0 },

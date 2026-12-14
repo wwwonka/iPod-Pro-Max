@@ -146,6 +146,8 @@ final class PluginControllerTests: XCTestCase {
         controller.downloads.moveFormat(from: 0, to: 1)
         controller.downloads.setMinimumBitrate(1000)
         XCTAssertEqual(controller.downloads.quality.minimumBitrateKbps, 320)
+        controller.downloads.setSimultaneousCount(50)
+        XCTAssertEqual(controller.downloads.simultaneousCount, 8)
         controller.downloads.setFolder(library.music)
         XCTAssertFalse(controller.downloads.folderIsMissing)
         try await until { self.library.store.currentHost()?.downloadFolder == self.library.music.path }
@@ -154,6 +156,7 @@ final class PluginControllerTests: XCTestCase {
         XCTAssertEqual(controller.downloads.quality.preferredFormats[1], first)
         XCTAssertEqual(controller.downloads.quality.minimumBitrateKbps, 320)
         XCTAssertEqual(controller.downloads.folder, library.music.path)
+        XCTAssertEqual(controller.downloads.simultaneousCount, 8)
     }
 
     // MARK: Accounts

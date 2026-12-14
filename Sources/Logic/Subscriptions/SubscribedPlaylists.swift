@@ -8,6 +8,8 @@ import SubscriptionKit
 @MainActor
 public final class SubscribedPlaylists {
     public let didChange = ChangeSignal()
+    /// Only how far the downloads are. It comes often, so `didChange` doesn't follow it.
+    public let downloadsDidChange = ChangeSignal()
     /// Why downloads don't go where the user expects.
     public private(set) var downloadNotice: String?
     /// Grows with every change, so a list knows when its songs' states are stale.
@@ -57,6 +59,19 @@ public final class SubscribedPlaylists {
     public func songStates(of playlistID: String) -> [String: SubscribedTrackState] {
         guard let entry = self[playlistID] else { return [:] }
         return states[entry.id] ?? SubscribedTrackEntry.liveStates(for: entry.tracks)
+    }
+
+    /// What the download button of one of its songs shows. Nil for a song that is here.
+    public func download(of row: TrackRow, in playlistID: String) -> DownloadPhase? {
+        guard row.path == nil, let key = row.subscriptionKey, let id = self[playlistID]?.id else { return nil }
+        return states[id]?[key].flatMap(DownloadPhase.init) ?? .offered
+    }
+
+    /// What the download button of these playlists shows, taken together. Nil when every song is here.
+    public func download(of playlistIDs: [String]) -> DownloadPhase? {
+        let ids = playlistIDs.compactMap { self[$0]?.id }, counts = ids.compactMap { downloads[$0] }
+        return DownloadPhase(songs: ids.lazy.flatMap { self.states[$0].map { Array($0.values) } ?? [] },
+                             finished: counts.reduce(0) { $0 + $1.active }, total: counts.reduce(0) { $0 + $1.total })
     }
 
     public func coverURL(of playlistID: String) -> URL? {
@@ -202,6 +217,31 @@ public final class SubscribedPlaylists {
         if let entry = self[playlistID] { update(entry.id) { $0.lastError = nil } }
     }
 
+    /// How far a sync is. Everything that shows the playlist hears of it only when more than the
+    /// downloads' progress changed.
+    func show(_ progress: SubscriptionSyncProgress) {
+        let id = progress.subscriptionID
+        guard let entry = self[id] else { return }
+        downloads[id] = (progress.downloadStats.active, progress.downloadStats.totalToDownload)
+        var next = entry
+        next.tracks = progress.entries
+        next.lastError = progress.errorBanner
+        if let url = progress.artworkURL { next.artworkURL = url }
+        if let key = progress.artworkKey { next.artworkKey = key }
+        guard next != entry else {
+            states[id] = progress.liveStates
+            downloadsDidChange.send()
+            return
+        }
+        update(id, songs: .live(progress.liveStates), saved: false) { $0 = next }
+    }
+
+    /// Shown at once, before the sync answers.
+    func setState(_ state: SubscribedTrackState, of key: String, in id: UUID) {
+        states[id]?[key] = state
+        downloadsDidChange.send()
+    }
+
     func setDownloads(_ count: (active: Int, total: Int)?, of id: UUID) { downloads[id] = count }
 
     func setDownloadNotice(_ text: String) { downloadNotice = text }
@@ -240,6 +280,7 @@ public final class SubscribedPlaylists {
         rowsShown = [:]
         revision += 1
         didChange.send()
+        downloadsDidChange.send()
     }
 
     // MARK: Saving

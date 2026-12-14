@@ -65,9 +65,28 @@ public final class SubscriptionController {
         if let entry = playlists[playlistID] { sync.start(entry.id, .refresh) }
     }
 
-    public func retry(song key: String, in playlistID: String) {
-        if let entry = playlists[playlistID] { sync.start(entry.id, .song(key)) }
+    // MARK: Downloading
+
+    /// Downloads every song of these playlists that isn't here, or stops if some are downloading.
+    public func toggleDownload(of playlistIDs: [String]) {
+        let stops = playlists.download(of: playlistIDs)?.isUnderWay == true
+        for entry in playlistIDs.compactMap({ playlists[$0] }) {
+            if stops { sync.stop(entry.id) } else { sync.downloadAll(of: entry.id) }
+        }
     }
+
+    /// Downloads this song, or stops if it is downloading.
+    public func toggleDownload(of row: TrackRow, in playlistID: String) {
+        guard let key = row.subscriptionKey, let entry = playlists[playlistID],
+              let phase = playlists.download(of: row, in: playlistID) else { return }
+        if phase.isUnderWay { sync.stopDownload(key, of: entry.id) } else { sync.download(key, of: entry.id) }
+    }
+
+    public func retry(song key: String, in playlistID: String) {
+        if let entry = playlists[playlistID] { sync.download(key, of: entry.id) }
+    }
+
+    func simultaneousDownloadsChanged() { sync.applySimultaneousDownloads() }
 
     public func stop(_ playlistID: String) {
         if let entry = playlists[playlistID] { sync.stop(entry.id) }
@@ -205,7 +224,7 @@ public final class SubscriptionController {
 
     private func leave(_ playlistID: String) -> SubscriptionEntry? {
         guard let entry = playlists[playlistID] else { return nil }
-        sync.stop(entry.id)
+        sync.stop(entry.id, forGood: true)
         playlists.remove(entry.id)
         return entry
     }

@@ -21,6 +21,8 @@ public struct SubscribedTrackEntry: Codable, Hashable, Sendable {
     public internal(set) var lastFailureReason: String?
     var lastFailureAt: Date?
     var failedAttempts: Int
+    /// The user stopped its download: it only starts again when asked for.
+    public internal(set) var isStopped: Bool?
 
     public init(
         key: String,
@@ -86,7 +88,7 @@ public struct SubscribedTrackEntry: Codable, Hashable, Sendable {
             case .failed:
                 states[item.key] = noDownloadSource ? .noDownloadSource : .failed(reason: item.lastFailureReason ?? "Download failed")
             case .pending:
-                states[item.key] = noDownloadSource ? .noDownloadSource : .waiting
+                states[item.key] = noDownloadSource ? .noDownloadSource : .notDownloaded
             }
         }
         return states
@@ -96,12 +98,20 @@ public struct SubscribedTrackEntry: Codable, Hashable, Sendable {
 /// Live UI status of a subscribed track (`SUB-6`).
 public enum SubscribedTrackState: Equatable, Sendable {
     case available(isYouTubeFallback: Bool)
+    case notDownloaded
     case waiting
     case searching(resolver: String)
     case downloading(resolver: String, progress: Double)
     case notFound
     case failed(reason: String)
     case noDownloadSource
+
+    var isUnderWay: Bool {
+        switch self {
+        case .waiting, .searching, .downloading: true
+        default: false
+        }
+    }
 }
 
 /// Persisted subscription metadata for a playlist (`SUB-7`).

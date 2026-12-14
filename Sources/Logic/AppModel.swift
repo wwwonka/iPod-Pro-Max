@@ -161,6 +161,7 @@ public final class AppModel {
         session.subscriptions = subscriptions
         subscriptions.onSubscribed = { [navigation] in navigation.go(to: .playlist($0)) }
         subscriptions.onSongsRemoved = { [playback] in playback.removeTracks(ids: $0) }
+        plugins.downloads.onSimultaneousCountChanged = { [subscriptions] in subscriptions.simultaneousDownloadsChanged() }
         subscriptions.onMusicSourceAdded = { [unowned self] in showSettings(of: $0) }
         plugins.accounts.onSignedOut = { [subscriptions] in subscriptions.forgetAccountPlaylists(at: $0) }
     }

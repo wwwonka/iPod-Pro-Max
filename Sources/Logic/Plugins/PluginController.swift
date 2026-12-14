@@ -248,6 +248,7 @@ public final class PluginController {
 extension PluginController: OnlineServices {
     public var isReady: Bool { installed.registry != nil }
     public var downloadQuality: QualityPolicy { downloads.quality }
+    public var simultaneousDownloads: Int { downloads.simultaneousCount }
 
     public func plugin(forPlaylistAt address: String) -> DiscoveredPlugin? {
         installed.registry?.matchPlaylistSource(for: address, includeDisabled: true)

@@ -23,6 +23,8 @@ public protocol OnlineServices: AnyObject {
     /// False until a library is open, since plug-ins keep their settings in it.
     var isReady: Bool { get }
     var downloadQuality: QualityPolicy { get }
+    /// How many songs download at once.
+    var simultaneousDownloads: Int { get }
     func plugin(_ id: String) -> DiscoveredPlugin?
     /// The plug-in that reads playlists at this address, even when it is turned off.
     func plugin(forPlaylistAt address: String) -> DiscoveredPlugin?

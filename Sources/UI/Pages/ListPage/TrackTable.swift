@@ -48,6 +48,8 @@ func subscriptionStatusPresentation(for state: SubscribedTrackState) -> (text: S
         return ("✓", "In Library", false)
     case .available(true):
         return ("▶ YouTube", "Downloaded from YouTube", false)
+    case .notDownloaded:
+        return ("", "Not downloaded", false)
     case .waiting:
         return ("…", "Waiting to download", false)
     case .searching(let resolver):
