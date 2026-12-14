@@ -60,7 +60,7 @@ actor YtDlpUpdater {
         // yt-dlp checks what it downloads against the checksums of its release.
         let update = try await ProcessRunner.run(executable: copy, arguments: ["-U"])
         guard update.exitCode == 0 else {
-            throw PluginError(code: .network, message: "Update failed: " + YtDlpHandler.extractConciseError(from: update.stderr, fallback: update.stdout))
+            throw PluginError(code: .network, message: "Update failed: " + YtDlpFailure.conciseMessage(from: update.stderr, fallback: update.stdout))
         }
         Self.sign(copy)
         let updated = try await version(of: copy)

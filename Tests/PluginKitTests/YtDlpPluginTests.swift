@@ -24,7 +24,7 @@ final class YtDlpPluginTests: XCTestCase {
             "abr": 130.0,
             "ext": "m4a",
         ]
-        let topicCand = YtDlpHandler.parseSearchEntry(topicJSON, isYTMusic: false, primaryArtist: "Olivia Dean", fallbackTrack: track)
+        let topicCand = YouTubeSearch.parseEntry(topicJSON, isYTMusic: false, primaryArtist: "Olivia Dean", fallbackTrack: track)
         XCTAssertEqual(topicCand?.hint, 0.9)
         XCTAssertEqual(topicCand?.bitrateKbps, 130)
         XCTAssertEqual(topicCand?.container, "m4a")
@@ -38,7 +38,7 @@ final class YtDlpPluginTests: XCTestCase {
             "duration": 202,
             "ie_key": "Youtube",
         ]
-        let vevoCand = YtDlpHandler.parseSearchEntry(vevoJSON, isYTMusic: false, primaryArtist: "Olivia Dean", fallbackTrack: track)
+        let vevoCand = YouTubeSearch.parseEntry(vevoJSON, isYTMusic: false, primaryArtist: "Olivia Dean", fallbackTrack: track)
         XCTAssertEqual(vevoCand?.hint, 0.6)
 
         // Third-party uploader gets hint 0.3
@@ -48,27 +48,27 @@ final class YtDlpPluginTests: XCTestCase {
             "channel": "Pizza Music",
             "ie_key": "Youtube",
         ]
-        let thirdCand = YtDlpHandler.parseSearchEntry(thirdJSON, isYTMusic: false, primaryArtist: "Olivia Dean", fallbackTrack: track)
+        let thirdCand = YouTubeSearch.parseEntry(thirdJSON, isYTMusic: false, primaryArtist: "Olivia Dean", fallbackTrack: track)
         XCTAssertEqual(thirdCand?.hint, 0.3)
 
         // Browse tabs & restricted entries excluded (`YTD-3`)
-        XCTAssertNil(YtDlpHandler.parseSearchEntry(["id": "UC123", "title": "Artist", "ie_key": "YoutubeTab"], isYTMusic: true, primaryArtist: "Olivia Dean", fallbackTrack: track))
-        XCTAssertNil(YtDlpHandler.parseSearchEntry(["id": "vid", "title": "Age", "age_limit": 18, "ie_key": "Youtube"], isYTMusic: false, primaryArtist: "Olivia Dean", fallbackTrack: track))
-        XCTAssertNil(YtDlpHandler.parseSearchEntry(["id": "vid", "title": "Premiere", "live_status": "is_upcoming", "ie_key": "Youtube"], isYTMusic: false, primaryArtist: "Olivia Dean", fallbackTrack: track))
+        XCTAssertNil(YouTubeSearch.parseEntry(["id": "UC123", "title": "Artist", "ie_key": "YoutubeTab"], isYTMusic: true, primaryArtist: "Olivia Dean", fallbackTrack: track))
+        XCTAssertNil(YouTubeSearch.parseEntry(["id": "vid", "title": "Age", "age_limit": 18, "ie_key": "Youtube"], isYTMusic: false, primaryArtist: "Olivia Dean", fallbackTrack: track))
+        XCTAssertNil(YouTubeSearch.parseEntry(["id": "vid", "title": "Premiere", "live_status": "is_upcoming", "ie_key": "Youtube"], isYTMusic: false, primaryArtist: "Olivia Dean", fallbackTrack: track))
     }
 
     func testProgressPercentParser() {
-        XCTAssertEqual(YtDlpHandler.parseProgressPercent("  42.5%"), 42.5)
-        XCTAssertEqual(YtDlpHandler.parseProgressPercent("100.0%"), 100.0)
-        XCTAssertEqual(YtDlpHandler.parseProgressPercent("125%"), 100.0)
-        XCTAssertNil(YtDlpHandler.parseProgressPercent("[ExtractAudio] Destination: out.m4a"))
+        XCTAssertEqual(YouTubeDownload.parseProgressPercent("  42.5%"), 42.5)
+        XCTAssertEqual(YouTubeDownload.parseProgressPercent("100.0%"), 100.0)
+        XCTAssertEqual(YouTubeDownload.parseProgressPercent("125%"), 100.0)
+        XCTAssertNil(YouTubeDownload.parseProgressPercent("[ExtractAudio] Destination: out.m4a"))
     }
 
     func testVideoVersionDetectionAndHintOrdering() {
         let videoRef = TrackRef(source: "spotify", sourceID: "v1", title: "Dive (Official Video)", artists: ["Olivia Dean"])
         let albumRef = TrackRef(source: "spotify", sourceID: "a1", title: "Dive", artists: ["Olivia Dean"])
-        XCTAssertTrue(YtDlpHandler.isVideoVersionTrack(videoRef))
-        XCTAssertFalse(YtDlpHandler.isVideoVersionTrack(albumRef))
+        XCTAssertTrue(YouTubeSearch.isVideoVersionTrack(videoRef))
+        XCTAssertFalse(YouTubeSearch.isVideoVersionTrack(albumRef))
 
         let topicJSON: [String: Any] = [
             "id": "t1",
@@ -82,8 +82,8 @@ final class YtDlpPluginTests: XCTestCase {
             "channel": "OliviaDeanVEVO",
             "duration": 215,
         ]
-        let topicCand = YtDlpHandler.parseSearchEntry(topicJSON, isYTMusic: true, primaryArtist: "Olivia Dean", fallbackTrack: videoRef, preferVideo: true)
-        let videoCand = YtDlpHandler.parseSearchEntry(videoJSON, isYTMusic: false, primaryArtist: "Olivia Dean", fallbackTrack: videoRef, preferVideo: true)
+        let topicCand = YouTubeSearch.parseEntry(topicJSON, isYTMusic: true, primaryArtist: "Olivia Dean", fallbackTrack: videoRef, preferVideo: true)
+        let videoCand = YouTubeSearch.parseEntry(videoJSON, isYTMusic: false, primaryArtist: "Olivia Dean", fallbackTrack: videoRef, preferVideo: true)
         XCTAssertEqual(topicCand?.hint, 0.2)
         XCTAssertEqual(videoCand?.hint, 0.9)
     }
@@ -194,7 +194,6 @@ final class YtDlpPluginTests: XCTestCase {
         XCTAssertEqual(out.stderr, "warn\n")
         XCTAssertEqual(lines.snapshot(), ["first", "second"])
 
-        let started = Date()
         let task = Task {
             try await ProcessRunner.run(
                 executable: URL(fileURLWithPath: "/bin/sh"),
@@ -203,19 +202,90 @@ final class YtDlpPluginTests: XCTestCase {
         }
         try? await Task.sleep(nanoseconds: 100_000_000)
         task.cancel()
-        _ = try? await task.value
-        XCTAssertLessThan(Date().timeIntervalSince(started), 2.0)
+        do {
+            _ = try await task.value
+            XCTFail("Expected CancellationError")
+        } catch is CancellationError {
+        }
     }
 
-    func testConciseErrorExtraction() {
+    func testConciseErrorAndFailureClassification() {
         XCTAssertEqual(
-            YtDlpHandler.extractConciseError(from: "WARNING: minor\nERROR: Video unavailable\n", fallback: ""),
+            YtDlpFailure.conciseMessage(from: "WARNING: minor\nERROR: Video unavailable\n", fallback: ""),
             "Video unavailable"
         )
         XCTAssertEqual(
-            YtDlpHandler.extractConciseError(from: "", fallback: "first line\nlast line"),
+            YtDlpFailure.conciseMessage(from: "", fallback: "first line\nlast line"),
             "last line"
         )
+        XCTAssertEqual(
+            YtDlpFailure.classify(stdout: "", stderr: "HTTP Error 429: Too Many Requests", usesAccount: false, defaultMessage: "fail").code,
+            .rateLimited
+        )
+        XCTAssertEqual(
+            YtDlpFailure.classify(stdout: "", stderr: "ERROR: Signature extraction failed", usesAccount: false, defaultMessage: "fail").code,
+            .apiChanged
+        )
+        XCTAssertEqual(
+            YtDlpFailure.classify(stdout: "", stderr: "ERROR: Private video", usesAccount: false, defaultMessage: "fail").code,
+            .notFound
+        )
+    }
+
+    func testYouTubeSearchFallsBackAndDeduplicatesWithFakeRunner() async throws {
+        let recorded = LineRecorder()
+        let runner: ProcessRunner.Execute = { _, args, _ in
+            let target = args.last ?? ""
+            recorded.append(target)
+            if target.contains("music.youtube.com/search") {
+                return ProcessRunner.Output(exitCode: 0, stdout: #"{"id":"wrong","title":"Unrelated Cover","channel":"Someone","duration":200}"#, stderr: "")
+            }
+            return ProcessRunner.Output(
+                exitCode: 0,
+                stdout: [
+                    #"{"id":"right","title":"Man I Need","channel":"Olivia Dean - Topic","duration":184}"#,
+                    #"{"id":"wrong","title":"Unrelated Cover","channel":"Someone","duration":200}"#,
+                ].joined(separator: "\n"),
+                stderr: ""
+            )
+        }
+        let searcher = YouTubeSearch(ytDlp: URL(fileURLWithPath: "/fake/yt-dlp"), deno: nil, tempDir: nil, access: YouTubeAccess(), runProcess: runner)
+        let track = TrackRef(source: "spotify", sourceID: "1", title: "Man I Need", artists: ["Olivia Dean"], durationMs: 184_000)
+        let candidates = try await searcher.search(track: track) { _ in }
+        XCTAssertEqual(recorded.snapshot().count, 2)
+        XCTAssertTrue(recorded.snapshot()[0].contains("music.youtube.com/search"))
+        XCTAssertTrue(recorded.snapshot()[1].hasPrefix("ytsearch5:"))
+        XCTAssertEqual(candidates.map(\.title), ["Man I Need", "Unrelated Cover"])
+    }
+
+    func testYouTubeDownloadFallsBackFormatAndCleansPartials() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let selectors = LineRecorder()
+        let runner: ProcessRunner.Execute = { _, args, onLine in
+            let idx = args.firstIndex(of: "-f")!
+            let selector = args[idx + 1]
+            selectors.append(selector)
+            if selector.contains("m4a") {
+                try Data("partial".utf8).write(to: root.appendingPathComponent("vid1.webm.part"))
+                return ProcessRunner.Output(exitCode: 1, stdout: "", stderr: "HTTP Error 403: Forbidden")
+            }
+            onLine?("50.0%")
+            try Data("audio".utf8).write(to: root.appendingPathComponent("vid1.m4a"))
+            return ProcessRunner.Output(exitCode: 0, stdout: "", stderr: "")
+        }
+
+        let downloader = YouTubeDownload(ytDlp: URL(fileURLWithPath: "/fake/yt-dlp"), deno: nil, ffmpeg: nil, tempDir: nil, access: YouTubeAccess(), runProcess: runner)
+        let progress = LineRecorder()
+        try await downloader.fetch(candidateURL: "https://www.youtube.com/watch?v=vid1", destinationDir: root, videoID: "vid1") { p in
+            progress.append("\(Int(p.done))")
+        }
+        XCTAssertEqual(selectors.snapshot(), ["bestaudio[ext=m4a]/bestaudio", "bestaudio"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("vid1.webm.part").path))
+        XCTAssertEqual(downloader.resolveProducedFile(in: root, videoID: "vid1")?.lastPathComponent, "vid1.m4a")
+        XCTAssertEqual(progress.snapshot(), ["50"])
     }
     #endif
 }
