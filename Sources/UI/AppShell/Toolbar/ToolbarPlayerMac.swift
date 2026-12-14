@@ -264,7 +264,7 @@ import iPodKit
         return slider.convert(track, to: root).maxX
     }
     private func refresh() {
-        let routePlayer = (controller.activeEngine as? PlatformAudioEngine)?.routePlayer
+        let routePlayer = controller.activeEngine?.routePlayer
         if route.player !== routePlayer { route.player = routePlayer }
         let state = transportState
         previous.isEnabled = state.skipEnabled; next.isEnabled = state.skipEnabled

@@ -113,7 +113,7 @@ import AppKit
 /// Opt-in decoder/output integration check; uses a short silent WAV fixture, never the library.
 @MainActor func checkPlatformAudio(_ path: String) async -> Bool {
     let session = SimulatedMediaSession()
-    let controller = PlaybackController(engine: PlatformAudioEngine(), session: session)
+    let controller = PlaybackController(engine: Playback.makeEngine(), session: session)
     controller.setVisible(true); controller.setVolume(0)
     let row = TrackRow(id: "audio-check", title: "Audio check", artist: "", album: "", number: "", year: "", duration: "", path: path)
     controller.start(row, in: [row])

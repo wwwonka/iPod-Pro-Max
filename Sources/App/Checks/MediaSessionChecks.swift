@@ -5,7 +5,7 @@ import MediaPlayer
 import MediaKit
 
 @MainActor func checkMacMediaSession() {
-    let session = MacMediaSession()
+    let session = Playback.makeMediaSession()
     session.publish(MediaSessionState(title: "Media session check", artist: "Artist", duration: 120, position: 12, rate: 1.5, status: .playing, canPrevious: true, canNext: true, spoken: true))
     let center = MPNowPlayingInfoCenter.default(), remote = MPRemoteCommandCenter.shared()
     precondition(center.nowPlayingInfo?[MPMediaItemPropertyTitle] as? String == "Media session check")

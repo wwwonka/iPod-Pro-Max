@@ -4,16 +4,16 @@ import Foundation
 import AVFoundation
 import AppKit
 
-@MainActor public final class PlatformAudioEngine: AudioEngine {
-    public var onProgress: ((Double, Double) -> Void)?
-    public var onEnd: (() -> Void)?
-    public var onError: ((String) -> Void)?
-    public var onPlaybackState: ((Bool) -> Void)?
+@MainActor final class PlatformAudioEngine: AudioEngine {
+    var onProgress: ((Double, Double) -> Void)?
+    var onEnd: (() -> Void)?
+    var onError: ((String) -> Void)?
+    var onPlaybackState: ((Bool) -> Void)?
     private var playbackRate: Float = 1
-    public var currentPosition: Double? { player.currentTime().seconds }
+    var currentPosition: Double? { player.currentTime().seconds }
     private var rateObserver: NSKeyValueObservation?
     private let player = AVPlayer()
-    public var routePlayer: AVPlayer { player }
+    var routePlayer: AVPlayer { player }
     private var timeObserver: Any?
     private var statusObserver: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
@@ -24,9 +24,9 @@ import AppKit
     private var preloadTask: Task<Void, Never>?
     private var preloadedNext: (source: URL, localFile: URL, asset: AVURLAsset)?
     private var activePreloadedFile: URL?
-    /// The LCD owns visibility. Auxiliary windows must never reactivate this clock.
-    public var isProgressObserverInstalled: Bool { timeObserver != nil }
-    public init() {
+    /// The caller owns progress visibility. Auxiliary windows must never reactivate this clock.
+    var isProgressObserverInstalled: Bool { timeObserver != nil }
+    init() {
         rateObserver = player.observe(\.rate, options: [.new]) { [weak self] player, _ in
             let item = player.currentItem
             Task { @MainActor [weak self] in
@@ -50,7 +50,7 @@ import AppKit
         let player = player
         Task { @MainActor in player.pause() }
     }
-    public func preloadNext(_ url: URL?) {
+    func preloadNext(_ url: URL?) {
         if let url, preloadedNext?.source == url { return }
         preloadTask?.cancel()
         preloadTask = nil
@@ -105,7 +105,7 @@ import AppKit
             self.preloadedNext = (source: url, localFile: prepared.0, asset: prepared.1)
         }
     }
-    public func load(_ url: URL) {
+    func load(_ url: URL) {
         let matchedPreload = (preloadedNext?.source == url) ? preloadedNext : nil
         if matchedPreload != nil { preloadedNext = nil }
         stop()
@@ -137,18 +137,18 @@ import AppKit
         }
         player.replaceCurrentItem(with: item)
     }
-    public func play() { awaitingPlayback = true; active = true; player.playImmediately(atRate: playbackRate); updateObserver() }
-    public func setRate(_ rate: Double) { playbackRate = Float(rate); player.currentItem?.audioTimePitchAlgorithm = .timeDomain; if active { player.rate = playbackRate } }
-    public func pause() { awaitingPlayback = false; active = false; player.pause(); updateObserver() }
-    public func seek(_ seconds: Double) { seek(seconds, completion: {}) }
-    public func seek(_ seconds: Double, completion: @escaping () -> Void) {
+    func play() { awaitingPlayback = true; active = true; player.playImmediately(atRate: playbackRate); updateObserver() }
+    func setRate(_ rate: Double) { playbackRate = Float(rate); player.currentItem?.audioTimePitchAlgorithm = .timeDomain; if active { player.rate = playbackRate } }
+    func pause() { awaitingPlayback = false; active = false; player.pause(); updateObserver() }
+    func seek(_ seconds: Double) { seek(seconds, completion: {}) }
+    func seek(_ seconds: Double, completion: @escaping () -> Void) {
         let revision = generation
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             Task { @MainActor in guard finished, self?.generation == revision else { return }; completion() }
         }
     }
-    public func setVolume(_ volume: Double) { player.volume = Float(volume) }
-    public func setVisible(_ visible: Bool) { guard self.visible != visible else { return }; self.visible = visible; updateObserver() }
+    func setVolume(_ volume: Double) { player.volume = Float(volume) }
+    func setVisible(_ visible: Bool) { guard self.visible != visible else { return }; self.visible = visible; updateObserver() }
     private func updateObserver() {
         if (!visible || !active), let token = timeObserver { player.removeTimeObserver(token); timeObserver = nil }
         guard visible, active, timeObserver == nil else { return }
@@ -161,7 +161,7 @@ import AppKit
             }
         }
     }
-    public func stop() {
+    func stop() {
         generation += 1; pause(); statusObserver = nil
         if let token = endObserver { NotificationCenter.default.removeObserver(token); endObserver = nil }
         player.replaceCurrentItem(with: nil)

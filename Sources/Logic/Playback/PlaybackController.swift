@@ -39,13 +39,13 @@ import MediaKit
     private var session: (any MediaSession)?
     private var sessionFactory: @MainActor () -> any MediaSession = {
         #if os(macOS)
-        if ProcessInfo.processInfo.environment["IPPM_PLAYER_QA"] != nil || (ProcessInfo.processInfo.environment["IPPM_PLAYER_PREVIEW"] == nil && ProcessInfo.processInfo.environment["IPPM_CHECK_PLAYER"] == nil) { return MacMediaSession() }
+        if ProcessInfo.processInfo.environment["IPPM_PLAYER_QA"] != nil || (ProcessInfo.processInfo.environment["IPPM_PLAYER_PREVIEW"] == nil && ProcessInfo.processInfo.environment["IPPM_CHECK_PLAYER"] == nil) { return Playback.makeMediaSession() }
         #endif
         return SimulatedMediaSession()
     }
     private var spokenRates: [PlaybackContentKind: Double] = [:]
     private var replacingTrack = false
-    /// Position, duration, rate and pending seek (shared, tested in MediaKit); the published
+    /// Position, duration, rate and pending seek (shared, tested in PlaybackKit); the published
     /// fields above mirror it for the views.
     private var clock = PlaybackClock()
     private var now: Double { ProcessInfo.processInfo.systemUptime }
@@ -59,7 +59,7 @@ import MediaKit
     private var unmutedVolume = 0.8
     private var engine: AudioEngine {
         if let engineStorage { return engineStorage }
-        let created = PlatformAudioEngine()
+        let created = Playback.makeEngine()
         configure(created)
         created.setVisible(visible)
         return created

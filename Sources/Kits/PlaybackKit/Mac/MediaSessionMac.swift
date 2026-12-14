@@ -4,15 +4,15 @@ import MediaPlayer
 import ImageIO
 import MediaKit
 
-@MainActor public final class MacMediaSession: MediaSession {
-    public var onCommand: ((MediaSessionCommand) -> Void)?
+@MainActor final class MacMediaSession: MediaSession {
+    var onCommand: ((MediaSessionCommand) -> Void)?
     private var targets: [(MPRemoteCommand, Any)] = []
     private var artworkTask: Task<Void, Never>?
     private var artworkURL: URL?
     private var artwork: MPMediaItemArtwork?
     private var state = MediaSessionState()
     private var publishedAt = ProcessInfo.processInfo.systemUptime
-    public init() {
+    init() {
         let center = MPRemoteCommandCenter.shared()
         func bind(_ command: MPRemoteCommand, _ action: @escaping (MPRemoteCommandEvent) -> MediaSessionCommand?) {
             let token = command.addTarget { [weak self] event in
@@ -29,7 +29,7 @@ import MediaKit
         center.skipBackwardCommand.preferredIntervals = [15]; center.skipForwardCommand.preferredIntervals = [30]
         bind(center.skipBackwardCommand) { _ in .skip(-15) }; bind(center.skipForwardCommand) { _ in .skip(30) }
     }
-    public func publish(_ state: MediaSessionState) {
+    func publish(_ state: MediaSessionState) {
         self.state = state; publishedAt = ProcessInfo.processInfo.systemUptime
         let remote = MPRemoteCommandCenter.shared(), active = state.status != .stopped
         remote.playCommand.isEnabled = active; remote.pauseCommand.isEnabled = active

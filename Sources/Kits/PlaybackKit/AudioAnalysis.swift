@@ -2,8 +2,8 @@ import Foundation
 import MediaKit
 
 public struct AudioAnalysisResult: Sendable {
-    public var samples: [Float]
-    public var spectrum: PlayerSpectrum?
+    public internal(set) var samples: [Float]
+    public internal(set) var spectrum: PlayerSpectrum?
 }
 
 /// One operation per playing track; no file metadata access from row drawing or the main actor.

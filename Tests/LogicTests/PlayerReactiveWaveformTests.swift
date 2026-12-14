@@ -1,7 +1,5 @@
 import Testing
 @testable import AppLogic
-import MediaKit
-import iPodKit
 
 @Suite struct PlayerReactiveWaveformTests {
     @Test func silenceAndEnergy() {
