@@ -670,42 +670,18 @@ final class SubscriptionController {
     func reorderTracks(playlistID: String, movedIDs: [String], toTargetRow targetRow: Int) {
         guard let subIdx = subscriptions.firstIndex(where: {
             $0.playlistID.uuidString == playlistID || $0.id.uuidString == playlistID
-        }) else { return }
-        let movedSet = Set(movedIDs)
-        guard !movedSet.isEmpty else { return }
-
-        var sub = subscriptions[subIdx]
-        let original = sub.tracks
-        func isMoved(_ entry: SubscribedTrackEntry) -> Bool {
-            movedSet.contains(entry.key) || (entry.libraryTrackID.map { movedSet.contains($0.uuidString) } ?? false)
+        }),
+        let plan = SubscriptionPlaylistEdits.reorder(subscriptions[subIdx], movedIDs: movedIDs, toTargetRow: targetRow) else {
+            return
         }
 
-        guard let firstOriginalIndex = original.firstIndex(where: isMoved) else { return }
-        let clamped = max(0, min(original.count, targetRow))
-        let beforeCount = original[..<clamped].filter(isMoved).count
-        let orderedMoving = original.filter(isMoved)
-        guard !orderedMoving.isEmpty else { return }
-
-        var remaining = original.filter { !isMoved($0) }
-        let insertAt = max(0, min(remaining.count, clamped - beforeCount))
-
-        let atStart = (insertAt == 0)
-        let atEnd = (insertAt == remaining.count)
-        let beforeUID = (!atStart && !atEnd) ? remaining[insertAt].trackRef.remoteItemUID : nil
-        let afterUID = (insertAt > 0) ? remaining[insertAt - 1].trackRef.remoteItemUID : nil
-
-        remaining.insert(contentsOf: orderedMoving, at: insertAt)
-        for idx in remaining.indices {
-            remaining[idx].position = idx
-        }
-
-        sub.tracks = remaining
+        let sub = plan.entry
         subscriptions[subIdx] = sub
         liveStatesBySubID[sub.id] = Self.initialStates(for: sub)
         saveSubscriptionsAsync()
 
         let playlistUUID = sub.playlistID
-        let newTrackIDs = remaining.compactMap(\.libraryTrackID)
+        let newTrackIDs = sub.tracks.compactMap(\.libraryTrackID)
         applyLibraryMutation { cache in
             if let pIdx = cache.playlists.firstIndex(where: { $0.id == playlistUUID }) {
                 cache.playlists[pIdx].trackIDs = newTrackIDs
@@ -716,23 +692,7 @@ final class SubscriptionController {
         // Push upstream silently when the source plug-in supports `PlaylistReorderable`.
         let subID = sub.id
         let pluginID = sub.sourcePluginID
-        let sourcePlaylistID = sub.sourcePlaylistID
         let sourceURLString = sub.sourceURL
-        let movedKeys = orderedMoving.map(\.key)
-        let beforeKey = (!atStart && !atEnd) ? remaining[insertAt + orderedMoving.count].key : nil
-        let afterKey = (!atStart && insertAt > 0) ? remaining[insertAt - 1].key : nil
-
-        var request = PlaylistReorderRequest(
-            playlistID: sourcePlaylistID,
-            movedItemUIDs: orderedMoving.compactMap(\.trackRef.remoteItemUID),
-            beforeItemUID: beforeUID,
-            afterItemUID: afterUID,
-            atStart: atStart,
-            atEnd: atEnd,
-            rangeStart: firstOriginalIndex,
-            rangeLength: orderedMoving.count,
-            insertBefore: clamped
-        )
 
         beginActivity(subID)
 
@@ -741,10 +701,7 @@ final class SubscriptionController {
                 subscriptionID: subID,
                 pluginID: pluginID,
                 sourceURLString: sourceURLString,
-                movedKeys: movedKeys,
-                beforeKey: beforeKey,
-                afterKey: afterKey,
-                request: &request
+                plan: plan
             )
         }
     }
@@ -753,44 +710,29 @@ final class SubscriptionController {
         subscriptionID: UUID,
         pluginID: String,
         sourceURLString: String,
-        movedKeys: [String],
-        beforeKey: String?,
-        afterKey: String?,
-        request: inout PlaylistReorderRequest
+        plan initialPlan: SubscriptionPlaylistEdits.ReorderPlan
     ) async {
+        var plan = initialPlan
         // Resolve `remoteItemUID` values on demand if the subscription predates UID tracking.
-        if request.movedItemUIDs.count != movedKeys.count,
+        if plan.needsUIDBackfill,
            let runtime = PluginController.shared.registry?.runtime(for: pluginID),
            let url = URL(string: sourceURLString),
            let fetched = try? await executeWithAuthRetry(
             pluginID: pluginID,
-            preferredPlaylistID: request.playlistID,
+            preferredPlaylistID: plan.request.playlistID,
             runtime: runtime,
             operation: { try await runtime.fetch(url: url) }
            ) {
-            var uidByKey: [String: String] = [:]
-            for (idx, ref) in fetched.tracks.enumerated() {
-                if let uid = ref.remoteItemUID {
-                    uidByKey[SubscribedTrackEntry.makeKey(for: ref, position: idx)] = uid
-                }
-            }
-            if let subIdx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) {
-                for i in subscriptions[subIdx].tracks.indices {
-                    if let uid = uidByKey[subscriptions[subIdx].tracks[i].key] {
-                        subscriptions[subIdx].tracks[i].trackRef.remoteItemUID = uid
-                    }
-                }
+            var currentEntry = subscriptions.first(where: { $0.id == subscriptionID })
+            plan.backfillUIDs(from: fetched.tracks, into: &currentEntry)
+            if let updated = currentEntry,
+               let subIdx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) {
+                subscriptions[subIdx] = updated
                 saveSubscriptionsAsync()
-            }
-            let updatedMoved = movedKeys.compactMap { uidByKey[$0] }
-            if updatedMoved.count == movedKeys.count {
-                request.movedItemUIDs = updatedMoved
-                if let beforeKey { request.beforeItemUID = uidByKey[beforeKey] }
-                if let afterKey { request.afterItemUID = uidByKey[afterKey] }
             }
         }
 
-        let finalRequest = request
+        let finalRequest = plan.request
         await runSubscriptionMutation(
             subscriptionID: subscriptionID,
             pluginID: pluginID,

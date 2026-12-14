@@ -1,0 +1,179 @@
+import Foundation
+import iPodKit
+import PluginKit
+import SubscriptionKit
+import XCTest
+
+final class SubscriptionPlaylistEditsTests: XCTestCase {
+    // MARK: - Reorder
+
+    func testReorderMiddleClampingAndAnchors() throws {
+        let sub = makeSubscription(trackIDs: ["t0", "t1", "t2", "t3"], uids: ["u0", "u1", "u2", "u3"])
+
+        // Move index 0 before row 3 -> [t1, t2, t0, t3]
+        let plan = try XCTUnwrap(SubscriptionPlaylistEdits.reorder(sub, movedIDs: ["spotify:t0"], toTargetRow: 3))
+        XCTAssertEqual(plan.entry.tracks.map(\.trackRef.sourceID), ["t1", "t2", "t0", "t3"])
+        XCTAssertEqual(plan.entry.tracks.map(\.position), [0, 1, 2, 3])
+        XCTAssertFalse(plan.needsUIDBackfill)
+        XCTAssertEqual(plan.request.playlistID, "pl-remote")
+        XCTAssertEqual(plan.request.movedItemUIDs, ["u0"])
+        XCTAssertEqual(plan.request.beforeItemUID, "u3")
+        XCTAssertEqual(plan.request.afterItemUID, "u2")
+        XCTAssertFalse(plan.request.atStart)
+        XCTAssertFalse(plan.request.atEnd)
+        XCTAssertEqual(plan.request.rangeStart, 0)
+        XCTAssertEqual(plan.request.rangeLength, 1)
+        XCTAssertEqual(plan.request.insertBefore, 3)
+    }
+
+    func testReorderToStartAndEndClampsOutOfBounds() throws {
+        let sub = makeSubscription(trackIDs: ["t0", "t1", "t2"], uids: ["u0", "u1", "u2"])
+
+        // Move last track to negative target row -> clamps to 0, atStart = true
+        let toStart = try XCTUnwrap(SubscriptionPlaylistEdits.reorder(sub, movedIDs: ["spotify:t2"], toTargetRow: -10))
+        XCTAssertEqual(toStart.entry.tracks.map(\.trackRef.sourceID), ["t2", "t0", "t1"])
+        XCTAssertEqual(toStart.entry.tracks.map(\.position), [0, 1, 2])
+        XCTAssertTrue(toStart.request.atStart)
+        XCTAssertFalse(toStart.request.atEnd)
+        XCTAssertNil(toStart.request.beforeItemUID)
+        XCTAssertNil(toStart.request.afterItemUID)
+        XCTAssertEqual(toStart.request.insertBefore, 0)
+
+        // Move first track past end -> clamps to count, atEnd = true
+        let toEnd = try XCTUnwrap(SubscriptionPlaylistEdits.reorder(sub, movedIDs: ["spotify:t0"], toTargetRow: 99))
+        XCTAssertEqual(toEnd.entry.tracks.map(\.trackRef.sourceID), ["t1", "t2", "t0"])
+        XCTAssertEqual(toEnd.entry.tracks.map(\.position), [0, 1, 2])
+        XCTAssertFalse(toEnd.request.atStart)
+        XCTAssertTrue(toEnd.request.atEnd)
+        XCTAssertNil(toEnd.request.beforeItemUID)
+        XCTAssertEqual(toEnd.request.afterItemUID, "u2")
+        XCTAssertEqual(toEnd.request.insertBefore, 3)
+    }
+
+    func testReorderAllTracksToStartHandlesEmptyRemaining() throws {
+        let sub = makeSubscription(trackIDs: ["t0", "t1"], uids: ["u0", "u1"])
+
+        let plan = try XCTUnwrap(SubscriptionPlaylistEdits.reorder(sub, movedIDs: ["spotify:t0", "spotify:t1"], toTargetRow: 0))
+        XCTAssertEqual(plan.entry.tracks.map(\.trackRef.sourceID), ["t0", "t1"])
+        XCTAssertTrue(plan.request.atStart)
+        XCTAssertTrue(plan.request.atEnd)
+        XCTAssertNil(plan.request.beforeItemUID)
+        XCTAssertNil(plan.request.afterItemUID)
+    }
+
+    func testReorderMultiSelectionByLibraryTrackIDPreservesRelativeOrder() throws {
+        let id0 = UUID()
+        let id2 = UUID()
+        var sub = makeSubscription(trackIDs: ["t0", "t1", "t2", "t3"], uids: ["u0", "u1", "u2", "u3"])
+        sub.tracks[0].libraryTrackID = id0
+        sub.tracks[2].libraryTrackID = id2
+
+        // Pass IDs reversed; relative playlist order [t0, t2] must be preserved
+        let plan = try XCTUnwrap(SubscriptionPlaylistEdits.reorder(sub, movedIDs: [id2.uuidString, id0.uuidString], toTargetRow: 4))
+        XCTAssertEqual(plan.entry.tracks.map(\.trackRef.sourceID), ["t1", "t3", "t0", "t2"])
+        XCTAssertEqual(plan.request.movedItemUIDs, ["u0", "u2"])
+        XCTAssertEqual(plan.request.afterItemUID, "u3")
+        XCTAssertTrue(plan.request.atEnd)
+        XCTAssertEqual(plan.request.rangeStart, 0)
+        XCTAssertEqual(plan.request.rangeLength, 2)
+    }
+
+    func testReorderBackfillsMissingRemoteItemUIDs() throws {
+        let sub = makeSubscription(trackIDs: ["t0", "t1", "t2"], uids: [nil, nil, nil])
+        var plan = try XCTUnwrap(SubscriptionPlaylistEdits.reorder(sub, movedIDs: ["spotify:t0"], toTargetRow: 2))
+        XCTAssertTrue(plan.needsUIDBackfill)
+        XCTAssertEqual(plan.request.movedItemUIDs, [])
+        XCTAssertNil(plan.request.beforeItemUID)
+        XCTAssertNil(plan.request.afterItemUID)
+
+        let fetchedRefs = [
+            TrackRef(source: "spotify", sourceID: "t0", title: "Song 0", artists: ["A"], remoteItemUID: "uid-0"),
+            TrackRef(source: "spotify", sourceID: "t1", title: "Song 1", artists: ["A"], remoteItemUID: "uid-1"),
+            TrackRef(source: "spotify", sourceID: "t2", title: "Song 2", artists: ["A"], remoteItemUID: "uid-2"),
+        ]
+        var liveEntry: SubscriptionEntry? = plan.entry
+        plan.backfillUIDs(from: fetchedRefs, into: &liveEntry)
+
+        XCTAssertFalse(plan.needsUIDBackfill)
+        XCTAssertEqual(plan.request.movedItemUIDs, ["uid-0"])
+        XCTAssertEqual(plan.request.afterItemUID, "uid-1")
+        XCTAssertEqual(plan.request.beforeItemUID, "uid-2")
+        XCTAssertEqual(liveEntry?.tracks.compactMap(\.trackRef.remoteItemUID), ["uid-1", "uid-0", "uid-2"])
+    }
+
+    func testReorderBackfillLeavesRequestUntouchedWhenFetchedLacksMovedUID() throws {
+        let sub = makeSubscription(trackIDs: ["t0", "t1"], uids: [nil, "u1"])
+        var plan = try XCTUnwrap(SubscriptionPlaylistEdits.reorder(sub, movedIDs: ["spotify:t0"], toTargetRow: 2))
+        XCTAssertTrue(plan.needsUIDBackfill)
+
+        let incompleteFetch = [
+            TrackRef(source: "spotify", sourceID: "t0", title: "Song 0", artists: ["A"], remoteItemUID: nil),
+            TrackRef(source: "spotify", sourceID: "t1", title: "Song 1", artists: ["A"], remoteItemUID: "u1-new"),
+        ]
+        var liveEntry: SubscriptionEntry? = nil
+        plan.backfillUIDs(from: incompleteFetch, into: &liveEntry)
+        XCTAssertTrue(plan.needsUIDBackfill)
+        XCTAssertEqual(plan.request.movedItemUIDs, [])
+        XCTAssertEqual(plan.request.afterItemUID, "u1")
+    }
+
+    func testReorderReturnsNilForEmptyOrUnknownIDs() {
+        let sub = makeSubscription(trackIDs: ["t0", "t1"], uids: ["u0", "u1"])
+        XCTAssertNil(SubscriptionPlaylistEdits.reorder(sub, movedIDs: [], toTargetRow: 0))
+        XCTAssertNil(SubscriptionPlaylistEdits.reorder(sub, movedIDs: ["missing"], toTargetRow: 0))
+    }
+
+    func testReorderDuplicateSongByExactKeyMovesOnlyTargetedOccurrence() throws {
+        let sharedLibraryID = UUID()
+        let ref = TrackRef(source: "spotify", sourceID: "dup", title: "Dup", artists: ["A"], remoteItemUID: "u-first")
+        var refSecond = ref
+        refSecond.remoteItemUID = "u-second"
+        let sub = SubscriptionEntry(
+            sourcePluginID: "spotify",
+            sourceName: "Spotify",
+            sourceURL: "https://open.spotify.com/playlist/pl-remote",
+            sourcePlaylistID: "pl-remote",
+            title: "Duplicates",
+            tracks: [
+                SubscribedTrackEntry(key: "spotify:dup", trackRef: ref, position: 0, libraryTrackID: sharedLibraryID),
+                SubscribedTrackEntry(key: "spotify:other", trackRef: TrackRef(source: "spotify", sourceID: "other", title: "Other", artists: ["B"], remoteItemUID: "u-mid"), position: 1),
+                SubscribedTrackEntry(key: "spotify:dup#2", trackRef: refSecond, position: 2, libraryTrackID: sharedLibraryID),
+            ]
+        )
+
+        let plan = try XCTUnwrap(SubscriptionPlaylistEdits.reorder(sub, movedIDs: ["spotify:dup#2"], toTargetRow: 0))
+        XCTAssertEqual(plan.entry.tracks.map(\.key), ["spotify:dup#2", "spotify:dup", "spotify:other"])
+        XCTAssertEqual(plan.entry.tracks.map(\.position), [0, 1, 2])
+        XCTAssertEqual(plan.request.movedItemUIDs, ["u-second"])
+        XCTAssertTrue(plan.request.atStart)
+    }
+
+    // MARK: - Helpers
+
+    private func makeSubscription(trackIDs: [String], uids: [String?]) -> SubscriptionEntry {
+        let tracks = zip(trackIDs, uids).enumerated().map { idx, pair in
+            let (sid, uid) = pair
+            let ref = TrackRef(
+                source: "spotify",
+                sourceID: sid,
+                title: "Song \(idx)",
+                artists: ["Artist"],
+                remoteItemUID: uid
+            )
+            return SubscribedTrackEntry(
+                key: SubscribedTrackEntry.makeKey(for: ref, position: idx),
+                trackRef: ref,
+                position: idx,
+                status: .pending
+            )
+        }
+        return SubscriptionEntry(
+            sourcePluginID: "spotify",
+            sourceName: "Spotify",
+            sourceURL: "https://open.spotify.com/playlist/pl-remote",
+            sourcePlaylistID: "pl-remote",
+            title: "My Playlist",
+            tracks: tracks
+        )
+    }
+}
