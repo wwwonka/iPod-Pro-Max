@@ -35,8 +35,7 @@ final class SubscriptionController {
 
     private var activeTasks: [UUID: Task<Void, Never>] = [:]
     private var activeActivityCounts: [UUID: Int] = [:]
-    private var recentTitleOverrides: [UUID: (value: String, expiresAt: Date)] = [:]
-    private var recentCoverOverrides: [UUID: (key: String, expiresAt: Date)] = [:]
+    private var remoteOverrides = RemoteMetadataOverrides()
     private var verifiedArtworkKeys: Set<String> = []
     private var launchSyncTask: Task<Void, Never>?
     private var didScheduleLaunchSync = false
@@ -979,7 +978,7 @@ final class SubscriptionController {
         subscriptions[subIdx] = plan.entry
         let subID = plan.entry.id
         let trimmed = plan.entry.title
-        recentTitleOverrides[subID] = (trimmed, Date().addingTimeInterval(10))
+        remoteOverrides.setTitle(trimmed, for: subID)
         saveSubscriptionsAsync()
 
         let playlistUUID = plan.entry.playlistID
@@ -1084,7 +1083,7 @@ final class SubscriptionController {
                     if let previousArtworkKey, previousArtworkKey.hasPrefix("subcover-") {
                         self.verifiedArtworkKeys.remove(previousArtworkKey)
                     }
-                    self.recentCoverOverrides[subID] = (prepared.key, Date().addingTimeInterval(10))
+                    self.remoteOverrides.setCoverKey(prepared.key, for: subID)
                     self.saveSubscriptionsAsync()
                     self.notify()
                 }
@@ -1113,7 +1112,7 @@ final class SubscriptionController {
                             self.subscriptions[idx].lastError = "YouTube requires verifying your phone number before custom playlist covers can be set."
                         }
                         self.verifiedArtworkKeys.remove(prepared.key)
-                        self.recentCoverOverrides.removeValue(forKey: subID)
+                        self.remoteOverrides.clearCoverKey(for: subID)
                         try? FileManager.default.removeItem(at: store.artwork.appendingPathComponent("\(prepared.key).jpg"))
                         self.pendingCoverVerificationMessage = "YouTube Phone Verification Required\n\nYouTube requires verifying your phone number before adding custom playlist thumbnails.\n\nConfirm your number on YouTube first (youtube.com/verify or directly inside YouTube Music), then try changing the cover again."
                         self.pendingCoverVerificationURL = URL(string: "https://www.youtube.com/verify")
@@ -1155,11 +1154,7 @@ final class SubscriptionController {
             clearReorderError(for: subscriptionID)
             if skipPlaylistRefetch {
                 if let idx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) {
-                    subscriptions[idx].revision = Self.safeRevision(
-                        title: subscriptions[idx].title,
-                        trackIDs: subscriptions[idx].tracks.map(\.trackRef.sourceID)
-                    )
-                    subscriptions[idx].lastSyncedAt = Date()
+                    SubscriptionReconciliation.markLocalMutationSynced(&subscriptions[idx])
                     saveSubscriptionsAsync()
                     notify()
                 }
@@ -1218,53 +1213,16 @@ final class SubscriptionController {
         guard let idx = subscriptions.firstIndex(where: { $0.id == subscriptionID }),
               let url = URL(string: subscriptions[idx].sourceURL) else { return }
 
-        if let fetched = try? await runtime.fetch(url: url),
-           let freshIdx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) {
-            var uidByTrackID: [String: [String]] = [:]
-            for ref in fetched.tracks {
-                if let uid = ref.remoteItemUID, !uid.isEmpty {
-                    uidByTrackID[ref.sourceID, default: []].append(uid)
-                }
-            }
-            for i in subscriptions[freshIdx].tracks.indices {
-                let sid = subscriptions[freshIdx].tracks[i].trackRef.sourceID
-                if var list = uidByTrackID[sid], !list.isEmpty {
-                    subscriptions[freshIdx].tracks[i].trackRef.remoteItemUID = list.removeFirst()
-                    uidByTrackID[sid] = list
-                }
-            }
-            if let owner = fetched.playlist.owner, !owner.isEmpty {
-                subscriptions[freshIdx].owner = owner
-            }
-            if subscriptions[freshIdx].hasDescription { subscriptions[freshIdx].description = fetched.playlist.description }
-            if let ownerURL = fetched.playlist.ownerURL { subscriptions[freshIdx].ownerURL = ownerURL }
-            if let expectedTitle, !expectedTitle.isEmpty {
-                subscriptions[freshIdx].title = expectedTitle
-            } else if !fetched.playlist.title.isEmpty {
-                subscriptions[freshIdx].title = fetched.playlist.title
-            }
-            if let expectedArtworkKey, !expectedArtworkKey.isEmpty {
-                subscriptions[freshIdx].artworkKey = expectedArtworkKey
-            } else if let remoteArt = fetched.playlist.artworkURL {
-                subscriptions[freshIdx].artworkURL = remoteArt
-            }
-            subscriptions[freshIdx].revision = Self.safeRevision(
-                title: subscriptions[freshIdx].title,
-                trackIDs: subscriptions[freshIdx].tracks.map(\.trackRef.sourceID)
-            )
-            subscriptions[freshIdx].lastSyncedAt = Date()
-            saveSubscriptionsAsync()
-            notify()
-        } else if let fallbackIdx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) {
-            subscriptions[fallbackIdx].lastSyncedAt = Date()
-            saveSubscriptionsAsync()
-            notify()
-        }
-    }
-
-    private static func safeRevision(title: String, trackIDs: [String]) -> String {
-        let canonical = ([title] + trackIDs).joined(separator: "\n")
-        return SHA256.hex(Data(canonical.utf8))
+        let fetched = try? await runtime.fetch(url: url)
+        guard let freshIdx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
+        SubscriptionReconciliation.reconcileAfterMutation(
+            &subscriptions[freshIdx],
+            fetched: fetched,
+            expectedTitle: expectedTitle,
+            expectedArtworkKey: expectedArtworkKey
+        )
+        saveSubscriptionsAsync()
+        notify()
     }
 
     private nonisolated static func trackRow(from track: LibraryTrack, subscriptionKey: String?) -> TrackRow {
@@ -1399,17 +1357,7 @@ final class SubscriptionController {
 
         let wasCancelled = Task.isCancelled
         var finalEntry = result.updatedEntry
-        let now = Date()
-        if let titleOverride = recentTitleOverrides[subscriptionID], now < titleOverride.expiresAt {
-            finalEntry.title = titleOverride.value
-        } else {
-            recentTitleOverrides.removeValue(forKey: subscriptionID)
-        }
-        if let coverOverride = recentCoverOverrides[subscriptionID], now < coverOverride.expiresAt {
-            finalEntry.artworkKey = coverOverride.key
-        } else {
-            recentCoverOverrides.removeValue(forKey: subscriptionID)
-        }
+        remoteOverrides.applyActive(to: &finalEntry)
         if let key = finalEntry.artworkKey, !key.isEmpty {
             verifiedArtworkKeys.insert(key)
         }
