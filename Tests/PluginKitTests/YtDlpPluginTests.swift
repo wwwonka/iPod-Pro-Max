@@ -180,5 +180,49 @@ final class YtDlpPluginTests: XCTestCase {
         XCTAssertNil(notDue)
         XCTAssertEqual(asked, .current("2026.12.12"))
     }
+
+    func testProcessRunnerStreamsLinesCapturesOutputAndTerminatesOnCancel() async throws {
+        let lines = LineRecorder()
+        let out = try await ProcessRunner.run(
+            executable: URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", "printf 'first\\nsecond\\n'; printf 'warn\\n' >&2"]
+        ) { line in
+            lines.append(line)
+        }
+        XCTAssertEqual(out.exitCode, 0)
+        XCTAssertEqual(out.stdout, "first\nsecond\n")
+        XCTAssertEqual(out.stderr, "warn\n")
+        XCTAssertEqual(lines.snapshot(), ["first", "second"])
+
+        let started = Date()
+        let task = Task {
+            try await ProcessRunner.run(
+                executable: URL(fileURLWithPath: "/bin/sh"),
+                arguments: ["-c", "sleep 10"]
+            )
+        }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        task.cancel()
+        _ = try? await task.value
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2.0)
+    }
+
+    func testConciseErrorExtraction() {
+        XCTAssertEqual(
+            YtDlpHandler.extractConciseError(from: "WARNING: minor\nERROR: Video unavailable\n", fallback: ""),
+            "Video unavailable"
+        )
+        XCTAssertEqual(
+            YtDlpHandler.extractConciseError(from: "", fallback: "first line\nlast line"),
+            "last line"
+        )
+    }
     #endif
+}
+
+private final class LineRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String] = []
+    func append(_ s: String) { lock.lock(); items.append(s); lock.unlock() }
+    func snapshot() -> [String] { lock.lock(); defer { lock.unlock() }; return items }
 }

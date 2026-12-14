@@ -1217,6 +1217,319 @@ final class SpotifyPluginTests: XCTestCase {
         XCTAssertTrue(hitCounter.didRemove)
     }
 
+    func testSpotifyAlbumFetchPaginationAndMetadataInheritance() async throws {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let embedHTML = Self.makeEmbedHTML(token: "tok-alb", expiresAtMs: nowMs + 300_000)
+        let page1 = """
+        {
+          "data": {
+            "albumUnion": {
+              "__typename": "Album",
+              "uri": "spotify:album:4aawyAB9vmqN3uQ7FjRGTy",
+              "name": "Global Warming",
+              "date": {"year": 2012, "month": 11, "day": 16},
+              "artists": {"items": [{"profile": {"name": "Pitbull"}}]},
+              "coverArt": {"sources": [{"url": "https://i.scdn.co/image/alb640", "width": 640, "height": 640}]},
+              "tracksV2": {
+                "totalCount": 2,
+                "offsets": {"nextOffset": 50},
+                "items": [
+                  {
+                    "track": {
+                      "uri": "spotify:track:1111111111111111111111",
+                      "name": "Track One",
+                      "trackNumber": 1,
+                      "duration": {"totalMilliseconds": 200000},
+                      "artists": {"items": [{"profile": {"name": "Pitbull"}}]}
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+        """
+        let page2 = """
+        {
+          "data": {
+            "albumUnion": {
+              "tracksV2": {
+                "totalCount": 2,
+                "offsets": {"nextOffset": null},
+                "items": [
+                  {
+                    "track": {
+                      "uri": "spotify:track:2222222222222222222222",
+                      "name": "Track Two",
+                      "trackNumber": 2,
+                      "duration": {"totalMilliseconds": 210000},
+                      "artists": {"items": []}
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+        """
+        let transport = MockHTTPTransport { req in
+            let url = req.url?.absoluteString ?? ""
+            if url.contains("embed/") {
+                return HTTPResponseData(statusCode: 200, body: Data(embedHTML.utf8))
+            }
+            if url.contains("%22offset%22:50") || url.contains("\"offset\":50") {
+                return HTTPResponseData(statusCode: 200, body: Data(page2.utf8))
+            }
+            return HTTPResponseData(statusCode: 200, body: Data(page1.utf8))
+        }
+
+        let source = SpotifySource(transport: transport)
+        try await source.initialize(
+            params: PluginInitializeParams(host: .current(), paths: PluginPaths(data: "/tmp", cache: "/tmp", temp: "/tmp")),
+            context: TestRuntimeRecorder()
+        )
+        let res = try await source.fetch(url: URL(string: "https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy")!)
+        XCTAssertEqual(res.playlist.title, "Global Warming")
+        XCTAssertEqual(res.playlist.owner, "Pitbull")
+        XCTAssertEqual(res.playlist.artworkURL?.absoluteString, "https://i.scdn.co/image/alb640")
+        XCTAssertEqual(res.tracks.count, 2)
+        XCTAssertEqual(res.tracks[1].album, "Global Warming")
+        XCTAssertEqual(res.tracks[1].albumArtist, "Pitbull")
+        XCTAssertEqual(res.tracks[1].releaseDate, "2012-11-16")
+        XCTAssertEqual(res.tracks[1].artworkURL?.absoluteString, "https://i.scdn.co/image/alb640")
+    }
+
+    func testSpotifySetPlaylistDescriptionAndClearWithFallback() async throws {
+        let state = SendableRenameState()
+        let transport = MockHTTPTransport { req in
+            let url = req.url?.absoluteString ?? ""
+            if req.httpMethod == "POST" && url.contains("spclient.wg.spotify.com/playlist/v2/playlist/plSp/changes") {
+                if let body = req.httpBody,
+                   let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+                    state.setSpClientBody(json)
+                }
+                return HTTPResponseData(statusCode: 200, body: Data(#"{"revision":"rev-1"}"#.utf8))
+            }
+            if req.httpMethod == "PUT" && url.contains("api.spotify.com/v1/playlists/plWeb") {
+                if let body = req.httpBody,
+                   let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+                    state.setFallbackBody(json)
+                }
+                return HTTPResponseData(statusCode: 200, body: Data())
+            }
+            return HTTPResponseData(statusCode: 404, body: Data())
+        }
+
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("sp-desc-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let source = SpotifySource(transport: transport)
+        try await source.initialize(
+            params: PluginInitializeParams(host: .current(), paths: PluginPaths(data: tmp.path, cache: tmp.path, temp: tmp.path)),
+            context: TestRuntimeRecorder()
+        )
+        _ = try await source.login(key: "account", fields: [
+            "accessToken": "tok-user",
+            "clientToken": "ct-user",
+            "expiresAtMs": String(Int64(Date().timeIntervalSince1970 * 1000) + 3_600_000),
+        ])
+
+        try await source.setPlaylistDescription(request: PlaylistDescriptionRequest(playlistID: "plSp", description: "  Evening set  "))
+        let ops1 = (state.spClientBody()?["deltas"] as? [[String: Any]])?.first?["ops"] as? [[String: Any]]
+        let newAttrs1 = (ops1?.first?["updateListAttributes"] as? [String: Any])?["newAttributes"] as? [String: Any]
+        XCTAssertEqual((newAttrs1?["values"] as? [String: Any])?["description"] as? String, "Evening set")
+
+        try await source.setPlaylistDescription(request: PlaylistDescriptionRequest(playlistID: "plSp", description: "   "))
+        let ops2 = (state.spClientBody()?["deltas"] as? [[String: Any]])?.first?["ops"] as? [[String: Any]]
+        let newAttrs2 = (ops2?.first?["updateListAttributes"] as? [String: Any])?["newAttributes"] as? [String: Any]
+        XCTAssertEqual(newAttrs2?["noValue"] as? [String], ["DESCRIPTION"])
+
+        try await source.setPlaylistDescription(request: PlaylistDescriptionRequest(playlistID: "plWeb", description: "Fallback desc"))
+        XCTAssertEqual(state.fallbackBody()?["description"] as? String, "Fallback desc")
+    }
+
+    func testSpotifyReorderWebAPIFallbackTracksThenItems() async throws {
+        let pathsSeen = SendableOpsState()
+        let transport = MockHTTPTransport { req in
+            let url = req.url?.absoluteString ?? ""
+            if req.httpMethod == "PUT" && url.hasSuffix("/v1/playlists/plPut/tracks") {
+                pathsSeen.markAdd()
+                return HTTPResponseData(statusCode: 404, body: Data())
+            }
+            if req.httpMethod == "PUT" && url.hasSuffix("/v1/playlists/plPut/items") {
+                pathsSeen.markRemove()
+                return HTTPResponseData(statusCode: 200, body: Data())
+            }
+            return HTTPResponseData(statusCode: 404, body: Data())
+        }
+
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("sp-put-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let source = SpotifySource(transport: transport)
+        try await source.initialize(
+            params: PluginInitializeParams(host: .current(), paths: PluginPaths(data: tmp.path, cache: tmp.path, temp: tmp.path)),
+            context: TestRuntimeRecorder()
+        )
+        _ = try await source.login(key: "account", fields: [
+            "accessToken": "tok-user",
+            "expiresAtMs": String(Int64(Date().timeIntervalSince1970 * 1000) + 3_600_000),
+        ])
+
+        try await source.reorder(request: PlaylistReorderRequest(
+            playlistID: "plPut",
+            movedItemUIDs: [],
+            rangeStart: 1,
+            rangeLength: 1,
+            insertBefore: 0
+        ))
+        XCTAssertTrue(pathsSeen.didAdd)
+        XCTAssertTrue(pathsSeen.didRemove)
+    }
+
+    func testSpotifyPathfinder429RetryAndExhaustion() async throws {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let embedHTML = Self.makeEmbedHTML(token: "tok-429", expiresAtMs: nowMs + 300_000)
+        let pageJSON = Self.makePlaylistPageJSON(
+            title: "Retry Mix",
+            uri: "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M",
+            owner: "Julien",
+            tracks: [(id: "4cOdK2wGLETKBW3PvgPWqT", name: "Track One", artist: "Artist A", duration: 180_000, playable: true, explicit: false)],
+            includeEpisodeAndLocal: false,
+            nextOffset: nil
+        )
+        let calls = SendableCounter()
+        let transport = MockHTTPTransport { req in
+            let url = req.url?.absoluteString ?? ""
+            if url.contains("embed/") {
+                return HTTPResponseData(statusCode: 200, body: Data(embedHTML.utf8))
+            }
+            let n = calls.increment()
+            if n == 1 {
+                return HTTPResponseData(statusCode: 429, headers: ["Retry-After": "1"], body: Data())
+            }
+            if n == 2 {
+                return HTTPResponseData(statusCode: 200, body: Data(pageJSON.utf8))
+            }
+            return HTTPResponseData(statusCode: 429, headers: ["Retry-After": "1"], body: Data())
+        }
+
+        let source = SpotifySource(transport: transport)
+        try await source.initialize(
+            params: PluginInitializeParams(host: .current(), paths: PluginPaths(data: "/tmp", cache: "/tmp", temp: "/tmp")),
+            context: TestRuntimeRecorder()
+        )
+        let ok = try await source.fetch(url: URL(string: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")!)
+        XCTAssertEqual(ok.playlist.title, "Retry Mix")
+
+        do {
+            _ = try await source.fetch(url: URL(string: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")!)
+            XCTFail("Expected .rateLimited after 4 consecutive 429s")
+        } catch let err as PluginError {
+            XCTAssertEqual(err.code, .rateLimited)
+            XCTAssertEqual(err.retryAfterSeconds, 1)
+        }
+    }
+
+    func testSpotifyBundleHashDiscoveryOnPersistedQueryNotFound() async throws {
+        let freshHash = String(repeating: "b", count: 64)
+        let staleHash = String(repeating: "a", count: 64)
+        let libJSON = """
+        {"data":{"me":{"libraryV3":{"totalCount":1,"pagingInfo":{"offset":0,"limit":50},"items":[{"item":{"__typename":"PlaylistResponseWrapper","data":{"__typename":"Playlist","uri":"spotify:playlist:37i9dQZF1DXcBWIGoYBM5M","name":"Discovered","ownerV2":{"data":{"name":"wwwonka","username":"wwwonka"}},"content":{"totalCount":5}}}}]}}}}
+        """
+        let transport = MockHTTPTransport { req in
+            let url = req.url?.absoluteString ?? ""
+            if url == "https://open.spotify.com/" {
+                return HTTPResponseData(statusCode: 200, body: Data(#"<script src="/assets/your-library.123.js"></script>"#.utf8))
+            }
+            if url == "https://open.spotify.com/assets/your-library.123.js" {
+                return HTTPResponseData(statusCode: 200, body: Data(#""libraryV3","query","\#(freshHash)""#.utf8))
+            }
+            if url.contains("/v1/me/tracks") {
+                return HTTPResponseData(statusCode: 404, body: Data())
+            }
+            if url.contains("/v1/me") {
+                return HTTPResponseData(statusCode: 200, body: Data(#"{"id":"wwwonka","display_name":"wwwonka"}"#.utf8))
+            }
+            if url.contains("operationName=libraryV3") {
+                if url.contains(freshHash) {
+                    return HTTPResponseData(statusCode: 200, body: Data(libJSON.utf8))
+                }
+                return HTTPResponseData(statusCode: 200, body: Data(#"{"errors":[{"message":"PersistedQueryNotFound"}]}"#.utf8))
+            }
+            return HTTPResponseData(statusCode: 404, body: Data())
+        }
+
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("sp-disc-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let source = SpotifySource(transport: transport)
+        try await source.initialize(
+            params: PluginInitializeParams(host: .current(), paths: PluginPaths(data: tmp.path, cache: tmp.path, temp: tmp.path)),
+            context: TestRuntimeRecorder()
+        )
+        _ = try await source.login(key: "account", fields: [
+            "accessToken": "tok-user",
+            "expiresAtMs": String(Int64(Date().timeIntervalSince1970 * 1000) + 3_600_000),
+            "pathfinderHashesJSON": #"{"libraryV3":"\#(staleHash)"}"#,
+        ])
+
+        let lists = try await source.listUserPlaylists()
+        XCTAssertEqual(lists.map(\.title), ["Discovered"])
+        let persisted = try String(contentsOf: tmp.appendingPathComponent(".spotify-hashes.json"), encoding: .utf8)
+        XCTAssertTrue(persisted.contains(freshHash))
+    }
+
+    func testSpotifyListUserPlaylistsSpClientRootlistFallback() async throws {
+        let playlistJSON = Self.makePlaylistPageJSON(
+            title: "Rootlist Mix",
+            uri: "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M",
+            owner: "wwwonka",
+            tracks: [(id: "4cOdK2wGLETKBW3PvgPWqT", name: "Track One", artist: "Artist A", duration: 180_000, playable: true, explicit: false)],
+            includeEpisodeAndLocal: false,
+            nextOffset: nil
+        )
+        let transport = MockHTTPTransport { req in
+            let url = req.url?.absoluteString ?? ""
+            if url.contains("/v1/me/playlists") {
+                return HTTPResponseData(statusCode: 200, body: Data(#"{"items":[],"next":null}"#.utf8))
+            }
+            if url.contains("/v1/me/tracks") {
+                return HTTPResponseData(statusCode: 200, body: Data(#"{"total":0,"items":[]}"#.utf8))
+            }
+            if url.contains("/v1/me") {
+                return HTTPResponseData(statusCode: 200, body: Data(#"{"id":"wwwonka","display_name":"wwwonka"}"#.utf8))
+            }
+            if url.contains("/playlist/v2/user/wwwonka/rootlist") {
+                return HTTPResponseData(statusCode: 200, body: Data(#"{"contents":{"items":[{"uri":"spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"}]}}"#.utf8))
+            }
+            if url.contains("operationName=fetchPlaylist") {
+                return HTTPResponseData(statusCode: 200, body: Data(playlistJSON.utf8))
+            }
+            return HTTPResponseData(statusCode: 404, body: Data())
+        }
+
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("sp-root-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let source = SpotifySource(transport: transport)
+        try await source.initialize(
+            params: PluginInitializeParams(host: .current(), paths: PluginPaths(data: tmp.path, cache: tmp.path, temp: tmp.path)),
+            context: TestRuntimeRecorder()
+        )
+        _ = try await source.login(key: "account", fields: [
+            "accessToken": "tok-user",
+            "expiresAtMs": String(Int64(Date().timeIntervalSince1970 * 1000) + 3_600_000),
+        ])
+
+        let lists = try await source.listUserPlaylists()
+        XCTAssertEqual(lists.count, 1)
+        XCTAssertEqual(lists[0].id, "37i9dQZF1DXcBWIGoYBM5M")
+        XCTAssertEqual(lists[0].title, "Rootlist Mix")
+        XCTAssertEqual(lists[0].trackCount, 1)
+        XCTAssertEqual(lists[0].isOwned, true)
+    }
+
     private static func makeEmbedHTML(token: String, expiresAtMs: Int64) -> String {
         """
         <html><body>
