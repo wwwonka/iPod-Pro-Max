@@ -15,17 +15,28 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 
 | Dossier | Rôle |
 |---|---|
-| `Sources/Kits/` | Capacités partagées : iPodKit, MediaKit, DeviceKit, PluginKit |
+| `Sources/Kits/` | Capacités partagées, un métier par Kit (tableau plus bas) |
 | `Sources/Logic/` | Ce que l'app sait et décide : Library, Playback, Sync, Devices, Install, Navigation, Sections, Plugins, Settings |
 | `Sources/UI/` | À quoi l'app ressemble : MacTheme, AppShell, Pages, Panels, Components, Rendering (contrat de dessin) |
 | `Sources/Platforms/` | Mac, Windows, Linux : Rendering (dessin natif), System (lien avec l'OS) et ponts C |
 | `Sources/App/` | Point d'entrée et assemblage ; `Checks/` contient les contrôles intégrés, lancés par variables `IPPM_CHECK_*` |
-| `Sources/Launcher/`, `CLI/`, `Helpers/`, `CLibraries/` | Lanceur portable, `ipodpromax`, helper FAT32, bibliothèques C partagées |
-| `Plugins/` | Sources des plug-ins livrés (sur l'iPod, ils s'installent dans `iPod Pro Max/Plug-ins/`) |
+| `Sources/Launcher/`, `CLI/` | Lanceur portable et outil `ipodpromax` |
+| `Plugins/` | Sources des plug-ins livrés, avec les bibliothèques C qu'ils sont seuls à utiliser (sur l'iPod, ils s'installent dans `iPod Pro Max/Plug-ins/`) |
 | `Resources/` | Tous les assets de l'app : icône, symboles, icônes d'iPod et de volume ; `Local/` (polices privées) n'est pas dans Git |
 | `Tests/` | `LogicTests/` et un dossier par Kit |
 | `Tools/` | Build, Packaging (ce qui va à la racine de l'iPod), Checks, Benchmarks, Vendor (ffmpeg, yt-dlp), Site |
 | `Docs/` | Documentation de l'app (vault Obsidian) ; le Journal reste hors du dépôt |
+
+**Les Kits.** Un Kit fait un seul métier, marcherait dans une autre app et cache beaucoup de travail derrière quelques commandes. Sinon, le code va dans `Logic` (ce que l'app décide) ou `UI` (ce qu'on voit).
+
+| Kit | Son métier |
+|---|---|
+| iPodKit | Comprendre le contenu d'un iPod : base de données, pochettes, sync |
+| DeviceKit | Parler à l'appareil branché : le trouver, le renommer (`VolumeRenamer` et son helper), l'éjecter |
+| MediaKit | Travailler sur les fichiers : tags, pochettes, conversion |
+| PlaybackKit | Faire jouer une piste sur chaque OS : moteur natif, file d'attente, analyse du son |
+| PluginKit | Faire fonctionner les plug-ins |
+| SubscriptionKit | Suivre une playlist en ligne et récupérer ce qui manque, avec les services apportés par les plug-ins |
 
 **S'y retrouver.** Un fichier = une partie. Les conventions de nom :
 
@@ -42,9 +53,11 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | Que montre la barre latérale, et dans quel ordre ? | `sidebarSections`, `SidebarItem`, `RailOrder` |
 | Que contient la bibliothèque, déjà triée et regroupée ? | `Library`, `BrowseIndex`, `ArtistSelectionCache` |
 | Qu'est-ce qui correspond à la recherche ? | `SearchCache` |
+| Que montre le LCD, et dans quel ordre ? | `PlayerLCDPresentation`, `PlayerLCDSection`, `PlayerActivityList` |
+| Comment trier, choisir et déplacer ? | `TrackListSort`, `AlbumSelectionRules`, `SidebarDragSession` |
 | Que dit une page vide ? | `PlaylistKind`, `EmptyStateContent` |
 
-Les fichiers déjà dans ce module sont listés en haut de `Package.swift` (`appLogic`).
+Les fichiers déjà dans ce module sont listés en haut de `Package.swift` (`appLogic`). De même, `MacTheme` contient les valeurs visuelles testées (`macTheme`).
 
 **Ce qui reste en transition.** Le reste de Logic, UI, Platforms et App est encore compilé ensemble dans `iPodProMaxApp`. Les contrôleurs de Logic (lecture, abonnements, plug-ins, sync) importent encore SwiftCrossUI ou s'appellent entre eux, et des vues contiennent encore des décisions et des valeurs visuelles. Le module `AppUI` viendra plus tard. SwiftCrossUI reste utilisé mais ne fait pas partie de la cible à long terme.
 

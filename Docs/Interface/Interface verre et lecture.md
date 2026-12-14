@@ -10,7 +10,7 @@ Les SF Symbols restent natifs sur Mac. Linux et Windows utilisent uniquement la 
 
 ## Modèle de lecture
 
-`MediaKit.PlaybackQueue` conserve une copie de l’ordre réellement affiché au lancement, y compris le tri de la table et le filtre de la page artiste. Les changements ultérieurs de vue ou de recherche ne modifient pas la file. L’aléatoire conserve la piste en cours, visite chaque identifiant une seule fois et permet de retrouver l’ordre initial lorsqu’on le désactive.
+`PlaybackKit.PlaybackQueue` conserve une copie de l’ordre réellement affiché au lancement, y compris le tri de la table et le filtre de la page artiste. Les changements ultérieurs de vue ou de recherche ne modifient pas la file. L’aléatoire conserve la piste en cours, visite chaque identifiant une seule fois et permet de retrouver l’ordre initial lorsqu’on le désactive.
 
 La répétition a trois modes : désactivée, file complète et piste seule. Une commande Suivant ignore la répétition de piste ; celle-ci s’applique à la fin automatique du morceau. Précédent repart au début après trois secondes, sinon rejoint la piste précédente. À la fin d’une file sans répétition, la lecture s’arrête.
 

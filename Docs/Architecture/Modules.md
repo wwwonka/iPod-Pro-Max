@@ -34,7 +34,7 @@ Package.swift
 
 ## État (2026-12-13)
 
-L'organisation actuelle est dans le README, et la cible dans [[0015-Architecture cible]]. `AppLogic` est le premier module issu de l'AppModel prévu ci-dessus : sans interface graphique, testé, il dépend d'iPodKit et de MediaKit. Les contrôleurs qui publient de l'état y entreront quand ils ne dépendront plus de SwiftCrossUI.
+L'organisation actuelle est dans le README, et la cible dans [[0015-Architecture cible]]. `AppLogic` est le premier module issu de l'AppModel prévu ci-dessus : sans interface graphique, testé, il dépend d'iPodKit et de MediaKit. PlaybackKit et SubscriptionKit sont sortis de MediaKit, et les règles d'interface sont sorties d'iPodKit vers `AppLogic` et `MacTheme`. Les contrôleurs qui publient de l'état y entreront quand ils ne dépendront plus de SwiftCrossUI.
 
 ## État (2026-10-30)
 

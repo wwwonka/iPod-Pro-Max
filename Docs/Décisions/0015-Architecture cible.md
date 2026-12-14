@@ -21,15 +21,13 @@ Un dossier ne devient pas nécessairement un module Swift pendant son déménage
 
 ```text
 Sources/
-  Kits/          iPodKit  MediaKit  DeviceKit  PluginKit
+  Kits/          iPodKit  DeviceKit  MediaKit  PlaybackKit  PluginKit  SubscriptionKit
   Logic/         Library/  Playback/  Sync/  Devices/  Install/  Navigation/  Sections/  Plugins/  Settings/
   UI/            MacTheme/  AppShell/  Pages/  Panels/  Components/  Rendering/
   Platforms/     Mac/  Windows/  Linux/ : Rendering/ et System/, plus ponts C propres
   App/           entrée et assemblage de la plateforme
   Launcher/      lanceur invisible copié sur l'iPod
   CLI/           ipodpromax
-  Helpers/       FAT32LabelHelper
-  CLibraries/    CZlib  CSockets
 Plugins/         plug-ins livrés et Template/
 Resources/       une source par asset ; le build génère les formats livrés
 Tests/           LogicTests/ et un dossier par Kit ; UITests plus tard
@@ -62,6 +60,13 @@ Les étapes 1 à 3 sont faites pour tous les dossiers. Placements retenus pendan
 Restent : `Plugins/Template/`, le module `AppUI` et la suite des extractions vers `AppLogic`.
 
 **Découpage des fichiers fourre-tout.** Les pages, la coque, les panneaux et `App.swift` sont découpés, sans changer le code, avec une partie par fichier. Le dessin GTK et WinUI est dans `Platforms/`, les contrôles intégrés dans `App/Checks/`. `SubscriptionController` et `PluginController` restent chacun dans un seul fichier : les répartir obligerait à rendre leur état modifiable de partout. Ils seront allégés en leur retirant des modules, pas en les coupant.
+
+**Un métier par Kit** (accord du propriétaire, 2026-12-13). Un Kit marcherait dans une autre app et cache beaucoup de travail derrière quelques commandes. En conséquence :
+
+- `PlaybackKit` réunit les moteurs audio natifs, la file, l'horloge et l'analyse du son. L'app demande `Playback.makeEngine()` sans nommer un OS. Le LCD n'y est pas : ses règles sont dans `AppLogic`, son dessin dans UI.
+- `SubscriptionKit` réunit le suivi des playlists en ligne. Les plug-ins apportent les services, l'app compare, choisit et range. Les podcasts restent à part jusqu'à la fin de la section Music.
+- `CSockets` et `CZlib` sont dans `Plugins/Soulseek/Libraries/`, leur seul utilisateur. Le helper FAT32 est dans DeviceKit, derrière `VolumeRenamer`, parce que donner à un disque FAT32 un nom qui garde ses minuscules concerne les trois OS. `Sources/Helpers/` et `Sources/CLibraries/` n'existent plus.
+- Restent : MediaKit dépend encore de PluginKit (paroles, recherche d'infos, SHA-256) ; iPodKit contient encore le modèle de la bibliothèque et les réglages de l'app, liés aux fichiers enregistrés ; du code propre à Spotify et YouTube Music est encore dans l'app.
 
 **Extractions vers `AppLogic`.** Le module contient la bibliothèque indexée, la recherche, le contenu des pages (`DetailPane`), la barre latérale et le rail, la sélection d'artistes et les livres audio. Règles suivies :
 

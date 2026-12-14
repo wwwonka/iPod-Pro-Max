@@ -29,7 +29,7 @@ Le conteneur macOS reste un verre natif translucide, creusé par des dégradés 
 
 ## État portable
 
-`MediaKit/PlayerLCDModel.swift` définit les modes, le décodage des paroles LRC, les chapitres, le geste de scrub, la sélection des activités et les trames du spectre. Les préférences `playerLCDMode` et `playerShowsRemaining` sont enregistrées dans les réglages portables, avec des valeurs par défaut compatibles avec les anciens fichiers. La sélection de Paroles reste mémorisée même quand le contenu se replie sur Titre.
+`Logic/Playback/` (`PlayerLCDMode`, `PlayerScrub`, `PlayerActivity`…), PlaybackKit (`PlayerSpectrum`) et MediaKit (`SynchronizedLyrics`) définissent les modes, le décodage des paroles LRC, les chapitres, le geste de scrub, la sélection des activités et les trames du spectre. Les préférences `playerLCDMode` et `playerShowsRemaining` sont enregistrées dans les réglages portables, avec des valeurs par défaut compatibles avec les anciens fichiers. La sélection de Paroles reste mémorisée même quand le contenu se replie sur Titre.
 
 Au repos, le LCD n’affiche ni nom d’application ni nom du périphérique ; seule l’information d’espace libre reste disponible.
 
@@ -141,7 +141,7 @@ Le 16 novembre 2026, build macOS de développement arm64 : huit changements de l
 
 Le popover À suivre utilise une NSTableView virtualisée. Seules les lignes visibles demandent leur pochette. La file garde la piste en cours, déduplique par identifiant, déplace les entrées déjà présentes et autorise insertions, réordonnancement, retrait, saut et effacement des seules pistes à venir. Le retour depuis le LCD garde la source de chaque insertion, même si plusieurs vues ont alimenté la file. Désactiver l’aléatoire restaure l’ordre d’origine avec les nouvelles insertions après la piste en cours.
 
-Le protocole MediaSession et sa version simulée résident dans MediaKit. PlaybackController ne crée la session qu’à la première lecture. Il publie les événements de piste, durée disponible, lecture/pause, saut, vitesse, disponibilité et arrêt ; les ticks de progression ne publient rien. La position demandée est conservée pendant un seek asynchrone, puis confirmée par le moteur. La session macOS utilise MPNowPlayingInfoCenter et MPRemoteCommandCenter, sans intercepter les touches d’une autre application. Les pochettes sont décodées en arrière-plan. La position publiée lors de leur arrivée est extrapolée pour éviter un retour en arrière.
+Le protocole MediaSession et sa version simulée résident dans PlaybackKit. PlaybackController ne crée la session qu’à la première lecture. Il publie les événements de piste, durée disponible, lecture/pause, saut, vitesse, disponibilité et arrêt ; les ticks de progression ne publient rien. La position demandée est conservée pendant un seek asynchrone, puis confirmée par le moteur. La session macOS utilise MPNowPlayingInfoCenter et MPRemoteCommandCenter, sans intercepter les touches d’une autre application. Les pochettes sont décodées en arrière-plan. La position publiée lors de leur arrivée est extrapolée pour éviter un retour en arrière.
 
 Les contenus parlés disposent des sauts de 15/30 secondes et des vitesses 0,75× à 2×, mémorisées par type pendant la session. La musique revient à 1×. Le menu du Dock est construit à la demande ; le menu ••• ouvre la bibliothèque, l’éditeur de métadonnées, les favoris disponibles et les vitesses des contenus parlés.
 
@@ -415,7 +415,7 @@ Les contrôles natifs couvrent la correspondance position/temps, les largeurs `0
 
 La sortie du plot efface explicitement son état de pointeur et le temps ; la sortie du LCD efface aussi le pointeur de la timeline. Un relâchement ne réaffiche plus une étiquette après une sortie de zone. Le déplacement du gizmo sous un pointeur immobile ne déclenche plus une nouvelle animation de survol : l’entrée colorée attend un événement du pointeur, tout en permettant la sortie d’un survol déjà actif. `IPPM_CHECK_LCD_POINTER=1` couvre ces gestes sans lancer les scénarios globaux de recherche et de zone de titre.
 
-Les anciennes flèches horizontales propres aux activités sont retirées. `PlayerLCDSection`, partagé dans MediaKit, organise une seule boucle comprenant les modes de lecture et les activités en cours ; les flèches latérales existantes et leur menu donnent accès à toutes ces sections. Revenir d’une activité au lecteur ne supprime pas l’activité.
+Les anciennes flèches horizontales propres aux activités sont retirées. `PlayerLCDSection`, partagé dans AppLogic, organise une seule boucle comprenant les modes de lecture et les activités en cours ; les flèches latérales existantes et leur menu donnent accès à toutes ces sections. Revenir d’une activité au lecteur ne supprime pas l’activité.
 
 L’éditeur de métadonnées n’affiche plus son ancienne étiquette d’erreur sur la même ligne que ses boutons. Sauvegarde, absence de résultat et erreur passent par `PlayerActivityController` dans le LCD. Une erreur de sauvegarde conserve le brouillon dans l’éditeur, et son activité peut être consultée ou fermée depuis le lecteur. Les détails multilignes sont présentés sur une seule ligne défilante, sans superposer les contrôles de l’éditeur.
 
@@ -430,7 +430,7 @@ Sources examinées : [qenze05/SwiftWaveform](https://github.com/qenze05/SwiftWav
 
 ### Onde réactive à l’audio
 
-`PlayerReactiveWaveform` dans MediaKit transforme les 32 bandes stéréo déjà calculées en un contour normalisé de 64 points : fusion des canaux, interpolation, lissage spatial et atténuation des extrémités. Les niveaux invalides sont bornés ou ignorés. Ce calcul n’utilise aucun type de dessin Apple et reste partagé pour les futurs ports.
+`PlayerReactiveWaveform` dans AppLogic transforme les 32 bandes stéréo déjà calculées en un contour normalisé de 64 points : fusion des canaux, interpolation, lissage spatial et atténuation des extrémités. Les niveaux invalides sont bornés ou ignorés. Ce calcul n’utilise aucun type de dessin Apple et reste partagé pour les futurs ports.
 
 Dans la première version, `LCDWaveformMac` dessine ce contour rempli, symétrique et teinté par la couleur d’accent ; le thème à trois rubans ci-dessous remplace ensuite ce traitement. Une interpolation de chemin Core Animation repart de la présentation courante, sans animer les textes. La position de lecture reste indiquée par la mini timeline ; l’onde réactive elle-même transmet le cliquer-glisser au déplacement de fenêtre, comme les barres du spectre.
 
@@ -444,6 +444,6 @@ Mesure synthétique sur une vue native de 600 × 40 pt, 160 mises à jour : méd
 
 À la demande du propriétaire, l’onde utilise trois rubans fluides superposés au lieu d’un seul contour de couleur d’accent. La palette passe du cyan au bleu, au violet et au rose ; les transparences et les légers décalages de forme donnent de la profondeur. Une lumière vectorielle très discrète accompagne le premier ruban, sans flou ni filtre d’ombre recalculé à chaque image. Les horloges et les textes restent nets et indépendants de ces couches.
 
-`PlayerReactiveWaveform.ribbons` fournit les trois contours normalisés dans MediaKit. Seuls les dégradés et l’interpolation des chemins sont propres au rendu Mac. La cadence plafonnée, le retour au repos, l’arrêt à la pause/au masquage et Réduire les animations conservent le même fonctionnement.
+`PlayerReactiveWaveform.ribbons` fournit les trois contours normalisés dans AppLogic. Seuls les dégradés et l’interpolation des chemins sont propres au rendu Mac. La cadence plafonnée, le retour au repos, l’arrêt à la pause/au masquage et Réduire les animations conservent le même fonctionnement.
 
 Dix tests partagés passent, dont les extrémités communes des rubans, leurs différences de forme et leur retour au silence. Les contrôles natifs et la lecture réelle d’un WAV modulé passent également. Sur le même scénario synthétique de 160 mises à jour, 600 × 40 pt, géométrie et soumission Core Animation prennent **0,283 ms** en médiane, **0,464 ms** au maximum. Le coût est supérieur au contour unique, reste inférieur à une milliseconde dans ce relevé et exclut le rendu GPU.

@@ -2,8 +2,8 @@
 
 ## 1. Architecture réseau portable (`CSockets` + `CZlib`)
 
-- **Transport TCP asynchrone (`Sources/CSockets/`)** : réacteur unique à un thread (`poll()` sur macOS/Linux, `WSAPoll()` sur Windows) réveillé par self-pipe (POSIX) ou paire loopback (Windows), couplé à un worker de résolution DNS. Aucun timer ni boucle d'attente active au repos.
-- **Compression zlib (`Sources/CZlib/`)** : `miniz 3.0.2` vendored (SHA256 `ada38db0b703a56d3dd6d57bf84a9c5d664921d870d8fea4db153979fb5332c5`), compilé à l'identique sur macOS, Windows et Linux static musl.
+- **Transport TCP asynchrone (`Plugins/Soulseek/Libraries/CSockets/`)** : réacteur unique à un thread (`poll()` sur macOS/Linux, `WSAPoll()` sur Windows) réveillé par self-pipe (POSIX) ou paire loopback (Windows), couplé à un worker de résolution DNS. Aucun timer ni boucle d'attente active au repos.
+- **Compression zlib (`Plugins/Soulseek/Libraries/CZlib/`)** : `miniz 3.0.2` vendored (SHA256 `ada38db0b703a56d3dd6d57bf84a9c5d664921d870d8fea4db153979fb5332c5`), compilé à l'identique sur macOS, Windows et Linux static musl.
 - **Protocole (`Plugins/Soulseek/Sources/SoulseekPlugin/`)** : codecs binaires Soulseek (obfuscation, sérialisation d'écriture séquentielle par connexion via `StreamWriteSerializer`), recherche à sortie anticipée dès qu'un FLAC avec créneau libre ou `>= 5` candidats acceptés arrivent, et téléchargements/envois par blocs séquentiels de 256 Kio avec reprise `.part`.
 
 ---

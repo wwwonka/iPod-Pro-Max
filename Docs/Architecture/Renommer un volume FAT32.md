@@ -54,13 +54,13 @@ La demande a été reprise par le propriétaire avec le script de référence `s
 
 ### Opération sur la partition FAT32
 
-`FAT32VolumeLabel` dans iPodKit reprend le principe du script fourni : **modifier seulement l’entrée de label du répertoire racine**, sans toucher au BPB ni à sa copie de secours. La lecture du répertoire suit la FAT active et les chaînes de clusters fragmentées, avec validation de la géométrie, des bornes et des cycles. Les noms longs et entrées effacées sont reconnus. L’entrée de volume peut porter d’autres bits, notamment `archive` (`0x28` avec `volume ID`) : exiger exactement `0x08` manquerait les entrées produites par `newfs_msdos`.
+`FAT32VolumeLabel` dans DeviceKit reprend le principe du script fourni : **modifier seulement l’entrée de label du répertoire racine**, sans toucher au BPB ni à sa copie de secours. La lecture du répertoire suit la FAT active et les chaînes de clusters fragmentées, avec validation de la géométrie, des bornes et des cycles. Les noms longs et entrées effacées sont reconnus. L’entrée de volume peut porter d’autres bits, notamment `archive` (`0x28` avec `volume ID`) : exiger exactement `0x08` manquerait les entrées produites par `newfs_msdos`.
 
 Le code prépare une modification, relit le secteur pour vérifier qu’il n’a pas changé, écrit un secteur aligné, synchronise et vérifie les octets. Avec un label existant, seuls ses 11 octets sont modifiés ; les attributs et dates restent intacts. En l’absence d’entrée, une entrée libre sûre peut être réutilisée sans allouer de cluster ni étendre la FAT. Sans emplacement sûr, l’opération échoue.
 
 La recherche d’un attribut contenant `ATTR_VOLUME`, après exclusion des entrées LFN, correspond aussi au [scan du répertoire racine publié par Apple](https://github.com/apple-oss-distributions/msdosfs/blob/main/msdosfs.kextproj/msdosfs.kmodproj/msdosfs_vfsops.c).
 
-Sur macOS, `MacVolumeRename` et l’exécutable `FAT32LabelHelper` assurent l’enveloppe système :
+L’app passe par `VolumeRenamer` (DeviceKit), le même appel sur chaque OS ; Windows et Linux y ajouteront leur méthode après la V1. Sur macOS, `MacVolumeRename` et l’exécutable `FAT32LabelHelper` assurent l’enveloppe système :
 
 1. Lire les informations de la partition montée ; exiger un volume externe et mémoriser son identifiant BSD, son UUID et son point de montage.
 2. Copier l’auxiliaire et son éventuel runtime dans un dossier temporaire privé sur le Mac. L’app ne dépend donc pas d’un auxiliaire encore situé sur le volume à démonter.
