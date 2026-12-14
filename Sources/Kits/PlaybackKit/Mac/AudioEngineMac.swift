@@ -13,7 +13,7 @@ import AppKit
     var currentPosition: Double? { player.currentTime().seconds }
     private var rateObserver: NSKeyValueObservation?
     private let player = AVPlayer()
-    var routePlayer: AVPlayer { player }
+    var routePlayer: AVPlayer? { player }
     private var timeObserver: Any?
     private var statusObserver: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
@@ -25,7 +25,7 @@ import AppKit
     private var preloadedNext: (source: URL, localFile: URL, asset: AVURLAsset)?
     private var activePreloadedFile: URL?
     /// The caller owns progress visibility. Auxiliary windows must never reactivate this clock.
-    var isProgressObserverInstalled: Bool { timeObserver != nil }
+    var isProgressObserverInstalled: Bool? { timeObserver != nil }
     init() {
         rateObserver = player.observe(\.rate, options: [.new]) { [weak self] player, _ in
             let item = player.currentItem

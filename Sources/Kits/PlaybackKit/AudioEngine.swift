@@ -1,4 +1,7 @@
 import Foundation
+#if os(macOS)
+import AVFoundation
+#endif
 
 @MainActor public protocol AudioEngine: AnyObject {
     var onProgress: ((Double, Double) -> Void)? { get set }
@@ -16,8 +19,19 @@ import Foundation
     var currentPosition: Double? { get }
     var onPlaybackState: ((Bool) -> Void)? { get set }
     func preloadNext(_ url: URL?)
+    #if os(macOS)
+    /// The player to connect to the system's AirPlay picker, if the engine has one.
+    var routePlayer: AVPlayer? { get }
+    /// Whether progress is being delivered; nil when the engine can't tell. Verifies that a hidden
+    /// player does no work.
+    var isProgressObserverInstalled: Bool? { get }
+    #endif
 }
 public extension AudioEngine {
+    #if os(macOS)
+    var routePlayer: AVPlayer? { nil }
+    var isProgressObserverInstalled: Bool? { nil }
+    #endif
     func seek(_ seconds: Double, completion: @escaping () -> Void) { seek(seconds); completion() }
     func setRate(_ rate: Double) {}
     var currentPosition: Double? { nil }
