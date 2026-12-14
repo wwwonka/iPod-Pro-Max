@@ -26,6 +26,7 @@ Règles :
 - **Services sans compte** (LRCLIB, MusicBrainz, RSS) : actifs sans configuration, absents de Accounts.
 - **Sources sensibles** (Soulseek, téléchargement vidéo) : dans Advanced, désactivées par défaut, avec avertissement.
 - **Un compte, plusieurs plug-ins** : une connexion est stockée une fois et partagée entre les plug-ins qui la déclarent. Chaque plug-in ne reçoit que les identifiants de son compte.
+- **Compte emprunté** (2026-12-14) : un plug-in peut déclarer `borrowsAccount`, le compte d'un autre plug-in et un réglage `bool` désactivé par défaut. Il ne connecte rien lui-même et ne reçoit la session que si ce réglage est activé. yt-dlp s'en sert pour télécharger avec le compte Google.
 
 ## Manifeste
 

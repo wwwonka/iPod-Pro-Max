@@ -23,6 +23,15 @@ final class InstalledPlugins {
 
     func files(_ id: String) -> PluginSettingsStore? { registry?.settingsStore(for: id) }
 
+    /// Sends a plug-in that runs its settings as they are now saved.
+    func sendSettings(to id: String) {
+        guard let registry, let manifest = self[id]?.manifest, let runtime = runtime(id) else { return }
+        Task.detached(priority: .userInitiated) {
+            guard await runtime.isRunning() else { return }
+            await runtime.notifySettingsChanged(registry.settings(for: manifest))
+        }
+    }
+
     /// Changes what this computer remembers, off the main actor.
     @discardableResult
     func updateHost(_ change: @escaping @Sendable (inout KnownHost) -> Void) -> Task<Void, Never> {

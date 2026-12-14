@@ -21,6 +21,7 @@ cp -R Plugins/Template Plugins/MyService
    - Set `"id"` to a unique `[a-z0-9-]+` identifier (for example `"my-service"`). Installed folders must match this ID.
    - Update `"name"`, `"description"`, `"serviceName"`, `"urlPatterns"`, `"settings"`, and all five `"executable"` paths (`bin/<platform>/<id>-plugin`).
    - Add `"requiresConsent"` (`"scraping"` or `"p2p"`) and `"account"` if the service needs consent or sign-in.
+   - To use an account another plug-in signs in to, add `"borrowsAccount": { "id": "google", "setting": "useAccount" }` and a `bool` setting with that key, off by default. While it is on, `settings["account"]` holds the session.
 2. **Source folder and types**:
    - Rename `Plugins/MyService/Sources/TemplatePlugin/` to `Plugins/MyService/Sources/MyServicePlugin/`.
    - Rename `TemplateHandler` and update `pluginID` / `version` in `main.swift`.

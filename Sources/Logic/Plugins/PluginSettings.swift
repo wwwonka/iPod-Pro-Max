@@ -129,10 +129,11 @@ public final class PluginSettings {
 
     /// Sends the plug-in its settings as they are now.
     private func tell(_ pluginID: String) {
-        guard let registry = plugins.registry, let manifest = plugins[pluginID]?.manifest, let runtime = plugins.runtime(pluginID) else { return }
-        registry.setHostConfiguration(unpackedFolders: plugins.all.filter(\.isUnpacked).map(\.rootURL.path), folderOverrides: folders)
-        let settings = registry.settingsStore(for: pluginID).resolvedSettings(for: manifest, folderOverrides: folders[pluginID] ?? [:])
-        Task { await runtime.notifySettingsChanged(settings) }
+        plugins.registry?.setHostConfiguration(unpackedFolders: plugins.all.filter(\.isUnpacked).map(\.rootURL.path), folderOverrides: folders)
+        Task { [saving] in
+            await saving?.value
+            plugins.sendSettings(to: pluginID)
+        }
     }
 
     public func run(_ setting: PluginSettingDefinition, of pluginID: String) {

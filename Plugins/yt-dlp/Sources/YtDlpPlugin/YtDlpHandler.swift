@@ -18,6 +18,7 @@ public actor YtDlpHandler: Resolver, Downloader, PluginConfigurable, PluginActio
     private var ytDlpURL: URL?
     private var denoURL: URL?
     private var lastKnownVersion: String?
+    private var access = YouTubeAccess()
 
     public init() {}
 
@@ -26,6 +27,8 @@ public actor YtDlpHandler: Resolver, Downloader, PluginConfigurable, PluginActio
     public func initialize(params: PluginInitializeParams, context: any PluginRuntimeContext) async throws {
         self.context = context
         self.paths = params.paths
+        self.access = YouTubeAccess(settings: params.settings)
+        YouTubeAccess.removeLeftovers(in: params.paths.temp)
 
         let fm = FileManager.default
         try? fm.createDirectory(atPath: params.paths.data, withIntermediateDirectories: true)
@@ -54,7 +57,7 @@ public actor YtDlpHandler: Resolver, Downloader, PluginConfigurable, PluginActio
     }
 
     public func settingsChanged(_ settings: [String: JSONValue]) async {
-        // No mutable settings in v1 besides the `update` action.
+        access = YouTubeAccess(settings: settings).keepingPace(of: access)
     }
 
     // MARK: - Resolver (`YTD-3`)
@@ -211,7 +214,9 @@ public actor YtDlpHandler: Resolver, Downloader, PluginConfigurable, PluginActio
         }
         args.append(target)
 
-        let result = try await ProcessRunner.run(executable: ytDlp, arguments: args)
+        // A plain search needs no account; only what reads a video does.
+        let reader = directVideoLookup ? access : YouTubeAccess()
+        let result = try await reader.signedIn(in: paths?.temp) { try await ProcessRunner.run(executable: ytDlp, arguments: $0 + args) }
         if result.exitCode != 0 {
             try handleFailureOutput(stdout: result.stdout, stderr: result.stderr, defaultMessage: "yt-dlp search failed.")
         }
@@ -265,6 +270,8 @@ public actor YtDlpHandler: Resolver, Downloader, PluginConfigurable, PluginActio
         let videoID = Self.extractVideoID(from: candidate.token)
         let outputTemplate = destinationDir.appendingPathComponent("\(videoID).%(ext)s").path
         let finalM4A = destinationDir.appendingPathComponent("\(videoID).m4a")
+        let wait = access.nextTurn()
+        if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
 
         do {
             try await runDownloadAttempt(
@@ -336,9 +343,11 @@ public actor YtDlpHandler: Resolver, Downloader, PluginConfigurable, PluginActio
         args += ["-o", outputTemplate, candidateURL]
 
         do {
-            let res = try await ProcessRunner.run(executable: ytDlp, arguments: args) { line in
-                if let pct = Self.parseProgressPercent(line) {
-                    Task { await onProgress(PluginProgress(done: pct, total: 100, message: "Downloading…")) }
+            let res = try await access.signedIn(in: paths?.temp) { account in
+                try await ProcessRunner.run(executable: ytDlp, arguments: account + args) { line in
+                    if let pct = Self.parseProgressPercent(line) {
+                        Task { await onProgress(PluginProgress(done: pct, total: 100, message: "Downloading…")) }
+                    }
                 }
             }
             if res.exitCode != 0 {
@@ -427,13 +436,16 @@ public actor YtDlpHandler: Resolver, Downloader, PluginConfigurable, PluginActio
         if lower.contains("sign in to confirm") || lower.contains("not a bot") || lower.contains("http error 429") {
             throw PluginError(
                 code: .rateLimited,
-                message: "YouTube asked for bot verification — pausing yt-dlp for this sync."
+                message: access.usesAccount
+                    ? "YouTube is limiting your Google Account. Try again in an hour."
+                    : "YouTube is limiting downloads without an account. Try again in an hour, or turn on \u{201C}Download with my Google Account\u{201D} in Settings."
             )
         }
 
-        if lower.contains("unable to extract") || lower.contains("signature extraction failed") || lower.contains("nsig extraction failed") {
+        // What an old yt-dlp says once YouTube changed its player.
+        if lower.contains("requested format is not available") || lower.contains("unable to extract") || lower.contains("signature extraction failed") || lower.contains("nsig extraction failed") {
             Task { await context?.reportStatus(.error, message: "yt-dlp needs an update") }
-            throw PluginError(code: .apiChanged, message: "yt-dlp needs an update")
+            throw PluginError(code: .apiChanged, message: "YouTube changed. Choose Update yt-dlp in Settings, then try again.")
         }
 
         if lower.contains("http error 403") {

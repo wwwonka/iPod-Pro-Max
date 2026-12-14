@@ -2,6 +2,8 @@ import Foundation
 
 public enum PluginContract {
     public static let supportedAPIVersion = 1
+    /// Where a plug-in finds, among its settings, the session of the account it borrows.
+    public static let borrowedAccountKey = "account"
 }
 
 public enum PluginConsentType: String, Codable, Sendable, Equatable, Hashable {
@@ -188,6 +190,14 @@ public enum PluginAccountMethod: String, Codable, Sendable, Equatable, Hashable 
     case none
 }
 
+/// The account of another plug-in that this one may use, such as Google's to download from YouTube.
+/// It never signs in itself, and is given the session only while the user has `setting` turned on.
+public struct PluginBorrowedAccount: Codable, Sendable, Equatable {
+    public var id: String
+    /// A `bool` setting of this plug-in, off by default.
+    public var setting: String
+}
+
 public struct PluginAccountManifest: Codable, Sendable, Equatable {
     public var id: String
     public var name: String?
@@ -317,6 +327,7 @@ public struct PluginManifest: Codable, Sendable, Equatable {
     public var badge: String?
     public var requiresConsent: PluginConsentType?
     public var account: PluginAccountManifest?
+    public var borrowsAccount: PluginBorrowedAccount?
     public var provides: [String]?
     public var hosts: [String]?
     public var settings: [PluginSettingDefinition]?
@@ -338,6 +349,7 @@ public struct PluginManifest: Codable, Sendable, Equatable {
         badge: String? = nil,
         requiresConsent: PluginConsentType? = nil,
         account: PluginAccountManifest? = nil,
+        borrowsAccount: PluginBorrowedAccount? = nil,
         provides: [String]? = nil,
         hosts: [String]? = nil,
         settings: [PluginSettingDefinition]? = nil,
@@ -358,6 +370,7 @@ public struct PluginManifest: Codable, Sendable, Equatable {
         self.badge = badge
         self.requiresConsent = requiresConsent
         self.account = account
+        self.borrowsAccount = borrowsAccount
         self.provides = provides
         self.hosts = hosts
         self.settings = settings
@@ -591,6 +604,12 @@ public enum ManifestValidator {
         if let account = manifest.account {
             guard isValidID(account.id) else {
                 throw ManifestValidationError.invalidField("account", "account id must contain only lowercase letters, digits and hyphens")
+            }
+        }
+        if let borrowed = manifest.borrowsAccount {
+            let setting = manifest.settings?.first { $0.key == borrowed.setting }
+            guard isValidID(borrowed.id), setting?.type == .bool, setting?.defaultValue?.boolValue != true else {
+                throw ManifestValidationError.invalidField("borrowsAccount", "needs an account id and the key of a bool setting that is off by default")
             }
         }
         if let provides = manifest.provides {

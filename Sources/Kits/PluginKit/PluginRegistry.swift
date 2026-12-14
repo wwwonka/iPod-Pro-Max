@@ -436,6 +436,19 @@ public final class PluginRegistry: @unchecked Sendable {
         return all
     }
 
+    /// The settings a plug-in is given: the user's and, when they allow it, the session of the
+    /// account it borrows. Reads the disk.
+    public func settings(for manifest: PluginManifest) -> [String: JSONValue] {
+        var settings = settingsStore(for: manifest.id).resolvedSettings(for: manifest, folderOverrides: folderOverrides(for: manifest.id)) { [weak self] warning in
+            self?.onLogEntry?(manifest.id, PluginLogEntry(kind: .log, text: "[warning] \(warning)"))
+        }
+        if let borrowed = manifest.borrowsAccount, settings[borrowed.setting]?.boolValue == true,
+           let credentials = accountStore().load(accountID: borrowed.id)?.credentials {
+            settings[PluginContract.borrowedAccountKey] = .object(credentials.mapValues { .string($0) })
+        }
+        return settings
+    }
+
     private func makeRuntime(for plugin: DiscoveredPlugin, manifest: PluginManifest) -> ExternalPlugin {
         let store = settingsStore(for: plugin.id)
         let hostCaches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
@@ -457,10 +470,7 @@ public final class PluginRegistry: @unchecked Sendable {
             paths: paths,
             settingsProvider: { [weak self] in
                 guard let self else { return [:] }
-                let overrides = self.folderOverrides(for: plugin.id)
-                return store.resolvedSettings(for: manifest, folderOverrides: overrides) { [weak self] warn in
-                    self?.onLogEntry?(plugin.id, PluginLogEntry(kind: .log, text: "[warning] \(warn)"))
-                }
+                return self.settings(for: manifest)
             },
             onStateChanged: { [weak self] procState, status in
                 self?.onRuntimeStateChanged?(plugin.id, procState, status)

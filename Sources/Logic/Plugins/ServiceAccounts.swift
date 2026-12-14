@@ -198,7 +198,10 @@ public final class ServiceAccounts {
         let shared = accountID.map { sharing($0).map(\.id) } ?? [pluginID]
         Task {
             for id in webSignIns.pluginIDs where shared.contains(id) { await webSignIns.signIn(for: id)?.signOut() }
-            if let accountID { try? registry.accountStore().clear(accountID: accountID) }
+            if let accountID {
+                try? registry.accountStore().clear(accountID: accountID)
+                tellBorrowers(of: accountID)
+            }
             for id in shared {
                 _ = try? await registry.runtime(for: id)?.logout()
                 try? registry.settingsStore(for: id).clearAccountSecrets()
@@ -211,6 +214,7 @@ public final class ServiceAccounts {
     /// The plug-ins of this account are gone, and what was saved of it must go too.
     func forget(_ account: DiscoveredAccount) {
         try? plugins.registry?.accountStore().clear(accountID: account.id)
+        tellBorrowers(of: account.id)
         states[account.id] = nil
     }
 
@@ -312,6 +316,12 @@ public final class ServiceAccounts {
         guard record.displayName != before?.displayName || record.credentials != before?.credentials ?? [:] else { return }
         record.updatedAt = Date()
         try? accounts.save(record)
+        tellBorrowers(of: accountID)
+    }
+
+    /// Gives plug-ins allowed to borrow this account its session as it is now, or takes it back.
+    private func tellBorrowers(of accountID: String) {
+        for plugin in plugins.inUse where plugin.manifest?.borrowsAccount?.id == accountID { plugins.sendSettings(to: plugin.id) }
     }
 
     // MARK: Reading the disk

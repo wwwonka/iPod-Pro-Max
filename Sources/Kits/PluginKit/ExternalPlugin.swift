@@ -568,7 +568,7 @@ private actor SessionActor {
         let envelope = JsonRpcEnvelope(id: rpcID, method: method, params: params)
         let lineData = try JsonRpcCodec.encodeLine(envelope)
         if rpcLoggingEnabled {
-            emitLog(.rpc, "→ \(String(decoding: lineData, as: UTF8.self).trimmingCharacters(in: .newlines))")
+            emitLog(.rpc, "→ \(Self.logged(method, lineData))")
         }
 
         let cancelledFlag = CancellationBox()
@@ -682,12 +682,18 @@ private actor SessionActor {
         initializeResult = nil
     }
 
+    /// A message as the log shows it, without what could hold a password or a session.
+    private static func logged(_ method: String, _ line: Data) -> String {
+        guard !["initialize", "settings/changed", "account/login"].contains(method) else { return "\(method) (contents hidden)" }
+        return String(decoding: line, as: UTF8.self).trimmingCharacters(in: .newlines)
+    }
+
     private func sendNotification(method: String, params: JSONValue) {
         guard let stdinHandle, process?.isRunning == true else { return }
         let envelope = JsonRpcEnvelope(method: method, params: params)
         guard let lineData = try? JsonRpcCodec.encodeLine(envelope) else { return }
         if rpcLoggingEnabled {
-            emitLog(.rpc, "→ \(String(decoding: lineData, as: UTF8.self).trimmingCharacters(in: .newlines))")
+            emitLog(.rpc, "→ \(Self.logged(method, lineData))")
         }
         try? writeToHandle(stdinHandle, data: lineData)
     }

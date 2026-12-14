@@ -18,7 +18,15 @@
   "urlPatterns": [],
   "badge": "badge.svg",
   "requiresConsent": "scraping",
+  "borrowsAccount": { "id": "google", "setting": "useAccount" },
   "settings": [
+    {
+      "key": "useAccount",
+      "type": "bool",
+      "label": "Download with my Google Account",
+      "help": "Lets YouTube give you many more songs an hour. Uses the Google Account in Accounts. YouTube may suspend an account that downloads, so a secondary account is safer.",
+      "default": false
+    },
     {
       "key": "update",
       "type": "action",
