@@ -110,6 +110,7 @@ EOF
             for pjson in /work/src/Plugins/*/plugin.json; do
                 [ -f "$pjson" ] || continue
                 pdir=$(dirname "$pjson")
+                [ "$(basename "$pdir")" = "Template" ] && continue
                 pid=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))[\"id\"])" "$pjson")
                 lexec=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get(\"executable\",{}).get(\"linux-\"+sys.argv[2],\"\"))" "$pjson" "$ARCH")
                 target=""

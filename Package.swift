@@ -74,6 +74,7 @@ let package = Package(
         .executable(name: "YouTubeMusicPlugin", targets: ["YouTubeMusicPlugin"]),
         .executable(name: "SoulseekPlugin", targets: ["SoulseekPlugin"]),
         .executable(name: "YtDlpPlugin", targets: ["YtDlpPlugin"]),
+        .executable(name: "TemplatePlugin", targets: ["TemplatePlugin"]),
     ],
     dependencies: [
         .package(url: "https://github.com/moreSwift/swift-cross-ui", exact: "0.10.0"),
@@ -206,13 +207,19 @@ let package = Package(
             dependencies: ["PluginKit"],
             path: "Plugins/yt-dlp/Sources/YtDlpPlugin"
         ),
+        // The plug-in to copy to write a new one. Never ships.
+        .executableTarget(
+            name: "TemplatePlugin",
+            dependencies: ["PluginKit"],
+            path: "Plugins/Template/Sources/TemplatePlugin"
+        ),
         .testTarget(name: "AppLogicTests", dependencies: ["AppLogic", "MediaKit", "PlaybackKit", "LibraryKit", "iPodKit"], path: "Tests/LogicTests"),
         .testTarget(name: "MacThemeTests", dependencies: ["MacTheme"]),
         .testTarget(name: "LibraryKitTests", dependencies: ["LibraryKit"]),
         .testTarget(name: "iPodKitTests", dependencies: ["LibraryKit", "iPodKit"]),
         .testTarget(name: "DeviceKitTests", dependencies: ["DeviceKit"]),
         .testTarget(name: "HashingTests", dependencies: ["Hashing"]),
-        .testTarget(name: "PluginKitTests", dependencies: ["PluginKit", "SpotifyPlugin", "YouTubeMusicPlugin", "SoulseekPlugin", "YtDlpPlugin"]),
+        .testTarget(name: "PluginKitTests", dependencies: ["PluginKit", "SpotifyPlugin", "YouTubeMusicPlugin", "SoulseekPlugin", "YtDlpPlugin", "TemplatePlugin"]),
         .testTarget(name: "PlaybackKitTests", dependencies: ["PlaybackKit", "MediaKit", "LibraryKit", "iPodKit"], path: "Tests/PlaybackKitTests"),
         .testTarget(name: "MediaKitTests", dependencies: ["MediaKit", "LibraryKit", "iPodKit"]),
         .testTarget(name: "MetadataKitTests", dependencies: ["MetadataKit", "MediaKit", "PluginKit", "LibraryKit", "iPodKit"], path: "Tests/MetadataKitTests"),

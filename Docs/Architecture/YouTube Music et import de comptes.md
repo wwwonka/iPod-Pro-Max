@@ -26,10 +26,10 @@ Le plug-in dialogue sans clé Google Cloud ni compte Premium grâce au client we
 
 Lorsqu'une piste d'une playlist YouTube Music est une vidéo non issue d'un album (`isVideo == true`), toute la chaîne de résolution préserve son identité exacte :
 
-1. **`LibraryTrackMatcher`** (`Sources/Kits/MediaKit/Subscriptions/LibraryTrackMatcher.swift`) : vérifie uniquement l'identifiant lié ou la correspondance exacte `(source, sourceID)` (`youtube-music:<videoId>`). Il ne substitue plus un fichier album local de même titre/artiste.
-2. **`SubscriptionEngine`** (`Sources/Kits/MediaKit/Subscriptions/SubscriptionEngine.swift`) : contourne `Soulseek` et route ces pistes directement vers `yt-dlp` (même si l'option globale de repli YouTube est désactivée), et les exclut des mises à niveau qualité (*Refresh*) afin qu'un album studio ne vienne jamais écraser la version vidéo téléchargée.
+1. **`LibraryTrackMatcher`** (`Sources/Kits/SubscriptionKit/LibraryTrackMatcher.swift`) : vérifie uniquement l'identifiant lié ou la correspondance exacte `(source, sourceID)` (`youtube-music:<videoId>`). Il ne substitue plus un fichier album local de même titre/artiste.
+2. **`SubscriptionEngine`** (`Sources/Kits/SubscriptionKit/SubscriptionEngine.swift`) : contourne `Soulseek` et route ces pistes directement vers `yt-dlp` (même si l'option globale de repli YouTube est désactivée), et les exclut des mises à niveau qualité (*Refresh*) afin qu'un album studio ne vienne jamais écraser la version vidéo téléchargée.
 3. **`YtDlpHandler`** (`Plugins/yt-dlp/Sources/YtDlpPlugin/YtDlpHandler.swift`) : pour une piste `youtube-music`, effectue une interrogation directe `yt-dlp --dump-json --no-playlist` sur `https://www.youtube.com/watch?v=<videoId>` (pour les vidéos) ou `https://music.youtube.com/watch?v=<videoId>` avant toute recherche textuelle.
-4. **`CandidateScorer`** (`Sources/Kits/MediaKit/Subscriptions/CandidateScorer.swift`) : accepte directement le candidat `yt-dlp` correspondant exactement au `sourceID` d'une piste `isVideo == true`, même si le titre YouTube contient `(Live)` ou diffère de la version album.
+4. **`CandidateScorer`** (`Sources/Kits/SubscriptionKit/CandidateScorer.swift`) : accepte directement le candidat `yt-dlp` correspondant exactement au `sourceID` d'une piste `isVideo == true`, même si le titre YouTube contient `(Live)` ou diffère de la version album.
 
 ## 3. Navigation de compte, cache et persistance de session
 

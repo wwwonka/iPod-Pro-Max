@@ -78,6 +78,7 @@ build_mac() {
                 [ -f "$pjson" ] || continue
                 local pdir target
                 pdir=$(dirname "$pjson")
+                [ "$(basename "$pdir")" = "Template" ] && continue
                 for sdir in "$pdir"/Sources/*/; do
                     [ -d "$sdir" ] || continue
                     target=$(basename "$sdir")
@@ -186,6 +187,7 @@ EOF
             [ -f "$pjson" ] || continue
             local pdir pid mac_exec target
             pdir=$(dirname "$pjson")
+            [ "$(basename "$pdir")" = "Template" ] && continue
             pid=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$pjson")
             mac_exec=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("executable",{}).get("macos",""))' "$pjson")
             target=""

@@ -164,6 +164,7 @@ if (Test-Path $pluginsSrc) {
     $pkgText = Get-Content (Join-Path $Work "Package.swift") -Raw
     $winKey = if ($ffArch -eq "arm64") { "windows-arm64" } else { "windows-x64" }
     Get-ChildItem $pluginsSrc -Directory | ForEach-Object {
+        if ($_.Name -eq "Template") { return }
         $pdir = $_.FullName
         $pjson = Join-Path $pdir "plugin.json"
         if (-not (Test-Path $pjson)) { return }
