@@ -75,7 +75,7 @@ struct AlbumBrowser: NSViewRepresentable {
         if changed { c.albums = c.filterAlbums(albums, query: query); c.refreshPage() }
         c.reflow(collection, reload: changed)
     }
-    final class Coordinator: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout, NSDraggingSource {
+    @MainActor final class Coordinator: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout, NSDraggingSource {
         var source: [AlbumInfo] = []
         private var search = IncrementalSearch.albums
 
@@ -103,18 +103,12 @@ struct AlbumBrowser: NSViewRepresentable {
         private var visibleArtwork: [URL: NSImage] = [:]
         weak var collectionView: NSCollectionView?
         weak var host: UnderToolbarHost?
-        /// The open Album page, over the grid.
-        private(set) var page: AlbumPageView?
-        var transitioning = false
-        var closingPage = false
+        let overlay = AlbumPageOverlay()
         var selection = AlbumSelection()
-        /// The tile whose album is "in hand" on the page: its place in the grid stays empty.
-        private weak var hiddenTile: AlbumTile?
         var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
         var onToggleFavorite: (([String], Bool) -> Void)?
         var artworkSize = AlbumArtworkStyle.defaultGridSize
-        private(set) var selectedID: String?
-        var selectedIndex: Int? { selectedID.flatMap { id in albums.firstIndex { $0.id == id } } }
+        var selectedIndex: Int? { overlay.selectedID.flatMap { id in albums.firstIndex { $0.id == id } } }
         var columns = 0
         var dragPayload: String?
         private var draggedTileIDs: Set<String> = []
@@ -360,7 +354,7 @@ struct AlbumBrowser: NSViewRepresentable {
                 guard let self, let first = album.rows.first else { return }
                 if !AppModel.shared.playback.toggle(ifCurrentIn: album.rows) { self.onPlay(first, album.rows) }
             }
-            let isSelected = selection.ids.contains(album.id) || album.id == selectedID
+            let isSelected = selection.ids.contains(album.id) || album.id == overlay.selectedID
             let showsSync = onOpen == nil && artworkAspect == 1
             tile.compact = showsSync
             tile.ringAllowed = showsSelectionRing
@@ -377,7 +371,7 @@ struct AlbumBrowser: NSViewRepresentable {
                 draggingHidden: draggedTileIDs.contains(album.id),
                 retained: url.flatMap { visibleArtwork[$0] }
             )
-            tile.setCoverHidden(page?.album?.id == album.id)
+            tile.setCoverHidden(overlay.page?.album?.id == album.id)
             return tile
         }
         func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt paths: Set<IndexPath>) {
@@ -386,8 +380,8 @@ struct AlbumBrowser: NSViewRepresentable {
         }
         @MainActor func revealPlaybackTrack(_ id: String, in collection: NSCollectionView) {
             guard let index = albums.firstIndex(where: { $0.rows.contains(where: { $0.id == id }) }) else { return }
-            if page?.album?.id != albums[index].id { openPage(index, in: collection, animated: false) }
-            if page?.revealTrack(id) == true { NativePlaybackReveal.completeAlbum() }
+            if overlay.page?.album?.id != albums[index].id { openPage(index, in: collection, animated: false) }
+            if overlay.page?.revealTrack(id) == true { NativePlaybackReveal.completeAlbum() }
         }
         /// A click on a cover opens its Album page.
         @MainActor func activate(_ path: IndexPath, in collectionView: NSCollectionView) {
@@ -408,100 +402,32 @@ struct AlbumBrowser: NSViewRepresentable {
         }
 
         @MainActor func openPage(_ index: Int, in collection: NSCollectionView, animated: Bool) {
-            guard let host, !transitioning, albums.indices.contains(index), let scroll = collection.enclosingScrollView else { return }
-            page?.removeFromSuperview()
-            let album = albums[index]
-            selectedID = album.id
-            let source = tileCover(index, in: collection)
-            let image = source?.tile.transitionArtwork
-            let page = AlbumPageView(frame: scroll.frame)
-            page.topInset = scroll.contentInsets.top
-            page.show(album, image: image, folder: folder, onPlay: onPlay, onToggleFavorite: onToggleFavorite)
-            page.onBack = { [weak self, weak collection] in
+            guard let host, !overlay.transitioning, albums.indices.contains(index), let scroll = collection.enclosingScrollView else { return }
+            overlay.open(albums[index], in: host, grid: scroll, source: tileCover(index, in: collection), folder: folder,
+                         onPlay: onPlay, onToggleFavorite: onToggleFavorite, animated: animated) { [weak self, weak collection] in
                 guard let self, let collection else { return }
                 self.closePage(in: collection)
             }
-            page.onCancel = { [weak self, weak collection] in
-                guard let self, let collection else { return }
-                self.closePage(in: collection)
-            }
-            host.addSubview(page)
-            host.overlay = page
-            self.page = page
-            page.window?.makeFirstResponder(page.songList)
-            hiddenTile = source?.tile
-            guard animated else {
-                source?.tile.setCoverHidden(true)
-                scroll.alphaValue = CGFloat(ViewTransitionTiming.backgroundOpacity)
-                ContentReflectionView.refreshToolbarMask()
-                _ = page.visibleSongRows()
-                page.animatesNewRows = true
-                return
-            }
-            transitioning = true
-            AlbumPageTransition.open(page, in: host, grid: scroll, from: source?.rect ?? .zero, image: image,
-                                     tileLabels: source?.tile.transitionLabels ?? [],
-                                     hideTileCover: { source?.tile.setCoverHidden($0) },
-                                     done: { [weak self] in self?.transitioning = false })
-            // The covers reflected under the toolbar fade with the grid.
-            ContentReflectionView.refreshToolbarMask()
         }
 
         @MainActor func closePage(in collection: NSCollectionView) {
-            guard !closingPage else { return }
-            guard let host, let page, let scroll = collection.enclosingScrollView else { return }
+            guard !overlay.closingPage, let host, let page = overlay.page, let scroll = collection.enclosingScrollView else { return }
             let index = page.album.flatMap { album in albums.firstIndex { $0.id == album.id } }
             if let index {
                 collection.layoutSubtreeIfNeeded()
                 collection.scrollToItems(at: [IndexPath(item: index, section: 0)], scrollPosition: .nearestHorizontalEdge)
             }
-            let target = index.flatMap { tileCover($0, in: collection) }
-            transitioning = true
-            closingPage = true
-            AlbumPageTransition.close(page, in: host, grid: scroll, to: target?.rect,
-                                      tileLabels: target?.tile.transitionLabels ?? [],
-                                      hideTileCover: { target?.tile.setCoverHidden($0) },
-                                      done: { [weak self, weak collection] in
-                                          self?.hiddenTile?.setCoverHidden(false)
-                                          self?.hiddenTile = nil
-                                          page.removeFromSuperview()
-                                          host.overlay = nil
-                                          scroll.alphaValue = 1
-                                          self?.page = nil
-                                          self?.selectedID = nil
-                                          self?.transitioning = false
-                                          self?.closingPage = false
-                                          if let collection { collection.window?.makeFirstResponder(collection) }
-                                      })
-            ContentReflectionView.refreshToolbarMask()
-            if AlbumPageTransition.simpleFade {
-                // The album settles back into its tile: a short rise as the page fades.
-                hiddenTile?.setCoverHidden(false)
-                hiddenTile = nil
-                target?.tile.setCoverHidden(false)
-                target?.tile.animateScrollReveal()
-            }
+            overlay.close(in: host, grid: scroll, target: index.flatMap { tileCover($0, in: collection) }, collection: collection)
         }
 
         @MainActor func cancelPage(in collection: NSCollectionView) {
-            guard let page, let scroll = collection.enclosingScrollView else { return }
-            AlbumPageTransition.cancel(page, grid: scroll)
-            hiddenTile?.setCoverHidden(false)
-            hiddenTile = nil
-            page.removeFromSuperview()
-            host?.overlay = nil
-            self.page = nil
-            selectedID = nil
-            transitioning = false
-            closingPage = false
-            for item in collection.visibleItems() { (item as? AlbumTile)?.setCoverHidden(false) }
-            collection.window?.makeFirstResponder(collection)
-            ContentReflectionView.refreshToolbarMask()
+            guard let scroll = collection.enclosingScrollView else { return }
+            overlay.cancel(in: host, grid: scroll, collection: collection)
         }
 
         /// The library changed under an open page: show the album's new songs, or leave it if it's gone.
         @MainActor func refreshPage() {
-            guard let page, let album = page.album else { return }
+            guard let page = overlay.page, let album = page.album else { return }
             if let fresh = albums.first(where: { $0.id == album.id }) {
                 page.show(fresh, image: page.cover.image, folder: folder, onPlay: onPlay, onToggleFavorite: onToggleFavorite)
             } else {
@@ -562,7 +488,7 @@ struct AlbumBrowser: NSViewRepresentable {
                 tile.compact = onOpen == nil && artworkAspect == 1
                 tile.ringAllowed = showsSelectionRing
                 tile.ringEmphasized = emphasized
-                tile.setSelected(selection.ids.contains(id) || id == selectedID)
+                tile.setSelected(selection.ids.contains(id) || id == overlay.selectedID)
             }
         }
         func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {

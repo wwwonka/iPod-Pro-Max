@@ -213,7 +213,7 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
         guard pinchMonitor == nil else { return }
         pinchMonitor = NSEvent.addLocalMonitorForEvents(matching: [.magnify]) { [weak self] event in
             guard let self, let window = self.window, event.window === window,
-                  !self.isHiddenOrHasHiddenAncestor, self.coordinator?.page == nil else { return event }
+                  !self.isHiddenOrHasHiddenAncestor, self.coordinator?.overlay.page == nil else { return event }
             if (event.phase == .ended || event.phase == .cancelled), self.coordinator?.zoomActive == true {
                 self.magnify(with: event)
                 return nil

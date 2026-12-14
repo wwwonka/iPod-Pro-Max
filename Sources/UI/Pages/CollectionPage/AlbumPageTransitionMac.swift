@@ -267,7 +267,7 @@ import MacTheme
             for row in rows { row.alphaValue = 1 }
             fade(page, from: 0, to: 1, duration: ViewTransitionTiming.reducedFade)
             fade(grid, from: grid.alphaValue, to: CGFloat(ViewTransitionTiming.backgroundOpacity), duration: ViewTransitionTiming.reducedFade)
-            page.backgroundArtwork.alphaValue = page.artworkOpacity
+            page.backdrop.backgroundArtwork.alphaValue = page.backdrop.artworkOpacity
             page.animatesNewRows = true
             after(ViewTransitionTiming.reducedFade, in: host, page: page) { done() }
             return
@@ -317,9 +317,9 @@ import MacTheme
             }
         }
         // The background: the grid blurs away under a veil, then the cover's colours arrive.
-        fade(page.veil, from: 0, to: 1, duration: ViewTransitionTiming.backgroundFade)
-        fade(page.gridBlur, from: 0, to: 1, duration: ViewTransitionTiming.backgroundFade)
-        fade(page.backgroundArtwork, from: 0, to: page.artworkOpacity, duration: ViewTransitionTiming.artworkFade,
+        fade(page.backdrop.veil, from: 0, to: 1, duration: ViewTransitionTiming.backgroundFade)
+        fade(page.backdrop.gridBlur, from: 0, to: 1, duration: ViewTransitionTiming.backgroundFade)
+        fade(page.backdrop.backgroundArtwork, from: 0, to: page.backdrop.artworkOpacity, duration: ViewTransitionTiming.artworkFade,
              delay: ViewTransitionTiming.artworkDelay, timing: CAMediaTimingFunction(name: .easeOut))
         fade(grid, from: grid.alphaValue, to: CGFloat(ViewTransitionTiming.backgroundOpacity), duration: ViewTransitionTiming.backgroundFade, delay: ViewTransitionTiming.gridFadeDelay)
         for view in page.headingViews { arrive(view, delay: duration * 0.24, duration: ViewTransitionTiming.headerFade, rise: 3) }
@@ -382,9 +382,9 @@ import MacTheme
         for view in page.headerViews + [page.songList, page.footer] {
             fade(view, from: view.alphaValue, to: 0, duration: ViewTransitionTiming.exitFade)
         }
-        fade(page.backgroundArtwork, from: page.backgroundArtwork.alphaValue, to: 0, duration: ViewTransitionTiming.exitFade * 1.5)
-        fade(page.veil, from: page.veil.alphaValue, to: 0, duration: ViewTransitionTiming.close)
-        fade(page.gridBlur, from: page.gridBlur.alphaValue, to: 0, duration: ViewTransitionTiming.close)
+        fade(page.backdrop.backgroundArtwork, from: page.backdrop.backgroundArtwork.alphaValue, to: 0, duration: ViewTransitionTiming.exitFade * 1.5)
+        fade(page.backdrop.veil, from: page.backdrop.veil.alphaValue, to: 0, duration: ViewTransitionTiming.close)
+        fade(page.backdrop.gridBlur, from: page.backdrop.gridBlur.alphaValue, to: 0, duration: ViewTransitionTiming.close)
         fade(grid, from: grid.alphaValue, to: 1, duration: ViewTransitionTiming.close)
         let duration = ViewTransitionTiming.flightDuration(distance: Double(hypot(to.midX - start.midX, to.midY - start.midY)), opening: false)
         for label in tileLabels { fade(label, from: 0, to: 1, duration: duration * 0.16, delay: duration * 0.84) }

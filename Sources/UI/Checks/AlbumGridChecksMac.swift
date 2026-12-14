@@ -29,7 +29,7 @@ import MacTheme
     collection.layoutSubtreeIfNeeded()
     precondition(collection.numberOfItems(inSection: 0) == 1)
     coordinator.collectionView(collection, didSelectItemsAt: [IndexPath(item: 0, section: 0)])
-    precondition(coordinator.page?.album?.id == "check")
+    precondition(coordinator.overlay.page?.album?.id == "check")
     precondition(coordinator.numberOfSections(in: collection) == 1)
     var stagedSizes: [Double] = [], committedSizes: [Double] = []
     coordinator.onArtworkSize = { stagedSizes.append($0) }
@@ -44,24 +44,24 @@ import MacTheme
     let other = AlbumInfo(id: "other", title: "Other", year: "", rows: [], durationMs: 0)
     coordinator.albums = [other, opened]
     coordinator.reflow(collection, reload: true)
-    precondition(coordinator.selectedID == "check" && coordinator.selectedIndex == 1,
+    precondition(coordinator.overlay.selectedID == "check" && coordinator.selectedIndex == 1,
                  "An open album must keep its identity when the list is reordered")
     coordinator.albums = coordinator.filterAlbums(coordinator.albums, query: "Album")
     coordinator.reflow(collection, reload: true)
-    precondition(coordinator.selectedID == "check" && coordinator.selectedIndex == 0,
+    precondition(coordinator.overlay.selectedID == "check" && coordinator.selectedIndex == 0,
                  "Filtering must relocate the selected album without dropping it")
     let accessibleTile = coordinator.collectionView(collection, itemForRepresentedObjectAt: IndexPath(item: 0, section: 0))
     precondition(accessibleTile.view.isAccessibilitySelected() && accessibleTile.view.isAccessibilityExpanded(),
                  "The open album must expose selected and expanded states")
     collection.layoutSubtreeIfNeeded()
-    precondition(coordinator.page?.superview === host && host.overlay === coordinator.page,
+    precondition(coordinator.overlay.page?.superview === host && host.overlay === coordinator.overlay.page,
                  "An album opens as an overlay, never an inline footer")
     coordinator.albums = [opened, other]
     coordinator.activate(IndexPath(item: 0, section: 0), in: collection)
     coordinator.albums = [other]
     coordinator.refreshPage()
     coordinator.reflow(collection, reload: true)
-    precondition(coordinator.selectedID == nil && coordinator.selectedIndex == nil,
+    precondition(coordinator.overlay.selectedID == nil && coordinator.selectedIndex == nil,
                  "Removing or filtering out an open album must close its detail")
     // None of these 100 covers is in ThumbnailStore: force the case where its bounded
     // cache has evicted every visible image, and verify a reload still keeps those images.
@@ -115,7 +115,7 @@ import MacTheme
     collection.layoutSubtreeIfNeeded()
     func waitForEnd() async {
         for _ in 0..<600 {
-            if !coordinator.transitioning { return }
+            if !coordinator.overlay.transitioning { return }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
         preconditionFailure("Album transition failed to complete; replay would stay blocked")
@@ -128,8 +128,8 @@ import MacTheme
         }
         playback.setRate(iteration == 2 ? 0.25 : 1)
         coordinator.openPage(0, in: collection, animated: true)
-        precondition(coordinator.page != nil && coordinator.transitioning)
-        if let page = coordinator.page {
+        precondition(coordinator.overlay.page != nil && coordinator.overlay.transitioning)
+        if let page = coordinator.overlay.page {
             for control in page.transportViews + [page.overflowView] {
                 let entrance = control.layer?.animation(forKey: "fade") as? CAAnimationGroup
                 precondition(entrance?.animations?.contains { ($0 as? CABasicAnimation)?.keyPath == "opacity" } == true)
@@ -139,7 +139,7 @@ import MacTheme
         }
         await waitForEnd()
         try? await Task.sleep(nanoseconds: 30_000_000)
-        guard let page = coordinator.page else { preconditionFailure("Opening lost its page") }
+        guard let page = coordinator.overlay.page else { preconditionFailure("Opening lost its page") }
         page.layoutSubtreeIfNeeded()
         let issues = page.visibleSongPresentationIssues()
         if !issues.isEmpty { log("FAIL: " + issues.joined(separator: " | ")) }
@@ -151,14 +151,14 @@ import MacTheme
                      "Elastic scroll content must never paint sharply over the toolbar")
         coordinator.closePage(in: collection)
         await waitForEnd()
-        precondition(coordinator.page == nil && host.overlay == nil && scroll.alphaValue == 1)
+        precondition(coordinator.overlay.page == nil && host.overlay == nil && scroll.alphaValue == 1)
     }
     playback.setRate(0.02)
     coordinator.openPage(0, in: collection, animated: true)
     let flight = host.layer?.sublayers?.first { $0.name == "albumFlyingCover" }
     let animation = flight?.animation(forKey: "flight") as? CAAnimationGroup
     if AlbumPageTransition.simpleFade {
-        precondition(flight == nil && coordinator.page?.coverShadow.layer?.animation(forKey: "fade") != nil,
+        precondition(flight == nil && coordinator.overlay.page?.coverShadow.layer?.animation(forKey: "fade") != nil,
                      "The current album entrance rises in place without a flying cover")
     } else {
         precondition(animation?.animations?.allSatisfy { $0.duration == animation?.duration } == true, "Every part of the flight must span its full duration")
@@ -172,8 +172,8 @@ import MacTheme
     let originalAnimation = originalFlight?.animation(forKey: "flight") as? CAAnimationGroup
     let originalValue = (originalAnimation?.animations?.first as? CABasicAnimation)?.fromValue as? NSValue
     let originalPosition = originalFlight?.presentation()?.position ?? originalValue?.pointValue
-    coordinator.page?.songList.keyDown(with: escape)
-    precondition(coordinator.page != nil && coordinator.transitioning && coordinator.closingPage,
+    coordinator.overlay.page?.songList.keyDown(with: escape)
+    precondition(coordinator.overlay.page != nil && coordinator.overlay.transitioning && coordinator.overlay.closingPage,
                  "Escape must retarget the active flight rather than discard the page")
     let returning = host.layer?.sublayers?.first { $0.name == "albumFlyingCover" }
     let reverse = returning?.animation(forKey: "flight") as? CAAnimationGroup
@@ -181,10 +181,10 @@ import MacTheme
     if let originalPosition { precondition(hypot((reversePosition?.pointValue.x ?? 0) - originalPosition.x, (reversePosition?.pointValue.y ?? 0) - originalPosition.y) < 1) }
     playback.setRate(1)
     await waitForEnd()
-    precondition(coordinator.page == nil && !coordinator.transitioning,
+    precondition(coordinator.overlay.page == nil && !coordinator.overlay.transitioning,
                  "The reverse flight must return the cover and unlock the grid")
     coordinator.openPage(0, in: collection, animated: true)
-    precondition(coordinator.page != nil && coordinator.transitioning, "A reversed transition must replay immediately")
+    precondition(coordinator.overlay.page != nil && coordinator.overlay.transitioning, "A reversed transition must replay immediately")
     coordinator.cancelPage(in: collection)
     coordinator.openPage(0, in: collection, animated: true)
     try? await Task.sleep(nanoseconds: 100_000_000)
@@ -192,7 +192,7 @@ import MacTheme
     await waitForEnd()
     coordinator.closePage(in: collection)
     await waitForEnd()
-    precondition(coordinator.page == nil && !coordinator.transitioning)
+    precondition(coordinator.overlay.page == nil && !coordinator.overlay.transitioning)
     log("PASS: three album open/close cycles including slow motion, live acceleration, toolbar clipping, flying shadow, animated Escape reversal and replay")
 }
 

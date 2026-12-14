@@ -112,11 +112,11 @@ enum PageMetrics {
             needsLayout = true
         }
         backButton.isHidden = true
-        gridBlur.isHidden = true
+        backdrop.gridBlur.isHidden = true
         backdrop.alphaValue = 1
         // No grid underneath to hide: the page sits on the content glass itself, like Artists.
-        veil.isHidden = true
-        backgroundArtwork.alphaValue = artworkOpacity
+        backdrop.veil.isHidden = true
+        backdrop.backgroundArtwork.alphaValue = backdrop.artworkOpacity
     }
     /// Shown instead of the list, the column header and the count when a playlist has no songs.
     /// The section empty state (symbol, title, message), as the other sections show it.
@@ -173,13 +173,7 @@ enum PageMetrics {
     var songList: NSView { table }
     /// What covers the grid: a blur of it (faintly readable), a veil, then the cover's colours, all
     /// below the toolbar. They fade in with the opening and out on the way back.
-    let backdrop = NSView()
-    let veil = NSView()
-    let backgroundArtwork = AlbumBackdropArtwork()
-    let gridBlur = NSVisualEffectView()
-    private let backgroundMask = CAGradientLayer()
-    private let backgroundRightMask = CAGradientLayer()
-    private var blurTask: Task<Void, Never>?
+    let backdrop = AlbumPageBackdrop()
     private var scrollObserver: NSObjectProtocol?
     private(set) var album: AlbumInfo?
     private var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
@@ -205,30 +199,6 @@ enum PageMetrics {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        backdrop.wantsLayer = true
-        // The desktop shows through, blurred, as on the window's other glass: the page isn't an
-        // opaque sheet over it. The cover's blurred colours lie on top of that glass.
-        gridBlur.material = .underWindowBackground
-        gridBlur.blendingMode = .behindWindow
-        gridBlur.state = .active
-        gridBlur.autoresizingMask = [.width, .height]
-        backdrop.addSubview(gridBlur)
-        backdrop.layer?.masksToBounds = true
-        veil.wantsLayer = true
-        // Multiply a top/bottom fade by a separate right-edge fade. Each mask follows the
-        // viewport, so all three edges stay soft at every window size.
-        backgroundMask.colors = [NSColor.clear.cgColor, NSColor.white.cgColor, NSColor.white.cgColor, NSColor.clear.cgColor]
-        backgroundMask.locations = [0.0, 0.20, 0.86, 1.0]
-        backgroundMask.startPoint = CGPoint(x: 0.5, y: 0)
-        backgroundMask.endPoint = CGPoint(x: 0.5, y: 1)
-        backgroundRightMask.colors = [NSColor.white.cgColor, NSColor.white.cgColor, NSColor.clear.cgColor]
-        backgroundRightMask.locations = [0.0, 0.30, 1.0]
-        backgroundRightMask.startPoint = CGPoint(x: 0, y: 0.5)
-        backgroundRightMask.endPoint = CGPoint(x: 1, y: 0.5)
-        backgroundMask.mask = backgroundRightMask
-        backgroundArtwork.layer?.mask = backgroundMask
-        backdrop.addSubview(veil)
-        backdrop.addSubview(backgroundArtwork)
         addSubview(backdrop)
         coverShadow.wantsLayer = true
         coverShadow.clipsToBounds = false
@@ -287,13 +257,12 @@ enum PageMetrics {
         backButton.target = self; backButton.action = #selector(goBack)
         addSubview(backButton)
         AppModel.shared.appearance.didChange.observe(self) { [weak self] in self?.table.refreshFavorites() }
-        applyAppearance()
+        backdrop.refreshAppearance()
     }
     required init?(coder: NSCoder) { fatalError() }
 
     deinit {
         if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
-        blurTask?.cancel()
     }
 
     /// A source list's gap between a row's icon and its title.
@@ -365,37 +334,16 @@ enum PageMetrics {
             content.addSubview(emptyLabel)
         }
         footer.stringValue = words.footer
-        if !sameAlbum { showBlurredArtwork(album, folder: folder) }
+        if !sameAlbum { backdrop.showArtwork(album, folder: folder) }
         needsLayout = true
-    }
-
-    private func showBlurredArtwork(_ album: AlbumInfo, folder: URL?) {
-        blurTask?.cancel()
-        guard let key = album.artworkKey, let folder else { backgroundArtwork.image = nil; return }
-        let url = folder.appendingPathComponent(key + ".jpg")
-        if let cached = BlurredArtworkCache.shared.cached(url) { backgroundArtwork.image = cached; return }
-        blurTask = Task { [weak self] in
-            let blurred = await BlurredArtworkCache.shared.image(for: url)
-            guard !Task.isCancelled, let self, let blurred else { return }
-            self.backgroundArtwork.image = blurred
-            let fade = CATransition(); fade.type = .fade; fade.duration = ViewTransitionTiming.artworkFade
-            self.backgroundArtwork.layer?.add(fade, forKey: "arrive")
-        }
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        applyAppearance()
+        backdrop.refreshAppearance()
         if AlbumArtwork.isPlaceholder(cover.image) { cover.image = AlbumArtwork.placeholder(symbol: placeholderSymbol, for: self) }
     }
     private var placeholderSymbol: String?
-    private var isDark: Bool { effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua }
-    private func applyAppearance() {
-        veil.layer?.backgroundColor = NSColor.black.withAlphaComponent(GlassDepth.tintAlpha(for: .content, dark: isDark)).cgColor
-        if backgroundArtwork.alphaValue > 0 { backgroundArtwork.alphaValue = artworkOpacity }
-    }
-    var artworkOpacity: CGFloat { isDark ? 0.18 : 0.14 }
-
     /// The cover's place, in this view's coordinates (it scrolls with the page).
     var coverFrame: NSRect { content.convert(coverRect, to: self) }
     private var coverRect: NSRect {
@@ -410,13 +358,7 @@ enum PageMetrics {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         backdrop.frame = NSRect(x: 0, y: topInset, width: bounds.width, height: max(0, bounds.height - topInset))
-        gridBlur.frame = backdrop.bounds
-        veil.frame = backdrop.bounds
-        // Resize the existing cached image immediately; no decoding, blur work or implicit
-        // animation during live resize. Aspect fill covers the entire area below the toolbar.
-        backgroundArtwork.frame = backdrop.bounds
-        backgroundMask.frame = backgroundArtwork.bounds
-        backgroundRightMask.frame = backgroundArtwork.bounds
+        backdrop.layoutSubtreeIfNeeded()
         backButton.frame = NSRect(x: PageMetrics.backInset, y: topInset + PageMetrics.backInset, width: PageMetrics.backSize, height: PageMetrics.backSize)
         if scroll.frame != bounds { scroll.frame = bounds }
         if scroll.contentInsets.top != topInset {

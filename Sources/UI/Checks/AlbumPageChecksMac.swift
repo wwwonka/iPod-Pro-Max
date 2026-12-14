@@ -76,14 +76,14 @@ import MacTheme
     page.show(AlbumInfo(id: "page", title: "Album", year: "2026", rows: songs, durationMs: 0), image: nil, folder: nil, onPlay: { _, _ in }, onToggleFavorite: { ids, _ in favoriteIDs = ids })
     page.layoutSubtreeIfNeeded()
     precondition(page.backdrop.frame.minY == page.topInset, "The backdrop must start below the toolbar")
-    precondition(page.backgroundArtwork.frame == page.backdrop.bounds, "The artwork must fill the entire backdrop")
+    precondition(page.backdrop.backgroundArtwork.frame == page.backdrop.bounds, "The artwork must fill the entire backdrop")
     let coverFrame = page.coverFrame
     page.setFrameSize(NSSize(width: 800, height: 500))
     page.layoutSubtreeIfNeeded()
     precondition(page.coverFrame == coverFrame, "A vertical resize must not resize or move the cover")
-    precondition(page.backgroundArtwork.frame == page.backdrop.bounds,
+    precondition(page.backdrop.backgroundArtwork.frame == page.backdrop.bounds,
                  "The artwork must immediately follow the full height on vertical resize")
-    precondition(page.backgroundArtwork.layer?.animation(forKey: "bounds") == nil && page.backgroundArtwork.layer?.animation(forKey: "position") == nil,
+    precondition(page.backdrop.backgroundArtwork.layer?.animation(forKey: "bounds") == nil && page.backdrop.backgroundArtwork.layer?.animation(forKey: "position") == nil,
                  "Live resize must not start a geometry animation")
     precondition(abs(page.coverFrame.width - 259.2) < 0.01, "The cover follows the reference proportions at narrower widths")
     precondition(page.table.rowHeight == 46, "Songs retain the reference's airy row spacing")
