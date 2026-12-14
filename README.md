@@ -53,7 +53,9 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 
 | Question | Réponse |
 |---|---|
-| Que montre cette page (chansons, message si vide, table active) ? | `DetailPane` |
+| Que montre la page ouverte (titre, chansons, pochettes, message si vide) ? | `ShownPage`, avec `PageTitle` et `DetailPane` |
+| Que fait le menu avec les chansons choisies ? | `SelectedSongs` |
+| Que demander avant de créer, renommer ou supprimer une playlist ? | `PlaylistActions` |
 | Où est-on, où retourne-t-on, qu'est-ce qui rouvre au lancement ? | `AppNavigation` |
 | Que montre la barre latérale, et dans quel ordre ? | `sidebarSections`, `SidebarItem`, `RailOrder` |
 | Que contient la bibliothèque, déjà triée et regroupée ? | `Library`, `BrowseIndex`, `ArtistSelectionCache` |

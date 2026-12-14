@@ -30,6 +30,20 @@ public enum SidebarItem: Hashable {
     }
     /// Pages drawn as an album cover grid (Soundtracks and Classical are Browse views).
     public var isAlbumGrid: Bool { self == .albums }
+    /// Its rows are songs that can be favorites.
+    public var listsSongs: Bool {
+        switch self {
+        case .music, .artists, .favorites, .recentMusic, .albums, .soundtracks, .classical, .playlist: true
+        default: false
+        }
+    }
+    /// The songs picked in its table are those the app acts on.
+    public var remembersPickedSongs: Bool {
+        switch self {
+        case .music, .favorites, .recentMusic, .playlist: true
+        default: false
+        }
+    }
     /// The iPod this page is about.
     public var deviceID: String? { if case .device(let id) = self { id } else { nil } }
 

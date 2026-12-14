@@ -184,15 +184,18 @@ final class AppMenuMac: NSObject, NSMenuItemValidation {
 
     @objc private func openSettings(_ sender: Any?) { AppCommands.openSettings?() }
     @objc private func openTrackInfo(_ sender: Any?) { AppCommands.openTrackInfo?() }
-    @objc private func fetchTrackMetadata(_ sender: Any?) { AppCommands.fetchTrackMetadata?() }
-    @objc private func toggleTrackFavorite(_ sender: Any?) { AppCommands.toggleTrackFavorite?() }
-    @objc private func playNextSelected(_ sender: Any?) { AppCommands.enqueueSelectedNext?() }
-    @objc private func addToQueueSelected(_ sender: Any?) { AppCommands.enqueueSelectedLast?() }
-    @objc private func revealTrackInFinder(_ sender: Any?) { AppCommands.revealSelectedTracks?() }
+    @objc private func fetchTrackMetadata(_ sender: Any?) { AppModel.shared.selected.fillMissingMetadata() }
+    @objc private func toggleTrackFavorite(_ sender: Any?) { AppModel.shared.selected.toggleFavorite() }
+    @objc private func playNextSelected(_ sender: Any?) { AppModel.shared.selected.enqueue(next: true) }
+    @objc private func addToQueueSelected(_ sender: Any?) { AppModel.shared.selected.enqueue(next: false) }
+    @objc private func revealTrackInFinder(_ sender: Any?) {
+        let files = AppModel.shared.selected.files
+        if !files.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(files) }
+    }
     @objc private func toggleSidebar(_ sender: Any?) { MacChrome.shared.toggleSidebar() }
-    @objc private func newPlaylist(_ sender: Any?) { AppCommands.createPlaylist?(false) }
-    @objc private func newPlaylistFolder(_ sender: Any?) { AppCommands.createPlaylist?(true) }
-    @objc private func newSubscription(_ sender: Any?) { AppCommands.newSubscription?() }
+    @objc private func newPlaylist(_ sender: Any?) { AppModel.shared.playlists.create(isFolder: false) }
+    @objc private func newPlaylistFolder(_ sender: Any?) { AppModel.shared.playlists.create(isFolder: true) }
+    @objc private func newSubscription(_ sender: Any?) { AppCommands.newSubscription?("") }
     @objc private func importRemotePlaylists(_ sender: Any?) { AppCommands.importRemotePlaylists?() }
     @objc private func newRemotePlaylist(_ sender: NSMenuItem) {
         guard let pluginID = sender.representedObject as? String else { return }
@@ -212,21 +215,20 @@ final class AppMenuMac: NSObject, NSMenuItemValidation {
             return AppCommands.canOpenTrackInfo?() ?? false
         }
         if item.action == #selector(fetchTrackMetadata(_:)) {
-            return (AppCommands.canOpenTrackInfo?() ?? false) && AppCommands.fetchTrackMetadata != nil
+            return AppCommands.canOpenTrackInfo?() ?? false
         }
         if item.action == #selector(toggleTrackFavorite(_:)) {
-            let fav = AppCommands.isSelectionFavorited?() ?? false
-            item.state = fav ? .on : .off
-            return (AppCommands.canOpenTrackInfo?() ?? false) && AppCommands.toggleTrackFavorite != nil
+            item.state = AppModel.shared.selected.areFavorites ? .on : .off
+            return AppCommands.canOpenTrackInfo?() ?? false
         }
         if item.action == #selector(playNextSelected(_:)) || item.action == #selector(addToQueueSelected(_:)) {
-            return AppCommands.canEnqueueSelected?() ?? false
+            return AppModel.shared.selected.canPlay
         }
         if item.action == #selector(revealTrackInFinder(_:)) {
-            return AppCommands.canRevealSelectedTracks?() ?? false
+            return AppModel.shared.selected.canPlay
         }
         if item.action == #selector(newPlaylist(_:)) || item.action == #selector(newPlaylistFolder(_:)) {
-            return AppCommands.createPlaylist != nil
+            return AppModel.shared.session.loaded != nil
         }
         if item.action == #selector(newSubscription(_:)) {
             return AppCommands.newSubscription != nil

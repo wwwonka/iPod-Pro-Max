@@ -20,6 +20,8 @@ public final class AppNavigation {
     public let didChange = ChangeSignal()
     public private(set) var place = Place()
     public private(set) var selectedSongs: [String] = []
+    /// The Podcasts page shows how to add one instead of its episodes.
+    public var isAddingPodcast = false { didSet { didChange.send() } }
     /// The order the user gave the rows of each sidebar section, by section title.
     public private(set) var sidebarOrder: [String: [String]] = [:]
     /// Library entries hidden with Edit Sidebar; nil keeps the defaults (`SidebarEntries`).
@@ -98,6 +100,12 @@ public final class AppNavigation {
     public func open(album: String?) { place.album = album; didChange.send() }
     public func open(playlistFolder: String?) { place.playlistFolder = playlistFolder; didChange.send() }
     public func open(podcastShow: UUID?) { place.podcastShow = podcastShow; didChange.send() }
+    /// A cell of the All Playlists grid: a folder opens its own grid, a playlist the page the sidebar leads to.
+    public func open(gridPlaylist id: String) {
+        let id = SubscribedPlaylists.playlistID(inGrid: id)
+        guard let playlist = session.library?.playlists.first(where: { $0.id == id }) else { return }
+        if playlist.isFolder { open(playlistFolder: id) } else { go(to: .playlist(id)) }
+    }
     public func select(songs: [String]) {
         guard songs != selectedSongs else { return }
         selectedSongs = songs

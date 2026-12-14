@@ -240,7 +240,7 @@ struct SettingsView: View {
                 HStack {
                     Text(source.path).font(.system(size: 12))
                     Spacer()
-                    Button("Remove") { AppCommands.removeSource?(source.id) }
+                    Button("Remove") { Task { await AppModel.shared.sources.remove(source.id) } }
                         .buttonStyle(.borderless)
                         .foregroundColor(MacColor.secondaryText)
                 }
@@ -262,7 +262,7 @@ struct SettingsView: View {
         Task {
             guard let folder = await chooseFile(title: title, defaultButtonLabel: "Add Folder",
                 allowSelectingFiles: false, allowSelectingDirectories: true) else { return }
-            AppCommands.addSource?(kind, folder)
+            await AppModel.shared.sources.add(kind, folder: folder)
         }
     }
 

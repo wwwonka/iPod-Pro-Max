@@ -9,40 +9,40 @@ extension ContentView {
     var sidebarColumn: some View {
         VStack(spacing: 0) {
             #if canImport(AppKitBackend)
-            Sidebar(devices: Binding(get: { devices.ids }, set: { _ in }), library: Binding(get: { session.library }, set: { session.library = $0 }), selection: shownPage, busyDevices: Binding(get: { devices.busy }, set: { _ in }), rememberedPage: navigation.lastPage(of:), sidebarOrder: navigation.sidebarOrder, hiddenSidebarEntries: navigation.hiddenEntries, editingPlaylistID: editingPlaylistID, subscriptionRevision: subscriptions.playlists.revision, onEject: { $0.deviceID.map(devices.eject) },
+            Sidebar(devices: Binding(get: { devices.ids }, set: { _ in }), library: Binding(get: { session.library }, set: { session.library = $0 }), selection: shownPage, busyDevices: Binding(get: { devices.busy }, set: { _ in }), rememberedPage: navigation.lastPage(of:), sidebarOrder: navigation.sidebarOrder, hiddenSidebarEntries: navigation.hiddenEntries, editingPlaylistID: model.playlists.naming, subscriptionRevision: subscriptions.playlists.revision, onEject: { $0.deviceID.map(devices.eject) },
                 onAdd: { media in
                     switch media {
                     case .music: Task { await configureMusic() }
-                    case .podcasts: addingPodcast.toggle()
+                    case .podcasts: navigation.isAddingPodcast.toggle()
                     case .audiobooks: Task { await configureAudiobooks() }
                     case .videos:
-                        createVideoPlaylist()
+                        model.playlists.createVideoPlaylist()
                     default: break
                     }
                 },
                 onReorder: { navigation.reorder($0, to: $1) },
                 onToggleEntry: { navigation.toggleEntry($0) },
                 onAddMusicFolder: { AppCommands.addMusicFolder?() },
-                onCreatePlaylist: { isFolder in createNewPlaylist(isFolder: isFolder) },
-                onNewSubscription: { AppCommands.newSubscription?() },
+                onCreatePlaylist: { model.playlists.create(isFolder: $0) },
+                onNewSubscription: { AppCommands.newSubscription?("") },
                 onImportRemotePlaylists: { AppCommands.importRemotePlaylists?() },
                 onNewRemotePlaylist: { AppCommands.newRemotePlaylist?($0) },
-                onRenamePlaylist: { id, name in renamePlaylist(id, to: name) },
-                onDeletePlaylist: { id in deletePlaylist(id) },
+                onRenamePlaylist: { session.renamePlaylist($0, to: $1) },
+                onDeletePlaylist: { model.playlists.delete($0) },
                 onRefreshSubscription: { id in subscriptions.refresh(id) },
                 onStopSubscription: { id in subscriptions.stop(id) },
-                onAddTracksToPlaylist: { ids, playlistID in addTracksToPlaylist(ids, playlistID) },
-                onAddTracksToFavorites: { ids in setFavorite(true, ids: ids) },
-                onUnsubscribePlaylist: { id in unsubscribePlaylist(id) },
-                onMovePlaylistToFolder: { id, folderID, index in movePlaylist(id, toFolder: folderID, atIndex: index) },
-                onSendPlaylistToDevice: { id, device in sendPlaylist(id, toDevice: device) },
-                onClearEditing: { editingPlaylistID = nil })
+                onAddTracksToPlaylist: { session.addTracks($0, toPlaylist: $1) },
+                onAddTracksToFavorites: { session.setFavorite(true, ids: $0) },
+                onUnsubscribePlaylist: { model.playlists.unsubscribe($0) },
+                onMovePlaylistToFolder: { session.movePlaylist($0, toFolder: $1, atIndex: $2) },
+                onSendPlaylistToDevice: { model.playlists.send($0, to: $1) },
+                onClearEditing: { model.playlists.stopNaming() })
             #else
             Sidebar(devices: Binding(get: { devices.ids }, set: { _ in }), library: Binding(get: { session.library }, set: { session.library = $0 }), selection: shownPage, busyDevices: Binding(get: { devices.busy }, set: { _ in }), onEject: { $0.deviceID.map(devices.eject) },
                 onAdd: { media in
                     switch media {
                     case .music: Task { await configureMusic() }
-                    case .podcasts: addingPodcast.toggle()
+                    case .podcasts: navigation.isAddingPodcast.toggle()
                     case .audiobooks: Task { await configureAudiobooks() }
                     case .videos: break
                     default: break

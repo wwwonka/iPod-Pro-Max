@@ -8,13 +8,15 @@ import XCTest
 @MainActor
 final class TestLibrary {
     let base: URL
-    let appearance = ListAppearance()
+    let appearance: ListAppearance
     let session: LibrarySession
     let store: PortableLibraryStore
     var music: URL { base.appendingPathComponent("Music Source") }
 
-    init() throws {
-        session = LibrarySession(appearance: appearance)
+    /// `model`: the library is opened in this app instead of alone.
+    init(in model: AppModel? = nil) throws {
+        appearance = model?.appearance ?? ListAppearance()
+        session = model?.session ?? LibrarySession(appearance: appearance)
         base = FileManager.default.temporaryDirectory.appendingPathComponent("test-library-" + UUID().uuidString)
         store = PortableLibraryStore(root: base.appendingPathComponent("iPod"), hostID: "test")
         try FileManager.default.createDirectory(at: base.appendingPathComponent("iPod/iPod_Control"), withIntermediateDirectories: true)

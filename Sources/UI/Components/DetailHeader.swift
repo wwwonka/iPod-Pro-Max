@@ -49,11 +49,3 @@ extension DetailHeader where Controls == EmptyView {
         controls = EmptyView()
     }
 }
-
-func songCount(_ n: Int) -> String {
-    n == 1 ? "1 song" : "\(n) songs"
-}
-
-func videoCount(_ n: Int) -> String {
-    n == 1 ? "1 video" : "\(n) videos"
-}

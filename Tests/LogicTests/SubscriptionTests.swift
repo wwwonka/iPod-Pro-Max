@@ -76,6 +76,17 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertEqual(subscriptions.subscribedIDs(at: "example"), ["mix"])
     }
 
+    /// The table reloads, and forgets what is picked, whenever it is given another array.
+    func testTheSameRowsComeBackUntilSomethingChanges() async throws {
+        let id = try await subscribe()
+        let library = try XCTUnwrap(test.session.library), playlist = try XCTUnwrap(library.playlists.first { $0.id == id })
+        let rows = { self.subscriptions.playlists.rows(for: playlist, library: library) }
+        XCTAssertTrue(rows().sameStorage(as: rows()))
+        let before = rows()
+        subscriptions.playlists.announce()
+        XCTAssertFalse(rows().sameStorage(as: before))
+    }
+
     func testSubscriptionsComeBackAtTheNextLaunch() async throws {
         let id = try await subscribe()
         await subscriptions.finish()

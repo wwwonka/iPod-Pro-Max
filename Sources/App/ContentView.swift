@@ -34,8 +34,6 @@ struct ContentView: View {
     @State var settingsLoaded = false
     @State var didBenchDevices = false
     @State var podcasts = Watched(AppModel.shared.podcasts, \.didChange)
-    @State var addingPodcast = false
-    @State var podcastRows = PodcastRowsCache()
     @State var problem: String?
     /// Followed from the system on Linux (GTK doesn't tell SwiftCrossUI); AppKit handles macOS.
     @State var colorScheme: ColorScheme = .light
@@ -48,7 +46,6 @@ struct ContentView: View {
     /// Widths of the list columns beside the content (artists, podcast shows), resized by their edge.
     /// Width of each list column beside the content, by page (`listWidthKey`), kept in settings.json.
     @State var listWidths: [String: Double] = [:]
-    @State var editingPlaylistID: String? = nil
     @State private var appearance = Watched(AppModel.shared.appearance, \.didChange)
     @State private var plugins = Watched(AppModel.shared.plugins, \.didChange)
     @State private var playbackRevealRevision = 0
@@ -62,8 +59,6 @@ struct ContentView: View {
     @State private var newRemotePlaylistTarget: RemotePlaylistTarget? = nil
     @State private var newSubscriptionInitialURL = ""
     @State private var subscriptionNotice: String?
-    @State var playlistEditorVisible = false
-    @State var playlistEditorName = ""
 
     private var floatingPlayerBottomPadding: Int {
         #if canImport(AppKitBackend)
@@ -75,7 +70,7 @@ struct ContentView: View {
 
     var body: some View {
         let _ = playbackRevealRevision
-        let currentTableRows = library.flatMap { tableRows($0) }
+        let currentTableRows = model.shown.rows(matching: search)
         #if canImport(AppKitBackend)
         // Before the layout of this pass, so the sidebar and the page change in the same frame.
         let _: Void = MacChrome.shared.setSidebarAvailable(!navigation.isDevicePage)
@@ -138,9 +133,8 @@ struct ContentView: View {
             AppCommands.addPhotosFolder = { Task { await chooseAndAdd(.photos, title: "Choose a Folder of Pictures") } }
             model.playback.host.didEnqueue = { rows in recordPlaybackSource(rows) }
             AppCommands.openSettings = { openWindow(id: "settings") }
-            AppCommands.createPlaylist = { isFolder in createNewPlaylist(isFolder: isFolder) }
-            AppCommands.newSubscription = {
-                newSubscriptionInitialURL = ""
+            AppCommands.newSubscription = { url in
+                newSubscriptionInitialURL = url
                 newSubscriptionVisible = true
             }
             AppCommands.importRemotePlaylists = {
@@ -149,17 +143,9 @@ struct ContentView: View {
             AppCommands.newRemotePlaylist = { pluginID in
                 newRemotePlaylistTarget = RemotePlaylistTarget(pluginID: pluginID, serviceName: plugins.value.serviceName(for: pluginID))
             }
-            AppCommands.newSubscriptionWithURL = { url in
-                newSubscriptionInitialURL = url
-                newSubscriptionVisible = true
-            }
-            AppCommands.openPlaylistByID = { id in
-                navigation.go(to: .playlist(id))
-            }
-            AppCommands.addSource = { kind, folder in Task { await model.sources.add(kind, folder: folder) } }
-            AppCommands.removeSource = { id in Task { await model.sources.remove(id) } }
+            model.playlists.choose = { await choose($0) }
             #if canImport(AppKitBackend)
-            connectSongCommands()
+            connectDialogs()
             MacChrome.shared.installContainerMask()
             MacChrome.shared.onSidebarChange = { open in
                 sidebarOpen = open
@@ -223,23 +209,6 @@ struct ContentView: View {
             await benchDevicePages()
         }
         #endif
-        .sheet(isPresented: $playlistEditorVisible) {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("New Playlist").font(.system(size: 18, weight: .semibold))
-                TextField("Playlist name", text: $playlistEditorName)
-                HStack {
-                    Button("Cancel") { playlistEditorVisible = false }
-                    Spacer()
-                    Button("Create") {
-                        let name = playlistEditorName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !name.isEmpty {
-                            session.createPlaylist(base: name, uniqueName: false)
-                            playlistEditorVisible = false
-                        }
-                    }
-                }
-            }.padding(24).frame(width: 340)
-        }
         .alert($problem) {}
         .alert($subscriptionNotice) {}
         .alert(
@@ -316,7 +285,7 @@ struct ContentView: View {
         model.player.registerSource(rows.map(\.id)) { id in
             guard model.player.canReveal(id) else { return }
             navigation.go(backTo: origin, selecting: id)
-            if origin.page.media == .podcasts { addingPodcast = false }
+            if origin.page.media == .podcasts { navigation.isAddingPodcast = false }
             search = ""
             NativePlaybackReveal.request(id, kind: origin.page.isAlbumGrid ? .album : library?.browse(for: origin.page) != nil ? .artist : .table)
             playbackRevealRevision &+= 1
@@ -325,7 +294,4 @@ struct ContentView: View {
     }
 
     @State var search = ""
-    @State var artistSelection = ArtistSelectionCache()
-
-    @State var searchCache = SearchCache()
 }

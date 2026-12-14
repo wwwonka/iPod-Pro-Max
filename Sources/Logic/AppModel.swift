@@ -23,9 +23,14 @@ public final class AppModel {
     public let photos = PhotoChoices()
     public let artistPhotos = ArtistPhotoController()
     public let devices: ConnectedDevices
+    /// What the page shown contains.
+    public let shown: ShownPage
+    /// The songs picked, for the menu bar.
+    public let selected: SelectedSongs
     public let organization: MusicFolderOrganization
     public let metadata: MetadataEdits
     public let subscriptions: SubscriptionController
+    public let playlists: PlaylistActions
     public let plugins = PluginController()
     /// The songs offered to others by the plug-ins that share music.
     public let sharing: LibrarySharing
@@ -45,7 +50,8 @@ public final class AppModel {
     private var observations: [ChangeObservation] = [], idleDevice: [ChangeObservation] = []
     private var opened = false
 
-    private init() {
+    /// The app uses `shared`; a test makes its own.
+    init() {
         player = PlayerDisplayController(playback: playback, activity: activity)
         session = LibrarySession(appearance: appearance)
         navigation = AppNavigation(session: session, preferences: .shared)
@@ -56,6 +62,9 @@ public final class AppModel {
         metadata = MetadataEdits(session: session, organization: organization, activity: activity)
         sharing = LibrarySharing(plugins: plugins)
         subscriptions = SubscriptionController(session: session, services: plugins)
+        shown = ShownPage(session: session, navigation: navigation, sources: sources, podcasts: podcasts, subscriptions: subscriptions, appearance: appearance)
+        selected = SelectedSongs(session: session, navigation: navigation, appearance: appearance, playback: playback, metadata: metadata)
+        playlists = PlaylistActions(session: session, navigation: navigation, sources: sources, subscriptions: subscriptions, devices: devices)
 
         settings.onRead = { [unowned self] settings, store in
             player.load(settings, store: store)
@@ -71,11 +80,16 @@ public final class AppModel {
         connectDevices()
         connectPlayback()
         connectExit()
-        observations = [session.didChange, navigation.didChange, sources.didChange, devices.didChange, subscriptions.playlists.didChange]
+        observations = [session.didChange, navigation.didChange, sources.didChange, devices.didChange, subscriptions.playlists.didChange, playlists.didChange]
             .map { $0.observe { [didChange] in didChange.send() } }
     }
 
-    public func say(_ message: String) { status = message }
+    /// The player shows it, unless it shows a transfer: the last thing said counts once the transfer is over.
+    public func say(_ message: String) {
+        guard message != status else { return }
+        status = message
+        Task { if status == message, devices.transferring == nil { activity.notice(message) } }
+    }
 
     // MARK: Library
 

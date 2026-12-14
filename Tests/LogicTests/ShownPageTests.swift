@@ -1,0 +1,138 @@
+import LibraryKit
+import XCTest
+@testable import AppLogic
+
+/// The main window's pages and menus, asked of a whole app with a throwaway library.
+@MainActor
+final class ShownPageTests: XCTestCase {
+    private let model = AppModel()
+    private var library: TestLibrary!
+    private var songs: [LibraryTrack] = []
+    private var ids: [String] { songs.map(\.id.uuidString) }
+
+    override func setUp() async throws {
+        library = try TestLibrary(in: model)
+        songs = try library.open(["A", "B", "C"])
+    }
+    override func tearDown() async throws {
+        _ = try await library.saved()
+        library.remove()
+    }
+
+    private func go(_ page: SidebarItem) -> PageTitle? { model.navigation.go(to: page); return model.shown.title }
+    private func playlist(_ name: String, _ songs: [String] = []) -> String {
+        let id = model.session.createPlaylist(base: name)
+        if !songs.isEmpty { model.session.addTracks(songs, toPlaylist: id) }
+        return id
+    }
+
+    // MARK: Pages
+
+    func testEachPageSaysWhatItHolds() async throws {
+        model.session.setFavorite(true, ids: [ids[0]])
+        _ = try await library.saved()
+        XCTAssertEqual(go(.favorites)?.subtitle, "1 song")
+        XCTAssertEqual(go(.artists)?.subtitle, "1 artists")
+        XCTAssertEqual(go(.movies).map { [$0.title, $0.subtitle] }, ["Movies", "0 videos"])
+        XCTAssertEqual(go(.podcasts).map { [$0.title, $0.subtitle] }, ["Podcasts", ""])
+        XCTAssertEqual(go(.photos)?.title, "Photos")
+
+        XCTAssertEqual(go(.albums).map { [$0.title, $0.subtitle] }, ["Albums", "1 albums"])
+        model.navigation.open(album: try XCTUnwrap(model.shown.albums.first).id)
+        XCTAssertEqual(model.shown.title.map { [$0.title, $0.subtitle] }, ["Album", "Björk · 3 songs"])
+        XCTAssertEqual(model.shown.openAlbum?.rows.count, 3)
+    }
+
+    func testTheSearchNarrowsTheTable() {
+        model.navigation.go(to: .music)
+        XCTAssertEqual(model.shown.rows(matching: " bjork ")?.map(\.title), ["A", "B", "C"])
+        XCTAssertEqual(model.shown.rows(matching: "nothing")?.count, 0)
+        model.navigation.go(to: .artists)
+        XCTAssertNil(model.shown.rows(matching: ""), "Artists has no table of its own")
+    }
+
+    func testTheGridOfPlaylistsOpensFoldersAndPages() throws {
+        let folder = model.session.createPlaylist(base: "Folder", isFolder: true), inside = playlist("Inside", [ids[1]])
+        model.session.movePlaylist(inside, toFolder: folder, atIndex: nil)
+        model.navigation.go(to: .allPlaylists)
+        let cell = try XCTUnwrap(model.shown.playlists.first)
+        XCTAssertEqual(model.shown.playlists.map(\.title), ["Folder"])
+        XCTAssertEqual(cell.artist, "Playlist Folder")
+
+        model.navigation.open(gridPlaylist: cell.id)
+        XCTAssertEqual(model.navigation.page, .allPlaylists)
+        XCTAssertEqual(model.shown.playlists.map(\.title), ["Inside"])
+        model.navigation.open(gridPlaylist: try XCTUnwrap(model.shown.playlists.first).id)
+        XCTAssertEqual(model.navigation.page, .playlist(inside))
+    }
+
+    // MARK: The songs picked
+
+    func testMenusActOnTheListThatHasTheKeyboard() throws {
+        model.navigation.go(to: .music)
+        XCTAssertFalse(model.selected.canPlay)
+        model.navigation.select(songs: [ids[2]])
+        XCTAssertEqual(model.selected.rows.map(\.title), ["C"])
+        let focused = try XCTUnwrap(model.session.library?.allRows.first { $0.title == "A" })
+        model.selected.focused = { [focused] }
+        XCTAssertEqual(model.selected.rows.map(\.title), ["A"])
+        XCTAssertEqual(model.selected.files.map(\.lastPathComponent), ["A.txt"])
+    }
+
+    func testFavoriteTurnsOffOnlyWhenEverySongIsOne() {
+        model.session.setFavorite(true, ids: [ids[0]])
+        model.navigation.select(songs: ids)
+        XCTAssertFalse(model.selected.areFavorites)
+        model.selected.toggleFavorite()
+        XCTAssertTrue(model.selected.areFavorites)
+        model.selected.toggleFavorite()
+        XCTAssertFalse(model.selected.areFavorites)
+    }
+
+    // MARK: Playlists
+
+    func testANewPlaylistOpensAndWaitsForItsName() {
+        model.playlists.create(isFolder: false)
+        let id = model.navigation.playlistID
+        XCTAssertNotNil(id)
+        XCTAssertEqual(model.playlists.naming, id)
+        XCTAssertEqual(model.shown.title.map { [$0.title, $0.subtitle] }, ["New Playlist", "0 songs"])
+        model.playlists.stopNaming()
+        XCTAssertNil(model.playlists.naming)
+    }
+
+    func testDeletingAPlaylistAsksFirst() {
+        let id = playlist("Mix")
+        var asked: [Question] = []
+        model.navigation.go(to: .playlist(id))
+        model.playlists.confirm = { asked.append($0); return false }
+        model.playlists.delete(id)
+        XCTAssertEqual(asked.first?.detail, "Delete “Mix”? Your music files won't be deleted.")
+        XCTAssertEqual(model.navigation.page, .playlist(id))
+        model.playlists.confirm = { _ in true }
+        model.playlists.delete(id)
+        XCTAssertEqual(model.navigation.page, .music)
+        XCTAssertEqual(model.session.library?.playlists.isEmpty, true)
+    }
+
+    func testVideoPlaylistsAreNamedInADialog() async throws {
+        var asked: [NameQuestion] = []
+        model.playlists.askName = { asked.append($0); return $0.value.isEmpty ? " Clips " : "Films" }
+        model.playlists.createVideoPlaylist()
+        _ = try await library.saved()
+        let id = try XCTUnwrap(model.session.library?.videoPlaylists.first).id
+        XCTAssertEqual(model.session.library?.videoPlaylists.map(\.name), ["Clips"])
+        model.playlists.renameVideoPlaylist(id)
+        let saved = try await library.saved()
+        XCTAssertEqual(saved.videoPlaylists.map(\.name), ["Films"])
+        XCTAssertEqual(asked.map(\.value), ["", "Clips"])
+    }
+
+    // MARK: Messages
+
+    func testMessagesShowOnThePlayer() async {
+        model.say("Hello")
+        for _ in 0..<20 where model.activity.list.selected == nil { await Task.yield() }
+        XCTAssertEqual(model.activity.list.selected?.title, "Hello")
+    }
+}

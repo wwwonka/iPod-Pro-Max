@@ -851,7 +851,7 @@ struct PluginsSettingsTabView: View {
                             .foregroundColor(MacColor.secondaryText)
                             .lineLimit(1)
                         Spacer()
-                        Button("Show") { AppCommands.openPlaylistByID?(active.playlistID) }
+                        Button("Show") { AppModel.shared.navigation.go(to: .playlist(active.playlistID)) }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)

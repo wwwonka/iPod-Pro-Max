@@ -21,6 +21,9 @@ public final class SubscribedPlaylists {
     /// Songs just downloaded, shown until the library lists them.
     private var readySongs: [UUID: LibraryTrack] = [:]
     private var checkedCovers: Set<String> = []
+    /// The library's songs by id, and the rows already worked out with them.
+    private var indexed: (songs: [TrackRow], byID: [String: TrackRow]) = ([], [:])
+    private var rowsShown: [UUID: [TrackRow]] = [:]
     /// Titles and covers just changed here: a service can still answer with the old ones for a moment.
     var recentEdits = RemoteMetadataOverrides()
     private var saving: Task<Void, Never>?
@@ -81,17 +84,55 @@ public final class SubscribedPlaylists {
                                    isSyncing: isSyncing(playlist.id), error: entry?.lastError)
     }
 
-    /// A playlist's rows: the service's order, with the songs not downloaded yet.
+    /// A playlist's rows: the service's order, with the songs not downloaded yet. The same array
+    /// comes back until the playlist or the library changes.
     public func rows(for playlist: PlaylistInfo, library: Library) -> [TrackRow] {
         guard let entry = self[playlist.id] else { return library.rowsByPlaylist[playlist.id] ?? [] }
-        let songs = Dictionary(library.allRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return entry.tracks.enumerated().map { index, item in
-            var row = item.libraryTrackID.flatMap { songs[$0.uuidString] ?? readySongs[$0].map(TrackRow.init(downloaded:)) }
+        if !indexed.songs.sameStorage(as: library.allRows) {
+            indexed = (library.allRows, Dictionary(library.allRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }))
+            rowsShown = [:]
+        }
+        if let rows = rowsShown[entry.id] { return rows }
+        let rows = entry.tracks.enumerated().map { index, item in
+            var row = item.libraryTrackID.flatMap { indexed.byID[$0.uuidString] ?? readySongs[$0].map(TrackRow.init(downloaded:)) }
                 ?? TrackRow(awaited: item)
             row.subscriptionKey = item.key
             row.number = "\(index + 1)"
             return row
         }
+        rowsShown[entry.id] = rows
+        return rows
+    }
+
+    /// The playlists and folders inside a folder (or at the top), in the sidebar's order, each with
+    /// its cover and songs, for a grid.
+    func grid(of folder: String?, in library: Library) -> [AlbumInfo] {
+        library.playlists.filter { $0.parentID == folder }.map { playlist in
+            let songs = playlist.isFolder
+                ? library.playlists.filter { $0.parentID == playlist.id }.flatMap { rows(for: $0, library: library) }
+                : rows(for: playlist, library: library)
+            let entry = self[playlist.id]
+            return AlbumInfo(id: Self.gridPrefix + playlist.id, title: playlist.name, year: "", genre: nil,
+                             artworkKey: coverKey(of: playlist, songs: songs, artwork: library.artworkFolder), rows: songs, durationMs: 0,
+                             artist: playlist.isFolder ? "Playlist Folder" : (entry?.owner ?? ""),
+                             sourcePluginID: entry?.sourcePluginID,
+                             placeholderSymbol: PlaylistArtwork.symbol(isFolder: playlist.isFolder))
+        }
+    }
+
+    /// The playlist a cell of the grid stands for.
+    nonisolated static func playlistID(inGrid id: String) -> String {
+        id.hasPrefix(gridPrefix) ? String(id.dropFirst(gridPrefix.count)) : id
+    }
+    private nonisolated static let gridPrefix = "playlist:"
+
+    /// The grid finds covers by a key under the artwork folder: the playlist's own, else its first song's.
+    private func coverKey(of playlist: PlaylistInfo, songs: [TrackRow], artwork: URL?) -> String? {
+        let own = coverURL(of: playlist.id) ?? PlaylistCovers.shared.url(for: playlist.id, artworkFolder: artwork)
+        if let own = own?.standardizedFileURL, let base = artwork?.standardizedFileURL.path, own.path.hasPrefix(base + "/") {
+            return String(own.deletingPathExtension().path.dropFirst(base.count + 1))
+        }
+        return playlist.isFolder ? nil : songs.first { $0.artworkKey != nil }?.artworkKey
     }
 
     // MARK: Changing
@@ -186,6 +227,7 @@ public final class SubscribedPlaylists {
     func addReadySongs(_ songs: [LibraryTrack], replacing replaced: some Sequence<UUID> = []) {
         for song in songs { readySongs[song.id] = song }
         for id in replaced { readySongs[id] = nil }
+        rowsShown = [:]
     }
 
     /// This cover's file is known to exist, or no longer does.
@@ -195,6 +237,7 @@ public final class SubscribedPlaylists {
 
     func announce() {
         rememberServices()
+        rowsShown = [:]
         revision += 1
         didChange.send()
     }

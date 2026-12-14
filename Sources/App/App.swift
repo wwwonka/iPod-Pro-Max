@@ -62,7 +62,7 @@ struct IPodProMaxApp: App {
                 #if !canImport(AppKitBackend)
                 // macOS has "Settings… ⌘," in the application menu (AppMenuMac) and "New Subscription… ⌥⌘N" in File menu.
                 Button("Settings…") { AppCommands.openSettings?() }
-                Button("New Subscription…") { AppCommands.newSubscription?() }
+                Button("New Subscription…") { AppCommands.newSubscription?("") }
                 #endif
                 Menu("Add to Library") {
                     Button("Local Music Folder…") { AppCommands.addMusicFolder?() }
