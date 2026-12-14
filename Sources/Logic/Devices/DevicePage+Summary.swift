@@ -66,7 +66,7 @@ extension DevicePage {
 
     /// "120 of 300 songs, photos from your whole library, 4 playlists".
     private var plan: String {
-        let songs = session.library?.allRows ?? [], selection = SyncSelectionController.shared
+        let songs = session.library?.allRows ?? [], selection = syncSelection
         let selected = selection.activeDevice == device ? songs.reduce(0) { $0 + (selection.isIncluded(trackID: $1.id) ? 1 : 0) } : songs.count
         var parts = ["\(selected) of \(songs.count) song\(songs.count == 1 ? "" : "s")"]
         let options = options ?? DeviceOptions()

@@ -242,7 +242,7 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
         buildUI()
         observeReduceTransparency()
         observeEditingForUndo()
-        ListAppearance.shared.observe(listAppearanceToken) { [weak self] in
+        AppModel.shared.appearance.didChange.observe(listAppearanceToken) { [weak self] in
             self?.updateRatingAndFavorite()
         }
     }

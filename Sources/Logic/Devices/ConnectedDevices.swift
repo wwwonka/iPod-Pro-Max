@@ -16,9 +16,9 @@ public final class ConnectedDevices {
     /// The app was opened with an iPod, whose page is shown first.
     public private(set) var openedOnDevice = false
 
-    /// Once, after the first look: the iPod whose page opens the app, if any.
     /// The iPods mounted changed, before the page shown follows.
     var onFound: ([IPodDevice]) -> Void = { _ in }
+    /// Once, after the first look: the iPod whose page opens the app, if any.
     public var onLaunch: (IPodDevice?) -> Void = { _ in }
     /// What an action answers, for the player; and what went wrong, for a dialog.
     var say: (String) -> Void = { _ in }
@@ -29,26 +29,45 @@ public final class ConnectedDevices {
     var flush: () async throws -> Void = {}
     var ejector: (IPodDevice) async throws -> Void = Ejector.eject
 
-    private let session: LibrarySession, navigation: AppNavigation, transfer: MusicTransfer
-    private let imports: DeviceSongImport, activity: PlayerActivityController
+    /// What was read of each iPod, and its options.
+    public let cache = DevicePageCache()
+    /// Which songs go to the iPod in use.
+    public let selection: SyncSelectionController
+    public let transfer: MusicTransfer
+    public let renaming: DeviceRenameController
+    let session: LibrarySession, imports: DeviceSongImport, activity: PlayerActivityController
+    private let navigation: AppNavigation, podcasts: PodcastController, photos: PhotoChoices
     private let launchRoot: URL?
     /// `IPPM_SELECT_MUSIC=1`: stays on Music, to look at its page and sidebar.
     private let staysOnMusic = ProcessInfo.processInfo.environment["IPPM_SELECT_MUSIC"] != nil
     private var looked = false
     private var pages: [String: DevicePage] = [:]
 
-    init(session: LibrarySession, navigation: AppNavigation, transfer: MusicTransfer, imports: DeviceSongImport, activity: PlayerActivityController, launchRoot: URL? = PortableRoot.url) {
+    init(session: LibrarySession, navigation: AppNavigation, settings: SettingsController, activity: PlayerActivityController,
+         podcasts: PodcastController, photos: PhotoChoices, launchRoot: URL? = PortableRoot.url) {
         self.session = session
         self.navigation = navigation
-        self.transfer = transfer
-        self.imports = imports
         self.activity = activity
+        self.podcasts = podcasts
+        self.photos = photos
         self.launchRoot = launchRoot
+        imports = DeviceSongImport(session: session, settings: settings, activity: activity)
+        selection = SyncSelectionController(options: cache)
+        transfer = MusicTransfer(selection: selection, activity: activity)
+        renaming = DeviceRenameController(transfer: transfer, cache: cache)
+
+        cache.onOptionsChanged = { [selection] in selection.optionsChanged($0, of: $1) }
         // Only which songs the library has too is read again.
-        imports.onImported = { [weak self] device, tracks in
-            _ = DevicePageCache.shared.refreshMusicMembership(for: device, libraryTracks: tracks)
+        imports.onImported = { [weak self, cache] device, tracks in
+            _ = cache.refreshMusicMembership(for: device, libraryTracks: tracks)
             self?.pages[device.id]?.reread()
         }
+        transfer.beforeTransfer = { [weak self] _ in try await self?.flush() }
+        transfer.onStatus = { [weak self] in self?.say($0) }
+        transfer.onActivityChanged = { [weak self] in self?.busy = $0 }
+        transfer.onDeviceFinished = { [weak self] in self?.contentsChanged($0) }
+        transfer.onPodcastResult = { [podcasts] in podcasts.apply($0) }
+        transfer.onDrop = { [weak self] in self?.send($0, to: $1) ?? false }
     }
 
     public var ids: [String] { all.map(\.id) }
@@ -61,7 +80,7 @@ public final class ConnectedDevices {
     /// What this iPod's page shows, kept as long as it is connected.
     public func page(for device: IPodDevice) -> DevicePage {
         if let page = pages[device.id] { return page }
-        let page = DevicePage(device: device, devices: self, session: session, transfer: transfer, imports: imports, activity: activity)
+        let page = DevicePage(device, of: self)
         pages[device.id] = page
         return page
     }
@@ -70,7 +89,14 @@ public final class ConnectedDevices {
 
     /// Follows the iPods until the task ends. Waits on the OS's notifications: nothing runs in between.
     public func watch() async {
-        await watchIPods { [weak self] in self?.update($0) }
+        let look: @MainActor () async -> Void = { [weak self, renaming] in
+            let found = await Task.detached(priority: .utility) { connectedIPods() }.value
+            self?.update(renaming.retainingActive(in: found))
+        }
+        renaming.refreshDevices = look
+        defer { renaming.refreshDevices = nil }
+        await look()
+        for await _ in VolumeWatcher.changes() { await look() }
     }
 
     /// The iPods mounted now: one that arrives opens its page, and Music replaces the page of one that left.
@@ -80,16 +106,17 @@ public final class ConnectedDevices {
         ConnectedDeviceTitles.names = Dictionary(found.map { ($0.id, $0.displayName) }, uniquingKeysWith: { a, _ in a })
         if names != ids { log("[app] iPods: \(names.isEmpty ? "none" : names.joined(separator: ", "))") }
         let arrived = found.filter { new in !all.contains { isSame($0, new) } }
-        if !arrived.isEmpty { Task { await DevicePageCache.shared.prefetch(arrived) } }
+        if !arrived.isEmpty { Task { await cache.prefetch(arrived) } }
         for left in all where !found.contains(where: { isSame($0, left) }) {
             transfer.cancel(left)
-            DevicePageCache.shared.forget(left)
+            cache.forget(left)
         }
         all = found
         pages = pages.filter { names.contains($0.key) }
         for device in found { pages[device.id]?.show(device) }
         didChange.send()
         let shownID = navigation.page.deviceID
+        selection.setConnectedDevices(found, preferredDeviceID: shownID)
         onFound(found)
         if let first = arrived.first {
             navigation.show(staysOnMusic ? .music : .device(first.id))
@@ -112,7 +139,7 @@ public final class ConnectedDevices {
     // MARK: What changed on an iPod
 
     public func contentsChanged(_ device: IPodDevice) {
-        DevicePageCache.shared.invalidate(device)
+        cache.invalidate(device)
         pages[device.id]?.reread()
     }
 
@@ -122,8 +149,6 @@ public final class ConnectedDevices {
         didChange.send()
     }
 
-    func setBusy(_ ids: Set<String>) { busy = ids }
-
     // MARK: Actions
 
     /// Makes the iPod what its page says it should be.
@@ -131,13 +156,12 @@ public final class ConnectedDevices {
         guard let loaded = session.loaded else { return activity.notice("Open a music library before syncing.") }
         guard device.supportLevel != .unsupported else { return activity.notice("This iPod's database signature is not supported yet.") }
         Task {
-            let selection = SyncSelectionController.shared
             try? await selection.flush()
             // The choices just made on its page may still wait to be written.
-            try? await DevicePageCache.shared.flush(device)
-            let options = await DevicePageCache.shared.load(device)?.options ?? DeviceOptions()
+            try? await cache.flush(device)
+            let options = await cache.load(device)?.options ?? DeviceOptions()
             let (document, manual) = (try? await selection.selectionState(for: device)) ?? (SyncSelectionDocument(), options.isManualSyncSelection)
-            transfer.enqueueFullSync(device: device, loaded: loaded, options: options, shows: PodcastController.shared.shows,
+            transfer.enqueueFullSync(device: device, loaded: loaded, options: options, shows: podcasts.shows,
                                      syncSelection: document, manualSyncSelection: manual, photoSelection: loaded.store.loadPhotoSelection())
         }
     }
@@ -147,12 +171,12 @@ public final class ConnectedDevices {
     public func send(_ rows: [String], to id: String) -> Bool {
         guard let device = self[id], let loaded = session.loaded else { return false }
         let rows = rows.compactMap(UUID.init(uuidString:))
-        let episodes = Set(rows).intersection(PodcastController.shared.episodeIDs)
+        let episodes = Set(rows).intersection(podcasts.episodeIDs)
         let tracks = rows.filter { !episodes.contains($0) }
         if !tracks.isEmpty { transfer.enqueue(ids: tracks, device: device, loaded: loaded) }
         if !episodes.isEmpty {
             Task {
-                let shows = await PodcastController.shared.shows(forDropped: episodes)
+                let shows = await podcasts.shows(forDropped: episodes)
                 if shows.isEmpty { say("None of those episodes could be downloaded.") }
                 else { transfer.enqueuePodcasts(shows: shows, device: device, loaded: loaded) }
             }
@@ -162,12 +186,12 @@ public final class ConnectedDevices {
 
     public func sendPodcasts(to id: String) {
         guard let device = self[id], let loaded = session.loaded else { return }
-        transfer.enqueuePodcasts(shows: PodcastController.shared.shows, device: device, loaded: loaded)
+        transfer.enqueuePodcasts(shows: podcasts.shows, device: device, loaded: loaded)
     }
 
     public func sendPhotos(to id: String) {
         guard let device = self[id], let loaded = session.loaded else { return }
-        transfer.enqueuePhotos(device: device, loaded: loaded, selection: PhotoChoices.shared.selection)
+        transfer.enqueuePhotos(device: device, loaded: loaded, selection: photos.selection)
     }
 
     /// Saves everything, then lets the iPod go; it leaves the list when its volume does.

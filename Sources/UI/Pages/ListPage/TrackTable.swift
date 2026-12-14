@@ -87,7 +87,7 @@ extension TrackRow {
 /// The icon of a row's favorite state, in the style chosen in Settings.
 @MainActor
 func favoriteSymbol(_ favorite: Bool) -> String {
-    let icon = ListAppearance.shared.favoriteIcon
+    let icon = AppModel.shared.appearance.favoriteIcon
     return favorite ? icon.filled : icon.outline
 }
 

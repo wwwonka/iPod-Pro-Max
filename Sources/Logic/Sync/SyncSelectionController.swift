@@ -8,7 +8,7 @@ import LibraryKit
 /// Checkboxes are shown in Music views only when `isConnected` is true (an iPod is connected).
 @MainActor
 public final class SyncSelectionController {
-    public static let shared = SyncSelectionController()
+    public let didChange = ChangeSignal()
 
     public private(set) var activeDevice: IPodDevice?
     private(set) var document = SyncSelectionDocument()
@@ -17,28 +17,23 @@ public final class SyncSelectionController {
 
     public var isConnected: Bool { activeDevice != nil }
 
+    /// The iPods' options, which say whether the selection is manual.
+    private let options: DevicePageCache
     private var store: PortableLibraryStore?
     private var allTargets: [SyncSelectionTarget] = []
     private var targetByID: [String: SyncSelectionTarget] = [:]
     private var includedByID: [String: Bool] = [:]
 
-    private var observers: [(owner: () -> AnyObject?, action: @MainActor () -> Void)] = []
     private var pendingWrite: (device: IPodDevice, document: SyncSelectionDocument)?
     private var saveTask: Task<Void, Never>?
     private var loadToken = 0
     private let writer = SelectionWriter()
 
-    private init() {}
-
-    public func observe(_ owner: AnyObject, _ action: @escaping @MainActor () -> Void) {
-        observers.removeAll { $0.owner() == nil }
-        observers.append(({ [weak owner] in owner }, action))
-    }
+    init(options: DevicePageCache) { self.options = options }
 
     private func notify() {
         revision &+= 1
-        observers.removeAll { $0.owner() == nil }
-        for observer in observers { observer.action() }
+        didChange.send()
     }
 
     // MARK: - Library & Device lifecycle
@@ -126,7 +121,7 @@ public final class SyncSelectionController {
         }
     }
 
-    func reloadOptionsFromCache(for device: IPodDevice, options: DeviceOptions) {
+    func optionsChanged(_ options: DeviceOptions, of device: IPodDevice) {
         guard activeDevice == device else { return }
         let nextManual = options.isManualSyncSelection
         if isManual != nextManual {
@@ -171,11 +166,7 @@ public final class SyncSelectionController {
             manual: &isManual
         )
         if isManual != wasManual {
-            var opts = DevicePageCache.shared.cached(for: device)?.options
-                ?? DeviceDataFolder(mountPoint: device.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName)
-                ?? DeviceOptions()
-            opts.manualSyncSelection = isManual
-            DevicePageCache.shared.stage(opts, for: device)
+            setManual(isManual, on: device)
         }
         rebuildLookup()
         stageSave(for: device)
@@ -215,20 +206,12 @@ public final class SyncSelectionController {
     public func resetToAutomatic(for device: IPodDevice) {
         if activeDevice == device {
             SyncSelectionRules.resetToAutomatic(document: &document, manual: &isManual)
-            var opts = DevicePageCache.shared.cached(for: device)?.options
-                ?? DeviceDataFolder(mountPoint: device.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName)
-                ?? DeviceOptions()
-            opts.manualSyncSelection = false
-            DevicePageCache.shared.stage(opts, for: device)
+            setManual(false, on: device)
             rebuildLookup()
             stageSave(for: device)
             notify()
         } else {
-            var opts = DevicePageCache.shared.cached(for: device)?.options
-                ?? DeviceDataFolder(mountPoint: device.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName)
-                ?? DeviceOptions()
-            opts.manualSyncSelection = false
-            DevicePageCache.shared.stage(opts, for: device)
+            setManual(false, on: device)
             Task.detached(priority: .utility) {
                 try? SyncSelectionStore.write(SyncSelectionDocument(), to: device.mountPoint)
             }
@@ -262,6 +245,14 @@ public final class SyncSelectionController {
     }
 
     // MARK: - Helpers
+
+    private func setManual(_ manual: Bool, on device: IPodDevice) {
+        var changed = options.cached(for: device)?.options
+            ?? DeviceDataFolder(mountPoint: device.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName)
+            ?? DeviceOptions()
+        changed.manualSyncSelection = manual
+        options.stage(changed, for: device)
+    }
 
     private func rebuildLookup() {
         let index = SyncSelectionRules.makeIndex(document: document, manual: isManual)

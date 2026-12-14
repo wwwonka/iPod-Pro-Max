@@ -71,7 +71,7 @@ struct ArtistTrackList: NSViewRepresentable {
         let table = ArtistQueueTable()
         table.artistCoordinator = context.coordinator
         context.coordinator.table = table
-        ListAppearance.shared.observe(context.coordinator) { [weak coordinator = context.coordinator] in
+        AppModel.shared.appearance.didChange.observe(context.coordinator) { [weak coordinator = context.coordinator] in
             coordinator?.reloadVisibleSongs()
         }
         table.headerView = nil
@@ -163,16 +163,15 @@ struct ArtistTrackList: NSViewRepresentable {
             busy: busyDevices,
             onPlay: { [weak c] in
                 guard let c else { return }
-                playTracksInOrder(allTracks, artworkFolder: c.artworkFolder, onPlay: c.onPlay)
+                playTracksInOrder(allTracks, onPlay: c.onPlay)
             },
             onShuffle: { [weak c] in
                 guard let c else { return }
-                shuffleTracks(allTracks, artworkFolder: c.artworkFolder, onPlay: c.onPlay)
+                shuffleTracks(allTracks, onPlay: c.onPlay)
             },
             onEnqueue: { [weak c] in
                 guard let c else { return }
-                PlaybackController.shared.artworkFolder = c.artworkFolder
-                PlaybackController.shared.enqueue(allTracks, next: false)
+                AppModel.shared.playback.enqueue(allTracks, covers: c.artworkFolder, next: false)
             },
             onChoosePhoto: { [weak c] in c?.onChoosePhoto() },
             onSend: { [weak c] device in c?.onSend(allIDs, device) }

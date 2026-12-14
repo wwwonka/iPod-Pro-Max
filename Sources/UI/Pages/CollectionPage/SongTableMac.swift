@@ -103,8 +103,8 @@ struct PlaylistColumns {
         setDraggingSourceOperationMask(.copy, forLocal: true)
         setDraggingSourceOperationMask(.copy, forLocal: false)
         wantsLayer = true
-        playbackToken = PlaybackController.shared.didChange.observe { [weak self] in self?.refreshPlayback() }
-        spectrumToken = PlayerDisplayController.shared.didChange.observe { [weak self] in self?.refreshSpectrumLink() }
+        playbackToken = AppModel.shared.playback.didChange.observe { [weak self] in self?.refreshPlayback() }
+        spectrumToken = AppModel.shared.player.didChange.observe { [weak self] in self?.refreshSpectrumLink() }
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit {
@@ -122,7 +122,7 @@ struct PlaylistColumns {
         refreshPlayback()
     }
     func refreshPlayback() {
-        let playback = PlaybackController.shared
+        let playback = AppModel.shared.playback
         enumerateAvailableRowViews { view, row in
             guard self.rows.indices.contains(row), let cell = view.view(atColumn: 0) as? SongCell else { return }
             cell.isCurrent = self.rows[row].id == playback.track?.id
@@ -131,7 +131,7 @@ struct PlaylistColumns {
         refreshSpectrumLink()
     }
     func refreshSpectrumLink() {
-        let player = PlaybackController.shared
+        let player = AppModel.shared.playback
         let index = player.track.flatMap { track in rows.firstIndex { $0.id == track.id } }
         let cell = index.flatMap { view(atColumn: 0, row: $0, makeIfNecessary: false) as? SongCell }
         let visible = window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor
@@ -142,10 +142,10 @@ struct PlaylistColumns {
         updateAudioBars()
     }
     private func updateAudioBars() {
-        guard PlaybackController.shared.playing, let id = PlaybackController.shared.track?.id,
+        guard AppModel.shared.playback.playing, let id = AppModel.shared.playback.track?.id,
               let index = rows.firstIndex(where: { $0.id == id }),
               let cell = view(atColumn: 0, row: index, makeIfNecessary: false) as? SongCell else { spectrumLink?.stop(); return }
-        cell.bars.levels = songAudioBarLevels(at: PlaybackController.shared.exactPosition)
+        cell.bars.levels = songAudioBarLevels(at: AppModel.shared.playback.exactPosition)
     }
 
     func show(_ rows: [TrackRow]) {
@@ -157,7 +157,7 @@ struct PlaylistColumns {
     func refreshFavorites() {
         enumerateAvailableRowViews { view, row in
             guard self.rows.indices.contains(row) else { return }
-            (view.view(atColumn: 0) as? SongCell)?.isFavorite = ListAppearance.shared.isFavorite(self.rows[row])
+            (view.view(atColumn: 0) as? SongCell)?.isFavorite = AppModel.shared.appearance.isFavorite(self.rows[row])
         }
     }
 
@@ -174,7 +174,7 @@ struct PlaylistColumns {
         cell.entranceContent.alphaValue = 1
         cell.entranceContent.text.alphaValue = 1
         cell.playlistMode = playlistMode
-        cell.show(song, favorite: ListAppearance.shared.isFavorite(song), folder: folder)
+        cell.show(song, favorite: AppModel.shared.appearance.isFavorite(song), folder: folder)
         if let key = song.subscriptionKey, let state = coordinator?.subscriptionStates[key], song.path == nil {
             let status = subscriptionStatusPresentation(for: state)
             cell.time.stringValue = status.text
@@ -182,15 +182,15 @@ struct PlaylistColumns {
         } else { cell.toolTip = nil }
         cell.entranceContent.isCard = row % 2 == 0
         cell.hovered = row == songHoverRow
-        cell.isCurrent = song.id == PlaybackController.shared.track?.id
-        cell.isPlaying = cell.isCurrent && PlaybackController.shared.playing
+        cell.isCurrent = song.id == AppModel.shared.playback.track?.id
+        cell.isPlaying = cell.isCurrent && AppModel.shared.playback.playing
         cell.entranceContent.joinsAbove = (row > 0 && selectedRowIndexes.contains(row - 1))
         cell.entranceContent.joinsBelow = selectedRowIndexes.contains(row + 1)
             cell.onFavorite = { [weak self, weak cell] in
                 guard let self, let cell else { return }
                 let index = self.row(for: cell)
                 guard self.rows.indices.contains(index) else { return }
-                let now = !ListAppearance.shared.isFavorite(self.rows[index])
+                let now = !AppModel.shared.appearance.isFavorite(self.rows[index])
                 cell.isFavorite = now
                 self.onToggleFavorite?([self.rows[index].id], now)
             }
@@ -261,8 +261,7 @@ struct PlaylistColumns {
     @objc private func playClicked() { play(clickedRow) }
     private func play(_ index: Int) {
         guard rows.indices.contains(index), rows[index].path != nil else { return }
-        if PlaybackController.shared.track?.id == rows[index].id { PlaybackController.shared.toggle(); return }
-        PlaybackController.shared.artworkFolder = folder
+        if AppModel.shared.playback.track?.id == rows[index].id { AppModel.shared.playback.toggle(); return }
         onPlay(rows[index], rows)
     }
 
@@ -326,8 +325,7 @@ struct PlaylistColumns {
     @objc private func albumPagePlayNext() { enqueue(next: true) }
     @objc private func albumPageAddToQueue() { enqueue(next: false) }
     private func enqueue(next: Bool) {
-        PlaybackController.shared.artworkFolder = folder
-        PlaybackController.shared.enqueue(menuSongs ?? selectedSongs(), next: next)
+        AppModel.shared.playback.enqueue(menuSongs ?? selectedSongs(), covers: folder, next: next)
     }
 
     // Drag

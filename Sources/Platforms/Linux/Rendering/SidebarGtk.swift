@@ -58,7 +58,7 @@ import AppLogic
                 + (playlists + videoPlaylists).map { $0.id + $0.name } + ["|", coordinator.media.title]
             if key != coordinator.key {
                 coordinator.key = key
-                coordinator.rebuild(sidebarSections(devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: coordinator.media, favoriteIcon: ListAppearance.shared.favoriteIcon.rawValue, subscription: AppModel.shared.subscriptions.playlists.sidebarInfo(for:)))
+                coordinator.rebuild(sidebarSections(devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: coordinator.media, favoriteIcon: AppModel.shared.appearance.favoriteIcon.rawValue, subscription: AppModel.shared.subscriptions.playlists.sidebarInfo(for:)))
             }
             coordinator.select(selection)
             coordinator.updateActivity(busyDevices)

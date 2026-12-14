@@ -141,7 +141,7 @@ class ImageDropView: NSView {
         Task {
             guard let (_, image) = await load(file) else { return }
             preview(image)
-            if !(await ArtistPhotoController.shared.setCustomPhoto(file, for: artist)) {
+            if !(await AppModel.shared.artistPhotos.setCustomPhoto(file, for: artist)) {
                 NSLog("[imagedrop] couldn't use %@ as the photo of %@", file.path, artist)
             }
         }

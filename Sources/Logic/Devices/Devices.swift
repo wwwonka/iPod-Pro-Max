@@ -13,21 +13,6 @@ public func connectedIPods() -> [IPodDevice] {
     return found.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
 }
 
-/// Calls `update` with the mounted iPods now, then each time a volume is mounted, unmounted or
-/// renamed. Waits on the OS's notifications (DeviceKit's `VolumeWatcher`): nothing runs in between.
-@MainActor public func watchIPods(_ update: @escaping @MainActor ([IPodDevice]) -> Void) async {
-    let refresh: @MainActor () async -> Void = {
-        let found = await Task.detached(priority: .utility) { connectedIPods() }.value
-        update(DeviceRenameController.shared.retainingActive(in: found))
-    }
-    DeviceRenameController.shared.refreshDevices = refresh
-    defer { DeviceRenameController.shared.refreshDevices = nil }
-    await refresh()
-    for await _ in VolumeWatcher.changes() {
-        await refresh()
-    }
-}
-
 /// The eject button's glyph color on GTK and WinUI, as in the Finder's sidebar: dim at rest,
 /// brighter under the pointer, white (near black in light mode) while pressed. The dark values are
 /// the Finder's, measured on screen; macOS itself uses the system label colors they come from.

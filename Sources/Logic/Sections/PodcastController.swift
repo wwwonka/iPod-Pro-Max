@@ -5,15 +5,17 @@ import MediaKit
 
 /// The podcast subscriptions of the launching iPod: subscribing, refreshing, downloading, and saving
 /// `podcasts.json`. Event-driven only; work runs off the main actor and results are published in
-/// batches (the view re-renders on `onChange`, so download progress is throttled).
+/// batches (the view re-renders on `didChange`, so download progress is throttled).
 @MainActor
 public final class PodcastController {
-    public static let shared = PodcastController()
+    public let didChange = ChangeSignal()
+    private let activity: PlayerActivityController
+
+    init(activity: PlayerActivityController) { self.activity = activity }
 
     public private(set) var shows: [PodcastShow] = []
     public private(set) var refreshing: Set<UUID> = []
     private(set) var progress: [UUID: Double] = [:]
-    public var onChange: () -> Void = {}
     public var onError: (String) -> Void = { _ in }
     public var onStatus: (String) -> Void = { _ in }
 
@@ -70,7 +72,7 @@ public final class PodcastController {
             let loaded = try await Task.detached(priority: .userInitiated) { try store.loadPodcasts() }.value
             shows = loaded
             contentRevision &+= 1
-            onChange()
+            didChange.send()
         } catch { onError("Couldn't read the podcasts: \(error.localizedDescription)") }
     }
 
@@ -109,8 +111,8 @@ public final class PodcastController {
 
     public func refresh(showID: UUID) async {
         guard let show = show(id: showID), let store, !refreshing.contains(showID) else { return }
-        refreshing.insert(showID); onChange()
-        defer { refreshing.remove(showID); onChange() }
+        refreshing.insert(showID); didChange.send()
+        defer { refreshing.remove(showID); didChange.send() }
         do {
             let feed = try await PodcastSources.fetchFeed(show.feedURL, kind: show.sourceKind)
             var merged = PodcastSources.merge(feed, into: self.show(id: showID) ?? show)
@@ -167,8 +169,8 @@ public final class PodcastController {
         let directory = store.downloadDirectory(for: show)
         progress[episodeID] = 0
         let activityID = "podcast-" + episodeID.uuidString
-        PlayerActivityController.shared.begin(activityID, kind: .download, title: "Downloading podcast", cancel: { [weak self] in self?.cancelDownload(episodeID: episodeID) })
-        let task = Task { [weak self] in
+        activity.begin(activityID, kind: .download, title: "Downloading podcast", cancel: { [weak self] in self?.cancelDownload(episodeID: episodeID) })
+        let task = Task { [weak self, activity] in
             do {
                 // Throttled where the callbacks arrive: thousands per download would each wake the main actor.
                 let gate = ProgressGate(interval: 0.25)
@@ -178,20 +180,20 @@ public final class PodcastController {
                 }
                 let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) }
                 self?.mutate(showID, episodeID) { $0.localPath = file.path; $0.fileSize = size }
-                PlayerActivityController.shared.finish(activityID)
+                activity.finish(activityID)
             } catch {
                 let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
-                PlayerActivityController.shared.finish(activityID, error: cancelled ? nil : error.localizedDescription, cancelled: cancelled)
+                activity.finish(activityID, error: cancelled ? nil : error.localizedDescription, cancelled: cancelled)
                 if !(error is CancellationError), (error as? URLError)?.code != .cancelled {
                     self?.onError("Download failed for “\(episode.title)”: \(error.localizedDescription)")
                 }
             }
             self?.downloads[episodeID] = nil
             self?.progress[episodeID] = nil
-            self?.onChange()
+            self?.didChange.send()
         }
         downloads[episodeID] = task
-        onChange()
+        didChange.send()
         await task.value
     }
 
@@ -250,8 +252,8 @@ public final class PodcastController {
     private func publishProgress(_ id: UUID, _ fraction: Double) {
         guard downloads[id] != nil else { return }
         progress[id] = fraction
-        PlayerActivityController.shared.progress("podcast-" + id.uuidString, detail: "Downloading…", fraction: fraction)
-        onChange()
+        activity.progress("podcast-" + id.uuidString, detail: "Downloading…", fraction: fraction)
+        didChange.send()
     }
 
     // MARK: Saving
@@ -259,7 +261,7 @@ public final class PodcastController {
     private func changed() {
         contentRevision &+= 1
         dirty = true
-        onChange()
+        didChange.send()
         saveTask?.cancel()
         saveTask = Task {
             try? await Task.sleep(nanoseconds: 500_000_000)

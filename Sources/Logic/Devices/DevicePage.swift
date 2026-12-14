@@ -30,9 +30,10 @@ public final class DevicePage {
     }
     public private(set) var isDeleting = false { didSet { didChange.send() } }
 
-    let session: LibrarySession, transfer: MusicTransfer, imports: DeviceSongImport, activity: PlayerActivityController
-    private let cache = DevicePageCache.shared, syncSelection = SyncSelectionController.shared
     private unowned let devices: ConnectedDevices
+    private let cache: DevicePageCache, imports: DeviceSongImport, activity: PlayerActivityController
+    let session: LibrarySession, transfer: MusicTransfer, syncSelection: SyncSelectionController
+    private var syncSelectionChanges: ChangeObservation?
 
     /// The iPod's songs, read when the Music tab first opens.
     private var songs: [OnDeviceMusicService.OnDeviceTrack]?
@@ -42,16 +43,18 @@ public final class DevicePage {
     private var others: (tab: Tab, rows: [TrackRow])?
     private var reading: Task<Void, Never>?
 
-    init(device: IPodDevice, devices: ConnectedDevices, session: LibrarySession, transfer: MusicTransfer, imports: DeviceSongImport, activity: PlayerActivityController) {
+    init(_ device: IPodDevice, of devices: ConnectedDevices) {
         self.device = device
         self.devices = devices
-        self.session = session
-        self.transfer = transfer
-        self.imports = imports
-        self.activity = activity
+        cache = devices.cache
+        imports = devices.imports
+        activity = devices.activity
+        session = devices.session
+        transfer = devices.transfer
+        syncSelection = devices.selection
         nameEdit = DeviceNameEdit(name: device.displayName)
         nameEdit.name = name
-        syncSelection.observe(self) { [weak self] in self?.didChange.send() }
+        syncSelectionChanges = syncSelection.didChange.observe { [weak self] in self?.didChange.send() }
         read()
     }
 
@@ -248,7 +251,7 @@ public final class DevicePage {
         didChange.send()
         Task {
             do {
-                try await DeviceRenameController.shared.rename(device, to: name)
+                try await devices.renaming.rename(device, to: name)
                 nameEdit.saved()
                 devices.renamed(device, to: name)
                 activity.finish(id)

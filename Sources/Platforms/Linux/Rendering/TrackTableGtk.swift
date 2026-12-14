@@ -101,7 +101,7 @@ struct TrackTable: GtkWidgetRepresentable {
         }
         g_object_unref(cast(menu))
         coordinator.applyColumns()
-        ListAppearance.shared.observe(coordinator) { [weak coordinator] in
+        AppModel.shared.appearance.didChange.observe(coordinator) { [weak coordinator] in
             coordinator?.applyColumns()
             coordinator?.refreshFavorites()
         }
@@ -169,7 +169,7 @@ struct TrackTable: GtkWidgetRepresentable {
         /// Shows and hides the columns and checks the menu to match; the model isn't touched,
         /// so the selection and the scroll position stay.
         @MainActor func applyColumns() {
-            let hidden = ListAppearance.shared.hiddenColumns(for: listKind)
+            let hidden = AppModel.shared.appearance.hiddenColumns(for: listKind)
             var actionIndex = 0
             for (index, column) in columns.enumerated() where columnViews.indices.contains(index) {
                 let visible = column.id == "status" ? (subscriptionPlaylistID != nil) : column.id == "favorite" ? false : (column.locked || !hidden.contains(column.id))
@@ -186,7 +186,7 @@ struct TrackTable: GtkWidgetRepresentable {
             let shown = onToggleFavorite != nil && row.path != nil
             gtk_widget_set_visible(cast(button), shown ? 1 : 0)
             guard shown, let label = gtk_button_get_child(cast(button)) else { return }
-            let favorite = ListAppearance.shared.isFavorite(row)
+            let favorite = AppModel.shared.appearance.isFavorite(row)
             gtk_label_set_markup(cast(label), symbolMarkup(favoriteSymbol(favorite), pointSize: 12, tint: favorite ? .accent : .secondary, dark: dark))
         }
 
@@ -202,7 +202,7 @@ struct TrackTable: GtkWidgetRepresentable {
         @MainActor func toggleFavorite(position: Int) {
             guard isActive, let onToggleFavorite, rows.indices.contains(position) else { return }
             let targets = (selectedPositions.contains(position) ? selectedPositions.sorted() : [position]).filter { rows.indices.contains($0) }.map { rows[$0] }
-            onToggleFavorite(targets.map(\.id), targets.contains { !ListAppearance.shared.isFavorite($0) })
+            onToggleFavorite(targets.map(\.id), targets.contains { !AppModel.shared.appearance.isFavorite($0) })
         }
 
         /// Replaces every item, so GTK rebinds the visible cells: O(rows) tiny objects, no widgets.
@@ -305,7 +305,7 @@ private let toggleTrackColumn: @convention(c) (OpaquePointer?, OpaquePointer?, g
     let id = choice.id
     MainActor.assumeIsolated {
         let kind = choice.coordinator?.listKind ?? .allSongs
-        ListAppearance.shared.setColumn(id, hidden: !ListAppearance.shared.hiddenColumns(for: kind).contains(id), for: kind)
+        AppModel.shared.appearance.setColumn(id, hidden: !AppModel.shared.appearance.hiddenColumns(for: kind).contains(id), for: kind)
     }
 }
 
@@ -388,7 +388,7 @@ private let bindCell: @convention(c) (OpaquePointer?, OpaquePointer?, gpointer?)
         guard let item, let image = gtk_widget_get_first_child(child), let label = gtk_widget_get_next_sibling(image),
               let favorite = gtk_widget_get_next_sibling(label) else { return }
         // A list without the clickable icon still marks its favorites.
-        gtk_label_set_text(cast(label), c.onToggleFavorite == nil && row.isFavorite ? ListAppearance.shared.favoriteIcon.filledCharacter + "  " + row.title : row.title)
+        gtk_label_set_text(cast(label), c.onToggleFavorite == nil && row.isFavorite ? AppModel.shared.appearance.favoriteIcon.filledCharacter + "  " + row.title : row.title)
         c.titleCells[item] = position
         c.showFavorite(row, in: cast(favorite))
         gtk_image_set_from_icon_name(cast(image), "audio-x-generic-symbolic")

@@ -8,7 +8,7 @@ import MediaKit
 
 /// Real AVPlayer, live system metadata and native window lifecycle against the silent preview.
 @MainActor func checkFinalPlayerMac() async -> Bool {
-    let playback = PlaybackController.shared, display = PlayerDisplayController.shared
+    let playback = AppModel.shared.playback, display = AppModel.shared.player
     guard let window = NSApp.windows.first(where: { $0.contentView?.subviews.contains(where: { $0 is PlayerHeaderMac }) == true }), let root = window.contentView?.superview else {
         log("FAIL: final player check needs the native window"); return false
     }
@@ -47,7 +47,7 @@ import MediaKit
         let replacement = TrackRow(id: "replacement-check", title: "A quiet place to listen — a long song title that continues beyond the player and loops back to its beginning", artist: oldTrack.artist, album: "A long album title to read while the music continues playing, with a gentle pause between each loop", number: oldTrack.number, year: oldTrack.year, duration: oldTrack.duration, path: oldTrack.path)
         var sawPause = false
         let observation = playback.didChange.observe { if !playback.playing { sawPause = true } }
-        playback.start(replacement, in: [oldTrack, replacement])
+        playback.start(replacement, in: [oldTrack, replacement], covers: nil)
         await playback.waitForAnalysis()
         _ = await waitUntil { playback.position > 0.25 && playback.duration > 0 }
         withExtendedLifetime(observation) {}
@@ -83,8 +83,8 @@ import MediaKit
 
     let spectrum = display.spectrum!.frames, samples = playback.samples, before = playback.exactPosition
     await Task.detached(priority: .utility) { TemporaryMediaCache.shared.clear() }.value
-    await TemporaryCacheController.shared.refresh()
-    guard require(TemporaryCacheController.shared.clearableBytes == 0, "temporary cache cleared") else { return false }
+    await AppModel.shared.temporaryFiles.refresh()
+    guard require(AppModel.shared.temporaryFiles.clearableBytes == 0, "temporary cache cleared") else { return false }
     guard require(playback.playing && display.spectrum?.frames == spectrum && playback.samples == samples, "clearing preserves the playing track's in-memory visualization") else { return false }
     let advancing = await waitUntil { playback.exactPosition > before + 0.2 }
     guard require(advancing, "playback continues after cache clear") else { return false }

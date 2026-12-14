@@ -113,7 +113,6 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
         guard let menu = CollectionContextMenu.menu(
             title: title,
             tracks: selectedSongs(),
-            artworkFolder: coordinator.folder,
             onPlay: coordinator.onPlay
         ) else {
             coordinator.temporaryContextSelection = false

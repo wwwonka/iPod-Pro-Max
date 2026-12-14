@@ -89,7 +89,7 @@ import SwiftCrossUI
         var slideRevision = 0
         let queueButton = ToolbarPlaybackButton()
         private var queueToken: ChangeObservation?
-        let player = ToolbarPlayerMac(controller: .shared)
+        let player = ToolbarPlayerMac(controller: AppModel.shared.playback)
         var canStartSelectionPlayback: Bool { player.canPlaySelection }
         func startSelectionPlayback() { player.toggle() }
         @objc private func showPlayerQueue() { PlayerQueuePopover.shared.toggle(from: queueButton) }
@@ -337,8 +337,8 @@ import SwiftCrossUI
             queueButton.setSymbol("list.bullet", size: 14)
             queueButton.isBordered = false; queueButton.target = self; queueButton.action = #selector(showPlayerQueue)
             queueButton.setAccessibilityLabel("Up Next"); queueButton.toolTip = "Up Next"
-            queueButton.isEnabled = PlaybackController.shared.track != nil
-            queueToken = PlaybackController.shared.didChange.observe { [weak self] in self?.queueButton.isEnabled = PlaybackController.shared.track != nil }
+            queueButton.isEnabled = AppModel.shared.playback.track != nil
+            queueToken = AppModel.shared.playback.didChange.observe { [weak self] in self?.queueButton.isEnabled = AppModel.shared.playback.track != nil }
             searchField.delegate = self; searchField.sendsSearchStringImmediately = true
             searchField.target = self; searchField.action = #selector(searchFieldAction(_:))
             searchField.controlSize = .regular

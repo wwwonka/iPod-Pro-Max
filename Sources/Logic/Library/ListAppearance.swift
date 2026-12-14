@@ -16,11 +16,11 @@ public enum FavoriteIcon: String, CaseIterable {
 /// What every list view shares: the favorite icon, the visible columns and the favorites being
 /// written. Event-driven: the native tables subscribe and refresh only their visible cells, so a
 /// change never re-renders the SwiftCrossUI tree or re-indexes the library. Values are read from
-/// `settings.json` once per library (by `SettingsController`) and written through
+/// `settings.json` once per library (by `AppModel`) and written through
 /// `PortablePreferences`.
 @MainActor
 public final class ListAppearance {
-    public static let shared = ListAppearance()
+    public let didChange = ChangeSignal()
 
     public private(set) var favoriteIcon = FavoriteIcon.heart
     /// Identifiers of the hidden columns for the default list (`All Songs`), kept for callers without a kind.
@@ -39,19 +39,6 @@ public final class ListAppearance {
 
     private var store: PortableLibraryStore?
     private var loadedStore: URL?
-    private var observers: [(owner: () -> AnyObject?, action: @MainActor () -> Void)] = []
-
-    /// Runs `action` after each change, for as long as `owner` lives.
-    public func observe(_ owner: AnyObject, _ action: @escaping @MainActor () -> Void) {
-        observers.removeAll { $0.owner() == nil }
-        observers.append(({ [weak owner] in owner }, action))
-    }
-
-    private func notify() {
-        observers.removeAll { $0.owner() == nil }
-        for observer in observers { observer.action() }
-    }
-
     /// The library's saved choices. Only the first read of a library counts: later ones could be
     /// older than a change still waiting to be written.
     func load(_ settings: PortableSettings?, store: PortableLibraryStore) {
@@ -70,14 +57,14 @@ public final class ListAppearance {
         guard icon != favoriteIcon || loadedByList != hiddenColumnsByList else { return }
         favoriteIcon = icon
         hiddenColumnsByList = loadedByList
-        notify()
+        didChange.send()
     }
 
     public func setFavoriteIcon(_ icon: FavoriteIcon) {
         guard icon != favoriteIcon else { return }
         favoriteIcon = icon
         if let store { PortablePreferences.shared.change(in: store) { $0.favoriteIcon = icon.rawValue } }
-        notify()
+        didChange.send()
     }
 
     public func setColumn(_ id: String, hidden: Bool, for kind: TrackListKind = .allSongs) {
@@ -90,7 +77,7 @@ public final class ListAppearance {
             PortablePreferences.shared.change(in: store) { $0.hiddenTrackColumnsByList[kind.rawValue] = sorted }
             if kind == .allSongs { PortablePreferences.shared.change(in: store) { $0.hiddenTrackColumns = sorted } }
         }
-        notify()
+        didChange.send()
     }
 
     // MARK: Favorites being written
@@ -101,7 +88,7 @@ public final class ListAppearance {
     public func beginFavoriteWrite(_ ids: [String], favorite: Bool) {
         favoriteWrites += 1
         for id in ids { pendingFavorites[id] = favorite }
-        notify()
+        didChange.send()
     }
 
     /// After a successful write the reindexed rows carry the state and reload the tables by
@@ -110,6 +97,6 @@ public final class ListAppearance {
         favoriteWrites = max(0, favoriteWrites - 1)
         guard favoriteWrites == 0, !pendingFavorites.isEmpty else { return }
         pendingFavorites.removeAll()
-        if !saved { notify() }
+        if !saved { didChange.send() }
     }
 }

@@ -7,7 +7,6 @@ import DeviceKit
 /// Connection-scoped page data and pending preferences survive navigation without disk work.
 @MainActor
 public final class DevicePageCache {
-    public static let shared = DevicePageCache()
     static var deviceArtworkCacheRoot: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("ippm-device-artwork", isDirectory: true)
     }
@@ -18,6 +17,9 @@ public final class DevicePageCache {
     }
     /// An iPod left: drop what the OS side keeps about it.
     public var onForget: ((IPodDevice) -> Void)?
+    /// What an iPod holds changed: its free space may have too.
+    var onInvalidated: (IPodDevice) -> Void = { _ in }
+    var onOptionsChanged: (DeviceOptions, IPodDevice) -> Void = { _, _ in }
     private var lastKnown: [IPodDevice: Snapshot] = [:]
     private let snapshots = DeviceSnapshotCache<Snapshot>()
     private let musicSnapshots = DeviceSnapshotCache<OnDeviceMusicService.Snapshot>()
@@ -98,7 +100,7 @@ public final class DevicePageCache {
     public func invalidate(_ device: IPodDevice) {
         snapshots.invalidate(device)
         musicSnapshots.invalidate(device)
-        PlayerDisplayController.shared.invalidateIdleSpace(for: device.id)
+        onInvalidated(device)
     }
     public func forget(_ device: IPodDevice) {
         invalidate(device)
@@ -114,7 +116,7 @@ public final class DevicePageCache {
         if snapshots.cached(for: device) != nil { snapshots.store(value, for: device) }
     }
     public func stage(_ options: DeviceOptions, for device: IPodDevice) {
-        SyncSelectionController.shared.reloadOptionsFromCache(for: device, options: options)
+        onOptionsChanged(options, device)
         if var value = cached(for: device) {
             value.options = options
             lastKnown[device] = value

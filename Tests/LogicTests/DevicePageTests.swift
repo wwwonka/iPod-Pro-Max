@@ -9,15 +9,12 @@ final class DevicePageTests: XCTestCase {
     private var device: IPodDevice!
     private var devices: ConnectedDevices!
     private var page: DevicePage!
-    private let transfer = MusicTransfer()
     private let activity = PlayerActivityController()
 
     override func setUp() async throws {
         library = try TestLibrary()
         device = try library.iPod("Jukebox")
-        devices = ConnectedDevices(
-            session: library.session, navigation: AppNavigation(session: library.session, preferences: PortablePreferences()), transfer: transfer,
-            imports: DeviceSongImport(session: library.session, settings: SettingsController(), activity: activity), activity: activity, launchRoot: nil)
+        devices = library.devices(activity: activity)
         devices.update([device])
         page = devices.page(for: device)
     }
@@ -26,7 +23,7 @@ final class DevicePageTests: XCTestCase {
         library.remove()
     }
 
-    private func read() async { _ = await DevicePageCache.shared.load(device) }
+    private func read() async { _ = await devices.cache.load(device) }
 
     private func row(_ id: String) -> PageRow? {
         page.summary.blocks.lazy.compactMap { if case let .card(_, _, rows, _) = $0 { rows.first { $0.id == id } } else { nil } }.first
@@ -58,7 +55,7 @@ final class DevicePageTests: XCTestCase {
         page.handle(.toggled("playlist:a", true))
         page.handle(.chose("music", 1))
         XCTAssertEqual(isOn("syncVideos"), false)
-        try await DevicePageCache.shared.flushAll()
+        try await devices.cache.flushAll()
         let saved = try XCTUnwrap(DeviceDataFolder(mountPoint: device.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName))
         XCTAssertFalse(saved.syncVideos)
         XCTAssertFalse(saved.syncAllMusic)
@@ -96,10 +93,10 @@ final class DevicePageTests: XCTestCase {
         await read()
         var started: DeviceOptions?
         let finished = expectation(description: "synced")
-        transfer.beforeTransfer = { device in
+        devices.transfer.beforeTransfer = { device in
             started = DeviceDataFolder(mountPoint: device.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName)
         }
-        transfer.onActivityChanged = { if $0.isEmpty { finished.fulfill() } }
+        devices.transfer.onActivityChanged = { if $0.isEmpty { finished.fulfill() } }
         page.handle(.toggled("syncVideos", false))
         page.handle(.pressed("sync"))
         await fulfillment(of: [finished], timeout: 20)

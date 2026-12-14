@@ -117,7 +117,7 @@ struct ImportRemotePlaylistsSheet: View {
         switch plugins.value.accounts[plugin.id].phase {
         case .signedIn: return "signedIn"
         case .signingIn, .waitingForBrowser: return "signingIn"
-        case .signedOut, nil: return "signedOut"
+        case .signedOut: return "signedOut"
         }
     }
 

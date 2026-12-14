@@ -97,20 +97,20 @@ actor DeviceIconWriter {
         }
     }
     static func apply(_ file: URL?, to device: IPodDevice) {
-        guard MusicTransfer.shared.beginEject(device) else {
-            PlayerActivityController.shared.notice("Wait for the current iPod operation before changing its icon.")
+        guard AppModel.shared.devices.transfer.beginEject(device) else {
+            AppModel.shared.activity.notice("Wait for the current iPod operation before changing its icon.")
             return
         }
         let activity = "device-icon-" + device.id
-        PlayerActivityController.shared.begin(activity, kind: .sync, title: file == nil ? "Restoring iPod icon" : "Changing iPod icon")
+        AppModel.shared.activity.begin(activity, kind: .sync, title: file == nil ? "Restoring iPod icon" : "Changing iPod icon")
         let scoped = file?.startAccessingSecurityScopedResource() ?? false
         Task {
-            defer { MusicTransfer.shared.endEject(device); if scoped { file?.stopAccessingSecurityScopedResource() } }
+            defer { AppModel.shared.devices.transfer.endEject(device); if scoped { file?.stopAccessingSecurityScopedResource() } }
             do {
                 try await Task.detached(priority: .utility) { try await DeviceIconWriter.shared.set(from: file, on: device) }.value
                 MacVolumeIconLoader.shared.invalidate(device.mountPoint)
-                PlayerActivityController.shared.finish(activity)
-            } catch { PlayerActivityController.shared.finish(activity, error: error.localizedDescription) }
+                AppModel.shared.activity.finish(activity)
+            } catch { AppModel.shared.activity.finish(activity, error: error.localizedDescription) }
         }
     }
 }

@@ -7,7 +7,6 @@ import LibraryKit
 
 /// Portable presentation state. No drawing, network calls or repeating deadlines.
 @MainActor public final class PlayerDisplayController {
-    public static let shared = PlayerDisplayController()
     public private(set) var mode: PlayerLCDMode = .title
     public private(set) var showsRemaining = true
     public private(set) var lyrics: [TimedLyric] = []
@@ -73,10 +72,13 @@ import LibraryKit
             self.idleDetail = ByteCountFormatter.string(fromByteCount: free, countStyle: .file) + " free"
         }
     }
-    public init(readFreeSpace: @escaping @Sendable (IPodDevice) -> Int64 = { $0.volumeStats().free }) {
+    private let playback: PlaybackController
+
+    public init(playback: PlaybackController, activity: PlayerActivityController, readFreeSpace: @escaping @Sendable (IPodDevice) -> Int64 = { $0.volumeStats().free }) {
+        self.playback = playback
         self.readFreeSpace = readFreeSpace
-        playbackToken = PlaybackController.shared.didChange.observe { [weak self] in self?.refresh() }
-        activityToken = PlayerActivityController.shared.didChange.observe { [weak self] in self?.didChange.send() }
+        playbackToken = playback.didChange.observe { [weak self] in self?.refresh() }
+        activityToken = activity.didChange.observe { [weak self] in self?.didChange.send() }
     }
     deinit { detailsTask?.cancel(); lyricDeadline?.cancel(); idleTask?.cancel() }
     public func waitForIdleSpace() async { await idleTask?.value }
@@ -88,7 +90,7 @@ import LibraryKit
         didChange.send()
     }
     public func choose(_ mode: PlayerLCDMode) { self.mode = mode; persist(); refresh() }
-    public func cycle() { guard PlaybackController.shared.track != nil else { return }; choose(mode.next(hasLyrics: !lyrics.isEmpty)) }
+    public func cycle() { guard playback.track != nil else { return }; choose(mode.next(hasLyrics: !lyrics.isEmpty)) }
     public func toggleTime() { showsRemaining.toggle(); persist(); didChange.send() }
     private func persist() {
         guard let store else { return }
@@ -99,7 +101,6 @@ import LibraryKit
     }
     public func setVisible(_ value: Bool) { guard visible != value else { return }; visible = value; refresh() }
     func refresh() {
-        let playback = PlaybackController.shared
         if trackID != playback.track?.id {
             trackID = playback.track?.id; lyrics = []; chapters = []; lyricIndex = nil; spectrum = nil
             detailsTask?.cancel(); lyricDeadline?.cancel(); lyricDue = nil

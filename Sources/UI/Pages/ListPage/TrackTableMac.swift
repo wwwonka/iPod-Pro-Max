@@ -71,10 +71,10 @@ struct TrackTable: NSViewRepresentable {
         context.coordinator.listKind = listKind
         context.coordinator.showsFavorites = (onToggleFavorite != nil)
         context.coordinator.applyColumns()
-        ListAppearance.shared.observe(context.coordinator) { [weak coordinator = context.coordinator] in
+        AppModel.shared.appearance.didChange.observe(context.coordinator) { [weak coordinator = context.coordinator] in
             coordinator?.appearanceChanged()
         }
-        SyncSelectionController.shared.observe(context.coordinator) { [weak coordinator = context.coordinator] in
+        AppModel.shared.devices.selection.didChange.observe(context.coordinator) { [weak coordinator = context.coordinator] in
             coordinator?.syncSelectionChanged()
         }
 
@@ -180,12 +180,12 @@ struct TrackTable: NSViewRepresentable {
             guard isActive, let table, let onToggleFavorite, rows.indices.contains(row) else { return }
             let selected = table.selectedRowIndexes
             let targets = (selected.contains(row) ? selected : IndexSet(integer: row)).compactMap { rows.indices.contains($0) ? rows[$0] : nil }
-            let favorite = targets.contains { !ListAppearance.shared.isFavorite($0) }
+            let favorite = targets.contains { !AppModel.shared.appearance.isFavorite($0) }
             onToggleFavorite(targets.map(\.id), favorite)
         }
 
         private var showsSyncCheckboxes: Bool {
-            SyncSelectionController.shared.isConnected
+            AppModel.shared.devices.selection.isConnected
                 && [.allSongs, .recentMusic, .favorites, .playlist, .album].contains(listKind)
         }
 
@@ -195,8 +195,8 @@ struct TrackTable: NSViewRepresentable {
             let targets = (selected.contains(row) ? selected : IndexSet(integer: row))
                 .compactMap { rows.indices.contains($0) && rows[$0].path != nil ? rows[$0].id : nil }
             guard !targets.isEmpty else { return }
-            let shouldInclude = targets.contains { !SyncSelectionController.shared.isIncluded(trackID: $0) }
-            SyncSelectionController.shared.setIncluded(shouldInclude, trackIDs: targets)
+            let shouldInclude = targets.contains { !AppModel.shared.devices.selection.isIncluded(trackID: $0) }
+            AppModel.shared.devices.selection.setIncluded(shouldInclude, trackIDs: targets)
         }
 
         func reloadSyncCells() {
@@ -258,7 +258,7 @@ struct TrackTable: NSViewRepresentable {
         /// Shows and hides the native columns; no reload, so the scroll position stays.
         func applyColumns() {
             guard let table else { return }
-            let hidden = ListAppearance.shared.hiddenColumns(for: listKind)
+            let hidden = AppModel.shared.appearance.hiddenColumns(for: listKind)
             var changed = false
             for column in table.tableColumns {
                 guard let index = Int(column.identifier.rawValue), columns.indices.contains(index) else { continue }
@@ -284,7 +284,7 @@ struct TrackTable: NSViewRepresentable {
 
         func menuNeedsUpdate(_ menu: NSMenu) {
             menu.removeAllItems()
-            let hidden = ListAppearance.shared.hiddenColumns(for: listKind)
+            let hidden = AppModel.shared.appearance.hiddenColumns(for: listKind)
             for column in columns where column.id != "status" && column.id != "favorite" && column.id != "sync" {
                 let item = NSMenuItem(title: column.menuTitle, action: #selector(toggleColumn(_:)), keyEquivalent: "")
                 item.target = self
@@ -297,7 +297,7 @@ struct TrackTable: NSViewRepresentable {
 
         @objc private func toggleColumn(_ sender: NSMenuItem) {
             guard let id = sender.representedObject as? String else { return }
-            ListAppearance.shared.setColumn(id, hidden: sender.state == .on, for: listKind)
+            AppModel.shared.appearance.setColumn(id, hidden: sender.state == .on, for: listKind)
         }
 
         func resetSort(in table: NSTableView) {
@@ -469,7 +469,7 @@ struct TrackTable: NSViewRepresentable {
                 }()
                 if showsFavorites && !isUnavailable {
                     cell.favorite.isHidden = false
-                    cell.favorite.show(ListAppearance.shared.isFavorite(rowModel)) { [weak self, weak tableView, weak cell] in
+                    cell.favorite.show(AppModel.shared.appearance.isFavorite(rowModel)) { [weak self, weak tableView, weak cell] in
                         guard let self, let tableView, let cell else { return }
                         self.toggleFavorite(row: tableView.row(for: cell))
                     }
@@ -485,7 +485,7 @@ struct TrackTable: NSViewRepresentable {
                     return created
                 }()
                 if showsSyncCheckboxes && !isUnavailable {
-                    let included = SyncSelectionController.shared.isIncluded(trackID: rowModel.id)
+                    let included = AppModel.shared.devices.selection.isIncluded(trackID: rowModel.id)
                     cell.checkbox.isHidden = false
                     cell.show(included) { [weak self, weak tableView, weak cell] in
                         guard let self, let tableView, let cell else { return }
@@ -530,7 +530,7 @@ struct TrackTable: NSViewRepresentable {
             let value = rowModel[keyPath: columns[index].value]
             // A list without the clickable icon (an album's songs in the grid) still marks its favorites.
             cell.label.stringValue = isTitle && !showsFavorites && rowModel.isFavorite
-                ? ListAppearance.shared.favoriteIcon.filledCharacter + "  " + value : value
+                ? AppModel.shared.appearance.favoriteIcon.filledCharacter + "  " + value : value
             cell.label.textColor = isUnavailable ? .secondaryLabelColor : .labelColor
             guard isTitle else { return cell }
             cell.setLyrics(rowModel.hasLyrics)

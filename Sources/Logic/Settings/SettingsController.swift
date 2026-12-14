@@ -4,11 +4,11 @@ import MediaKit
 
 /// State behind the Settings window, shared with the main window (a separate scene has no access to
 /// `ContentView`'s state). Event-driven only: the main window attaches the open iPod's store, the
-/// view re-renders on `onChange`; disk reads run off the main actor and writes go through
+/// view re-renders on `didChange`; disk reads run off the main actor and writes go through
 /// `PortablePreferences` (staged, flushed ~500 ms later).
 @MainActor
 public final class SettingsController {
-    public static let shared = SettingsController()
+    public let didChange = ChangeSignal()
 
     public private(set) var syncArtwork = true
     public private(set) var keepMusicFoldersOrganized = false
@@ -20,7 +20,8 @@ public final class SettingsController {
     }
     /// Folders the library is built from.
     public internal(set) var sources: [Source] = []
-    public var onChange: () -> Void = {}
+    /// The preferences saved with this library were read, for what else follows them.
+    var onRead: (PortableSettings?, PortableLibraryStore) -> Void = { _, _ in }
     public var onSetKeepMusicFoldersOrganized: ((Bool) -> Void)?
     public var onUndoOrganization: (() -> Void)?
 
@@ -35,7 +36,7 @@ public final class SettingsController {
             sources = []
             keepMusicFoldersOrganized = false
             canUndoOrganization = false
-            onChange()
+            didChange.send()
             return
         }
         loadTask = Task {
@@ -49,30 +50,19 @@ public final class SettingsController {
             let currentHost = hosts?.hosts.first { $0.id == store.hostID }
             keepMusicFoldersOrganized = currentHost?.isMusicFolderOrganized ?? false
             canUndoOrganization = !moveLog.entries.isEmpty
-            PlayerDisplayController.shared.load(settings, store: store)
-            TemporaryCacheController.shared.load(settings, store: store)
-            ListAppearance.shared.load(settings, store: store)
+            onRead(settings, store)
             sources = currentHost?.sources.map { Source(id: $0.id, kind: $0.kind.rawValue, path: $0.path) } ?? []
-            onChange()
+            didChange.send()
         }
     }
 
     public var hasLibrary: Bool { store != nil }
 
-    /// The icon of favorites, shared with every list through `ListAppearance`.
-    public var favoriteIcon: FavoriteIcon { ListAppearance.shared.favoriteIcon }
-
-    public func setFavoriteIcon(_ icon: FavoriteIcon) {
-        guard icon != favoriteIcon else { return }
-        ListAppearance.shared.setFavoriteIcon(icon)
-        onChange()
-    }
-
     public func setSyncArtwork(_ value: Bool) {
         guard let store, value != syncArtwork else { return }
         syncArtwork = value
         PortablePreferences.shared.change(in: store) { $0.syncArtwork = value }
-        onChange()
+        didChange.send()
     }
 
     public func setKeepMusicFoldersOrganized(_ value: Bool) {
@@ -86,6 +76,6 @@ public final class SettingsController {
     public func updateOrganizationState(enabled: Bool, canUndo: Bool) {
         keepMusicFoldersOrganized = enabled
         canUndoOrganization = canUndo
-        onChange()
+        didChange.send()
     }
 }

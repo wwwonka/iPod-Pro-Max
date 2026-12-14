@@ -58,7 +58,8 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | Que montre la barre latérale, et dans quel ordre ? | `sidebarSections`, `SidebarItem`, `RailOrder` |
 | Que contient la bibliothèque, déjà triée et regroupée ? | `Library`, `BrowseIndex`, `ArtistSelectionCache` |
 | Qu'est-ce qui correspond à la recherche ? | `SearchCache` |
-| Que montre le LCD, et dans quel ordre ? | `PlayerLCDPresentation`, `PlayerLCDSection`, `PlayerActivityList` |
+| Qu'est-ce qui joue, et qu'est-ce qui vient après ? | `PlaybackController` |
+| Que montre le LCD, et dans quel ordre ? | `PlayerDisplayController`, avec les règles `PlayerLCDPresentation`, `PlayerLCDSection`, `PlayerActivityList` |
 | Comment trier, choisir et déplacer ? | `TrackListSort`, `AlbumSelectionRules`, `SidebarDragSession` |
 | Que dit une page vide ? | `PlaylistKind`, `EmptyStateContent` |
 | Comment une modification arrive-t-elle sur le disque ? | `LibrarySession` (playlists, favoris), `MetadataEdits` (infos et pochettes) |
@@ -77,11 +78,11 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | Quels fichiers télécharger, et où les ranger ? | `DownloadPreferences` |
 | Quelles chansons partage-t-on avec les autres ? | `LibrarySharing` |
 
-**Comment les morceaux se parlent.** Les vues appellent Logic ; Logic ne connaît pas les vues. Quand un contrôleur change, il le dit par son `didChange` (`ChangeSignal`), et qui l'affiche se redessine. `AppModel` est le seul endroit qui dit qui parle à qui. Une question à l'utilisateur est une `Question` : Logic écrit les mots, l'OS montre la fenêtre. Ce que seul l'OS sait faire (fenêtre de connexion, accord pour renommer un iPod) est branché au lancement, à un seul endroit : `connectPlatform()` dans `App/App.swift`.
+**Comment les morceaux se parlent.** Les vues appellent Logic ; Logic ne connaît pas les vues. Quand un contrôleur change, il le dit par son `didChange` (`ChangeSignal`), et qui l'affiche se redessine. `AppModel` est le seul endroit qui crée les contrôleurs et dit qui parle à qui : chacun reçoit ce dont il a besoin, aucun ne va le chercher. Une question à l'utilisateur est une `Question` : Logic écrit les mots, l'OS montre la fenêtre. Ce que seul l'OS sait faire (fenêtre de connexion, accord pour renommer un iPod) est branché au lancement, à un seul endroit : `connectPlatform()` dans `App/App.swift`.
 
 `MacTheme` contient les valeurs visuelles ; les fichiers déjà dans le module testé sont listés en haut de `Package.swift` (`macTheme`).
 
-**Ce qui reste en transition.** UI, Platforms et App sont encore compilés ensemble dans `iPodProMaxApp`. Des contrôleurs de Logic s'appellent encore entre eux par leur `shared`, et des vues contiennent encore des décisions et des valeurs visuelles. Le module `AppUI` viendra plus tard. SwiftCrossUI reste utilisé mais ne fait pas partie de la cible à long terme.
+**Ce qui reste en transition.** UI, Platforms et App sont encore compilés ensemble dans `iPodProMaxApp`. Des vues contiennent encore des décisions et des valeurs visuelles. Le module `AppUI` viendra plus tard. SwiftCrossUI reste utilisé mais ne fait pas partie de la cible à long terme.
 
 Un seul `Package.swift` à la racine décrit l’application, les bibliothèques et la CLI. Les dossiers utilisent une majuscule initiale ; les noms techniques existants comme `iPodKit`, `ipodpromax` et les dossiers cachés des outils gardent leur orthographe. Aucun dossier vide n’est ajouté pour les fonctionnalités futures.
 

@@ -6,8 +6,6 @@ import MediaKit
 /// from Deezer once, in the background. Event-driven: runs after a library load, never on a timer.
 @MainActor
 public final class ArtistPhotoController {
-    public static let shared = ArtistPhotoController()
-
     private var store: ArtistPhotoStore?
     private var photos: [String: URL] = [:]
     /// Called on the main actor whenever photos were added.

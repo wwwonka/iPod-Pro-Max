@@ -16,8 +16,8 @@ import MediaKit
     private(set) var hoverPoint = NSPoint.zero
     private var trackID: String?
     private var gestureCancelled = false
-    var onSeek: (Double) -> Void = { PlaybackController.shared.seek($0) }
-    var currentTrackID: () -> String? = { PlaybackController.shared.track?.id }
+    var onSeek: (Double) -> Void = { AppModel.shared.playback.seek($0) }
+    var currentTrackID: () -> String? = { AppModel.shared.playback.track?.id }
     var onWindowDrag: ((NSEvent) -> Void)?
     private(set) var hoverChapter: String?
     private var duration = 0.0, position = 0.0
@@ -41,22 +41,22 @@ import MediaKit
         let wasReleasing = spectrumRelease.isReleasing || peakRelease.isReleasing
         spectrumLink?.stop()
         waveform.suspend()
-        if !PlaybackController.shared.playing {
+        if !AppModel.shared.playback.playing {
             spectrumRelease.finish(); spectrumLevels = spectrumRelease.levels
             spectrumPeaks = PlayerSpectrumPeaks(); spectrumWasPlaying = false; peakRelease.finish(); needsDisplay = true
         }
         if wasReleasing { onSpectrumReleaseFinished() }
     }
     private func updateSpectrum() {
-        let timeline = PlayerDisplayController.shared.spectrum
+        let timeline = AppModel.shared.player.spectrum
         guard (mode == .spectrum || mode == .waveform), activity == nil,
               timeline != nil || spectrumRelease.isReleasing || peakRelease.isReleasing else { suspendSpectrum(); return }
         let visible = window?.isVisible == true && window?.isMiniaturized == false && window?.occlusionState.contains(.visible) == true
         let now = ProcessInfo.processInfo.systemUptime
-        let playing = PlaybackController.shared.playing && timeline != nil
+        let playing = AppModel.shared.playback.playing && timeline != nil
         let running = playing && scrub.proposed == nil
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let time = position + (running ? max(0, now - spectrumAnchor) * PlaybackController.shared.rate : 0)
+        let time = position + (running ? max(0, now - spectrumAnchor) * AppModel.shared.playback.rate : 0)
         if playing, let timeline {
             if !spectrumWasPlaying { spectrumRelease.beginRise(at: now, animated: visible && !reduced) }
             spectrumRelease.show(timeline.levels(at: time), at: now)

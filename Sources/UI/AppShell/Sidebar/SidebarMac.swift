@@ -93,7 +93,7 @@ struct Sidebar: NSViewRepresentable {
         let scroll = Self.makeList(coordinator: context.coordinator)
         context.coordinator.outline = scroll.documentView as? NSOutlineView
         ContentReflectionView.register(scroll)
-        ListAppearance.shared.observe(context.coordinator) { [weak coordinator = context.coordinator] in
+        AppModel.shared.appearance.didChange.observe(context.coordinator) { [weak coordinator = context.coordinator] in
             coordinator?.refreshFavoriteIcon()
         }
         let container = SlidingContainer()
@@ -209,7 +209,7 @@ struct Sidebar: NSViewRepresentable {
         let nodes = sidebarSections(
             devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: media,
             sidebarOrder: sidebarOrder, hiddenEntries: hiddenEntries,
-            favoriteIcon: ListAppearance.shared.favoriteIcon.rawValue,
+            favoriteIcon: AppModel.shared.appearance.favoriteIcon.rawValue,
             subscription: AppModel.shared.subscriptions.playlists.sidebarInfo(for:)
         ).filter { $0.title != "iPods" }.map { section in
             Node(title: section.title, children: section.rows.map(makeNode))

@@ -10,6 +10,15 @@ public final class ChangeSignal {
         for observer in observers.values { observer() }
     }
 
+    /// Observes for as long as `owner` lives, for views without a place to keep the token.
+    public func observe(_ owner: AnyObject, _ action: @escaping () -> Void) {
+        let id = nextID
+        nextID += 1
+        observers[id] = { [weak self, weak owner] in
+            if owner == nil { self?.observers[id] = nil } else { action() }
+        }
+    }
+
     public func observe(_ action: @escaping () -> Void) -> ChangeObservation {
         let id = nextID
         nextID += 1

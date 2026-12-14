@@ -37,7 +37,9 @@ public final class LibrarySession {
         var completion: (@MainActor (Result<Void, Error>) -> Void)?
     }
 
-    public init() {}
+    private let appearance: ListAppearance
+
+    public init(appearance: ListAppearance) { self.appearance = appearance }
 
     private let gate = PortableLibraryGate()
     private let writer = PortableLibraryWriter()
@@ -270,15 +272,15 @@ public final class LibrarySession {
     public func setFavorite(_ favorite: Bool, ids: [String]) {
         guard !ids.isEmpty else { return }
         let selected = Set(ids)
-        ListAppearance.shared.beginFavoriteWrite(ids, favorite: favorite)
+        appearance.beginFavoriteWrite(ids, favorite: favorite)
         if loaded == nil {
             library?.applyFavorite(favorite, ids: selected)
-            ListAppearance.shared.endFavoriteWrite(saved: true)
+            appearance.endFavoriteWrite(saved: true)
             return
         }
-        write("favorites", completion: { result in
-            if case .success = result { ListAppearance.shared.endFavoriteWrite(saved: true) }
-            else { ListAppearance.shared.endFavoriteWrite(saved: false) }
+        write("favorites", completion: { [appearance] result in
+            if case .success = result { appearance.endFavoriteWrite(saved: true) }
+            else { appearance.endFavoriteWrite(saved: false) }
         }) { cache, _ in
             var pathsByID: [UUID: String] = [:]
             for index in cache.tracks.indices where selected.contains(cache.tracks[index].id.uuidString) && cache.tracks[index].mediaKind == .song {

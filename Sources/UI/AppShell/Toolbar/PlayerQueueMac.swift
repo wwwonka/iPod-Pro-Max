@@ -9,7 +9,7 @@ import SwiftCrossUI
     private weak var button: NSButton?
     override init() {
         super.init(); popover.behavior = .transient; popover.delegate = self
-        popover.contentViewController = PlayerQueueViewController(playback: .shared)
+        popover.contentViewController = PlayerQueueViewController(playback: AppModel.shared.playback)
         popover.contentSize = NSSize(width: 390, height: 420)
     }
     func toggle(from button: NSButton) {
@@ -158,9 +158,7 @@ import SwiftCrossUI
         let ids = queueIDs(from: pasteboard)
         if !ids.isEmpty { playback.moveInQueue(ids, to: offset); return true }
         guard pasteboard.string(forType: .string) == TrackDrag.payload else { return false }
-        let tracks = playback.host.rows(TrackDrag.ids)
-        guard !tracks.isEmpty else { return false }
-        playback.enqueue(tracks, at: offset); return true
+        return playback.enqueue(ids: TrackDrag.ids, at: offset)
     }
     func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         finishDrag(at: screenPoint, operation: operation)
@@ -210,9 +208,9 @@ import SwiftCrossUI
         artist.stringValue = track.artist; duration.stringValue = track.duration
         art.imageScaling = .scaleProportionallyUpOrDown
         art.image = AlbumArtwork.placeholder(for: art)
-        if let key = track.artworkKey, let folder = PlaybackController.shared.artworkFolder {
+        if let cover = AppModel.shared.playback.cover(of: track) {
             task = Task { [weak self] in
-                let image = await ThumbnailStore.shared.image(folder.appendingPathComponent(key + ".jpg", isDirectory: false), pixels: 80)
+                let image = await ThumbnailStore.shared.image(cover, pixels: 80)
                 guard !Task.isCancelled, self?.id == track.id else { return }; if let image { self?.art.imageScaling = .scaleProportionallyUpOrDown; self?.art.image = image }
             }
         }

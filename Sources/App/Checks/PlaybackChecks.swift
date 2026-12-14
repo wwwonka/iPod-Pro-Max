@@ -7,85 +7,13 @@ import MediaKit
 import AppKit
 #endif
 
+/// The player's own rules are tested in `PlaybackControllerTests`; this checks what shows them.
 @MainActor func checkPlaybackController() {
-    let engine = CheckAudioEngine()
-    let session = SimulatedMediaSession()
-    let controller = PlaybackController(engine: engine, session: session)
-    let rows = [TrackRow(id: "a", title: "A", artist: "Artist", album: "Album", number: "1", year: "", duration: "1:00", path: "/missing-a"),
-                TrackRow(id: "b", title: "B", artist: "Artist", album: "Album", number: "2", year: "", duration: "1:00", path: "/missing-b")]
-    controller.start(rows[1], in: rows.reversed())
-    precondition(engine.loaded?.path == "/missing-b" && controller.playing)
-    engine.onProgress?(4, 60)
-    let afterDuration = session.publications.count
-    engine.onProgress?(4.1, 60); engine.onProgress?(4.2, 60)
-    precondition(session.publications.count == afterDuration, "Progress must never continuously publish media state")
-    controller.previous()
-    precondition(engine.seekPosition == 0 && controller.track?.id == "b")
-    engine.onProgress?(0, 60)
-    controller.next()
-    precondition(controller.track?.id == "a", "Playback must follow displayed order")
-    controller.setVolume(0.37); controller.toggleMute()
-    precondition(controller.volume == 0)
-    controller.toggleMute(); precondition(controller.volume == 0.37)
-    controller.setVolume(2); precondition(controller.volume == 1)
-    controller.setVolume(-1); precondition(controller.volume == 0)
-    controller.cycleRepeat(); controller.cycleRepeat()
-    engine.onEnd?()
-    precondition(controller.track?.id == "a" && controller.playing, "Repeat one must reload the completed track")
-    controller.next()
-    precondition(!controller.playing)
-    #if canImport(AppKitBackend)
-    precondition(controller.track == nil, "End of queue must return the toolbar to idle")
-    controller.start(rows[0], in: rows)
-    #endif
-    engine.onError?("Missing file")
-    precondition(controller.error == "Missing file" && !controller.playing)
-    session.send(.pause); precondition(!controller.playing)
-    session.send(.play); precondition(controller.playing)
-    var spoken = rows[0]; spoken.playbackKind = .podcast
-    controller.start(spoken, in: [spoken]); controller.setRate(1.5)
-    precondition(controller.rate == 1.5 && session.publications.last?.rate == 1.5)
-    controller.start(rows[0], in: rows); precondition(controller.rate == 1)
-    controller.start(spoken, in: [spoken]); precondition(controller.rate == 1.5)
-    controller.close()
-    precondition(session.publications.last?.status == .stopped)
-    precondition(controller.track == nil && !controller.playing)
-    engine.onProgress?(12, 60)
-    precondition(controller.position == 0, "A stale progress event must not revive the player")
-    let removalSession = SimulatedMediaSession()
-    let removal = PlaybackController(engine: CheckAudioEngine(), session: removalSession)
-    removal.start(rows[0], in: rows)
-    removal.removeFromQueue([rows[0].id])
-    precondition(removal.track?.id == rows[0].id && removal.queueRows.count == 2)
-    removal.removeTracks(ids: [rows[0].id])
-    precondition(removal.track?.id == rows[1].id && removal.queueRows.map(\.id) == [rows[1].id])
-    removal.removeTracks(ids: [rows[1].id])
-    precondition(removal.track == nil && removal.queueRows.isEmpty && removalSession.publications.last?.status == .stopped)
-    log("PASS: subscription deletion refreshes the player queue, advances removed current tracks and clears the media session at the end")
-    let queueSession = SimulatedMediaSession()
-    let queued = PlaybackController(engine: CheckAudioEngine(), session: queueSession)
-    let three = rows + [TrackRow(id: "c", title: "C", artist: "Artist", album: "Album", number: "3", year: "", duration: "1:00", path: "/missing-c")]
-    queued.start(three[0], in: three)
-    var published = queueSession.publications.count, revision = queued.queueRevision
-    func changed(_ what: String) {
-        precondition(queued.queueRevision > revision && queueSession.publications.count > published, "\(what) must refresh the queue and publish")
-        revision = queued.queueRevision; published = queueSession.publications.count
-    }
-    queued.moveInQueue("c", to: 0); changed("Move"); precondition(queued.queueRows.map(\.id) == ["a", "c", "b"])
-    queued.toggleShuffle(); changed("Shuffle"); precondition(queued.queueRows.first?.id == "a" && Set(queued.queueRows.map(\.id)) == ["a", "b", "c"], "Shuffle keeps the current track first")
-    queued.toggleShuffle(); changed("Unshuffle")
-    queued.clearUpcoming(); changed("Clear"); precondition(queued.queueRows.map(\.id) == ["a"])
-    queued.enqueue([three[1]], next: true); changed("Enqueue"); precondition(queued.queueRows.map(\.id) == ["a", "b"])
-    queued.removeTracks(ids: ["b"]); changed("Removal"); precondition(queued.track?.id == "a")
-    queued.next(automatic: true)
-    #if canImport(AppKitBackend)
-    precondition(queued.track == nil, "End of queue with repeat off closes the player")
-    #endif
-    log("PASS: every queue change refreshes the visible queue and the media session")
+    let controller = PlaybackController(engine: CheckAudioEngine(), session: SimulatedMediaSession())
     #if canImport(AppKitBackend)
     ToolbarPlayerMac(controller: controller).checkInteractions()
     let largeQueue = (0..<5000).map { index in TrackRow(id: "queue-\(index)", title: "Track \(index)", artist: "Artist", album: "Album", number: "", year: "", duration: "3:00", path: "/missing-queue") }
-    controller.start(largeQueue[0], in: largeQueue)
+    controller.start(largeQueue[0], in: largeQueue, covers: nil)
     let opened = ProcessInfo.processInfo.systemUptime
     PlayerQueueViewController(playback: controller).checkPresentation(expectedCount: 5000)
     log(String(format: "PASS: native virtual queue 5000 rows, open/layout/clear %.2f ms", (ProcessInfo.processInfo.systemUptime - opened) * 1000))
@@ -93,7 +21,7 @@ import AppKit
     let dockMenu = DockPlaybackMenu.shared.makeMenu()
     precondition(!dockMenu.items.isEmpty)
     #endif
-    log("PASS: playback displayed queue, previous threshold, repeat one, end boundary, errors and teardown")
+    log("PASS: player toolbar, queue and Dock menu")
 }
 
 @MainActor private final class CheckAudioEngine: AudioEngine {
@@ -117,7 +45,7 @@ import AppKit
     let controller = PlaybackController(engine: Playback.makeEngine(), session: session)
     controller.setVisible(true); controller.setVolume(0)
     let row = TrackRow(id: "audio-check", title: "Audio check", artist: "", album: "", number: "", year: "", duration: "", path: path)
-    controller.start(row, in: [row])
+    controller.start(row, in: [row], covers: nil)
     for _ in 0..<60 {
         if controller.position > 0 && controller.duration > 0 || !controller.error.isEmpty { break }
         try? await Task.sleep(nanoseconds: 100_000_000)
@@ -142,7 +70,7 @@ import AppKit
     guard controller.track == nil, session.publications.last?.status == .stopped else { controller.close(); log("FAIL: audio/session end"); return false }
     #endif
     var missing = row; missing.path = path + ".missing"
-    controller.start(missing, in: [missing])
+    controller.start(missing, in: [missing], covers: nil)
     for _ in 0..<40 {
         if !controller.error.isEmpty { break }
         try? await Task.sleep(nanoseconds: 100_000_000)
@@ -158,11 +86,11 @@ import AppKit
     try? await Task.sleep(nanoseconds: 600_000_000)
     let row = TrackRow(id: "lcd-preview", title: "A quiet place to listen", artist: "iPod Pro Max", album: "Player preview", number: "1", year: "2026", duration: "2:00", path: path,
                        lyrics: "[00:00]A quiet place to listen\n[00:30]Let the music find its way\n[01:00]A little space between the notes\n[01:30]And time to stay")
-    PlaybackController.shared.setVolume(0)
-    PlaybackController.shared.start(row, in: [row])
-    if ProcessInfo.processInfo.environment["IPPM_PLAYER_QA"] != nil { PlaybackController.shared.cycleRepeat() }
-    PlayerDisplayController.shared.choose(AppLogic.PlayerLCDMode(rawValue: String(mode.split(separator: "-").first ?? "title")) ?? .title)
-    if mode.hasSuffix("-paused") { PlaybackController.shared.setPlaying(false) }
+    AppModel.shared.playback.setVolume(0)
+    AppModel.shared.playback.start(row, in: [row], covers: nil)
+    if ProcessInfo.processInfo.environment["IPPM_PLAYER_QA"] != nil { AppModel.shared.playback.cycleRepeat() }
+    AppModel.shared.player.choose(AppLogic.PlayerLCDMode(rawValue: String(mode.split(separator: "-").first ?? "title")) ?? .title)
+    if mode.hasSuffix("-paused") { AppModel.shared.playback.setPlaying(false) }
     #if canImport(AppKitBackend)
     if mode.hasSuffix("-hover") {
         func hoverLCD(_ view: NSView) {
@@ -176,7 +104,7 @@ import AppKit
     }
     if mode.hasSuffix("-release") {
         try? await Task.sleep(nanoseconds: 1_000_000_000)
-        PlaybackController.shared.setPlaying(false)
+        AppModel.shared.playback.setPlaying(false)
     }
     #endif
     #if canImport(AppKitBackend)
@@ -185,7 +113,7 @@ import AppKit
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             let visible = NSApp.windows.contains { $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible) }
-            log("CPU fixture \(mode): playing=\(PlaybackController.shared.playing), visible=\(visible), spectrumReady=\(PlayerDisplayController.shared.spectrum != nil)")
+            log("CPU fixture \(mode): playing=\(AppModel.shared.playback.playing), visible=\(visible), spectrumReady=\(AppModel.shared.player.spectrum != nil)")
             flushLog()
         }
     }
@@ -194,12 +122,12 @@ import AppKit
         let frames: [[UInt8]] = (0..<240).map { frame in
             (0..<32).map { band in UInt8(max(0, min(255, (sin(Double(frame) * 0.18 + Double(band) * 0.6) + 1) * 110))) }
         }
-        PlayerDisplayController.shared.setSpectrum(PlayerSpectrum(frames: frames), forTrackID: row.id)
+        AppModel.shared.player.setSpectrum(PlayerSpectrum(frames: frames), forTrackID: row.id)
     }
     if mode == "queue" {
         let tracks = (0..<5000).map { index in TrackRow(id: "preview-\(index)", title: index == 0 ? "A quiet place to listen" : "The next song \(index)", artist: "Artist", album: "Album", number: "", year: "", duration: "3:24", path: path) }
-        PlaybackController.shared.start(tracks[0], in: tracks)
-        if let destination = ProcessInfo.processInfo.environment["IPPM_QUEUE_SNAPSHOT"] { PlayerQueueViewController(playback: .shared).snapshot(to: destination) }
+        AppModel.shared.playback.start(tracks[0], in: tracks, covers: nil)
+        if let destination = ProcessInfo.processInfo.environment["IPPM_QUEUE_SNAPSHOT"] { PlayerQueueViewController(playback: AppModel.shared.playback).snapshot(to: destination) }
     }
     #if canImport(AppKitBackend)
     if mode == "qa-waveform" {
@@ -218,8 +146,8 @@ import AppKit
     }
     #endif
     if mode == "activity" {
-        PlayerActivityController.shared.begin("preview", kind: .importing, title: "Importing music", cancel: { PlayerActivityController.shared.finish("preview", cancelled: true) })
-        PlayerActivityController.shared.progress("preview", detail: "42 of 100 files · A quiet place to listen", fraction: 0.42)
+        AppModel.shared.activity.begin("preview", kind: .importing, title: "Importing music", cancel: { AppModel.shared.activity.finish("preview", cancelled: true) })
+        AppModel.shared.activity.progress("preview", detail: "42 of 100 files · A quiet place to listen", fraction: 0.42)
     }
 }
 

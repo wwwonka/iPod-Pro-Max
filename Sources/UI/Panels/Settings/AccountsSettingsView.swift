@@ -16,7 +16,7 @@ struct AccountsSettingsTabView: View {
 
     private var controller: PluginController { plugins.value }
     private var signIns: ServiceAccounts { controller.accounts }
-    private var hasLibrary: Bool { SettingsController.shared.hasLibrary }
+    private var hasLibrary: Bool { AppModel.shared.settings.hasLibrary }
 
     private var allAccounts: [DiscoveredAccount] {
         signIns.all

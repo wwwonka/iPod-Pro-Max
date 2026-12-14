@@ -306,8 +306,7 @@ class MusicTrackTable: NSTableView {
     private func enqueueSelection(next: Bool) {
         guard let coordinator else { return }
         let selected = selectedRowIndexes.compactMap { coordinator.rows.indices.contains($0) ? coordinator.rows[$0] : nil }
-        PlaybackController.shared.artworkFolder = coordinator.artworkFolder
-        PlaybackController.shared.enqueue(selected, next: next)
+        AppModel.shared.playback.enqueue(selected, covers: coordinator.artworkFolder, next: next)
     }
     @objc private func revealSelection() {
         guard let coordinator else { return }

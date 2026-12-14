@@ -96,7 +96,7 @@ extension Sidebar {
         }
 
         @MainActor func refreshFavoriteIcon() {
-            let iconName = ListAppearance.shared.favoriteIcon == .heart ? "heart" : "star"
+            let iconName = AppModel.shared.appearance.favoriteIcon == .heart ? "heart" : "star"
             for section in sections {
                 for child in section.children where child.item == .favorites {
                     child.icon = iconName

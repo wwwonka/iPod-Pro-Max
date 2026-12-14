@@ -443,7 +443,7 @@ final class MediaRailView: NSView, NSMenuDelegate {
     }
 
     func deviceHitAtWindowPoint(_ pointInWindow: NSPoint) -> String? {
-        guard MusicTransfer.shared.acceptingDrops, !devices.isEmpty,
+        guard AppModel.shared.devices.transfer.acceptingDrops, !devices.isEmpty,
               let button = buttons.first, !button.isHidden else { return nil }
         let pt = button.convert(pointInWindow, from: nil)
         return button.hitBounds.contains(pt) ? devices.first : nil

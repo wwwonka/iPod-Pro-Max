@@ -28,12 +28,12 @@ extension ContentView {
         }
         AppCommands.isSelectionFavorited = { [self] in
             let targets = currentCommandRows()
-            return !targets.isEmpty && targets.allSatisfy { ListAppearance.shared.isFavorite($0) }
+            return !targets.isEmpty && targets.allSatisfy { model.appearance.isFavorite($0) }
         }
         AppCommands.toggleTrackFavorite = { [self] in
             let targets = currentCommandRows()
             guard !targets.isEmpty else { return }
-            let nextFav = targets.contains { !ListAppearance.shared.isFavorite($0) }
+            let nextFav = targets.contains { !model.appearance.isFavorite($0) }
             setFavorite(nextFav, ids: targets.map(\.id))
         }
         AppCommands.canEnqueueSelected = { [self] in
@@ -42,14 +42,12 @@ extension ContentView {
         AppCommands.enqueueSelectedNext = { [self] in
             let targets = currentCommandRows().filter { $0.path != nil }
             guard !targets.isEmpty else { return }
-            PlaybackController.shared.artworkFolder = library?.artworkFolder
-            PlaybackController.shared.enqueue(targets, next: true)
+            model.playback.enqueue(targets, covers: library?.artworkFolder, next: true)
         }
         AppCommands.enqueueSelectedLast = { [self] in
             let targets = currentCommandRows().filter { $0.path != nil }
             guard !targets.isEmpty else { return }
-            PlaybackController.shared.artworkFolder = library?.artworkFolder
-            PlaybackController.shared.enqueue(targets, next: false)
+            model.playback.enqueue(targets, covers: library?.artworkFolder, next: false)
         }
         AppCommands.canRevealSelectedTracks = { [self] in
             currentCommandRows().contains { $0.path != nil }
@@ -65,7 +63,7 @@ extension ContentView {
         Task {
             guard let file = await chooseFile(title: "Choose a Photo of \(name)", defaultButtonLabel: "Use Photo",
                 allowSelectingFiles: true, allowSelectingDirectories: false) else { return }
-            if !(await ArtistPhotoController.shared.setCustomPhoto(file, for: name)) {
+            if !(await model.artistPhotos.setCustomPhoto(file, for: name)) {
                 model.say("That picture couldn't be used.")
             }
         }

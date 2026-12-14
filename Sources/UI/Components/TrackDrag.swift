@@ -32,7 +32,7 @@ enum TrackDrag {
     static func accept(_ text: String?, device: String) -> Bool {
         if let text, text == payload, !gameFiles.isEmpty { return onGamesDropped(gameFiles, device) }
         guard let text, text == payload, !ids.isEmpty else { return false }
-        return MusicTransfer.shared.onDrop(ids, device)
+        return AppModel.shared.devices.transfer.onDrop(ids, device)
     }
 }
 

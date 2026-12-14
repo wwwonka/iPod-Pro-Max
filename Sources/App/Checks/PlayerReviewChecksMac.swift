@@ -16,7 +16,7 @@ import iPodKit
         var count: Int { lock.lock(); defer { lock.unlock() }; return reads }
     }
     let probe = FreeSpaceProbe()
-    let display = PlayerDisplayController(readFreeSpace: { _ in probe.read() })
+    let display = PlayerDisplayController(playback: PlaybackController(), activity: PlayerActivityController(), readFreeSpace: { _ in probe.read() })
     var first = 0, second = 0
     let firstToken = display.didChange.observe { first += 1 }
     var secondToken: ChangeObservation? = display.didChange.observe { second += 1 }

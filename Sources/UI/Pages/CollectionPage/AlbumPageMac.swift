@@ -4,17 +4,15 @@ import AppLogic
 import MacTheme
 import SwiftCrossUI
 
-@MainActor func playTracksInOrder(_ rows: [TrackRow], artworkFolder: URL?, onPlay: (TrackRow, [TrackRow]) -> Void) {
+@MainActor func playTracksInOrder(_ rows: [TrackRow], onPlay: (TrackRow, [TrackRow]) -> Void) {
     guard let first = rows.first(where: { $0.path != nil }) else { return }
-    if PlaybackController.shared.shuffled { PlaybackController.shared.toggleShuffle() }
-    PlaybackController.shared.artworkFolder = artworkFolder
+    if AppModel.shared.playback.shuffled { AppModel.shared.playback.toggleShuffle() }
     onPlay(first, rows)
 }
 
-@MainActor func shuffleTracks(_ rows: [TrackRow], artworkFolder: URL?, onPlay: (TrackRow, [TrackRow]) -> Void) {
+@MainActor func shuffleTracks(_ rows: [TrackRow], onPlay: (TrackRow, [TrackRow]) -> Void) {
     guard let any = rows.filter({ $0.path != nil }).randomElement() else { return }
-    if !PlaybackController.shared.shuffled { PlaybackController.shared.toggleShuffle() }
-    PlaybackController.shared.artworkFolder = artworkFolder
+    if !AppModel.shared.playback.shuffled { AppModel.shared.playback.toggleShuffle() }
     onPlay(any, rows)
 }
 
@@ -272,7 +270,7 @@ enum PageMetrics {
         backButton.toolTip = "Back"
         backButton.target = self; backButton.action = #selector(goBack)
         addSubview(backButton)
-        ListAppearance.shared.observe(self) { [weak self] in self?.table.refreshFavorites() }
+        AppModel.shared.appearance.didChange.observe(self) { [weak self] in self?.table.refreshFavorites() }
         applyAppearance()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -612,11 +610,11 @@ enum PageMetrics {
     @objc private func goBack() { onBack() }
     @objc private func playAlbum() {
         guard let album else { return }
-        playTracksInOrder(album.rows, artworkFolder: table.folder, onPlay: onPlay)
+        playTracksInOrder(album.rows, onPlay: onPlay)
     }
     @objc private func shuffleAlbum() {
         guard let album else { return }
-        shuffleTracks(album.rows, artworkFolder: table.folder, onPlay: onPlay)
+        shuffleTracks(album.rows, onPlay: onPlay)
     }
     @objc private func showAlbumMenu() {
         let menu = table.songMenu(songs: album?.rows ?? [])

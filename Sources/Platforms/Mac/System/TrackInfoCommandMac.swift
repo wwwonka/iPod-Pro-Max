@@ -80,19 +80,17 @@ import AppKit
     static func menu(
         title: String?,
         tracks: [TrackRow],
-        artworkFolder: URL?,
         onPlay: @escaping (TrackRow, [TrackRow]) -> Void
     ) -> NSMenu? {
         let infoItem = TrackInfoCommand.menuItem(for: tracks)
         let batchItem = BatchLookupCommand.menuItem(for: tracks)
         let playable = tracks.contains { $0.path != nil }
-        let syncConnected = SyncSelectionController.shared.isConnected && !tracks.isEmpty
+        let syncConnected = AppModel.shared.devices.selection.isConnected && !tracks.isEmpty
         guard playable || infoItem != nil || batchItem != nil || syncConnected else { return nil }
         let menu = NSMenu()
         if playable {
             let suffix = title.map { " \"\($0)\"" } ?? ""
             Target.shared.tracks = tracks
-            Target.shared.artworkFolder = artworkFolder
             Target.shared.onPlay = onPlay
 
             let playItem = NSMenuItem(title: "Play\(suffix)", action: #selector(Target.play(_:)), keyEquivalent: "")
@@ -106,7 +104,7 @@ import AppKit
         if syncConnected {
             if !menu.items.isEmpty { menu.addItem(.separator()) }
             Target.shared.tracks = tracks
-            let state = SyncSelectionController.shared.state(forTrackIDs: tracks.map(\.id))
+            let state = AppModel.shared.devices.selection.state(forTrackIDs: tracks.map(\.id))
             let include = state != .all
             let syncTitle = include ? "Check for iPod Sync" : "Uncheck for iPod Sync"
             let syncItem = NSMenuItem(title: syncTitle, action: #selector(Target.toggleSync(_:)), keyEquivalent: "")
@@ -125,20 +123,19 @@ import AppKit
     @MainActor private final class Target: NSObject {
         static let shared = Target()
         var tracks: [TrackRow] = []
-        var artworkFolder: URL?
         var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
 
         @objc func play(_ sender: NSMenuItem) {
-            playTracksInOrder(tracks, artworkFolder: artworkFolder, onPlay: onPlay)
+            playTracksInOrder(tracks, onPlay: onPlay)
         }
 
         @objc func shuffle(_ sender: NSMenuItem) {
-            shuffleTracks(tracks, artworkFolder: artworkFolder, onPlay: onPlay)
+            shuffleTracks(tracks, onPlay: onPlay)
         }
 
         @objc func toggleSync(_ sender: NSMenuItem) {
             let include = (sender.representedObject as? Bool) ?? true
-            SyncSelectionController.shared.setIncluded(include, trackIDs: tracks.map(\.id))
+            AppModel.shared.devices.selection.setIncluded(include, trackIDs: tracks.map(\.id))
         }
     }
 }

@@ -13,10 +13,10 @@ import MediaKit
 
 /// The subscriptions, with their covers.
 struct PodcastShowList: View {
-    var revision: Int
     @Binding var selectedID: UUID?
 
-    private var controller: PodcastController { .shared }
+    @State private var podcasts = Watched(AppModel.shared.podcasts, \.didChange)
+    private var controller: PodcastController { podcasts.value }
 
     @State private var cache = PodcastShowListCache()
 
@@ -50,14 +50,14 @@ struct PodcastShowList: View {
 /// The selected show: cover, description, and what the sync does with it.
 struct PodcastShowHeader: View {
     var show: PodcastShow
-    var revision: Int
     /// Names of the connected iPods that can receive podcasts.
     var devices: [String]
     var isBusy: (String) -> Bool
     var onSync: (String) -> Void
     var onUnsubscribe: () -> Void
 
-    private var controller: PodcastController { .shared }
+    @State private var podcasts = Watched(AppModel.shared.podcasts, \.didChange)
+    private var controller: PodcastController { podcasts.value }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -111,7 +111,8 @@ struct PodcastAddPanel: View {
     @State private var working = false
     @State private var message = ""
 
-    private var controller: PodcastController { .shared }
+    @State private var podcasts = Watched(AppModel.shared.podcasts, \.didChange)
+    private var controller: PodcastController { podcasts.value }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

@@ -492,6 +492,6 @@ import AppLogic
 #if canImport(GtkBackend)
 private let playbackWindowVisibility: @convention(c) (OpaquePointer?, OpaquePointer?, gpointer?) -> Void = { window, _, _ in
     guard let window else { return }
-    MainActor.assumeIsolated { PlaybackController.shared.setVisible(gtk_widget_get_mapped(cast(window)) != 0 && gtk_widget_get_visible(cast(window)) != 0) }
+    MainActor.assumeIsolated { AppModel.shared.playback.setVisible(gtk_widget_get_mapped(cast(window)) != 0 && gtk_widget_get_visible(cast(window)) != 0) }
 }
 #endif

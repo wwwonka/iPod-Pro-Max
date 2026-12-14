@@ -66,7 +66,7 @@ struct TrackTable: WinUIElementRepresentable {
             item.click.addHandler { [weak coordinator] _, _ in
                 MainActor.assumeIsolated {
                     let kind = coordinator?.listKind ?? .allSongs
-                    ListAppearance.shared.setColumn(id, hidden: !ListAppearance.shared.hiddenColumns(for: kind).contains(id), for: kind)
+                    AppModel.shared.appearance.setColumn(id, hidden: !AppModel.shared.appearance.hiddenColumns(for: kind).contains(id), for: kind)
                 }
             }
             flyout.items.append(item)
@@ -75,7 +75,7 @@ struct TrackTable: WinUIElementRepresentable {
         header.contextFlyout = flyout
         coordinator.header = header
         coordinator.applyColumns()
-        ListAppearance.shared.observe(coordinator) { [weak coordinator] in
+        AppModel.shared.appearance.didChange.observe(coordinator) { [weak coordinator] in
             coordinator?.applyColumns()
             coordinator?.showRows()
         }
@@ -216,7 +216,7 @@ struct TrackTable: WinUIElementRepresentable {
 
     /// Collapses the hidden columns of a header or row grid: no width, no text.
     @MainActor static func applyColumns(to grid: WinUI.Grid, showStatus: Bool = false, listKind: TrackListKind = .allSongs) {
-        let hidden = ListAppearance.shared.hiddenColumns(for: listKind)
+        let hidden = AppModel.shared.appearance.hiddenColumns(for: listKind)
         for (index, column) in columns.enumerated() {
             let visible = column.id == "status" ? showStatus : column.id == "favorite" ? false : (column.locked || !hidden.contains(column.id))
             guard let definition = grid.columnDefinitions.getAt(UInt32(index)) else { continue }
@@ -239,7 +239,7 @@ struct TrackTable: WinUIElementRepresentable {
         var columnItems: [ToggleMenuFlyoutItem] = []
 
         @MainActor func applyColumns() {
-            let hidden = ListAppearance.shared.hiddenColumns(for: listKind)
+            let hidden = AppModel.shared.appearance.hiddenColumns(for: listKind)
             let showStatus = subscriptionPlaylistID != nil
             let menuColumns = columns.filter { $0.id != "favorite" }
             for (index, column) in menuColumns.enumerated() where columnItems.indices.contains(index) {
@@ -250,7 +250,7 @@ struct TrackTable: WinUIElementRepresentable {
 
         /// "♥  " or "★  " before a favorite's title, in the icon chosen in Settings.
         @MainActor func favoritePrefix(_ row: TrackRow) -> String {
-            showsFavorites && ListAppearance.shared.isFavorite(row) ? ListAppearance.shared.favoriteIcon.filledCharacter + "  " : ""
+            showsFavorites && AppModel.shared.appearance.isFavorite(row) ? AppModel.shared.appearance.favoriteIcon.filledCharacter + "  " : ""
         }
 
         /// One line per row, made of the visible columns after the title (the track number is
@@ -258,7 +258,7 @@ struct TrackTable: WinUIElementRepresentable {
         /// bindable collection), so the items go in one by one.
         @MainActor func showRows() {
             guard let items = list?.items else { return }
-            let hidden = ListAppearance.shared.hiddenColumns(for: listKind)
+            let hidden = AppModel.shared.appearance.hiddenColumns(for: listKind)
             let showStatus = subscriptionPlaylistID != nil
             let shown = columns.filter {
                 $0.id != "number" && $0.id != "favorite" && ($0.id == "status" ? showStatus : ($0.locked || !hidden.contains($0.id)))

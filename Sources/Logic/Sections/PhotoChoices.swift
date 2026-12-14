@@ -6,7 +6,6 @@ import LibraryKit
 /// and when the app closes).
 @MainActor
 public final class PhotoChoices {
-    public static let shared = PhotoChoices()
     public private(set) var selection = PhotoSelection()
     public var onError: (String) -> Void = { _ in }
     private var store: PortableLibraryStore?

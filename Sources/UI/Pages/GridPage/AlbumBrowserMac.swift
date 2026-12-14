@@ -162,9 +162,9 @@ struct AlbumBrowser: NSViewRepresentable {
         private var isPlaybackPlaying = false
         @MainActor override init() {
             super.init()
-            currentPlayingTrackID = PlaybackController.shared.track?.id
-            isPlaybackPlaying = PlaybackController.shared.playing
-            playbackSubscription = PlaybackController.shared.didChange.observe { [weak self] in
+            currentPlayingTrackID = AppModel.shared.playback.track?.id
+            isPlaybackPlaying = AppModel.shared.playback.playing
+            playbackSubscription = AppModel.shared.playback.didChange.observe { [weak self] in
                 MainActor.assumeIsolated { self?.refreshPlaybackState() }
             }
         }
@@ -173,8 +173,8 @@ struct AlbumBrowser: NSViewRepresentable {
             return album.rows.contains { $0.id == trackID }
         }
         @MainActor private func refreshPlaybackState() {
-            let trackID = PlaybackController.shared.track?.id
-            let playing = PlaybackController.shared.playing
+            let trackID = AppModel.shared.playback.track?.id
+            let playing = AppModel.shared.playback.playing
             guard trackID != currentPlayingTrackID || playing != isPlaybackPlaying else { return }
             currentPlayingTrackID = trackID
             isPlaybackPlaying = playing
@@ -403,8 +403,8 @@ struct AlbumBrowser: NSViewRepresentable {
             }
             tile.onPlayAlbum = { [weak self] in
                 guard let self, let first = album.rows.first else { return }
-                if let activeID = PlaybackController.shared.track?.id, album.rows.contains(where: { $0.id == activeID }) {
-                    PlaybackController.shared.toggle()
+                if let activeID = AppModel.shared.playback.track?.id, album.rows.contains(where: { $0.id == activeID }) {
+                    AppModel.shared.playback.toggle()
                 } else {
                     self.onPlay(first, album.rows)
                 }

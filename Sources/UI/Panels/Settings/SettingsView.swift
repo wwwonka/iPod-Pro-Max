@@ -50,13 +50,14 @@ enum SettingsTab: String, CaseIterable {
 /// Folders are chosen here, in this window; the main window only does the resulting work.
 struct SettingsView: View {
     @Environment(\.chooseFile) private var chooseFile
-    @State private var revision = 0
+    @State private var settings = Watched(AppModel.shared.settings, \.didChange)
+    @State private var appearance = Watched(AppModel.shared.appearance, \.didChange)
+    @State private var cache = Watched(AppModel.shared.temporaryFiles, \.didChange)
     @State private var plugins = Watched(AppModel.shared.plugins, \.didChange)
     @State private var tab: SettingsTab = .general
     @State private var hoveredTab: SettingsTab?
 
     var body: some View {
-        let _ = revision  // re-render when the controller reports a change
         VStack(spacing: 0) {
             tabBar
             ScrollView {
@@ -92,7 +93,6 @@ struct SettingsView: View {
         .sheet(
             isPresented: Binding(
                 get: {
-                    let _ = revision
                     return plugins.value.installer.review != nil && plugins.value.installer.isReviewedInSettings
                 },
                 set: { if !$0 { plugins.value.installer.cancel() } }
@@ -101,14 +101,12 @@ struct SettingsView: View {
             PluginInstallSheet()
         }
         .task {
-            SettingsController.shared.onChange = { revision += 1 }
-            TemporaryCacheController.shared.onChange = { revision += 1 }
             if ProcessInfo.processInfo.environment["IPPM_SETTINGS_SNAPSHOT"] != nil {
                 if ProcessInfo.processInfo.environment["IPPM_SETTINGS_SNAPSHOT_TAB"] == "accounts" {
                     tab = .accounts
                 } else {
                     tab = .advanced
-                    await TemporaryCacheController.shared.refresh()
+                    await cache.value.refresh()
                 }
             }
         }
@@ -140,7 +138,7 @@ struct SettingsView: View {
                 .onHover { inside in
                     if inside { hoveredTab = item } else if hoveredTab == item { hoveredTab = nil }
                 }
-                .onTapGesture { tab = item; if item == .advanced { Task { await TemporaryCacheController.shared.refresh() } } }
+                .onTapGesture { tab = item; if item == .advanced { Task { await cache.value.refresh() } } }
             }
         }
         .padding(.top, 30)  // under the traffic lights and the title
@@ -160,7 +158,7 @@ struct SettingsView: View {
 
     private var library: some View {
         VStack(alignment: .leading, spacing: 26) {
-            if !SettingsController.shared.hasLibrary {
+            if !settings.value.hasLibrary {
                 Caption("Open an iPod library to see its folders.")
             }
             group("Music") {
@@ -174,21 +172,21 @@ struct SettingsView: View {
                         }
                         Spacer()
                         Toggle("", isOn: Binding(
-                            get: { SettingsController.shared.keepMusicFoldersOrganized },
-                            set: { SettingsController.shared.setKeepMusicFoldersOrganized($0) }
+                            get: { settings.value.keepMusicFoldersOrganized },
+                            set: { settings.value.setKeepMusicFoldersOrganized($0) }
                         ))
                         .toggleStyle(.switch)
-                        .disabled(!SettingsController.shared.hasLibrary || SettingsController.shared.sources.filter { $0.kind == "music" }.isEmpty)
+                        .disabled(!settings.value.hasLibrary || settings.value.sources.filter { $0.kind == "music" }.isEmpty)
                     }
                     .padding(.horizontal, 12).padding(.vertical, 8)
-                    if SettingsController.shared.canUndoOrganization {
+                    if settings.value.canUndoOrganization {
                         Divider()
                         HStack {
                             Spacer()
                             Button("Undo Last Move Batch…") {
-                                SettingsController.shared.undoOrganization()
+                                settings.value.undoOrganization()
                             }
-                            .disabled(!SettingsController.shared.hasLibrary)
+                            .disabled(!settings.value.hasLibrary)
                         }
                         .padding(.horizontal, 12).padding(.vertical, 7)
                     }
@@ -213,7 +211,7 @@ struct SettingsView: View {
     /// Heart or star: each choice shows its icon, the current one is highlighted. Every list
     /// follows at once.
     private var favoriteIconRow: some View {
-        let controller = SettingsController.shared
+        let controller = appearance.value
         return HStack(spacing: 8) {
             Text("Favorite icon")
             Spacer()
@@ -234,7 +232,7 @@ struct SettingsView: View {
 
     /// The folders of one kind: a row each (the path, Remove), then a row ending with Add Folder.
     private func folders(kind: String, picker: String) -> some View {
-        let controller = SettingsController.shared
+        let controller = settings.value
         let mine = controller.sources.filter { $0.kind == kind }
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(mine.enumerated()), id: \.offset) { index, source in
@@ -271,7 +269,7 @@ struct SettingsView: View {
     // MARK: Syncing
 
     private var syncing: some View {
-        let controller = SettingsController.shared
+        let controller = settings.value
         return group("Syncing") {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
@@ -289,7 +287,7 @@ struct SettingsView: View {
     }
 
     private var temporaryFiles: some View {
-        let controller = TemporaryCacheController.shared
+        let controller = cache.value
         let total = controller.clearableBytes
         return group("Temporary files") {
             VStack(alignment: .leading, spacing: 12) {
@@ -314,7 +312,7 @@ struct SettingsView: View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                Caption(TemporaryCacheController.shared.loading ? "Calculating…" : bytes == 0 ? "No files" : ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                Caption(cache.value.loading ? "Calculating…" : bytes == 0 ? "No files" : ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
             }
             Spacer()
             Picker(of: ["Keep between sessions", "Clear on exit"], selection: Binding(get: { clear ? "Clear on exit" : "Keep between sessions" }, set: { changed($0 == "Clear on exit") }))

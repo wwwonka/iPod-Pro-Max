@@ -56,8 +56,8 @@ extension ContentView {
     /// fetching artwork or transferring media. Includes repeat-visit cache evidence.
     func benchLoadedViews() async {
         guard let library, let loaded = portableLibrary else { log("FAIL: views benchmark needs a portable root"); exit(1) }
-        if !devices.all.isEmpty { await DevicePageCache.shared.prefetch(devices.all) }
-        let reads = DevicePageCache.shared.readCount
+        if !devices.all.isEmpty { await devices.cache.prefetch(devices.all) }
+        let reads = devices.cache.readCount
         let photoStart = Date()
         _ = await PhotoInventory.shared.load(loaded.store)
         log("[bench] photos inventory first load: \(Int(Date().timeIntervalSince(photoStart) * 1000)) ms")
@@ -75,8 +75,8 @@ extension ContentView {
                 log("[bench] views round \(round) \(item.title): \(String(format: "%.1f", Date().timeIntervalSince(start) * 1000)) ms")
             }
         }
-        log("[bench] repeat navigation: additional device reads \(DevicePageCache.shared.readCount - reads), photo scans \(PhotoInventory.shared.scanCount - scans)")
-        log("[bench] populated library: \(library.allRows.count) songs, \(PodcastController.shared.shows.count) podcast shows, \(model.sources.audiobookRows.count) audiobook chapters")
+        log("[bench] repeat navigation: additional device reads \(devices.cache.readCount - reads), photo scans \(PhotoInventory.shared.scanCount - scans)")
+        log("[bench] populated library: \(library.allRows.count) songs, \(model.podcasts.shows.count) podcast shows, \(model.sources.audiobookRows.count) audiobook chapters")
         await benchSidebar()
     }
 
@@ -95,8 +95,8 @@ extension ContentView {
     /// Development-only benchmark: real native page layout, after connection data is ready.
     func benchDevicePages() async {
         let targets = devices.all
-        await DevicePageCache.shared.prefetch(targets)
-        let reads = DevicePageCache.shared.readCount
+        await devices.cache.prefetch(targets)
+        let reads = devices.cache.readCount
         var times: [Double] = []
         for _ in 0..<10 {
             for device in targets {
@@ -107,7 +107,7 @@ extension ContentView {
             }
         }
         let sorted = times.sorted()
-        log("[bench] device pages: \(times.count) switches, median \(sorted[sorted.count / 2]) ms, max \(sorted.last ?? 0) ms; additional reads \(DevicePageCache.shared.readCount - reads)")
+        log("[bench] device pages: \(times.count) switches, median \(sorted[sorted.count / 2]) ms, max \(sorted.last ?? 0) ms; additional reads \(devices.cache.readCount - reads)")
         exit(0)
     }
 }

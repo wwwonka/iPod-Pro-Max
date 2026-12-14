@@ -6,7 +6,13 @@ import MediaKit
 /// One event-driven queue per connected device. No timer or idle work.
 @MainActor
 public final class MusicTransfer {
-    public static let shared = MusicTransfer()
+    private let selection: SyncSelectionController, activity: PlayerActivityController
+
+    init(selection: SyncSelectionController, activity: PlayerActivityController) {
+        self.selection = selection
+        self.activity = activity
+    }
+
     public var beforeTransfer: (IPodDevice) async throws -> Void = { _ in }
     public var acceptingDrops = true
     public var onActivityChanged: (Set<String>) -> Void = { _ in }
@@ -74,7 +80,7 @@ public final class MusicTransfer {
         guard !ejecting.contains(device.id) else { onStatus("This iPod is being ejected."); return }
         let selected = Set(ids)
         loadedByDevice[device.id] = loaded
-        SyncSelectionController.shared.markIncludedFromDrop(trackIDs: ids, for: device, loaded: loaded)
+        selection.markIncludedFromDrop(trackIDs: ids, for: device, loaded: loaded)
         // A chapter stands for its whole book: the iPod gets one merged file, so a partial selection
         // would be a partial book.
         let books = Set(loaded.cache.tracks.filter { selected.contains($0.id) && $0.isAudiobook }.map { "\($0.album ?? "")\u{1}\($0.artist ?? "")" })
@@ -150,7 +156,7 @@ public final class MusicTransfer {
         guard let p = lastProgress[device.id] else { return }
         let text = TransferProgressText.detail(p, done: copiedBefore[device.id] ?? 0, queued: queues[device.id]?.count ?? 0)
         onStatus(text)
-        PlayerActivityController.shared.progress("sync-" + device.id, detail: text, fraction: p.fraction)
+        activity.progress("sync-" + device.id, detail: text, fraction: p.fraction)
     }
 
     private func start(_ device: IPodDevice) {
@@ -158,7 +164,7 @@ public final class MusicTransfer {
         copiedBefore[device.id] = 0; lastProgress[device.id] = nil; runningBatch[device.id] = nil
         cancelled.remove(device.id)
         let activityID = "sync-" + device.id
-        PlayerActivityController.shared.begin(activityID, kind: .sync, title: "Synchronizing \(device.displayName)", cancel: { [weak self] in self?.cancel(device) })
+        activity.begin(activityID, kind: .sync, title: "Synchronizing \(device.displayName)", cancel: { [weak self] in self?.cancel(device) })
         tasks[device.id] = Task {
             var changed = false
             var failures: [String] = []
@@ -169,7 +175,7 @@ public final class MusicTransfer {
                 do {
                     if let full = fullSyncJobs.removeValue(forKey: device.id) {
                         job = "Sync"
-                        PlayerActivityController.shared.progress(activityID, detail: "Preparing sync…", fraction: nil)
+                        activity.progress(activityID, detail: "Preparing sync…", fraction: nil)
                         onStatus("Preparing sync…")
                         let selectedPlaylistIDs = Set(full.options.selectedPlaylistIDs)
                         let photoLibrary = (full.options.syncPhotos && device.generation.supportsPhotos)
@@ -245,9 +251,9 @@ public final class MusicTransfer {
                 }
             }
             if failures.isEmpty, !cancelled.contains(device.id), let completionDetail {
-                PlayerActivityController.shared.progress(activityID, detail: completionDetail, fraction: 1)
+                activity.progress(activityID, detail: completionDetail, fraction: 1)
             }
-            PlayerActivityController.shared.finish(activityID, error: failures.isEmpty || cancelled.contains(device.id) ? nil : failures.joined(separator: " · "), cancelled: cancelled.contains(device.id))
+            activity.finish(activityID, error: failures.isEmpty || cancelled.contains(device.id) ? nil : failures.joined(separator: " · "), cancelled: cancelled.contains(device.id))
             if !failures.isEmpty, !cancelled.contains(device.id) { onStatus("Transfer failed: " + failures.joined(separator: " · ")) }
         }
         onActivityChanged(runningDeviceIDs)

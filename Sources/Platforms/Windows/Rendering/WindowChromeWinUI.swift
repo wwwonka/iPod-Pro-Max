@@ -271,7 +271,7 @@ import AppLogic
             // Gray traffic lights in an inactive window, as on macOS.
             window.visibilityChanged.addHandler { _, args in
                 let visible = args?.visible ?? false
-                MainActor.assumeIsolated { PlaybackController.shared.setVisible(visible) }
+                MainActor.assumeIsolated { AppModel.shared.playback.setVisible(visible) }
             }
             window.activated.addHandler { _, args in
                 let active = args?.windowActivationState != .deactivated

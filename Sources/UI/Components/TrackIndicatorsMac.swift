@@ -16,7 +16,7 @@ import AppKit
 }
 
 @MainActor func songAudioBarLevels(at position: Double) -> [Float] {
-    let levels = PlayerDisplayController.shared.spectrum?.levels(at: position)
+    let levels = AppModel.shared.player.spectrum?.levels(at: position)
         ?? [Float](repeating: 0, count: 32)
     let time = ProcessInfo.processInfo.systemUptime
     return (0..<4).map { group in

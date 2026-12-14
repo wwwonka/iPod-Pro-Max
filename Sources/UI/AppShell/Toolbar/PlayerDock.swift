@@ -13,14 +13,14 @@ struct PlayerDock: View {
     #if canImport(AppKitBackend)
     var body: some View { EmptyView() }
     #else
-    @State private var watched = Watched(PlaybackController.shared, \.didChange)
+    @State private var watched = Watched(AppModel.shared.playback, \.didChange)
     private var player: PlaybackController { watched.value }
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 16) {
                 if let track = player.track {
-                    if let key = track.artworkKey, let folder = PlaybackController.shared.artworkFolder {
-                        Thumbnail(url: folder.appendingPathComponent(key + ".jpg"), pixels: 112)
+                    if let cover = player.cover(of: track) {
+                        Thumbnail(url: cover, pixels: 112)
                             .frame(width: 56, height: 56).cornerRadius(9)
                     }
                     VStack(alignment: .leading, spacing: 4) {

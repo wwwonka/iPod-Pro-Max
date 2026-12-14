@@ -82,7 +82,7 @@ extension ContentView {
             }
             library = Library.portable(PortableLibraryCache(tracks: []), source: "Resize check")
             settingsLoaded = true
-            _ = await DevicePageCache.shared.load(device)
+            _ = await AppModel.shared.devices.cache.load(device)
             devices.update([device]); navigation.show(.device(device.id))
             _ = await mainThreadIdle()
             checkDevicePageResize()
@@ -152,7 +152,7 @@ extension ContentView {
         navigation.show(.artists)
         var options = DeviceOptions()
         options.syncPodcasts = false; options.useAlbumArtistForGrouping = false
-        DevicePageCache.shared.stage(options, for: device)
+        AppModel.shared.devices.cache.stage(options, for: device)
         log("[check] preferences staged; closing before debounce")
         #if canImport(AppKitBackend)
             NSApplication.shared.terminate(nil)

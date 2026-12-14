@@ -4,7 +4,6 @@ import MediaKit
 
 /// Only the player subtree observes this object. Time updates never invalidate library state.
 @MainActor public final class PlaybackController {
-    public static let shared = PlaybackController()
     public let didChange = ChangeSignal()
     public private(set) var track: TrackRow? { didSet { didChange.send() } }
     public private(set) var playing = false { didSet { didChange.send() } }
@@ -25,16 +24,16 @@ import MediaKit
         public var didReset: () -> Void = {}
         /// Rows entered the queue (to remember where playback came from).
         public var didEnqueue: ([TrackRow]) -> Void = { _ in }
-        /// Starts playback from a selection the way the app does (nil: `start(_:in:)`).
-        public var startSelection: ((TrackRow, [TrackRow]) -> Void)?
-        /// Library rows for track IDs dropped on the queue.
-        public var rows: ([String]) -> [TrackRow] = { _ in [] }
+        /// The songs dropped on the queue, from their ids, and the folder of their covers.
+        var songs: ([String]) -> (rows: [TrackRow], covers: URL?) = { _ in ([], nil) }
+        /// The spectrum of this track, as far as it is known.
+        var didAnalyze: (PlayerSpectrum, String) -> Void = { _, _ in }
         /// A track started (true) or playback closed (false).
         public var presenceChanged: (Bool) -> Void = { _ in }
     }
     public var host = Host()
-    /// Where the playing track's cover is: the library it came from, on this Mac or on an iPod.
-    public var artworkFolder: URL?
+    /// Where the cover of each queued song is: in the library it came from, on this Mac or on an iPod.
+    private var covers: [String: URL] = [:]
     private var engineStorage: AudioEngine?
     public var activeEngine: AudioEngine? { engineStorage }
     private var session: (any MediaSession)?
@@ -70,7 +69,7 @@ import MediaKit
     private var generation = 0
     private var analysis: Task<Void, Never>?
 
-    private init() {}
+    public init() {}
     public init(engine: AudioEngine, session: (any MediaSession)? = nil) {
         self.session = session; sessionFactory = { SimulatedMediaSession() }
         configure(engine); configureSessionCommands()
@@ -98,10 +97,16 @@ import MediaKit
         if session == nil, track != nil { session = sessionFactory(); configureSessionCommands() }
         guard let session else { return }
         guard let track else { session.publish(MediaSessionState()); return }
-        let artwork = track.artworkKey.flatMap { key in artworkFolder?.appendingPathComponent(key + ".jpg") }
         session.publish(MediaSessionState(title: track.playbackTitle ?? track.title, artist: track.artist, album: track.album,
-            artworkURL: artwork, duration: duration, position: positionOverride ?? exactPosition, rate: rate,
+            artworkURL: cover(of: track), duration: duration, position: positionOverride ?? exactPosition, rate: rate,
             status: playing ? .playing : .paused, canPrevious: true, canNext: queue.canGoNext, spoken: track.playbackKind != .music))
+    }
+    /// The cover file of a song of the queue.
+    public func cover(of song: TrackRow) -> URL? {
+        song.artworkKey.flatMap { covers[song.id]?.appendingPathComponent($0 + ".jpg", isDirectory: false) }
+    }
+    private func add(_ songs: [TrackRow], covers folder: URL?) {
+        for song in songs { rows[song.id] = song; covers[song.id] = folder }
     }
     private func refreshQueue() {
         queueRows = queue.currentAndUpcoming.compactMap { rows[$0] }
@@ -112,18 +117,25 @@ import MediaKit
     private func mutateQueue(_ change: (inout PlaybackQueue) -> Void) {
         change(&queue); refreshQueue(); publishSession(); schedulePreloadNext()
     }
-    public func enqueue(_ incoming: [TrackRow], next: Bool = false, at insertion: Int? = nil) {
+    /// Adds songs to the queue, or plays them when it is empty. `covers` is the folder of their covers.
+    public func enqueue(_ incoming: [TrackRow], covers: URL?, next: Bool = false, at insertion: Int? = nil) {
         let valid = incoming.filter { $0.path != nil }
         guard let first = valid.first else { return }
-        if track == nil { if let start = host.startSelection { start(first, valid) } else { start(first, in: valid) }; return }
+        if track == nil { return start(first, in: valid, covers: covers) }
         host.didEnqueue(valid)
-        for row in valid { rows[row.id] = row }
+        add(valid, covers: covers)
         let ids = valid.map(\.id)
         mutateQueue { queue in
             if let insertion { queue.insert(ids, at: insertion) }
             else if next { queue.insert(ids, at: 0) }
             else { queue.append(ids) }
         }
+    }
+    /// Adds songs dropped on the queue. False when none of them can be played.
+    public func enqueue(ids: [String], at insertion: Int) -> Bool {
+        let (songs, covers) = host.songs(ids)
+        enqueue(songs, covers: covers, at: insertion)
+        return !songs.isEmpty
     }
     public func jump(to id: String) { guard queue.jump(to: id), let row = rows[id] else { return }; load(row) }
     public func removeFromQueue(_ ids: Set<String>) { mutateQueue { $0.remove(ids) } }
@@ -156,9 +168,11 @@ import MediaKit
         }
         engine.setVolume(volume)
     }
-    public func start(_ track: TrackRow, in displayed: [TrackRow]) {
+    /// Plays a song, then the ones shown after it. `covers` is the folder of their covers.
+    public func start(_ track: TrackRow, in displayed: [TrackRow], covers: URL?) {
         host.didReset(); host.didEnqueue(displayed)
-        rows = Dictionary(displayed.filter { $0.path != nil }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        rows = [:]; self.covers = [:]
+        add(displayed.filter { $0.path != nil }, covers: covers)
         guard rows[track.id] != nil else { return }
         queue.start(ids: displayed.filter { $0.path != nil }.map(\.id), at: track.id)
         load(track)
@@ -196,12 +210,12 @@ import MediaKit
             let result = await AudioAnalysis.read(URL(fileURLWithPath: path), onSpectrum: { [weak self] spectrum in
                 Task { @MainActor [weak self] in
                     guard let self, self.generation == revision else { return }
-                    PlayerDisplayController.shared.setSpectrum(spectrum, forTrackID: row.id)
+                    self.host.didAnalyze(spectrum, row.id)
                 }
             })
             guard !Task.isCancelled, let self, revision == self.generation else { return }
             self.samples = result.samples
-            if let spectrum = result.spectrum { PlayerDisplayController.shared.setSpectrum(spectrum, forTrackID: row.id) }
+            if let spectrum = result.spectrum { self.host.didAnalyze(spectrum, row.id) }
             #else
             let peaks = await AudioWaveform.samples(URL(fileURLWithPath: path))
             guard !Task.isCancelled, let self, revision == self.generation else { return }
@@ -265,7 +279,7 @@ import MediaKit
     public func setVisible(_ visible: Bool) { self.visible = visible; engineStorage?.setVisible(visible) }
     public func removeTracks(ids removed: Set<String>) {
         guard !removed.isEmpty else { return }
-        for id in removed { rows.removeValue(forKey: id) }
+        for id in removed { rows[id] = nil; covers[id] = nil }
         let removedCurrent = track.map { removed.contains($0.id) } ?? false
         queue.remove(ids: removed)
         if removedCurrent {
@@ -300,7 +314,7 @@ import MediaKit
         clock.reset()
         generation += 1; analysis?.cancel(); analysis = nil
         engineStorage?.preloadNext(nil)
-        engineStorage?.stop(); engineStorage = nil; queue.clear(); rows = [:]
+        engineStorage?.stop(); engineStorage = nil; queue.clear(); rows = [:]; covers = [:]
         track = nil; samples = []; publishClock(); error = ""
         refreshQueue(); publishSession()
         host.presenceChanged(false)

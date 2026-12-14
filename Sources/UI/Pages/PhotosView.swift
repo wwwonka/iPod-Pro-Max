@@ -21,7 +21,7 @@ struct PhotosView: View {
     @State private var selection = PhotoSelection()
     @State private var message = ""
 
-    private var choices: PhotoChoices { .shared }
+    private var choices: PhotoChoices { AppModel.shared.photos }
 
     var body: some View {
         VStack(spacing: 0) {

@@ -421,7 +421,7 @@ extension MetadataEditorWindowController {
         guard let draft else { return }
         ratingControl.rating = draft.track.rating
         let isFav = draft.track.isFavorite ?? false
-        let iconBase = ListAppearance.shared.favoriteIcon == .star ? "star" : "heart"
+        let iconBase = AppModel.shared.appearance.favoriteIcon == .star ? "star" : "heart"
         let symbol = isFav ? "\(iconBase).fill" : iconBase
         let dark = window?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         if #available(macOS 11, *) {

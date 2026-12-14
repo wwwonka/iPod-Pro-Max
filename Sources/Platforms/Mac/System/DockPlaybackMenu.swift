@@ -7,7 +7,7 @@ import MediaKit
 @MainActor final class DockPlaybackMenu: NSObject {
     static let shared = DockPlaybackMenu()
     func makeMenu() -> NSMenu {
-        let playback = PlaybackController.shared, menu = NSMenu()
+        let playback = AppModel.shared.playback, menu = NSMenu()
         menu.autoenablesItems = false
         if let track = playback.track {
             for text in [track.playbackTitle ?? track.title, track.artist] where !text.isEmpty {
@@ -37,10 +37,10 @@ import MediaKit
         repeatRoot.submenu = repeatMenu; menu.addItem(repeatRoot)
         return menu
     }
-    @objc private func toggle() { if PlaybackController.shared.track == nil { MacChrome.shared.startSelectionPlayback() } else { PlaybackController.shared.toggle() } }
-    @objc private func next() { PlaybackController.shared.next() }
-    @objc private func previous() { PlaybackController.shared.previous() }
-    @objc private func setShuffle(_ item: NSMenuItem) { if PlaybackController.shared.shuffled != (item.tag == 1) { PlaybackController.shared.toggleShuffle() } }
-    @objc private func setRepeat(_ item: NSMenuItem) { if let mode = PlaybackQueue.RepeatMode(rawValue: item.tag) { PlaybackController.shared.setRepeat(mode) } }
+    @objc private func toggle() { if AppModel.shared.playback.track == nil { MacChrome.shared.startSelectionPlayback() } else { AppModel.shared.playback.toggle() } }
+    @objc private func next() { AppModel.shared.playback.next() }
+    @objc private func previous() { AppModel.shared.playback.previous() }
+    @objc private func setShuffle(_ item: NSMenuItem) { if AppModel.shared.playback.shuffled != (item.tag == 1) { AppModel.shared.playback.toggleShuffle() } }
+    @objc private func setRepeat(_ item: NSMenuItem) { if let mode = PlaybackQueue.RepeatMode(rawValue: item.tag) { AppModel.shared.playback.setRepeat(mode) } }
 }
 #endif

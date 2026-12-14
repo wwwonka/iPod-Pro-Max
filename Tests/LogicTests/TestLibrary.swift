@@ -8,11 +8,13 @@ import XCTest
 @MainActor
 final class TestLibrary {
     let base: URL
-    let session = LibrarySession()
+    let appearance = ListAppearance()
+    let session: LibrarySession
     let store: PortableLibraryStore
     var music: URL { base.appendingPathComponent("Music Source") }
 
     init() throws {
+        session = LibrarySession(appearance: appearance)
         base = FileManager.default.temporaryDirectory.appendingPathComponent("test-library-" + UUID().uuidString)
         store = PortableLibraryStore(root: base.appendingPathComponent("iPod"), hostID: "test")
         try FileManager.default.createDirectory(at: base.appendingPathComponent("iPod/iPod_Control"), withIntermediateDirectories: true)
@@ -49,6 +51,13 @@ final class TestLibrary {
         var data = Data("RIFF".utf8) + bytes(UInt32(36 + samples.count)) + Data("WAVEfmt ".utf8)
         data += bytes(UInt32(16)) + bytes(UInt16(1)) + bytes(UInt16(1)) + bytes(UInt32(8000)) + bytes(UInt32(16000)) + bytes(UInt16(2)) + bytes(UInt16(16))
         try (data + Data("data".utf8) + bytes(UInt32(samples.count)) + samples).write(to: url)
+    }
+
+    /// What follows the iPods of this library, with nothing saved outside of it.
+    func devices(navigation: AppNavigation? = nil, activity: PlayerActivityController, launchRoot: URL? = nil) -> ConnectedDevices {
+        ConnectedDevices(session: session, navigation: navigation ?? AppNavigation(session: session, preferences: PortablePreferences()),
+                         settings: SettingsController(), activity: activity, podcasts: PodcastController(activity: activity),
+                         photos: PhotoChoices(), launchRoot: launchRoot)
     }
 
     /// An empty iPod video, as a folder beside the library.

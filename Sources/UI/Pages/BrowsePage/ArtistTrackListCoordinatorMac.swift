@@ -136,7 +136,7 @@ extension ArtistTrackList {
                 guard entries.indices.contains(index), case .song(let song) = entries[index] else { return nil }
                 return song
             }
-            onToggleFavorite(songs.map(\.id), songs.contains { !ListAppearance.shared.isFavorite($0) })
+            onToggleFavorite(songs.map(\.id), songs.contains { !AppModel.shared.appearance.isFavorite($0) })
         }
 
         func reloadVisibleSongs() {
@@ -152,7 +152,7 @@ extension ArtistTrackList {
         private func showFavorite(_ song: TrackRow, in cell: ArtistSongCell) {
             cell.favorite.isHidden = onToggleFavorite == nil || song.path == nil
             guard !cell.favorite.isHidden else { return }
-            cell.favorite.show(ListAppearance.shared.isFavorite(song)) { [weak self, weak cell] in
+            cell.favorite.show(AppModel.shared.appearance.isFavorite(song)) { [weak self, weak cell] in
                 guard let self, let cell, let table = self.table else { return }
                 self.toggleFavorite(row: table.row(for: cell))
             }
@@ -254,16 +254,15 @@ extension ArtistTrackList {
                     busy: busyDevices,
                     onPlay: { [weak self] in
                         guard let self else { return }
-                        playTracksInOrder(album.rows, artworkFolder: self.artworkFolder, onPlay: self.onPlay)
+                        playTracksInOrder(album.rows, onPlay: self.onPlay)
                     },
                     onShuffle: { [weak self] in
                         guard let self else { return }
-                        shuffleTracks(album.rows, artworkFolder: self.artworkFolder, onPlay: self.onPlay)
+                        shuffleTracks(album.rows, onPlay: self.onPlay)
                     },
                     onEnqueue: { [weak self] in
                         guard let self else { return }
-                        PlaybackController.shared.artworkFolder = self.artworkFolder
-                        PlaybackController.shared.enqueue(album.rows, next: false)
+                        AppModel.shared.playback.enqueue(album.rows, covers: self.artworkFolder, next: false)
                     },
                     onSend: { [weak self] device in
                         self?.onSend(album.rows.map(\.id), device)
@@ -281,7 +280,7 @@ extension ArtistTrackList {
                 cell.contentCard.joinsAbove = (row > 0 && tableView.selectedRowIndexes.contains(row - 1) && isSongRow(row - 1))
                 cell.contentCard.joinsBelow = (tableView.selectedRowIndexes.contains(row + 1) && isSongRow(row + 1))
                 cell.hovered = false
-                let player = PlaybackController.shared
+                let player = AppModel.shared.playback
                 cell.isCurrent = (player.track?.id == song.id)
                 cell.isPlaying = player.playing && cell.isCurrent
                 cell.show(song)

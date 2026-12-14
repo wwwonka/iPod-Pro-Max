@@ -141,7 +141,7 @@ import SwiftCrossUI
         controller.toggle(); controller.toggle(); refresh()
         precondition(play.animatedSymbolChanges == afterClicks, "External playback updates must never animate the transport symbol")
         let changedTrack = TrackRow(id: "toolbar-check-next", title: "Next", artist: "", album: "", number: "", year: "", duration: "", path: "/missing-next")
-        controller.start(changedTrack, in: [row, changedTrack]); refresh()
+        controller.start(changedTrack, in: [row, changedTrack], covers: nil); refresh()
         precondition(play.animatedSymbolChanges == afterClicks, "Changing tracks must not animate Pause")
         controller.setPlaying(false)
         setHeaderHovered(true, modifiers: [.option])
@@ -311,7 +311,7 @@ import SwiftCrossUI
         case .toggle, .stop: controller.toggle()
         case .startSelection:
             guard let selection else { return }
-            if let onStart { onStart(selection, selectionRows) } else { controller.start(selection, in: selectionRows) }
+            if let onStart { onStart(selection, selectionRows) } else { controller.start(selection, in: selectionRows, covers: nil) }
         case .none: break
         }
     }

@@ -4,7 +4,7 @@ import LibraryKit
 import PluginKit
 
 @MainActor public final class TemporaryCacheController {
-    public static let shared = TemporaryCacheController()
+    public let didChange = ChangeSignal()
     public private(set) var sizes: [String: Int64] = [:]
     /// The clear button and cap apply to derived entries, never live Scratch.
     public var clearableBytes: Int64 { (sizes["Spectrum"] ?? 0) + (sizes["Waveforms"] ?? 0) }
@@ -12,7 +12,6 @@ import PluginKit
     public private(set) var limitMB = 200
     public private(set) var clearSpectrum = false
     public private(set) var clearWaveforms = false
-    public var onChange: () -> Void = {}
     private var store: PortableLibraryStore?
     private var refreshGeneration = 0
     private var configurationTask: Task<Void, Never>?
@@ -48,7 +47,7 @@ import PluginKit
             }
         }
         let policy = policy
-        onChange()
+        didChange.send()
         configure(policy)
     }
     private func configure(_ policy: MediaCachePolicy, launchCleanup: Bool = false) {
@@ -61,10 +60,10 @@ import PluginKit
     }
     public func refresh() async {
         refreshGeneration += 1; let generation = refreshGeneration
-        loading = true; onChange()
+        loading = true; didChange.send()
         let result = await Task.detached(priority: .utility) { TemporaryMediaCache.shared.sizes() }.value
         guard generation == refreshGeneration else { return }
-        sizes = result; loading = false; onChange()
+        sizes = result; loading = false; didChange.send()
     }
     public func clear() { Task { await Task.detached(priority: .utility) { TemporaryMediaCache.shared.clear() }.value; await refresh() } }
     public func reveal() {

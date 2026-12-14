@@ -48,12 +48,12 @@ extension MetadataEditorWindowController {
         updateNavButtons()
 
         let activityID = "metadata-save-" + UUID().uuidString
-        PlayerActivityController.shared.begin(activityID, kind: .importing, title: "Saving song information")
+        AppModel.shared.activity.begin(activityID, kind: .importing, title: "Saving song information")
         let artwork = MetadataArtwork(cover: primaryArtworkData, additional: extraArtworkData, byTrack: perTrackArtworkData)
         Task { [weak self] in
             var failure: Error?
             do { try await edits.save(tracksToSave, artwork: artwork) } catch { failure = error }
-            PlayerActivityController.shared.finish(activityID, error: failure?.localizedDescription)
+            AppModel.shared.activity.finish(activityID, error: failure?.localizedDescription)
             guard let self else { return }
             self.isSaving = false
             self.updateNavButtons()

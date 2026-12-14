@@ -5,9 +5,9 @@ import MediaKit
 import SwiftCrossUI
 
 @MainActor final class PlayerLCDContent: NSView {
-    private let playback = PlaybackController.shared
-    private let display = PlayerDisplayController.shared
-    private let activities = PlayerActivityController.shared
+    private let playback = AppModel.shared.playback
+    private let display = AppModel.shared.player
+    private let activities = AppModel.shared.activity
     private let title = LCDMarquee()
     private let subtitle = LCDMarquee(fontSize: 10, weight: .regular, color: .secondaryLabelColor)
     private let elapsed = PassiveLCDLabel(labelWithString: "")
@@ -245,11 +245,11 @@ import SwiftCrossUI
         progressOverlay.update(position: position, duration: playback.duration, activity: activity, proposed: plot.scrub.proposed, chapters: display.chapters, playing: playback.playing && activity == nil)
         if trackID != track?.id {
             trackID = track?.id; artworkTask?.cancel()
-            if let key = track?.artworkKey, let folder = PlaybackController.shared.artworkFolder {
+            if let track, let key = track.artworkKey, let file = playback.cover(of: track) {
                 if cover.displayedArtworkKey != key {
-                    let id = track?.id
+                    let id = track.id
                     artworkTask = Task { [weak self] in
-                        let image = await ThumbnailStore.shared.image(folder.appendingPathComponent(key + ".jpg"), pixels: 128)
+                        let image = await ThumbnailStore.shared.image(file, pixels: 128)
                         guard !Task.isCancelled, self?.trackID == id else { return }
                         self?.cover.showArtwork(image, key: key)
                     }
@@ -421,8 +421,8 @@ import SwiftCrossUI
             hoverTime.checkTextFits()
         }
         log("PASS: hover time fits without ellipsis; spectrum bars drag the window, while its mini timeline still seeks")
-        plot.onSeek = { PlaybackController.shared.seek($0) }
-        plot.currentTrackID = { PlaybackController.shared.track?.id }
+        plot.onSeek = { AppModel.shared.playback.seek($0) }
+        plot.currentTrackID = { AppModel.shared.playback.track?.id }
         log("PASS: Escape cancels the full scrub gesture; a new press restores seeking")
         refresh(force: true)
         precondition(title.isHidden, "Idle LCD must not show a device or app name")

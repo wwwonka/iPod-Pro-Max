@@ -2,7 +2,6 @@ import Foundation
 import MediaKit
 
 @MainActor public final class PlayerActivityController {
-    public static let shared = PlayerActivityController()
     let didChange = ChangeSignal()
     public private(set) var list = PlayerActivityList() { didSet { didChange.send() } }
     private var cancellations: [String: () -> Void] = [:]

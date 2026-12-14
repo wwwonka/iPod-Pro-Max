@@ -38,7 +38,7 @@ func checkNativeMusicInteractions() async {
     precondition(writers.count == 3 && board.writeObjects(writers))
     log("[check] native pasteboard: \(board.pasteboardItems?.count ?? 0) items; aggregate matches nonce: \(board.string(forType: .string) == TrackDrag.payload)")
     var received: [String] = []
-    MusicTransfer.shared.onDrop = { ids, device in received = ids; return device == "test-device" }
+    AppModel.shared.devices.transfer.onDrop = { ids, device in received = ids; return device == "test-device" }
     precondition(TrackDrag.accept(musicDragPayload(in: board), device: "test-device"))
     precondition(Set(received) == Set(rows.map(\.id)), "Multi-row drag lost selected tracks")
     TrackDrag.end()
@@ -313,7 +313,7 @@ private func checkSongListAppearance() {
     precondition(indexed.recentRows.map(\.title) == ["A1", "A2", "Old"], "Recently Added: newest day first, album order within a day")
     precondition(!indexed.recentRows[0].addedText.isEmpty)
 
-    let appearance = ListAppearance.shared
+    let appearance = AppModel.shared.appearance
     let savedIcon = appearance.favoriteIcon, savedHidden = appearance.hiddenColumns
     defer {
         appearance.setFavoriteIcon(savedIcon)

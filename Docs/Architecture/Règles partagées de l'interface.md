@@ -16,7 +16,4 @@ Depuis le 2026-11-27, les décisions de l'interface ne sont plus prises dans les
 - **Les tests passent par l'interface du module**, sans fenêtre : `swift test --filter "PlaylistEdits|SidebarRules|PlayerLCDPresentation|PlayerHeaderRules|PlaybackClock"`.
 
 ## Ce dont PlaybackController dépend dans l'app
-Seul `PlaybackController.host` relie le contrôleur au reste de l'app : remise à zéro de la file, pistes ajoutées, lancement d'une sélection, lignes de bibliothèque pour un dépôt dans la file, présence du lecteur. `AppModel` le remplit au lancement, sauf ce qui appartient à la fenêtre.
-
-## Reste à faire
-- Le contrôleur lui-même reste dans la cible de l'app : il dépend de `TrackRow`, de `PlayerDisplayController`, des moteurs par plateforme et de SwiftCrossUI. Pour le tester avec un faux moteur audio, il faudrait d'abord déplacer `TrackRow` et le protocole `AudioEngine` dans MediaKit.
+`PlaybackController` est dans `AppLogic`. `AppModel` lui donne ce dont il a besoin au lancement. Seul `PlaybackController.host` le relie au reste de l'app ; ce qui appartient à la fenêtre y est branché par elle. Ses essais sont dans `Tests/LogicTests/PlaybackControllerTests.swift`.

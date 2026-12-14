@@ -53,14 +53,14 @@ final class AppMenuMac: NSObject, NSMenuItemValidation {
         root.submenu = controls; menu.addItem(root)
     }
     @objc private func playPause() {
-        if PlaybackController.shared.track == nil { MacChrome.shared.startSelectionPlayback() }
-        else { PlaybackController.shared.requestTransportAnimation(); PlaybackController.shared.toggle() }
+        if AppModel.shared.playback.track == nil { MacChrome.shared.startSelectionPlayback() }
+        else { AppModel.shared.playback.requestTransportAnimation(); AppModel.shared.playback.toggle() }
     }
-    @objc private func previousTrack() { PlaybackController.shared.previous() }
-    @objc private func nextTrack() { PlaybackController.shared.next() }
-    @objc private func stopPlayback() { PlaybackController.shared.close() }
-    @objc private func shufflePlayback() { PlaybackController.shared.toggleShuffle() }
-    @objc private func repeatPlayback() { PlaybackController.shared.cycleRepeat() }
+    @objc private func previousTrack() { AppModel.shared.playback.previous() }
+    @objc private func nextTrack() { AppModel.shared.playback.next() }
+    @objc private func stopPlayback() { AppModel.shared.playback.close() }
+    @objc private func shufflePlayback() { AppModel.shared.playback.toggleShuffle() }
+    @objc private func repeatPlayback() { AppModel.shared.playback.cycleRepeat() }
 
     private func addFileMenuItems() {
         guard let mainMenu = NSApp.mainMenu,
@@ -200,7 +200,7 @@ final class AppMenuMac: NSObject, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        let playback = PlaybackController.shared
+        let playback = AppModel.shared.playback
         if item.action == #selector(playPause) { item.title = playback.playing ? "Pause" : "Play"; return playback.track != nil || MacChrome.shared.canStartSelectionPlayback }
         if item.action == #selector(shufflePlayback) { item.state = playback.shuffled ? .on : .off; return true }
         if item.action == #selector(repeatPlayback) { item.title = "Repeat: " + (playback.repeatMode == .off ? "Off" : playback.repeatMode == .one ? "One" : "All"); return true }

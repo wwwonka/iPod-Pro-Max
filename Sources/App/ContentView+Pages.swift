@@ -67,8 +67,8 @@ extension ContentView {
                             .frame(width: Int(listWidth(listWidthKey, default: 250)))
                         columnEdge(width: listWidth(listWidthKey, default: 250)) { setListWidth($0, page: listWidthKey) }
                     }
-                    if page == .podcasts && !PodcastController.shared.shows.isEmpty {
-                        PodcastShowList(revision: podcastRevision, selectedID: Binding(get: { currentShow?.id }, set: { navigation.open(podcastShow: $0) }))
+                    if page == .podcasts && !model.podcasts.shows.isEmpty {
+                        PodcastShowList(selectedID: Binding(get: { currentShow?.id }, set: { navigation.open(podcastShow: $0) }))
                             .frame(width: Int(listWidth("podcasts", default: 260)))
                         columnEdge(width: listWidth("podcasts", default: 260)) { setListWidth($0, page: "podcasts") }
                     }
@@ -82,10 +82,10 @@ extension ContentView {
                         Divider()
                     }
                     if page == .podcasts, !addingPodcast, let show = currentShow {
-                        PodcastShowHeader(show: show, revision: podcastRevision, devices: devices.all.filter(\.supportsPodcasts).map(\.id),
+                        PodcastShowHeader(show: show, devices: devices.all.filter(\.supportsPodcasts).map(\.id),
                             isBusy: { devices.busy.contains($0) },
                             onSync: { devices.sendPodcasts(to: $0) },
-                            onUnsubscribe: { PodcastController.shared.unsubscribe(showID: show.id); navigation.open(podcastShow: nil) })
+                            onUnsubscribe: { model.podcasts.unsubscribe(showID: show.id); navigation.open(podcastShow: nil) })
                         Divider()
                     }
                     #if !canImport(AppKitBackend)
@@ -195,14 +195,14 @@ extension ContentView {
                 Color.clear.frame(width: 0, height: 0)
                     .onChange(of: model.status) {
                         guard devices.transferring == nil else { return }
-                        PlayerActivityController.shared.notice(model.status)
+                        model.activity.notice(model.status)
                     }
                 #else
                 HStack {
                     Text(model.sources.scanning ? "Checking music folders…" : model.status).font(.system(size: 12))
                     Spacer()
                     if let device = devices.transferring {
-                        Button("Cancel Transfer") { MusicTransfer.shared.cancel(device) }
+                        Button("Cancel Transfer") { devices.transfer.cancel(device) }
                     }
                 }.padding(8)
                 #endif
@@ -306,7 +306,7 @@ onPlay: { model.play($0, in: $1) },
             subtitle = count == 0 ? "" : "\(count) book\(count == 1 ? "" : "s")"
         case .podcasts:
             title = "Podcasts"
-            let count = PodcastController.shared.shows.count
+            let count = model.podcasts.shows.count
             subtitle = count == 0 ? "" : "\(count) podcast\(count == 1 ? "" : "s")"
         default:
             title = page.title
@@ -324,7 +324,7 @@ onPlay: { model.play($0, in: $1) },
                 }
             } else if page.media == .podcasts {
                 ToolbarButton(icon: "plus") { addingPodcast.toggle() }
-                ToolbarButton(icon: "arrow.clockwise") { Task { await PodcastController.shared.refreshAll() } }
+                ToolbarButton(icon: "arrow.clockwise") { Task { await model.podcasts.refreshAll() } }
             } else if case .videoPlaylist(let id) = page {
                 #if canImport(AppKitBackend)
                 Button("Rename…") { renameVideoPlaylist(id) }.titleBarControl()
@@ -344,12 +344,12 @@ onPlay: { model.play($0, in: $1) },
     private func detailPane(_ library: Library) -> DetailPane {
         DetailPane(page: page, library: library, selectedAlbumID: navigation.album,
                    albums: gridAlbums(library), addingPodcast: addingPodcast,
-                   noPodcasts: PodcastController.shared.shows.isEmpty,
-                   podcastRows: { podcastRows.rows(for: currentShow, revision: PodcastController.shared.contentRevision) },
-                   recentPodcastRows: { podcastRows.recentRows(shows: PodcastController.shared.shows, revision: PodcastController.shared.contentRevision) },
+                   noPodcasts: model.podcasts.shows.isEmpty,
+                   podcastRows: { podcastRows.rows(for: currentShow, revision: model.podcasts.contentRevision) },
+                   recentPodcastRows: { podcastRows.recentRows(shows: model.podcasts.shows, revision: model.podcasts.contentRevision) },
                    audiobookRows: model.sources.audiobookRows, scanning: model.sources.scanning,
                    artistSelected: library.browse(for: page).flatMap { artistSelection.group(library, index: $0, selected: navigation.selectedGroups) } != nil,
-                   favoriteIcon: ListAppearance.shared.favoriteIcon.rawValue,
+                   favoriteIcon: model.appearance.favoriteIcon.rawValue,
                    subscribedRows: { subscriptions.playlists.rows(for: $0, library: library) },
                    isSubscribed: { subscriptions.playlists[$0] != nil },
                    subscriptionIsEmpty: { subscriptions.playlists[$0]?.tracks.isEmpty == true })

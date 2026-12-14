@@ -13,8 +13,6 @@ import UniformTypeIdentifiers
     let nativeSplitProbe = ProcessInfo.processInfo.environment["IPPM_LEGACY_SPLIT"] == nil
 #endif
 
-private final class AppearanceObserverToken {}
-
 struct ContentView: View {
     @Environment(\.chooseFile) var chooseFile
     @Environment(\.openWindow) private var openWindow
@@ -35,7 +33,7 @@ struct ContentView: View {
     var subscriptions: SubscriptionController { model.subscriptions }
     @State var settingsLoaded = false
     @State var didBenchDevices = false
-    @State var podcastRevision = 0
+    @State var podcasts = Watched(AppModel.shared.podcasts, \.didChange)
     @State var addingPodcast = false
     @State var podcastRows = PodcastRowsCache()
     @State var problem: String?
@@ -51,7 +49,7 @@ struct ContentView: View {
     /// Width of each list column beside the content, by page (`listWidthKey`), kept in settings.json.
     @State var listWidths: [String: Double] = [:]
     @State var editingPlaylistID: String? = nil
-    @State private var appearanceRevision = 0
+    @State private var appearance = Watched(AppModel.shared.appearance, \.didChange)
     @State private var plugins = Watched(AppModel.shared.plugins, \.didChange)
     @State private var playbackRevealRevision = 0
     private struct RemotePlaylistTarget: Equatable {
@@ -64,7 +62,6 @@ struct ContentView: View {
     @State private var newRemotePlaylistTarget: RemotePlaylistTarget? = nil
     @State private var newSubscriptionInitialURL = ""
     @State private var subscriptionNotice: String?
-    private let appearanceToken = AppearanceObserverToken()
     @State var playlistEditorVisible = false
     @State var playlistEditorName = ""
 
@@ -77,14 +74,12 @@ struct ContentView: View {
     }
 
     var body: some View {
-        let _ = appearanceRevision
         let _ = playbackRevealRevision
         let currentTableRows = library.flatMap { tableRows($0) }
         #if canImport(AppKitBackend)
         // Before the layout of this pass, so the sidebar and the page change in the same frame.
         let _: Void = MacChrome.shared.setSidebarAvailable(!navigation.isDevicePage)
         let _: Void = devices.all.forEach { MacVolumeIconLoader.shared.prewarm($0.mountPoint) }
-        let _: Void = PlayerDisplayController.shared.setIdleDevices(devices.all, selectedID: page.deviceID)
         let _: Void = MacChrome.shared.setPlaybackSelection(rows: currentTableRows ?? [], selectedIDs: navigation.selectedSongs, onStart: { model.play($0, in: $1) })
         #endif
         ZStack(alignment: .topLeading) {
@@ -131,7 +126,6 @@ struct ContentView: View {
         .pluginPackageDropTarget()
 
         .task {
-            ListAppearance.shared.observe(appearanceToken) { appearanceRevision += 1 }
             // With a library open the menu adds a folder (as Settings does); the first one sets it up.
             AppCommands.addMusicFolder = { Task {
                 if portableLibrary == nil { await configureMusic() }
@@ -142,7 +136,7 @@ struct ContentView: View {
                 else { await chooseAndAdd(.audiobooks, title: "Choose Audiobooks Folder") }
             } }
             AppCommands.addPhotosFolder = { Task { await chooseAndAdd(.photos, title: "Choose a Folder of Pictures") } }
-            PlaybackController.shared.host.didEnqueue = { rows in recordPlaybackSource(rows) }
+            model.playback.host.didEnqueue = { rows in recordPlaybackSource(rows) }
             AppCommands.openSettings = { openWindow(id: "settings") }
             AppCommands.createPlaylist = { isFolder in createNewPlaylist(isFolder: isFolder) }
             AppCommands.newSubscription = {
@@ -180,17 +174,17 @@ struct ContentView: View {
             if await runStandaloneChecks() { return }
             #endif
             #if !canImport(AppKitBackend)
-            PlaybackController.shared.host.presenceChanged = { visible in
+            model.playback.host.presenceChanged = { visible in
                 if visible { playerVisible = true }
                 else {
                     Task {
                         try? await Task.sleep(nanoseconds: 180_000_000)
-                        if PlaybackController.shared.track == nil { playerVisible = false }
+                        if model.playback.track == nil { playerVisible = false }
                     }
                 }
             }
             #endif
-            await TemporaryCacheController.shared.startup()
+            await model.temporaryFiles.startup()
             devices.onProblem = { problem = $0 }
             model.onFirstOpen = { await restoreWindow($0, store: $1) }
             model.saveWindow = { try await saveWindowFrame() }
@@ -198,7 +192,6 @@ struct ContentView: View {
             #if canImport(AppKitBackend)
             installSubscriptionPasteMonitor()
             #endif
-            PodcastController.shared.onChange = { podcastRevision += 1 }
             #if APP_CHECKS
             if await runWithReplacedLibrary() { return }
             #endif
@@ -217,7 +210,7 @@ struct ContentView: View {
                     if let device { MacLaunchTransition.shared.setIcon(await MacVolumeIconLoader.shared.image(for: device)) }
                     else { MacLaunchTransition.shared.setIcon(nil) }
                     #endif
-                    if let device { _ = await DevicePageCache.shared.load(device) }
+                    if let device { _ = await devices.cache.load(device) }
                     LaunchReadiness.shared.mark(.device)
                 }
             }
@@ -320,8 +313,8 @@ struct ContentView: View {
     private func recordPlaybackSource(_ rows: [TrackRow]) {
         #if canImport(AppKitBackend)
         let origin = navigation.place
-        PlayerDisplayController.shared.registerSource(rows.map(\.id)) { id in
-            guard PlayerDisplayController.shared.canReveal(id) else { return }
+        model.player.registerSource(rows.map(\.id)) { id in
+            guard model.player.canReveal(id) else { return }
             navigation.go(backTo: origin, selecting: id)
             if origin.page.media == .podcasts { addingPodcast = false }
             search = ""

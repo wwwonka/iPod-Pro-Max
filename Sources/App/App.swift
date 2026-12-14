@@ -28,10 +28,10 @@ struct IPodProMaxApp: App {
     @MainActor private func connectPlatform() {
         AppModel.shared.plugins.accounts.webSignIns = .platform
         #if os(macOS)
-        DeviceRenameController.shared.requestApproval = DeviceRenameApprovalMac.requestApproval
+        AppModel.shared.devices.renaming.requestApproval = DeviceRenameApprovalMac.requestApproval
         #endif
         #if canImport(AppKitBackend)
-        DevicePageCache.shared.onForget = { MacVolumeIconLoader.shared.remove($0.mountPoint) }
+        AppModel.shared.devices.cache.onForget = { MacVolumeIconLoader.shared.remove($0.mountPoint) }
         #endif
     }
 

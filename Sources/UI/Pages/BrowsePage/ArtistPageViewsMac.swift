@@ -142,8 +142,8 @@ extension ArtistTrackList {
 
         override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
-            playbackToken = PlaybackController.shared.didChange.observe { [weak self] in self?.refreshPlaybackStates() }
-            spectrumToken = PlayerDisplayController.shared.didChange.observe { [weak self] in self?.refreshSpectrumLink() }
+            playbackToken = AppModel.shared.playback.didChange.observe { [weak self] in self?.refreshPlaybackStates() }
+            spectrumToken = AppModel.shared.player.didChange.observe { [weak self] in self?.refreshSpectrumLink() }
         }
         required init?(coder: NSCoder) { fatalError() }
 
@@ -327,8 +327,8 @@ extension ArtistTrackList {
                 if let panel = activePanels.removeValue(forKey: key) { parkPanel(panel) }
             }
             let side = ArtistLayoutMetrics.coverSide(for: bounds.width)
-            let currentTrackID = PlaybackController.shared.track?.id
-            let isPlaying = PlaybackController.shared.playing
+            let currentTrackID = AppModel.shared.playback.track?.id
+            let isPlaying = AppModel.shared.playback.playing
             for albumIndex in minAlbum...maxAlbum {
                 let section = c.albumSections[albumIndex]
                 let headerRect = rect(ofRow: section.headerRow)
@@ -346,11 +346,11 @@ extension ArtistTrackList {
                 let panel: AlbumArtworkPanel
                 let playAlbumAction: () -> Void = { [weak c] in
                     guard let c else { return }
-                    if let activeID = PlaybackController.shared.track?.id,
+                    if let activeID = AppModel.shared.playback.track?.id,
                        section.album.rows.contains(where: { $0.id == activeID }) {
-                        PlaybackController.shared.toggle()
+                        AppModel.shared.playback.toggle()
                     } else {
-                        playTracksInOrder(section.album.rows, artworkFolder: c.artworkFolder, onPlay: c.onPlay)
+                        playTracksInOrder(section.album.rows, onPlay: c.onPlay)
                     }
                 }
                 if let existing = activePanels[albumIndex] {
@@ -416,8 +416,8 @@ extension ArtistTrackList {
         }
 
         func refreshPlaybackStates() {
-            let currentID = PlaybackController.shared.track?.id
-            let playing = PlaybackController.shared.playing
+            let currentID = AppModel.shared.playback.track?.id
+            let playing = AppModel.shared.playback.playing
             enumerateAvailableRowViews { view, row in
                 guard let c = self.artistCoordinator, c.entries.indices.contains(row),
                       case .song(let song) = c.entries[row],
@@ -432,7 +432,7 @@ extension ArtistTrackList {
         }
 
         private func refreshSpectrumLink() {
-            let player = PlaybackController.shared
+            let player = AppModel.shared.playback
             let shouldRun = (window?.occlusionState.contains(.visible) == true)
                 && !isHiddenOrHasHiddenAncestor
                 && player.playing
@@ -444,7 +444,7 @@ extension ArtistTrackList {
             if spectrumLink == nil {
                 spectrumLink = LCDSpectrumDisplayLink { [weak self] in
                     guard let self else { return }
-                    let p = PlaybackController.shared
+                    let p = AppModel.shared.playback
                     guard p.playing, let id = p.track?.id else { self.spectrumLink?.stop(); return }
                     let levels = songAudioBarLevels(at: p.exactPosition)
                     self.enumerateAvailableRowViews { view, row in
@@ -554,8 +554,7 @@ extension ArtistTrackList {
 
         private func playRow(_ index: Int) {
             guard let c = artistCoordinator, c.entries.indices.contains(index), case .song(let row) = c.entries[index], row.path != nil else { return }
-            if PlaybackController.shared.track?.id == row.id { PlaybackController.shared.toggle(); return }
-            PlaybackController.shared.artworkFolder = c.artworkFolder
+            if AppModel.shared.playback.track?.id == row.id { AppModel.shared.playback.toggle(); return }
             let allSongs = c.entries.compactMap { if case .song(let s) = $0 { s } else { nil } }
             c.onPlay(row, allSongs)
         }
@@ -640,15 +639,13 @@ extension ArtistTrackList {
         @objc private func playMenuTarget() {
             guard let first = (menuSongs ?? selectedSongs()).first, let c = artistCoordinator else { return }
             let all = c.entries.compactMap { if case .song(let s) = $0 { s } else { nil } }
-            PlaybackController.shared.artworkFolder = c.artworkFolder
             c.onPlay(first, all)
         }
         @objc private func nextInQueue() { enqueue(next: true) }
         @objc private func appendQueue() { enqueue(next: false) }
         private func enqueue(next: Bool) {
             guard let c = artistCoordinator else { return }
-            PlaybackController.shared.artworkFolder = c.artworkFolder
-            PlaybackController.shared.enqueue(menuSongs ?? selectedSongs(), next: next)
+            AppModel.shared.playback.enqueue(menuSongs ?? selectedSongs(), covers: c.artworkFolder, next: next)
         }
         @objc private func addToPlaylist(_ sender: NSMenuItem) {
             guard let c = artistCoordinator, let playlistID = sender.representedObject as? String else { return }

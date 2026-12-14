@@ -7,17 +7,12 @@ final class ConnectedDevicesTests: XCTestCase {
     private var library: TestLibrary!
     private let activity = PlayerActivityController()
     private lazy var navigation = AppNavigation(session: library.session, preferences: PortablePreferences())
-    private lazy var devices = following(launchRoot: nil)
+    private lazy var devices = library.devices(navigation: navigation, activity: activity)
 
     override func setUp() async throws { library = try TestLibrary() }
     override func tearDown() async throws {
         devices.update([])
         library.remove()
-    }
-
-    private func following(launchRoot: URL?) -> ConnectedDevices {
-        ConnectedDevices(session: library.session, navigation: navigation, transfer: MusicTransfer(),
-                         imports: DeviceSongImport(session: library.session, settings: SettingsController(), activity: activity), activity: activity, launchRoot: launchRoot)
     }
 
     private func device(_ name: String) throws -> IPodDevice { try library.iPod(name) }
@@ -43,7 +38,7 @@ final class ConnectedDevicesTests: XCTestCase {
 
     func testOpensOnTheIPodTheAppWasStartedFrom() throws {
         let first = try device("A"), home = try device("B")
-        devices = following(launchRoot: home.mountPoint)
+        devices = library.devices(navigation: navigation, activity: activity, launchRoot: home.mountPoint)
         var launches: [IPodDevice?] = []
         devices.onLaunch = { launches.append($0) }
         devices.update([first, home])

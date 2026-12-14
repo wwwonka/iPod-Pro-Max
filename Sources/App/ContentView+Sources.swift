@@ -8,7 +8,7 @@ import LibraryKit
 extension ContentView {
     /// The show picked in the list, or the first one.
     var currentShow: PodcastShow? {
-        let controller = PodcastController.shared
+        let controller = model.podcasts
         return navigation.podcastShow.flatMap { controller.show(id: $0) } ?? controller.shows.first
     }
 

@@ -68,7 +68,7 @@ extension MetadataEditorWindowController {
                 self.errorLabel.textColor = .secondaryLabelColor
                 self.errorLabel.stringValue = "No metadata matches found."
                 self.errorLabel.isHidden = false
-                PlayerActivityController.shared.notice("No metadata matches found.")
+                AppModel.shared.activity.notice("No metadata matches found.")
                 return
             }
 
@@ -369,7 +369,7 @@ extension MetadataEditorWindowController {
                 self.errorLabel.textColor = .secondaryLabelColor
                 self.errorLabel.stringValue = "Instrumental track — no lyrics tag will be written."
                 self.errorLabel.isHidden = false
-                PlayerActivityController.shared.notice("Instrumental track — no lyrics tag will be written.")
+                AppModel.shared.activity.notice("Instrumental track — no lyrics tag will be written.")
                 self.lyricsTextView.string = ""
                 self.customLyricsCheckbox.state = .off
                 self.lyricsTextView.isEditable = false
@@ -383,7 +383,7 @@ extension MetadataEditorWindowController {
                 self.errorLabel.textColor = .secondaryLabelColor
                 self.errorLabel.stringValue = "No valid lyrics found."
                 self.errorLabel.isHidden = false
-                PlayerActivityController.shared.notice("No lyrics found.")
+                AppModel.shared.activity.notice("No lyrics found.")
             }
         }
     }

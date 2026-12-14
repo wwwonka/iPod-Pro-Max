@@ -189,13 +189,12 @@ import SwiftCrossUI
             }
             @objc private func shuffleSongs() {
                 guard let coordinator else { return }
-                shuffleTracks(menuSongs, artworkFolder: coordinator.artworkFolder, onPlay: coordinator.onPlay)
+                shuffleTracks(menuSongs, onPlay: coordinator.onPlay)
             }
             @objc private func playNext() { enqueue(next: true) }
             @objc private func addToQueue() { enqueue(next: false) }
             private func enqueue(next: Bool) {
-                PlaybackController.shared.artworkFolder = coordinator?.artworkFolder
-                PlaybackController.shared.enqueue(menuSongs.filter { $0.path != nil }, next: next)
+                AppModel.shared.playback.enqueue(menuSongs.filter { $0.path != nil }, covers: coordinator?.artworkFolder, next: next)
             }
             @objc private func choosePhoto(_ sender: NSMenuItem) {
                 guard let artist = sender.representedObject as? String else { return }
@@ -235,7 +234,7 @@ import SwiftCrossUI
                 let row = sender.clickedRow
                 guard row >= 0 else { return }
                 let rows = tracks(for: IndexSet(integer: row))
-                playTracksInOrder(rows, artworkFolder: artworkFolder, onPlay: onPlay)
+                playTracksInOrder(rows, onPlay: onPlay)
             }
             func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
                 guard artists.indices.contains(row), !artists[row].isAllEntry else { return nil }

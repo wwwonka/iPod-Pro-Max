@@ -57,7 +57,9 @@ Les étapes 1 à 3 sont faites pour tous les dossiers. Placements retenus pendan
 - `Resources/` : tous les assets de l'app (choix du propriétaire). Les badges restent avec leur plug-in et les images du site avec le site. La petite cible `AppAssets` y rend les icônes d'iPod lisibles en développement et dans les tests.
 - Sur l'iPod, le dossier installé reste `iPod Pro Max/Plug-ins/` : seul le dossier du dépôt devient `Plugins/`.
 
-Restent : le module `AppUI`, les décisions encore prises dans des vues et les contrôleurs qui s'appellent par leur `shared`.
+Restent : le module `AppUI` et les décisions encore prises dans des vues.
+
+**Un seul endroit relie les contrôleurs.** `AppModel` crée chaque contrôleur et lui donne ce dont il a besoin. Un essai en crée donc un vrai, avec une bibliothèque jetable. Gardent un `shared` : `PortablePreferences`, `ApplicationLifecycle`, `PhotoInventory`, `GameCatalog` et `TemporaryMediaCache`, uniques par nature pour toute l'app.
 
 **Découpage des fichiers fourre-tout.** Les pages, la coque, les panneaux et `App.swift` sont découpés, sans changer le code, avec une partie par fichier. Le dessin GTK et WinUI est dans `Platforms/`, les contrôles intégrés dans `App/Checks/`. Un contrôleur trop gros n'est pas coupé en morceaux, ce qui rendrait son état modifiable de partout : on lui retire des modules, chacun avec son état et ses tests. `SubscriptionController` et `PluginController` ont été allégés ainsi (dossiers `Subscriptions/` et `Plugins/` de Logic).
 
