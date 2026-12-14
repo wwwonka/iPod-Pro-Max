@@ -203,8 +203,7 @@ final class SubscriptionController {
     /// Open-playlist trigger (`SUB-8`): refreshes if never synced or synced more than 15 minutes ago.
     func onPlaylistSelected(_ playlistID: String) {
         guard let sub = subscription(forPlaylistID: playlistID) else { return }
-        guard !syncingSubIDs.contains(sub.id) else { return }
-        if let last = sub.lastSyncedAt, Date().timeIntervalSince(last) < 15 * 60 {
+        guard SubscriptionLifecycle.shouldRefreshOnOpen(sub, isSyncing: syncingSubIDs.contains(sub.id)) else {
             return
         }
         startSync(subscriptionID: sub.id, forceRetryFailed: false)
@@ -276,17 +275,10 @@ final class SubscriptionController {
     }
 
     func matchSource(for rawURL: String) -> (url: URL, plugin: DiscoveredPlugin?)? {
-        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        let normalized = trimmed.contains("://") || trimmed.contains(":") ? trimmed : "https://\(trimmed)"
-        guard let url = URL(string: normalized),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https" || scheme == "spotify" || scheme == "ytmusic" else {
-            return nil
-        }
-        let plugin = PluginController.shared.registry?.matchPlaylistSource(for: trimmed, includeDisabled: true)
-            ?? PluginController.shared.registry?.matchPlaylistSource(for: normalized, includeDisabled: true)
-        return (url, plugin)
+        guard let parsed = SubscriptionLifecycle.parseSourceURL(rawURL) else { return nil }
+        let plugin = PluginController.shared.registry?.matchPlaylistSource(for: parsed.trimmed, includeDisabled: true)
+            ?? PluginController.shared.registry?.matchPlaylistSource(for: parsed.normalized, includeDisabled: true)
+        return (parsed.url, plugin)
     }
 
     func subscribe(urlString: String, plugin: DiscoveredPlugin) async throws -> SubscriptionEntry {
@@ -299,10 +291,7 @@ final class SubscriptionController {
         guard PluginController.shared.isEnabled(plugin.id) else {
             throw SubscribeError.pluginDisabled(plugin)
         }
-        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalized = trimmed.contains("://") || trimmed.contains(":") ? trimmed : "https://\(trimmed)"
-        guard let url = URL(string: trimmed) ?? URL(string: normalized),
-              let resolvedURL = (url.scheme != nil ? url : URL(string: normalized)),
+        guard let resolvedURL = SubscriptionLifecycle.parseSourceURL(urlString)?.url,
               let runtime = registry.runtime(for: plugin.id) else {
             throw SubscribeError.fetchFailed("Could not start \(plugin.name) plug-in.")
         }
@@ -504,38 +493,6 @@ final class SubscriptionController {
         selectPlaylist: Bool = true,
         syncFavorites: Bool = false
     ) async -> SubscriptionEntry {
-
-        let subID = UUID()
-        let playlistID = UUID()
-        let entries = fetched.tracks.enumerated().map { idx, ref in
-            SubscribedTrackEntry(
-                key: SubscribedTrackEntry.makeKey(for: ref, position: idx),
-                trackRef: ref,
-                position: idx,
-                status: .pending
-            )
-        }
-        let title = fetched.playlist.title.isEmpty ? "Subscribed Playlist" : fetched.playlist.title
-        var sub = SubscriptionEntry(
-            id: subID,
-            playlistID: playlistID,
-            sourcePluginID: plugin.id,
-            sourceName: plugin.name,
-            sourceURL: resolvedURL.absoluteString,
-            sourcePlaylistID: fetched.playlist.sourceID,
-            title: title,
-            owner: fetched.playlist.owner,
-            description: fetched.playlist.description,
-            artworkURL: fetched.playlist.artworkURL,
-            revision: fetched.playlist.revision,
-            lastSyncedAt: Date(),
-            lastError: nil,
-            dateAdded: Date(),
-            syncFavorites: syncFavorites ? true : nil,
-            tracks: entries
-        )
-        sub.ownerURL = fetched.playlist.ownerURL
-
         // Match against both in-memory tracks and any already-downloaded files on disk (`SUB-10`).
         let downloadInfo = Self.resolveDownloadFolder(for: store)
         let currentTracks = await discoverUnindexedDownloads(
@@ -543,34 +500,25 @@ final class SubscriptionController {
             artworkDir: store.artwork,
             existingTracks: getTracksSnapshot()
         )
-        let matcher = LibraryTrackMatcher(tracks: currentTracks, downloadFolderPath: downloadInfo.url.path)
-        var linkedEntries = entries
-        var initialTrackIDs: [UUID] = []
-        for idx in linkedEntries.indices {
-            if let matched = matcher.match(for: linkedEntries[idx].trackRef, linkedTrackID: nil) {
-                linkedEntries[idx].libraryTrackID = matched.id
-                linkedEntries[idx].status = .available
-                initialTrackIDs.append(matched.id)
-            }
-        }
-        var finalizedSub = sub
-        finalizedSub.tracks = linkedEntries
+        let created = SubscriptionLifecycle.makeSubscription(
+            sourcePluginID: plugin.id,
+            sourceName: plugin.name,
+            sourceURL: resolvedURL,
+            fetched: fetched,
+            existingTracks: currentTracks,
+            downloadFolderPath: downloadInfo.url.path,
+            syncFavorites: syncFavorites
+        )
+        let finalizedSub = created.entry
+        let subID = finalizedSub.id
+        let playlistID = finalizedSub.playlistID
 
         subscriptions.append(finalizedSub)
         liveStatesBySubID[subID] = Self.initialStates(for: finalizedSub)
         saveSubscriptionsAsync()
 
-        let playlist = LibraryPlaylist(
-            id: playlistID,
-            name: finalizedSub.title,
-            trackIDs: initialTrackIDs,
-            syncEnabled: true,
-            dateCreated: Date(),
-            isFolder: false,
-            parentID: nil,
-            subscriptionID: subID
-        )
-        let syncedTrackIDs = initialTrackIDs
+        let playlist = created.playlist
+        let syncedTrackIDs = created.initialTrackIDs
         applyLibraryMutation { cache in
             cache.playlists.append(playlist)
             Self.markTrackIDsFavoriteIfNeeded(syncedTrackIDs, cache: &cache, syncFavorites: syncFavorites)
@@ -588,7 +536,7 @@ final class SubscriptionController {
         }
 
         // Kick off downloads if there are missing tracks
-        if linkedEntries.contains(where: { $0.libraryTrackID == nil }) {
+        if created.hasMissingTracks {
             startSync(subscriptionID: subID, forceRetryFailed: true, attemptQualityUpgrades: false)
         }
         return finalizedSub
@@ -626,39 +574,24 @@ final class SubscriptionController {
         saveSubscriptionsAsync()
 
         let pUUID = sub.playlistID
-        let allTracks = getTracksSnapshot()
-        let allPlaylists = getPlaylistsSnapshot()
-        let storeRef = store
-        let downloadPrefix: String? = storeRef.map {
-            let p = Self.resolveDownloadFolder(for: $0).url.standardizedFileURL.path
-            return p.hasSuffix("/") ? p : p + "/"
-        }
-
-        // Tracks referenced by any other manual or subscribed playlist stay untouched on disk.
-        let otherReferencedIDs = Set(
-            allPlaylists
-                .filter { $0.id != pUUID }
-                .flatMap(\.trackIDs)
+        let downloadFolder = store.map { Self.resolveDownloadFolder(for: $0).url }
+        let plan = SubscriptionLifecycle.planRemoveEverything(
+            for: sub,
+            allPlaylists: getPlaylistsSnapshot(),
+            allTracks: getTracksSnapshot(),
+            downloadFolder: downloadFolder
         )
-        let candidateTrackIDs = Set(sub.tracks.compactMap(\.libraryTrackID)).subtracting(otherReferencedIDs)
-        let candidateTrackIDStrings = Set(candidateTrackIDs.map(\.uuidString))
-        PlaybackController.shared.removeTracks(ids: candidateTrackIDStrings)
-
-        let tracksToTrash = allTracks.filter { track in
-            guard candidateTrackIDs.contains(track.id), let downloadPrefix else { return false }
-            return URL(fileURLWithPath: track.path).standardizedFileURL.path.hasPrefix(downloadPrefix)
-        }
+        PlaybackController.shared.removeTracks(ids: Set(plan.playbackTrackIDs.map(\.uuidString)))
 
         applyLibraryMutation { cache in
             cache.playlists.removeAll { $0.id == pUUID }
-            let trashIDs = Set(tracksToTrash.map(\.id))
-            cache.tracks.removeAll { trashIDs.contains($0.id) }
+            cache.tracks.removeAll { plan.libraryTrackIDsToRemove.contains($0.id) }
         }
 
-        if let downloadPrefix {
-            let rootURL = URL(fileURLWithPath: String(downloadPrefix.dropLast()), isDirectory: true)
+        if let rootURL = downloadFolder?.standardizedFileURL, !plan.fileURLsToTrash.isEmpty {
+            let urls = plan.fileURLsToTrash
             Task.detached(priority: .utility) {
-                Self.trashFilesAndPruneEmptyParents(tracksToTrash.map { URL(fileURLWithPath: $0.path) }, stoppingAt: rootURL)
+                Self.trashFilesAndPruneEmptyParents(urls, stoppingAt: rootURL)
             }
         }
         notify()
@@ -1660,21 +1593,7 @@ final class SubscriptionController {
     }
 
     private nonisolated static func initialStates(for sub: SubscriptionEntry) -> [String: SubscribedTrackState] {
-        var map: [String: SubscribedTrackState] = [:]
-        map.reserveCapacity(sub.tracks.count)
-        for item in sub.tracks {
-            switch item.status {
-            case .available:
-                map[item.key] = .available(isYouTubeFallback: item.isYouTubeFallback)
-            case .notFound:
-                map[item.key] = .notFound
-            case .failed:
-                map[item.key] = .failed(reason: item.lastFailureReason ?? "Download failed")
-            case .pending:
-                map[item.key] = .waiting
-            }
-        }
-        return map
+        SubscribedTrackEntry.liveStates(for: sub.tracks)
     }
 
     private static let rememberedPluginsKey = "SubscriptionPluginByPlaylist"
