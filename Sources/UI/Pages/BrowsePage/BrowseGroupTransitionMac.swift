@@ -1,6 +1,7 @@
 #if canImport(AppKitBackend)
 import AppKit
 import ObjectiveC
+import MacTheme
 import iPodKit
 
 @MainActor private var browseGroupKey: UInt8 = 0

@@ -4,6 +4,7 @@ import AppLogic
 import AudioToolbox
 import AVFoundation
 import Foundation
+import MacTheme
 import iPodKit
 import PluginKit
 import UniformTypeIdentifiers

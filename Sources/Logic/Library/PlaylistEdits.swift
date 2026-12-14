@@ -1,4 +1,5 @@
 import Foundation
+import iPodKit
 
 /// A playlist as the playlist tree sees it: a row that may be a folder and may sit in one.
 /// The saved `LibraryPlaylist` (UUID ids) and the app's displayed copy (String ids) both

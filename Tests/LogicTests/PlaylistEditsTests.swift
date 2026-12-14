@@ -1,6 +1,7 @@
 import Foundation
 import Testing
-@testable import iPodKit
+@testable import AppLogic
+import iPodKit
 
 @Suite struct PlaylistEditsTests {
     let folder = LibraryPlaylist(name: "Folder", isFolder: true)

@@ -1,6 +1,7 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppLogic
+import MacTheme
 import iPodKit
 
 /// Sample real presentation layers on a paused local clock, rather than waiting a minute

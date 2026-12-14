@@ -1,5 +1,6 @@
 import Testing
-@testable import iPodKit
+@testable import AppLogic
+import iPodKit
 
 @Suite struct SidebarRulesTests {
     @Test func dragEligibility() {

@@ -1,5 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
+import MacTheme
 import iPodKit
 
 /// A compositor-backed image, cropped proportionally to fill the viewport at every size.

@@ -2,6 +2,7 @@
 import AppKit
 import AppKitBackend
 import Foundation
+import MacTheme
 import iPodKit
 
 /// Shared bottom-to-top reveal matching `AlbumPageTransition.enter` (`ViewTransitionTiming`).

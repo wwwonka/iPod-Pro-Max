@@ -2,6 +2,7 @@
 import AppKit
 import AppKitBackend
 import Foundation
+import AppLogic
 import iPodKit
 
 extension MacChrome {

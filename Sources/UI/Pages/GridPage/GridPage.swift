@@ -1,6 +1,7 @@
 import AppLogic
 import Foundation
 import SwiftCrossUI
+import MacTheme
 import iPodKit
 
 /// A page shown as a cover grid. Each section is one configuration of the same page: only its
