@@ -1,5 +1,5 @@
 import XCTest
-@testable import MediaKit
+@testable import PlaybackKit
 
 final class PlaybackQueueTests: XCTestCase {
     func testSnapshotAndBoundaries() {

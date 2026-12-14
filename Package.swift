@@ -6,6 +6,9 @@
 //   iPodKit     iTunesDB, ArtworkDB, PhotoDB, Play Counts, hash58, the sync engine. Foundation only.
 //   MediaKit    tags, artwork decoding, transcoding: AVFoundation/ImageIO on macOS, pure Swift + ffmpeg elsewhere.
 //   DeviceKit   finds, watches, identifies and ejects iPods (one implementation per OS).
+//   PlaybackKit     plays a track on each OS: native engine, queue, clock, sound analysis.
+//   PluginKit       runs the plug-ins (separate programs) and speaks their protocol.
+//   SubscriptionKit follows an online playlist: compares, chooses, downloads, files.
 //   ipodpromax  command-line tool: list, info, sync <folder>, eject, watch.
 //
 // Folder layout: Docs/Décisions/0015-Architecture cible.md.
@@ -37,6 +40,13 @@ let appLogic = [
     "Navigation/SidebarRules.swift",
     "Navigation/SidebarSection.swift",
     "Navigation/SidebarSections.swift",
+    "Playback/PlaybackChapter.swift",
+    "Playback/PlayerActivity.swift",
+    "Playback/PlayerLCDMode.swift",
+    "Playback/PlayerLCDPresentation.swift",
+    "Playback/PlayerLCDSection.swift",
+    "Playback/PlayerReactiveWaveform.swift",
+    "Playback/PlayerScrub.swift",
     "Sections/AudiobookEntry.swift",
 ]
 
@@ -51,6 +61,7 @@ let package = Package(
         .library(name: "iPodKit", targets: ["iPodKit"]),
         .library(name: "PluginKit", targets: ["PluginKit"]),
         .library(name: "MediaKit", targets: ["MediaKit"]),
+        .library(name: "PlaybackKit", targets: ["PlaybackKit"]),
         .library(name: "SubscriptionKit", targets: ["SubscriptionKit"]),
         .library(name: "DeviceKit", targets: ["DeviceKit"]),
         .executable(name: "ipodpromax", targets: ["ipodpromax"]),
@@ -69,8 +80,8 @@ let package = Package(
         .executableTarget(
             name: "iPodProMaxApp",
             dependencies: [
-                "AppLogic", "MacTheme", "iPodKit", "PluginKit", "SubscriptionKit", "DeviceKit", "MediaKit",
-                .target(name: "CGStreamerPlayback", condition: .when(platforms: [.linux])),
+                "AppLogic", "MacTheme",
+                "iPodKit", "DeviceKit", "MediaKit", "PlaybackKit", "PluginKit", "SubscriptionKit",
                 .product(name: "SwiftCrossUI", package: "swift-cross-ui"),
                 .product(name: "DefaultBackend", package: "swift-cross-ui"),
             ],
@@ -91,7 +102,8 @@ let package = Package(
                     "Library/PlaylistCovers.swift", "Library/PortableLoading.swift",
                     "Library/ShareController.swift", "Library/SubscriptionController+Sidebar.swift",
                     "Library/SubscriptionController.swift", "Library/TemporaryCacheController.swift",
-                    "Playback", "Plugins", "Sections/GameCatalog.swift", "Sections/PhotoChoices.swift",
+                    "Playback/PlaybackController.swift", "Playback/PlayerDisplayController.swift",
+                    "Playback/PlayerActivityController.swift", "Plugins", "Sections/GameCatalog.swift", "Sections/PhotoChoices.swift",
                     "Sections/PhotoInventory.swift", "Sections/PodcastController.swift",
                     "Sections/PodcastSearch.swift", "Settings", "Sync",
                 ],
@@ -99,6 +111,10 @@ let package = Package(
         .target(name: "MacTheme", path: "Sources/UI/MacTheme",
                 exclude: ["MacColor.swift", "SidebarMetrics.swift", "SymbolInteractionMac.swift"],
                 sources: macTheme),
+        .target(name: "PlaybackKit", dependencies: [
+            "MediaKit",
+            .target(name: "CGStreamerPlayback", condition: .when(platforms: [.linux])),
+        ], path: "Sources/Kits/PlaybackKit"),
         .systemLibrary(name: "GStreamer", path: "Sources/Platforms/Linux/GStreamer", pkgConfig: "gstreamer-1.0", providers: [.apt(["libgstreamer1.0-dev"])]),
         .target(name: "CGStreamerPlayback", dependencies: ["GStreamer"], path: "Sources/Platforms/Linux/CGStreamerPlayback"),
         // Every asset lives in Resources/; this target only bundles the ones read at run time.
@@ -175,11 +191,12 @@ let package = Package(
             dependencies: ["PluginKit"],
             path: "Plugins/yt-dlp/Sources/YtDlpPlugin"
         ),
-        .testTarget(name: "AppLogicTests", dependencies: ["AppLogic"], path: "Tests/LogicTests"),
+        .testTarget(name: "AppLogicTests", dependencies: ["AppLogic", "MediaKit", "PlaybackKit", "iPodKit"], path: "Tests/LogicTests"),
         .testTarget(name: "MacThemeTests", dependencies: ["MacTheme"]),
         .testTarget(name: "iPodKitTests", dependencies: ["iPodKit"]),
         .testTarget(name: "DeviceKitTests", dependencies: ["DeviceKit"]),
         .testTarget(name: "PluginKitTests", dependencies: ["PluginKit", "SpotifyPlugin", "YouTubeMusicPlugin", "SoulseekPlugin", "YtDlpPlugin"]),
+        .testTarget(name: "PlaybackKitTests", dependencies: ["PlaybackKit", "MediaKit", "iPodKit"], path: "Tests/PlaybackKitTests"),
         .testTarget(name: "MediaKitTests", dependencies: ["MediaKit", "PluginKit", "iPodKit"]),
         .testTarget(name: "SubscriptionKitTests", dependencies: ["SubscriptionKit", "MediaKit", "PluginKit", "iPodKit"]),
     ],

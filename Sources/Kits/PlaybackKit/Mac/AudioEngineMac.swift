@@ -24,7 +24,7 @@ import AppKit
     private var preloadTask: Task<Void, Never>?
     private var preloadedNext: (source: URL, localFile: URL, asset: AVURLAsset)?
     private var activePreloadedFile: URL?
-    /// The LCD owns visibility. Auxiliary windows must never reactivate this clock.
+    /// The caller owns progress visibility. Auxiliary windows must never reactivate this clock.
     var isProgressObserverInstalled: Bool { timeObserver != nil }
     init() {
         rateObserver = player.observe(\.rate, options: [.new]) { [weak self] player, _ in

@@ -1,3 +1,4 @@
+import PlaybackKit
 import AppLogic
 import Foundation
 import MediaKit
@@ -112,7 +113,7 @@ import AppKit
 /// Opt-in decoder/output integration check; uses a short silent WAV fixture, never the library.
 @MainActor func checkPlatformAudio(_ path: String) async -> Bool {
     let session = SimulatedMediaSession()
-    let controller = PlaybackController(engine: PlatformAudioEngine(), session: session)
+    let controller = PlaybackController(engine: Playback.makeEngine(), session: session)
     controller.setVisible(true); controller.setVolume(0)
     let row = TrackRow(id: "audio-check", title: "Audio check", artist: "", album: "", number: "", year: "", duration: "", path: path)
     controller.start(row, in: [row])
@@ -159,7 +160,7 @@ import AppKit
     PlaybackController.shared.setVolume(0)
     PlaybackController.shared.start(row, in: [row])
     if ProcessInfo.processInfo.environment["IPPM_PLAYER_QA"] != nil { PlaybackController.shared.cycleRepeat() }
-    PlayerDisplayController.shared.choose(MediaKit.PlayerLCDMode(rawValue: String(mode.split(separator: "-").first ?? "title")) ?? .title)
+    PlayerDisplayController.shared.choose(AppLogic.PlayerLCDMode(rawValue: String(mode.split(separator: "-").first ?? "title")) ?? .title)
     if mode.hasSuffix("-paused") { PlaybackController.shared.setPlaying(false) }
     #if canImport(AppKitBackend)
     if mode.hasSuffix("-hover") {

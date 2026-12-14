@@ -3,7 +3,7 @@ import Foundation
 /// The playback position between engine reports: the last known position, advanced by the
 /// elapsed time and the rate while playing, and pinned to a seek until the engine confirms it.
 /// `now` is a monotonic time in seconds (`ProcessInfo.systemUptime` in the app; any value in tests).
-/// Plain value, O(1): it is read on every LCD tick and media-session update.
+/// Plain value, O(1): it is read on every progress tick and media-session update.
 public struct PlaybackClock: Equatable, Sendable {
     public private(set) var position = 0.0
     public private(set) var duration = 0.0

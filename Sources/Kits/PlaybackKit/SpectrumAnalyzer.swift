@@ -4,8 +4,8 @@ import Accelerate
 #endif
 
 /// Streaming stereo FFT: fixed PCM memory, logarithmic bands, no real-time audio tap.
-public final class SpectrumAnalyzer {
-    public let sampleRate: Double
+final class SpectrumAnalyzer {
+    let sampleRate: Double
     private let size = 2048
     private var left = [Float](repeating: 0, count: 2048), right = [Float](repeating: 0, count: 2048)
     // One owned workspace per analyzer, reused for every channel and frame.
@@ -16,11 +16,11 @@ public final class SpectrumAnalyzer {
     private let window: [Float]
     private let bands: [Range<Int>]
     private var frames: [[UInt8]] = []
-    public var onFrame: (([UInt8]) -> Void)?
+    var onFrame: (([UInt8]) -> Void)?
     #if canImport(Accelerate)
     private let setup: vDSP_DFT_Setup?
     #endif
-    public init(sampleRate: Double) {
+    init(sampleRate: Double) {
         self.sampleRate = sampleRate
         hop = max(1, Int(sampleRate / 20))
         window = (0..<2048).map { Float(0.5 - 0.5 * cos(2 * .pi * Double($0) / 2047)) }
@@ -40,7 +40,7 @@ public final class SpectrumAnalyzer {
         if let setup { vDSP_DFT_DestroySetup(setup) }
         #endif
     }
-    public func consume(left l: Float, right r: Float) {
+    func consume(left l: Float, right r: Float) {
         guard count < Int(sampleRate * 7200) else { return }
         left[count % size] = l; right[count % size] = r; count += 1
         if count >= size && count % hop == 0 {
@@ -48,7 +48,7 @@ public final class SpectrumAnalyzer {
             frames.append(frame); onFrame?(frame)
         }
     }
-    public func result() -> PlayerSpectrum { PlayerSpectrum(frames: frames, framesPerSecond: sampleRate / Double(hop)) }
+    func result() -> PlayerSpectrum { PlayerSpectrum(frames: frames, framesPerSecond: sampleRate / Double(hop)) }
     private func energies(_ ring: [Float]) -> [UInt8] {
         let inputReal = workspace.inputReal, inputImaginary = workspace.inputImaginary
         for i in 0..<size {
@@ -101,14 +101,14 @@ public final class SpectrumAnalyzer {
     }
 }
 
-public enum SpectrumFile {
-    public static let header = Data("IPSP0001".utf8)
-    public static func encode(_ spectrum: PlayerSpectrum) -> Data {
+enum SpectrumFile {
+    static let header = Data("IPSP0001".utf8)
+    static func encode(_ spectrum: PlayerSpectrum) -> Data {
         var data = header
         for frame in spectrum.frames where frame.count == 32 { data.append(contentsOf: frame) }
         return data
     }
-    public static func decode(_ data: Data) -> PlayerSpectrum? {
+    static func decode(_ data: Data) -> PlayerSpectrum? {
         guard data.starts(with: header), data.count >= 8, (data.count - 8) % 32 == 0, data.count <= 5_000_000 else { return nil }
         guard !Task.isCancelled else { return nil }
         let bytes = Array(data.dropFirst(8))

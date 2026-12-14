@@ -1,18 +1,18 @@
 import Foundation
 import MediaKit
 
-struct AudioAnalysisResult: Sendable {
-    var samples: [Float]
-    var spectrum: PlayerSpectrum?
+public struct AudioAnalysisResult: Sendable {
+    public internal(set) var samples: [Float]
+    public internal(set) var spectrum: PlayerSpectrum?
 }
 
 /// One operation per playing track; no file metadata access from row drawing or the main actor.
-enum AudioAnalysis {
+public enum AudioAnalysis {
     private static let memory: NSCache<NSString, Cached> = {
         let cache = NSCache<NSString, Cached>(); cache.totalCostLimit = 12 * 1024 * 1024; return cache
     }()
     private final class Cached: NSObject { let result: AudioAnalysisResult; init(_ value: AudioAnalysisResult) { result = value } }
-    static func read(_ url: URL, cache: TemporaryMediaCache = .shared, onSpectrum: (@Sendable (PlayerSpectrum) -> Void)? = nil) async -> AudioAnalysisResult {
+    public static func read(_ url: URL, cache: TemporaryMediaCache = .shared, onSpectrum: (@Sendable (PlayerSpectrum) -> Void)? = nil) async -> AudioAnalysisResult {
         let cancellation = AudioAnalysisCancellation()
         let worker = Task.detached(priority: .utility) { () -> AudioAnalysisResult in
             let key = TemporaryMediaCache.key(for: url)

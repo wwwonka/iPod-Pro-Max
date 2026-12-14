@@ -1,32 +1,8 @@
+import PlaybackKit
 import AppLogic
 import Foundation
 import SwiftCrossUI
 import MediaKit
-
-@MainActor protocol AudioEngine: AnyObject {
-    var onProgress: ((Double, Double) -> Void)? { get set }
-    var onEnd: (() -> Void)? { get set }
-    var onError: ((String) -> Void)? { get set }
-    func load(_ url: URL)
-    func play()
-    func pause()
-    func seek(_ seconds: Double)
-    func seek(_ seconds: Double, completion: @escaping () -> Void)
-    func setVolume(_ volume: Double)
-    func setVisible(_ visible: Bool)
-    func stop()
-    func setRate(_ rate: Double)
-    var currentPosition: Double? { get }
-    var onPlaybackState: ((Bool) -> Void)? { get set }
-    func preloadNext(_ url: URL?)
-}
-extension AudioEngine {
-    func seek(_ seconds: Double, completion: @escaping () -> Void) { seek(seconds); completion() }
-    func setRate(_ rate: Double) {}
-    var currentPosition: Double? { nil }
-    var onPlaybackState: ((Bool) -> Void)? { get { nil } set {} }
-    func preloadNext(_ url: URL?) {}
-}
 
 /// Only the player subtree observes this object. Time updates never invalidate library state.
 @MainActor final class PlaybackController: SwiftCrossUI.ObservableObject {
@@ -63,13 +39,13 @@ extension AudioEngine {
     private var session: (any MediaSession)?
     private var sessionFactory: @MainActor () -> any MediaSession = {
         #if os(macOS)
-        if ProcessInfo.processInfo.environment["IPPM_PLAYER_QA"] != nil || (ProcessInfo.processInfo.environment["IPPM_PLAYER_PREVIEW"] == nil && ProcessInfo.processInfo.environment["IPPM_CHECK_PLAYER"] == nil) { return MacMediaSession() }
+        if ProcessInfo.processInfo.environment["IPPM_PLAYER_QA"] != nil || (ProcessInfo.processInfo.environment["IPPM_PLAYER_PREVIEW"] == nil && ProcessInfo.processInfo.environment["IPPM_CHECK_PLAYER"] == nil) { return Playback.makeMediaSession() }
         #endif
         return SimulatedMediaSession()
     }
     private var spokenRates: [PlaybackContentKind: Double] = [:]
     private var replacingTrack = false
-    /// Position, duration, rate and pending seek (shared, tested in MediaKit); the published
+    /// Position, duration, rate and pending seek (shared, tested in PlaybackKit); the published
     /// fields above mirror it for the views.
     private var clock = PlaybackClock()
     private var now: Double { ProcessInfo.processInfo.systemUptime }
@@ -83,7 +59,7 @@ extension AudioEngine {
     private var unmutedVolume = 0.8
     private var engine: AudioEngine {
         if let engineStorage { return engineStorage }
-        let created = PlatformAudioEngine()
+        let created = Playback.makeEngine()
         configure(created)
         created.setVisible(visible)
         return created

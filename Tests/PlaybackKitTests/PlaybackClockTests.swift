@@ -1,5 +1,5 @@
 import Testing
-@testable import MediaKit
+@testable import PlaybackKit
 
 @Suite struct PlaybackClockTests {
     @Test func advancesWhilePlayingAtRate() {

@@ -1,3 +1,4 @@
+import PlaybackKit
 #if canImport(AppKitBackend)
 import AppKit
 import AppLogic
@@ -74,7 +75,7 @@ import MediaKit
     log("PASS: live Now Playing metadata and actual application Dock-menu pause/play actions")
     playback.setPlaying(false)
     let settled = await waitUntil { (originalLCD as? PlayerLCD)?.isSpectrumAnimating == false }
-    guard require(settled && (playback.activeEngine as? PlatformAudioEngine)?.isProgressObserverInstalled == false,
+    guard require(settled && playback.activeEngine?.isProgressObserverInstalled == false,
                   "paused spectrum release stops both display and progress clocks") else { return false }
     playback.setPlaying(true)
     log("PASS: pause release reaches zero active spectrum/progress clocks and playback resumes")
@@ -177,7 +178,7 @@ import MediaKit
     let auxiliary = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 140, height: 80), styleMask: [.titled], backing: .buffered, defer: false)
     auxiliary.isReleasedWhenClosed = false; auxiliary.orderFront(nil)
     NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: auxiliary)
-    let clockStopped = await waitUntil { (playback.activeEngine as? PlatformAudioEngine)?.isProgressObserverInstalled == false }
+    let clockStopped = await waitUntil { playback.activeEngine?.isProgressObserverInstalled == false }
     guard require(clockStopped, "auxiliary window cannot reactivate a hidden player's progress observer") else { return false }
     auxiliary.orderOut(nil)
     log("PASS: hidden player keeps its progress observer stopped while an auxiliary window is visible")
