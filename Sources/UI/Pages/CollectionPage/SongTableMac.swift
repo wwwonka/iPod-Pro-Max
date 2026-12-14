@@ -81,7 +81,7 @@ struct PlaylistColumns {
     private var songHoverRow = -1
     private var area: NSTrackingArea?
     private var dragPayload: String?
-    private var menuSongs: [TrackRow]?
+    private let rowMenu = SongRowMenu()
     override func lead(atRow row: Int) -> SongPlaybackFollower.Lead? {
         guard rows.indices.contains(row),
               let cell = view(atColumn: 0, row: row, makeIfNecessary: false) as? SongCell else { return nil }
@@ -274,24 +274,12 @@ struct PlaylistColumns {
             if songs?.count == rows.count { selectAll(nil) }
             return menuForRow(selectedRowIndexes.first ?? 0) ?? NSMenu()
         }
-        menuSongs = targets
-        let menu = NSMenu()
-        for (title, action) in [("Play Next", #selector(albumPagePlayNext)), ("Add to Queue", #selector(albumPageAddToQueue))] {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item)
-        }
-        let info = TrackInfoCommand.menuItem(for: targets)
-        let batch = BatchLookupCommand.menuItem(for: targets)
-        if info != nil || batch != nil {
-            menu.addItem(.separator())
-            if let batch { menu.addItem(batch) }
-            if let info { menu.addItem(info) }
-        }
-        return menu
-    }
-    @objc private func albumPagePlayNext() { enqueue(next: true) }
-    @objc private func albumPageAddToQueue() { enqueue(next: false) }
-    private func enqueue(next: Bool) {
-        AppModel.shared.playback.enqueue(menuSongs ?? selectedSongs(), covers: folder, next: next)
+        return rowMenu.make(
+            songs: targets,
+            artworkFolder: folder,
+            context: .albumSongs(canBatchLookup: BatchLookupCommand.onLookup != nil),
+            actions: .init()
+        ) ?? NSMenu()
     }
 
     // Drag

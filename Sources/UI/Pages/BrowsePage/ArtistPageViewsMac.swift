@@ -32,7 +32,7 @@ extension ArtistTrackList {
         }
         private lazy var albumPanels = ArtistAlbumPanels(self)
         private lazy var scrollReveal = ArtistScrollReveal(self) { [weak self] in self?.albumPanels.activePanels ?? [:] }
-        private lazy var menus = ArtistSongMenu(self)
+        private lazy var menus = SongRowMenu()
         private var lastCoverSide: CGFloat = ArtistLayoutMetrics.minCoverSide
         private weak var pageHost: ArtistPageHostView?
 
@@ -243,7 +243,25 @@ extension ArtistTrackList {
             return songMenu()
         }
 
-        func songMenu(songs: [TrackRow]? = nil) -> NSMenu { menus.make(songs: songs) }
+        func songMenu(songs: [TrackRow]? = nil) -> NSMenu {
+            let targets = songs ?? selectedSongs()
+            let playlists = SongMenu.playlistChoices(artistCoordinator?.playlists ?? [])
+            return menus.make(
+                songs: targets,
+                playlists: playlists,
+                artworkFolder: artistCoordinator?.artworkFolder,
+                context: .artistSongs(canBatchLookup: BatchLookupCommand.onLookup != nil),
+                actions: .init(
+                    play: { [weak self] rows in
+                        guard let first = rows.first, let c = self?.artistCoordinator else { return }
+                        c.onPlay(first, c.songs.tracks)
+                    },
+                    addToPlaylist: { [weak self] ids, playlistID in
+                        self?.artistCoordinator?.onAddToPlaylist(ids, playlistID)
+                    }
+                )
+            ) ?? NSMenu()
+        }
 
         func selectedSongs() -> [TrackRow] {
             guard let c = artistCoordinator else { return [] }

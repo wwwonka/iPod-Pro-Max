@@ -48,7 +48,7 @@ import MacTheme
         more.isBordered = false; more.imagePosition = .imageOnly; more.refusesFirstResponder = true
         more.image = albumSymbol("ellipsis", size: ArtistLayoutMetrics.songFontSize, weight: .bold)
         more.target = self; more.action = #selector(showMore)
-        more.toolTip = ArtistSongs.moreHelp
+        more.toolTip = SongMenu.moreHelp
         addSubview(contentCard)
         for view in [favorite, lead, title, duration, more] as [NSView] {
             contentCard.text.addSubview(view)

@@ -1,6 +1,7 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppKitBackend
+import AppLogic
 import Foundation
 import MacTheme
 import SwiftCrossUI
@@ -20,6 +21,7 @@ import SwiftCrossUI
     private var allowsPhotoSelection = false
     private var devices: [String] = []
     private var busy: Set<String> = []
+    private let rowMenu = SongRowMenu()
     private var onPlay: () -> Void = {}
     private var onShuffle: () -> Void = {}
     private var onEnqueue: () -> Void = {}
@@ -105,37 +107,19 @@ import SwiftCrossUI
 
     @objc private func playClicked() { onPlay() }
     @objc private func shuffleClicked() { onShuffle() }
-    @objc private func enqueueClicked() { onEnqueue() }
-    @objc private func photoClicked() { onChoosePhoto() }
-    @objc private func sendClicked(_ sender: NSMenuItem) {
-        if let device = sender.representedObject as? String { onSend(device) }
-    }
     @objc private func moreClicked() {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        for (label, sel) in [("Play", #selector(playClicked)), ("Shuffle", #selector(shuffleClicked)), ("Add to Queue", #selector(enqueueClicked))] {
-            let item = NSMenuItem(title: label, action: sel, keyEquivalent: "")
-            item.target = self
-            menu.addItem(item)
-        }
-        if allowsPhotoSelection {
-            menu.addItem(.separator())
-            let photo = NSMenuItem(title: "Choose Artist Photo…", action: #selector(photoClicked), keyEquivalent: "")
-            photo.target = self
-            menu.addItem(photo)
-        }
-        if !devices.isEmpty {
-            menu.addItem(.separator())
-            for device in devices {
-                let label = devices.count > 1 ? "Send to \(device)" : "Send to iPod"
-                let item = NSMenuItem(title: label, action: #selector(sendClicked(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = device
-                item.isEnabled = !busy.contains(device)
-                menu.addItem(item)
-            }
-        }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.maxY + 4), in: more)
+        rowMenu.make(
+            songs: [],
+            context: .artistHeader(allowsPhotoSelection: allowsPhotoSelection, devices: devices, busyDevices: busy),
+            actions: .init(
+                play: { [weak self] _ in self?.onPlay() },
+                shuffle: { [weak self] _ in self?.onShuffle() },
+                playNext: { _ in },
+                addToQueue: { [weak self] _ in self?.onEnqueue() },
+                choosePhoto: { [weak self] in self?.onChoosePhoto() },
+                send: { [weak self] device in self?.onSend(device) }
+            )
+        )?.popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.maxY + 4), in: more)
     }
 }
 #endif

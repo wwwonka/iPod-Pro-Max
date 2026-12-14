@@ -145,61 +145,27 @@ import SwiftCrossUI
                     single = coordinator.artists[selected]
                 }
                 let title = single.map { $0.isAllEntry ? "All Artists" : ($0.displayName ?? $0.id) }
-                menuSongs = tracks
-                // Apple Music's artist menu, with the actions this app has.
-                let menu = NSMenu()
-                let usable = coordinator.playlists.filter { !$0.isFolder }
-                if !usable.isEmpty, !tracks.isEmpty {
-                    let parent = NSMenuItem(title: "Add to Playlist", action: nil, keyEquivalent: "")
-                    let choices = NSMenu()
-                    for playlist in usable {
-                        let item = NSMenuItem(title: playlist.name, action: #selector(addToPlaylist(_:)), keyEquivalent: "")
-                        item.representedObject = playlist.id
-                        item.target = self
-                        choices.addItem(item)
-                    }
-                    parent.submenu = choices
-                    menu.addItem(parent)
-                    menu.addItem(.separator())
-                }
-                if tracks.contains(where: { $0.path != nil }) {
-                    let suffix = title.map { " \"\($0)\"" } ?? ""
-                    for (label, action) in [("Shuffle\(suffix)", #selector(shuffleSongs)), ("Play Next", #selector(playNext)), ("Add to Queue", #selector(addToQueue))] {
-                        let item = NSMenuItem(title: label, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item)
-                    }
-                }
-                let info = TrackInfoCommand.menuItem(for: tracks)
                 let photoArtist = (coordinator.onChoosePhoto != nil && single?.isAllEntry == false) ? single?.id : nil
-                if info != nil || photoArtist != nil {
-                    if !menu.items.isEmpty { menu.addItem(.separator()) }
-                    if let info { menu.addItem(info) }
-                    if let photoArtist {
-                        let item = NSMenuItem(title: "Change Artist Photo…", action: #selector(choosePhoto(_:)), keyEquivalent: "")
-                        item.representedObject = photoArtist
-                        item.target = self
-                        menu.addItem(item)
-                    }
-                }
-                return menu.items.isEmpty ? nil : menu
+                return rowMenu.make(
+                    songs: tracks,
+                    playlists: SongMenu.playlistChoices(coordinator.playlists),
+                    artworkFolder: coordinator.artworkFolder,
+                    context: .artistSelection(title: title, canChoosePhoto: photoArtist != nil),
+                    actions: .init(
+                        shuffle: { [weak self] rows in
+                            guard let c = self?.coordinator else { return }
+                            shuffleTracks(rows, onPlay: c.onPlay)
+                        },
+                        addToPlaylist: { [weak self] ids, id in
+                            self?.coordinator?.onAddToPlaylist(ids, id)
+                        },
+                        choosePhoto: { [weak self] in
+                            if let photoArtist { self?.coordinator?.onChoosePhoto?(photoArtist) }
+                        }
+                    )
+                )
             }
-            private var menuSongs: [TrackRow] = []
-            @objc private func addToPlaylist(_ sender: NSMenuItem) {
-                guard let coordinator, let id = sender.representedObject as? String, !menuSongs.isEmpty else { return }
-                coordinator.onAddToPlaylist(menuSongs.map(\.id), id)
-            }
-            @objc private func shuffleSongs() {
-                guard let coordinator else { return }
-                shuffleTracks(menuSongs, onPlay: coordinator.onPlay)
-            }
-            @objc private func playNext() { enqueue(next: true) }
-            @objc private func addToQueue() { enqueue(next: false) }
-            private func enqueue(next: Bool) {
-                AppModel.shared.playback.enqueue(menuSongs.filter { $0.path != nil }, covers: coordinator?.artworkFolder, next: next)
-            }
-            @objc private func choosePhoto(_ sender: NSMenuItem) {
-                guard let artist = sender.representedObject as? String else { return }
-                coordinator?.onChoosePhoto?(artist)
-            }
+            private let rowMenu = SongRowMenu()
         }
 
         final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {

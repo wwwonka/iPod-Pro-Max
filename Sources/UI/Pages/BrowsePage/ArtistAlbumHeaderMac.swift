@@ -236,6 +236,7 @@ import SwiftCrossUI
     private let play = CircleButton(symbolName: "play.fill", size: 11, tint: .controlAccentColor)
     private let shuffle = CircleButton(symbolName: "shuffle", size: 11, tint: .controlAccentColor)
     private let more = CircleButton(symbolName: "ellipsis", size: 13, tint: .controlAccentColor)
+    private let rowMenu = SongRowMenu()
     private var albumRows: [TrackRow] = []
     private var albumTrackIDs: [String] = []
     private var devices: [String] = []
@@ -327,37 +328,17 @@ import SwiftCrossUI
 
     @objc private func playClicked() { onPlay() }
     @objc private func shuffleClicked() { onShuffle() }
-    @objc private func enqueueClicked() { onEnqueue() }
-    @objc private func sendClicked(_ sender: NSMenuItem) {
-        if let device = sender.representedObject as? String { onSend(device) }
-    }
     @objc private func moreClicked() {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        for (label, sel) in [("Play Album", #selector(playClicked)), ("Shuffle Album", #selector(shuffleClicked)), ("Add to Queue", #selector(enqueueClicked))] {
-            let item = NSMenuItem(title: label, action: sel, keyEquivalent: "")
-            item.target = self
-            menu.addItem(item)
-        }
-        let info = TrackInfoCommand.menuItem(for: albumRows)
-        let batch = BatchLookupCommand.menuItem(for: albumRows)
-        if info != nil || batch != nil {
-            menu.addItem(.separator())
-            if let batch { menu.addItem(batch) }
-            if let info { menu.addItem(info) }
-        }
-        if !devices.isEmpty {
-            menu.addItem(.separator())
-            for device in devices {
-                let label = devices.count > 1 ? "Send Album to \(device)" : "Send Album to iPod"
-                let item = NSMenuItem(title: label, action: #selector(sendClicked(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = device
-                item.isEnabled = !busy.contains(device)
-                menu.addItem(item)
-            }
-        }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.maxY + 4), in: more)
+        rowMenu.make(
+            songs: albumRows,
+            context: .albumHeader(canBatchLookup: BatchLookupCommand.onLookup != nil, devices: devices, busyDevices: busy),
+            actions: .init(
+                play: { [weak self] _ in self?.onPlay() },
+                shuffle: { [weak self] _ in self?.onShuffle() },
+                addToQueue: { [weak self] _ in self?.onEnqueue() },
+                send: { [weak self] device in self?.onSend(device) }
+            )
+        )?.popUp(positioning: nil, at: NSPoint(x: 0, y: more.bounds.maxY + 4), in: more)
     }
 }
 
