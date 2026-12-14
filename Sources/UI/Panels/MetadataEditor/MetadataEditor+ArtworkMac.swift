@@ -7,6 +7,27 @@ import MediaKit
 import UniformTypeIdentifiers
 
 extension MetadataEditorWindowController {
+    func buildArtworkTab() -> NSView {
+        artworkTabHost.translatesAutoresizingMaskIntoConstraints = false
+        artworkTabHost.onDropArtwork = { [weak self] data, isOtherZone in
+            self?.handleDroppedArtworkData(data, addAsOther: isOtherZone)
+        }
+        artworkTabHost.onSelectArtworkIndex = { [weak self] index in
+            self?.draft.selectedPicture = index
+        }
+        artworkTabHost.onDeleteSelected = { [weak self] in
+            self?.deleteArtworkClicked()
+        }
+        artworkTabHost.onReturnToTabBar = { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.tabBarContainer)
+        }
+        artworkTabHost.onDoubleClickPrimary = { [weak self] in
+            self?.choosePrimaryArtworkClicked()
+        }
+        return artworkTabHost
+    }
+
     func cachedArtworkImage(for key: String?) -> NSImage? {
         guard let key, !key.isEmpty, let artworkFolder else { return nil }
         let url = artworkFolder.appendingPathComponent("\(key).jpg")
