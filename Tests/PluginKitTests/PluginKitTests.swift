@@ -426,6 +426,44 @@ final class PluginKitTests: XCTestCase {
 
     // MARK: - PLG-15 Skeleton Creation
 
+    /// Songs are asked for one at a time, often while the plug-in stops after the one before.
+    func testACallMadeWhileThePluginStopsStartsItAgain() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plugin-stopping-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let script = dir.appendingPathComponent("mock-plugin.py")
+        try Data("""
+        #!/usr/bin/env python3
+        import json, sys, time
+        for line in sys.stdin:
+            msg = json.loads(line)
+            if "id" not in msg: continue
+            result = {}
+            if msg["method"] == "initialize": result = {"roles": ["resolver"], "version": "1"}
+            if msg["method"] == "resolver/search": result = {"candidates": []}
+            print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
+            if msg["method"] == "shutdown":
+                time.sleep(0.1)
+                break
+        """.utf8).write(to: script)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let plugin = ExternalPlugin(
+            manifest: PluginManifest(id: "mock", name: "Mock", version: "1.0.0", description: "Mock", roles: ["resolver"],
+                                     executable: [PluginPlatform.current.executableKeys[0]: "mock-plugin.py"]),
+            rootURL: dir, executableURL: script,
+            paths: PluginPaths(data: dir.path, cache: dir.path, temp: dir.path), settingsProvider: { [:] })
+        let track = TrackRef(source: "test", sourceID: "1", title: "Song", artists: ["Artist"])
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for call in 0..<12 {
+                group.addTask {
+                    try await Task.sleep(nanoseconds: UInt64(call) * 70_000_000)
+                    _ = try await plugin.search(track: track, policy: QualityPolicy()) { _ in }
+                }
+            }
+            try await group.waitForAll()
+        }
+    }
+
     func testCreateSkeletonAndRefuseOverwrite() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }

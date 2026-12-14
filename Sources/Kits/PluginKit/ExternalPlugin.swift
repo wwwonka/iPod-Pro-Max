@@ -337,6 +337,8 @@ private actor SessionActor {
     private var startupTask: Task<PluginInitializeResult, Error>?
     private var initializeResult: PluginInitializeResult?
     private var intentionalShutdown = false
+    /// The stop under way: who needs the plug-in meanwhile waits, then starts it again.
+    private var stopping: Task<Void, Never>?
     private var crashTimestamps: [Date] = []
     private var rpcLoggingEnabled = false
     private var lastProgressPublish: [String: UInt64] = [:]
@@ -384,10 +386,7 @@ private actor SessionActor {
     }
 
     func getInitializeResult() async throws -> PluginInitializeResult {
-        if let initializeResult, process?.isRunning == true {
-            return initializeResult
-        }
-        return try await ensureStarted()
+        try await ensureStarted()
     }
 
     func withLease<T: Sendable>(_ operation: () async throws -> T) async throws -> T {
@@ -411,6 +410,7 @@ private actor SessionActor {
     }
 
     private func ensureStarted() async throws -> PluginInitializeResult {
+        while let stopping { await stopping.value }
         if case .error(let msg) = processState {
             throw PluginError(code: .launchFailed, message: msg)
         }
@@ -498,7 +498,7 @@ private actor SessionActor {
             errPipe.fileHandleForReading.readabilityHandler = nil
             let status = p.terminationStatus
             guard let self else { return }
-            Task { await self.handleTermination(status: status) }
+            Task { await self.handleTermination(of: p, status: status) }
         }
 
         do {
@@ -633,6 +633,17 @@ private actor SessionActor {
     }
 
     func shutdown(timeoutSeconds: Double) async {
+        if let stopping { return await stopping.value }
+        guard process != nil else { return }
+        let task = Task {
+            await self.stopProcess(timeoutSeconds: timeoutSeconds)
+            self.stopping = nil
+        }
+        stopping = task
+        await task.value
+    }
+
+    private func stopProcess(timeoutSeconds: Double) async {
         guard let proc = process else { return }
         intentionalShutdown = true
         if proc.isRunning && initializeResult != nil {
@@ -649,6 +660,7 @@ private actor SessionActor {
             }
         }
         await forceKillProcess()
+        failAllPending(with: PluginError(code: .cancelled, message: "Plug-in stopped"))
         if case .error = processState {
             // Keep error state until explicitly restarted
         } else {
@@ -814,7 +826,9 @@ private actor SessionActor {
         }
     }
 
-    private func handleTermination(status: Int32) async {
+    private func handleTermination(of ended: Process, status: Int32) async {
+        // Already replaced or cleared by a stop: not the plug-in in use.
+        guard ended === process else { return }
         if !stderrBuffer.isEmpty {
             let text = String(decoding: stderrBuffer, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             stderrBuffer.removeAll()
