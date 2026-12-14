@@ -28,11 +28,11 @@ import MacTheme
                 root.speed = 0; root.timeOffset = now
                 CATransaction.commit()
                 let source = opening ? grid : detail, target = opening ? detail : grid
-                let cover = AlbumPageTransition.flyingLayer(NSImage(size: size), at: source, in: host)
+                let cover = AlbumCoverFlight.makeLayer(NSImage(size: size), at: source, in: host)
                 precondition(cover.sublayers?.first?.contentsGravity == .resizeAspect,
                              "Non-square art must use the same aspect-fit as grid and detail")
-                AlbumPageTransition.maskText([text], from: source, to: target, in: host, duration: 0.7, imageSize: size)
-                AlbumPageTransition.fly(cover, to: target, duration: 0.7, expanding: opening, completion: {})
+                AlbumCoverFlight.maskText([text], from: source, to: target, in: host, duration: 0.7, imageSize: size)
+                AlbumCoverFlight.fly(cover, to: target, duration: 0.7, expanding: opening, completion: {})
                 let flight = cover.animation(forKey: "flight") as? CAAnimationGroup
                 precondition(flight?.animations?.allSatisfy { $0.duration == flight?.duration } == true,
                              "Every part of the flight must span its full duration")

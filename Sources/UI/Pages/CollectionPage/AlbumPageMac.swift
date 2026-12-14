@@ -95,8 +95,6 @@ typealias PageMetrics = AlbumPageStyle
     weak var animationClock: CALayer?
     var transitionGeneration = 0
     var transitionMarkers: [CALayer] = []
-    var flyingCover: CALayer?
-    var flightStartRect: NSRect?
     var sourceLabels: [NSView] = []
     /// Space the toolbar covers at the top: the page starts below it.
     var topInset: CGFloat = 0 { didSet { if topInset != oldValue { needsLayout = true } } }
@@ -148,8 +146,6 @@ typealias PageMetrics = AlbumPageStyle
     var headingViews: [NSView] { [backButton, title, artist, details, notes] }
     var transportViews: [NSView] { [play, shuffle] }
     var overflowView: NSView { more }
-    var headerViews: [NSView] { headingViews + transportViews + [more] }
-    var maskedHeaderViews: [NSView] { [title, artist, details, notes] + transportViews + [more] }
     static var coverRadius: CGFloat { PageMetrics.coverRadius }
 
     override var isFlipped: Bool { true }
