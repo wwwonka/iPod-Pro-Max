@@ -16,6 +16,7 @@
 
 import Foundation
 import iPodKit
+import LibraryKit
 
 public enum AudiobookMuxer {
     struct AudioFormat: Equatable {

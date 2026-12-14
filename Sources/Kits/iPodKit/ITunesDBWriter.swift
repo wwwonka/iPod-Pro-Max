@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import LibraryKit
 
 public enum IPodChecksumType: Sendable {
     case none

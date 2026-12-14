@@ -1,6 +1,6 @@
 import Foundation
 import SwiftCrossUI
-import iPodKit
+import LibraryKit
 
 /// The Games section: the click-wheel games (`.ipg`) of the chosen folders, in the shared cover grid.
 struct GamesView: View {

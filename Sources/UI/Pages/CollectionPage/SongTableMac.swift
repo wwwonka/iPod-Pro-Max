@@ -1,7 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppLogic
-import iPodKit
 import SwiftCrossUI
 
 /// Column starts inside a playlist song's card; the heading row and the cells share them.

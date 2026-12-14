@@ -37,7 +37,7 @@ public extension PortableLibraryStore {
     /// A download whose file has disappeared is forgotten, so it is offered again.
     func loadPodcasts() throws -> [PodcastShow] {
         guard let document = try hostFolder.readChecked(PodcastsDocument.self, from: Self.podcastsFileName) else { return [] }
-        guard document.version == 1 else { throw IPodDBError.unsupported("Unsupported podcasts.json version") }
+        guard document.version == 1 else { throw LibraryStorageError.unsupported("Unsupported podcasts.json version") }
         let base = hostFolder.url
         return document.shows.map { show in
             var show = show

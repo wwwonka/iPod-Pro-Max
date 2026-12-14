@@ -8,6 +8,7 @@
 
 import Foundation
 import iPodKit
+import LibraryKit
 import PluginKit
 import MediaKit
 import DeviceKit

@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import LibraryKit
 
 public struct IPodDevice: Identifiable, Hashable, Sendable {
     /// Stable identifier: serial number, FireWire GUID, or the mount path.

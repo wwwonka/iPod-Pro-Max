@@ -3,7 +3,6 @@ import AppKit
 import AppKitBackend
 import AppLogic
 import Foundation
-import iPodKit
 
 /// Translucent rounded card/selection row backed by one CALayer for zero CPU rasterization while scrolling.
 final class RoundedTrackRowView: NSTableRowView {

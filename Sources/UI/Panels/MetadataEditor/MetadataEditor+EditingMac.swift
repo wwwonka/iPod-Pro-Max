@@ -3,6 +3,7 @@ import AppLogic
 import AppKit
 import Foundation
 import iPodKit
+import LibraryKit
 
 extension MetadataEditorWindowController {
     @objc func okClicked() {

@@ -2,7 +2,6 @@
 import AppKit
 import AppLogic
 import MacTheme
-import iPodKit
 
 /// Sober flat placeholders per session, shared across album grid, detail page and artist avatars.
 @MainActor enum AlbumArtwork {

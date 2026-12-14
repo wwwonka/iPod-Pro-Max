@@ -10,7 +10,7 @@ import Darwin
 #endif
 
 /// Portable safe JSON persistence (temp file -> fsync -> atomic rename -> `.bak` generation),
-/// matching `iPodKit.DeviceDataFolder` without depending on `iPodKit`.
+/// matching `LibraryKit.DeviceDataFolder` without depending on `LibraryKit`.
 public enum SafeStorage {
     public static func writeReplacing(_ data: Data, to destination: URL) throws {
         let fm = FileManager.default

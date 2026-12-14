@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import iPodKit
+import LibraryKit
 
 @Suite struct DeviceTrackFieldsTests {
     private func track(artist: String? = nil, album: String? = "Symphonie n° 9", albumArtist: String? = nil,

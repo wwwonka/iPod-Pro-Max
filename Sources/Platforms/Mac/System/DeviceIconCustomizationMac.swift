@@ -4,6 +4,7 @@ import AppKit
 import ImageIO
 import UniformTypeIdentifiers
 import iPodKit
+import LibraryKit
 
 /// NSWorkspace.setIcon is thread-safe but must be serialized. All image coding and disk work stay here.
 actor DeviceIconWriter {

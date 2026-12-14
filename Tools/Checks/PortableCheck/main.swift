@@ -1,5 +1,6 @@
 import Foundation
 import iPodKit
+import LibraryKit
 import MediaKit
 
 @main
@@ -77,7 +78,7 @@ struct PortableCheck {
         try FileManager.default.copyItem(at: URL(fileURLWithPath: selected[0].path), to: legacySong)
         var legacyTrack = selected[0]; legacyTrack.path = legacySong.path
         let playlist = LibraryPlaylist(name: "Legacy", trackIDs: [legacyTrack.id])
-        var legacy = iPodKit.LibraryDocument(tracks: [legacyTrack], playlists: [playlist]); legacy.musicFolderPath = legacyFolder.path
+        var legacy = LibraryKit.LibraryDocument(tracks: [legacyTrack], playlists: [playlist]); legacy.musicFolderPath = legacyFolder.path
         let legacyFile = root.appendingPathComponent("legacy-library.json")
         let legacyBytes = try JSONEncoder().encode(legacy)
         try legacyBytes.write(to: legacyFile)

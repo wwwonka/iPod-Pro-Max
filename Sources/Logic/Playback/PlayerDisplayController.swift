@@ -5,6 +5,7 @@ import SwiftCrossUI
 import MediaKit
 import MetadataKit
 import iPodKit
+import LibraryKit
 
 /// Portable presentation state. No drawing, network calls or repeating deadlines.
 @MainActor final class PlayerDisplayController {

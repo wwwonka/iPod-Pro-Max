@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import LibraryKit
 
 public struct ITunesDBReader: Sendable {
     public let reader: ByteReader

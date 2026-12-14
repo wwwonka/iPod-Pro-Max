@@ -4,7 +4,6 @@ import AppKitBackend
 import AppLogic
 import Foundation
 import MacTheme
-import iPodKit
 
 final class AccessibleAlbumTileView: NSView {
     var onPress: () -> Void = {}

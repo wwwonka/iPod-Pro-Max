@@ -114,12 +114,6 @@ public struct LibraryTrack: Identifiable, Codable, Hashable, Sendable {
     public var isAudiobook: Bool { mediaKind == .audiobook }
     public var isPodcast: Bool { mediaKind == .podcast }
 
-    /// Songs in non-iPod formats are converted to AAC; every video is converted to iPod H.264.
-    public var needsTranscode: Bool {
-        if isVideo { return true }
-        return !IPodFileType.nativeExtensions.contains(fileExtension.lowercased())
-    }
-
     public var displayArtist: String { artist ?? albumArtist ?? "Unknown Artist" }
     public var displayAlbum: String { album ?? "Unknown Album" }
 

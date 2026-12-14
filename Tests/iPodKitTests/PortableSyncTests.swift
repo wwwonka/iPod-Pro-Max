@@ -1,5 +1,6 @@
 import XCTest
 @testable import iPodKit
+import LibraryKit
 
 final class PortableSyncTests: XCTestCase {
     private func scratch() throws -> URL {
@@ -7,32 +8,6 @@ final class PortableSyncTests: XCTestCase {
         try IPodDevice.createSimulatedIPod(at: url)
         return url
     }
-    func testHostsArePortableAndRelocationKeepsSourceIdentity() throws {
-        let root = try scratch(); defer { try? FileManager.default.removeItem(at: root) }
-        let a = PortableLibraryStore(root: root, hostID: "mac")
-        let original = try a.register(name: "Mac", musicFolder: URL(fileURLWithPath: "/music"))
-        let relocated = try a.register(name: "Renamed Mac", musicFolder: URL(fileURLWithPath: "/new/music"))
-        XCTAssertEqual(original.sources.first?.id, relocated.sources.first?.id)
-        let b = PortableLibraryStore(root: root, hostID: "windows")
-        _ = try b.register(name: "PC", musicFolder: URL(fileURLWithPath: "/pc-music"))
-        let registry = try XCTUnwrap(a.data.read(KnownHosts.self, from: "known_hosts.json"))
-        XCTAssertEqual(registry.hosts.count, 2)
-        XCTAssertEqual(registry.hosts.first { $0.id == "mac" }?.sources.first?.path, "/new/music")
-        try a.save(PortableLibraryCache(tracks: [LibraryTrack(path: "/music/a.mp3", title: "A", fileExtension: "mp3")]))
-        XCTAssertEqual(try a.cache().tracks.count, 1)
-        XCTAssertTrue(try b.cache().tracks.isEmpty)
-    }
-    func testDamagedRegistryDoesNotEraseKnownHosts() throws {
-        let root = try scratch(); defer { try? FileManager.default.removeItem(at: root) }
-        let store = PortableLibraryStore(root: root, hostID: "a")
-        _ = try store.register(name: "Mac")
-        let file = store.data.url.appendingPathComponent("known_hosts.json")
-        let damaged = Data("{".utf8)
-        try damaged.write(to: file)
-        XCTAssertThrowsError(try store.register(name: "Renamed"))
-        XCTAssertEqual(try Data(contentsOf: file), damaged)
-    }
-
     func testFingerprintIsPathIndependentAndDetectsEdits() throws {
         let root = try scratch(); defer { try? FileManager.default.removeItem(at: root) }
         let a = root.appendingPathComponent("a"), b = root.appendingPathComponent("b")

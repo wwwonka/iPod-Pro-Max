@@ -27,7 +27,7 @@ Cas courant, « Use Album Artist for Grouping » activé :
 - 0x04 (Albums) et 0x12 (Composers) : alphabétiques.
 
 ## Dans l'éditeur : la ligne « section »
-`MusicSection` (iPodKit) écrit dans le fichier :
+`MusicSection` (LibraryKit) écrit dans le fichier :
 
 | Section | Tags écrits |
 |---|---|

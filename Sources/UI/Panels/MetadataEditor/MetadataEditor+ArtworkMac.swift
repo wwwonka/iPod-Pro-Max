@@ -1,7 +1,7 @@
 #if canImport(AppKitBackend)
 import AppKit
 import Foundation
-import iPodKit
+import LibraryKit
 import MediaKit
 import MetadataKit
 import PluginKit

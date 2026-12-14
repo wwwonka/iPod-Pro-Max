@@ -1,5 +1,5 @@
 import Foundation
-import iPodKit
+import LibraryKit
 import PluginKit
 
 /// Persisted state of a subscribed track inside `subscriptions.json`.

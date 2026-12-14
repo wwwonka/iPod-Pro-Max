@@ -3,6 +3,7 @@
 import AppLogic
 import Foundation
 import iPodKit
+import LibraryKit
 
 /// A simulated iPod and temporary WAV exercise the same loader used by the application.
 @MainActor

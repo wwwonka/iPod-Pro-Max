@@ -1,7 +1,7 @@
 import XCTest
 @testable import AppLogic
 import MediaKit
-import iPodKit
+import LibraryKit
 
 final class PlayerLCDTests: XCTestCase {
 

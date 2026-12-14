@@ -1,5 +1,5 @@
 import AppLogic
-import iPodKit
+import LibraryKit
 import XCTest
 
 extension Library {

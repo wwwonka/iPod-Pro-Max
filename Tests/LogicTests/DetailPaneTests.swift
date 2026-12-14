@@ -1,5 +1,5 @@
 import AppLogic
-import iPodKit
+import LibraryKit
 import XCTest
 
 /// What each page shows, asked the way the app asks it.

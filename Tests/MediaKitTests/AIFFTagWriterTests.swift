@@ -1,6 +1,6 @@
 import XCTest
 @testable import MediaKit
-import iPodKit
+import LibraryKit
 
 /// AIFF tags are written in pure Swift (an "ID3 " chunk), never through ffmpeg.
 final class AIFFTagWriterTests: XCTestCase {

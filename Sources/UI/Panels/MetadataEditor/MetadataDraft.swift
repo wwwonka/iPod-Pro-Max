@@ -2,6 +2,7 @@
 import AppKit
 import Foundation
 import iPodKit
+import LibraryKit
 
 // MARK: - Draft Model
 

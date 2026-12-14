@@ -9,6 +9,7 @@
 
 import Foundation
 import iPodKit
+import LibraryKit
 
 public enum PortablePhotoTransfer {
     /// The sources of this computer: its picked folders, and on a Mac the Photos app.

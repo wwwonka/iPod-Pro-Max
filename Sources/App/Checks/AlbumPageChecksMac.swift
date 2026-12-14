@@ -3,7 +3,6 @@
 import AppKit
 import AppLogic
 import MacTheme
-import iPodKit
 
 /// Sample real presentation layers on a paused local clock, rather than waiting a minute
 /// for each slow-motion fixture. The gradient boundary must stay on the cover at every frame.

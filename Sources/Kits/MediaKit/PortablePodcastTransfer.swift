@@ -9,6 +9,7 @@
 
 import Foundation
 import iPodKit
+import LibraryKit
 
 public enum PortablePodcastTransfer {
     /// The manifest identity of an episode: the same on every computer, unlike the episode's own id.

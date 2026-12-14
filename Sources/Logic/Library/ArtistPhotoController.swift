@@ -1,5 +1,5 @@
 import Foundation
-import iPodKit
+import LibraryKit
 import MediaKit
 
 /// The artist photos of the launching iPod's library: loaded from disk, then the missing ones fetched

@@ -1,5 +1,4 @@
 import Foundation
-import iPodKit
 
 /// What a page shows, decided in one place for every OS: the song rows (before search), whether the
 /// song table is live, and the empty state that covers it. `ContentView` gathers the inputs, the

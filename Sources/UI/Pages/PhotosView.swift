@@ -1,6 +1,6 @@
 import Foundation
 import SwiftCrossUI
-import iPodKit
+import LibraryKit
 import MediaKit
 
 /// The Photos section: what this computer sends to the iPod's Photos menu. Folders work on every OS (each

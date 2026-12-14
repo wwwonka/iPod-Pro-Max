@@ -1,5 +1,5 @@
 import Foundation
-import iPodKit
+import LibraryKit
 import MediaKit
 
 /// State behind the Settings window, shared with the main window (a separate scene has no access to

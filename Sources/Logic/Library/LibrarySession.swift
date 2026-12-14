@@ -1,7 +1,7 @@
 import AppLogic
 import Foundation
 import SwiftCrossUI
-import iPodKit
+import LibraryKit
 
 /// The user's library and every edit made to it: playlist tree, track order, favorites, metadata,
 /// and the portable save behind them. Platform-neutral; the views only call it and read `library`.

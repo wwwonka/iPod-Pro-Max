@@ -5,6 +5,7 @@ import AudioToolbox
 import AVFoundation
 import Foundation
 import iPodKit
+import LibraryKit
 import UniformTypeIdentifiers
 
 extension MetadataEditorWindowController {

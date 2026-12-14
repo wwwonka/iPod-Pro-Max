@@ -2,7 +2,7 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppKitBackend
-import iPodKit
+import LibraryKit
 
 /// Exercises the real AppKit backend without touching a real iPod or its preferences.
 @MainActor

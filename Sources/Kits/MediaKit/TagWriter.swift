@@ -10,6 +10,7 @@
 
 import Foundation
 import iPodKit
+import LibraryKit
 
 public enum TagWriter {
     public static func writeTags(

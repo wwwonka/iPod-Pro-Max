@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 import iPodKit
+import LibraryKit
 import MediaKit
 import MetadataKit
 import PluginKit

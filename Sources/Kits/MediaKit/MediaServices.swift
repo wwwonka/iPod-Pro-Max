@@ -9,6 +9,7 @@
 
 import Foundation
 import iPodKit
+import LibraryKit
 
 public struct MediaServices: SyncMediaServices {
     public init() {}

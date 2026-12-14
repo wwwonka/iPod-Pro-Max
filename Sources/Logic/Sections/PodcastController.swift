@@ -1,6 +1,7 @@
 import AppLogic
 import Foundation
 import iPodKit
+import LibraryKit
 import MediaKit
 
 /// The podcast subscriptions of the launching iPod: subscribing, refreshing, downloading, and saving

@@ -38,7 +38,7 @@ public struct DeviceDataFolder: Sendable {
         guard let mountPoint else { return }
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: mountPoint.appendingPathComponent("iPod_Control").path, isDirectory: &isDirectory), isDirectory.boolValue else {
-            throw IPodDBError.io("The portable iPod storage is unavailable. Reconnect it before saving.")
+            throw LibraryStorageError.io("The portable iPod storage is unavailable. Reconnect it before saving.")
         }
     }
 
@@ -62,7 +62,7 @@ public struct DeviceDataFolder: Sendable {
         if let value = read(type, from: name) { return value }
         for folder in [url] + (legacyURL.map { [$0] } ?? []) {
             for candidate in [name, name + ".bak"] where FileManager.default.fileExists(atPath: folder.appendingPathComponent(candidate).path) {
-                throw IPodDBError.corrupt("Could not read \(name) or its backup.")
+                throw LibraryStorageError.corrupt("Could not read \(name) or its backup.")
             }
         }
         return nil
@@ -91,13 +91,13 @@ public struct DeviceDataFolder: Sendable {
                 // A recovered backup must remain untouched until the new primary is durable.
                 guard let bytes = try? Data(contentsOf: backup),
                       (try? decoder.decode(T.self, from: bytes)) != nil else {
-                    throw IPodDBError.corrupt("Could not read \(name) or its backup.")
+                    throw LibraryStorageError.corrupt("Could not read \(name) or its backup.")
                 }
             }
         } else if fm.fileExists(atPath: backup.path) {
             guard let bytes = try? Data(contentsOf: backup),
                   (try? decoder.decode(T.self, from: bytes)) != nil else {
-                throw IPodDBError.corrupt("Could not read \(name) or its backup.")
+                throw LibraryStorageError.corrupt("Could not read \(name) or its backup.")
             }
         }
         try replace(data, file)

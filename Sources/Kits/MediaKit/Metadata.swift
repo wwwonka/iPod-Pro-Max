@@ -7,7 +7,7 @@
 //
 
 import Foundation
-import iPodKit
+import LibraryKit
 
 public struct VideoInfo: Sendable {
     public var width: Int

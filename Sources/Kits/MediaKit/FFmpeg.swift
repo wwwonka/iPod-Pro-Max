@@ -8,6 +8,7 @@
 
 import Foundation
 import iPodKit
+import LibraryKit
 
 public enum FFmpeg {
     #if os(Windows)

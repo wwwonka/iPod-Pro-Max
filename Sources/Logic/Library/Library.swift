@@ -1,5 +1,5 @@
 import Foundation
-import iPodKit
+import LibraryKit
 
 /// `library.json`, as far as the lists need it.
 private struct LibraryDocument: Decodable {

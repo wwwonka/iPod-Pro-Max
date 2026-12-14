@@ -1,5 +1,5 @@
 import XCTest
-import iPodKit
+import LibraryKit
 @testable import MediaKit
 
 final class MetadataEditorTests: XCTestCase {

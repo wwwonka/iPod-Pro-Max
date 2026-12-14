@@ -1,6 +1,7 @@
 import AppLogic
 import Foundation
 import iPodKit
+import LibraryKit
 import MediaKit
 
 /// One event-driven queue per connected device. No timer or idle work.

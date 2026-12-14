@@ -1,6 +1,5 @@
 import Testing
 @testable import AppLogic
-import iPodKit
 
 @Suite struct AlbumSelectionRulesTests {
     let albums = ["a", "b", "c", "d", "e"]

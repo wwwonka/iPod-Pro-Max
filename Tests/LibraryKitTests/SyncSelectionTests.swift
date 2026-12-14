@@ -1,5 +1,5 @@
 import XCTest
-@testable import iPodKit
+@testable import LibraryKit
 
 final class SyncSelectionTests: XCTestCase {
     private func target(
@@ -76,7 +76,7 @@ final class SyncSelectionTests: XCTestCase {
 
     func testStoreRoundTripAndRelocatedFileFallback() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ippm-syncsel-\(UUID().uuidString)")
-        try IPodDevice.createSimulatedIPod(at: dir)
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("iPod_Control"), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
 
         let t1 = target("01", fp: "audio:sha256:42:abc", rel: "Old/01.mp3")

@@ -10,6 +10,7 @@
 
 import Foundation
 import iPodKit
+import LibraryKit
 
 public struct FolderPhotoLibrary: PhotoLibrarySource {
     public var folders: [URL]

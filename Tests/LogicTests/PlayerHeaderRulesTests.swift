@@ -1,6 +1,5 @@
 import Testing
 @testable import AppLogic
-import iPodKit
 
 @Suite struct PlayerHeaderRulesTests {
     final class Page {}

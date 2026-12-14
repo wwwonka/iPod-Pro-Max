@@ -4,7 +4,6 @@ import AppKit
 import AppLogic
 import AVKit
 import SwiftCrossUI
-import iPodKit
 
 @MainActor final class ToolbarControlGroup: NSView {
     override var mouseDownCanMoveWindow: Bool { false }

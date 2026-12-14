@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import LibraryKit
 
 public struct SyncOptions: Sendable {
     public var additiveOnly = false

@@ -1,4 +1,5 @@
 import Foundation
+import LibraryKit
 
 /// How the sync names and orders music for one iPod. RepriseOS (the patched firmware) files genre
 /// "Classical" under Composers, compilations under Soundtracks, and shows each track's Artist under

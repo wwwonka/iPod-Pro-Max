@@ -1,6 +1,6 @@
 import Foundation
 import MediaKit
-import iPodKit
+import LibraryKit
 
 /// Navigation reuses one inventory per portable store. Refresh and source changes explicitly
 /// invalidate it; no scans or timers run while Photos is out of view or idle.

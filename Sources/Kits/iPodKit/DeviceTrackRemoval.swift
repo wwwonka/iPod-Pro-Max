@@ -1,4 +1,5 @@
 import Foundation
+import LibraryKit
 
 /// Songs on the iPod, as its Music tab lists them, and their removal straight from the device:
 /// no sync, no library. Platform-neutral; callers run it off the main thread.

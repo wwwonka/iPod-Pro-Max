@@ -1,5 +1,5 @@
 import Foundation
-import iPodKit
+import LibraryKit
 import PluginKit
 
 /// Shared title and artist normalization for local library matching (`SUB-10`) and candidate scoring (`SUB-11`).

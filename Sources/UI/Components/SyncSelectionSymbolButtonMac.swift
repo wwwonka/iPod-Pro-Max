@@ -2,7 +2,7 @@
 import AppKit
 import AppKitBackend
 import Foundation
-import iPodKit
+import LibraryKit
 
 /// Discreet SF-symbol sync toggle (`checkmark.circle.fill`, `checkmark.circle`, `minus.circle`).
 /// Always visible when an iPod is connected with neutral monochrome tint and no hover effect.

@@ -1,5 +1,5 @@
 import Foundation
-import iPodKit
+import LibraryKit
 
 /// ADR 0013 — Optional, host-local folder organization (`Music/<Album Artist>/<Album>/`,
 /// `Soundtracks/<Album>/`, `Classical/<Composer>/<Album>/`). Disabled by default.

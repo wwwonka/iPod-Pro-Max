@@ -7,7 +7,7 @@
 //
 
 import Foundation
-import iPodKit
+import LibraryKit
 
 public struct AudiobookFolder: Sendable {
     public var tracks: [LibraryTrack]

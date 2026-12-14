@@ -5,7 +5,6 @@ import AppKitBackend
 import AppLogic
 import Foundation
 import MacTheme
-import iPodKit
 
 @MainActor func checkNativeAlbumGrid() {
     let coordinator = AlbumBrowser.Coordinator()

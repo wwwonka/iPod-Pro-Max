@@ -3,7 +3,6 @@ import AppKit
 import AppKitBackend
 import Foundation
 import MacTheme
-import iPodKit
 
 /// Shared bottom-to-top reveal matching `AlbumPageTransition.enter` (`ViewTransitionTiming`).
 @MainActor func addBottomToTopScrollReveal(to view: NSView, flipped: Bool, textLayer: CALayer? = nil,

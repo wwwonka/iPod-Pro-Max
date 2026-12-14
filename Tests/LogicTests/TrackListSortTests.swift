@@ -1,7 +1,6 @@
 import Foundation
 import Testing
 @testable import AppLogic
-import iPodKit
 
 @Suite struct TrackListSortTests {
     struct Row: Equatable { var id: String; var text: String; var date: Date? = nil }

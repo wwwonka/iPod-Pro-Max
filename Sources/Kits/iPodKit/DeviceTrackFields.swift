@@ -1,4 +1,5 @@
 import Foundation
+import LibraryKit
 
 /// The naming fields the sync writes on the iPod for one library track. They are always computed
 /// from the library values, never from what was read back from the device, so syncing twice gives
@@ -8,8 +9,6 @@ import Foundation
 /// `Album Artist`, `Album` and `Genre` remain untouched. `Composer` is written only for Classical
 /// so Soundtracks/Pop composers do not pollute the Classical menu.
 public struct DeviceTrackFields: Equatable, Sendable {
-    public static let classicalGenre = "Classical"
-
     public var artist: String?
     public var album: String?
     public var albumArtist: String?

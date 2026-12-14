@@ -1,5 +1,6 @@
 import Foundation
 import iPodKit
+import LibraryKit
 
 /// Holds the active iPod's Sync selection (ADR 0010) in memory for O(1) UI queries and batches
 /// disk writes to `Persistent Data/sync-selection.json` off the main actor.

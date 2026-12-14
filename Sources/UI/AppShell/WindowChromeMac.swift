@@ -3,7 +3,6 @@ import AppKit
 import AppKitBackend
 import AppLogic
 import Foundation
-import iPodKit
 import SwiftCrossUI
 
     /// macOS draws its own traffic lights; the player header belongs to the content.

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import iPodKit
+import LibraryKit
 
 @Suite struct DeviceTagRulesTests {
     private func classical(compilation: Bool = false) -> LibraryTrack {

@@ -45,7 +45,7 @@ public extension PortableLibraryStore {
     func addSource(kind: SourceKind, path: String) throws -> KnownSource {
         try data.requireAvailableStorage()
         var registry = try data.readChecked(KnownHosts.self, from: "known_hosts.json") ?? KnownHosts()
-        guard registry.version == 1 else { throw IPodDBError.unsupported("Unsupported known_hosts.json version") }
+        guard registry.version == 1 else { throw LibraryStorageError.unsupported("Unsupported known_hosts.json version") }
         var host = registry.hosts.first { $0.id == hostID } ?? KnownHost(id: hostID, name: hostID)
         if let existing = host.sources.first(where: { $0.kind == kind && $0.path == path }) { return existing }
         let source = KnownSource(kind: kind, path: path)

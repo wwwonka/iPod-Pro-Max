@@ -9,6 +9,7 @@
 import Foundation
 import AVFoundation
 import iPodKit
+import LibraryKit
 
 /// macOS 15 for `AVAssetExportSession.export(to:as:)`; older Macs convert with ffmpeg (MediaServices).
 @available(macOS 15, *)

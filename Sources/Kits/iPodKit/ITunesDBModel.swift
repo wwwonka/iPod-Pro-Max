@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import LibraryKit
 
 public enum IPodMediaType: Sendable {
     public static let audio: UInt32 = 1 << 0

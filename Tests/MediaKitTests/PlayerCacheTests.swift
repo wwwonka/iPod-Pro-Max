@@ -1,6 +1,6 @@
 import XCTest
 @testable import MediaKit
-import iPodKit
+import LibraryKit
 
 final class PlayerCacheTests: XCTestCase {
     func testPlayerAndPluginSettingsRoundTripTogether() throws {

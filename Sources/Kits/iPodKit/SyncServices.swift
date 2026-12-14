@@ -9,6 +9,7 @@
 //
 
 import Foundation
+import LibraryKit
 
 public protocol SyncMediaServices: Sendable {
     /// Decodes an image file (JPEG, PNG…) into pixels, or nil when it can't be read.

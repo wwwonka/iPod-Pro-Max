@@ -9,7 +9,7 @@
 import Foundation
 import AVFoundation
 import CoreMedia
-import iPodKit
+import LibraryKit
 
 /// macOS 12 for AVAsset's `load`; older Macs read tags with PortableTagReader (MetadataExtractor).
 @available(macOS 12, *)

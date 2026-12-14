@@ -1,7 +1,6 @@
 import XCTest
 @testable import PlaybackKit
 import MediaKit
-import iPodKit
 
 final class PlayerCompletionTests: XCTestCase {
     func testInsertMoveRemoveAndClearKeepPlayingTrack() {

@@ -68,7 +68,7 @@ Tous les fichiers persistants se trouvent sous `<iPod>/iPod Pro Max/Persistent D
 | `plugins.json` | Globale (par iPod) | Plug-ins activés, ordre des résolveurs, consentements par type de risque et plug-in | `PluginRegistry` (`PluginKit`) |
 | `Plug-ins/<id>/settings.json` | Par plug-in | Valeurs des réglages non sensibles du manifeste, `_accountDisplayName` | `PluginController` / `PluginRegistry` |
 | `Plug-ins/<id>/secrets.json` | Par plug-in | Mots de passe, jetons, identité P2P (non chiffré sur l'iPod, mention explicite dans l'UI) | `PluginRegistry` |
-| `Hosts/<hostID>/library.json` | Par hôte | Cache des pistes (`LibraryTrack`), playlists, favoris hors ligne, historique des racines | `PortableLibraryCache` (`iPodKit`) |
+| `Hosts/<hostID>/library.json` | Par hôte | Cache des pistes (`LibraryTrack`), playlists, favoris hors ligne, historique des racines | `PortableLibraryCache` (`LibraryKit`) |
 | `Hosts/<hostID>/Lyrics/` | Par hôte | Fichiers `.lrc` indexés par empreinte et cache négatif des recherches de paroles | `LyricsCache` (`MediaKit`) |
 | `Hosts/<hostID>/Artwork/` | Par hôte | Pochettes extraites dédupliquées | `ArtworkStore` (`MediaKit`) |
 | `Hosts/<hostID>/Transcodes/` | Par hôte | Conversions audio réutilisables vers l'iPod | `MediaKit` |

@@ -1,6 +1,6 @@
 import AppLogic
 import Foundation
-import iPodKit
+import LibraryKit
 
 /// The icon favorites are drawn with, chosen in Settings.
 enum FavoriteIcon: String, CaseIterable {

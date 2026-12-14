@@ -1,5 +1,5 @@
 import Foundation
-import iPodKit
+import LibraryKit
 import MediaKit
 
 /// One book of the audiobooks folder: a subfolder with its chapters, or a loose file.

@@ -1,5 +1,6 @@
 import Foundation
 import iPodKit
+import LibraryKit
 import DeviceKit
 
 func log(_ message: String) { fputs(message + "\n", stderr) }

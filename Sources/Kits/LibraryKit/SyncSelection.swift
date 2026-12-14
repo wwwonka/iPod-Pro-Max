@@ -233,7 +233,7 @@ public enum SyncSelectionStore: Sendable {
             return SyncSelectionDocument()
         }
         guard doc.version == 1 else {
-            throw IPodDBError.unsupported("Unsupported \(fileName) version")
+            throw LibraryStorageError.unsupported("Unsupported \(fileName) version")
         }
         return doc
     }

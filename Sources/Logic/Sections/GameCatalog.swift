@@ -1,6 +1,6 @@
 import AppLogic
 import Foundation
-import iPodKit
+import LibraryKit
 import PluginKit
 
 /// The click-wheel games (`.ipg`) of this computer's game folders, shown like albums: each archive

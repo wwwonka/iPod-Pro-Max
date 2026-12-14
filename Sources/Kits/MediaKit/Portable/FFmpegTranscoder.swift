@@ -9,6 +9,7 @@
 
 import Foundation
 import iPodKit
+import LibraryKit
 
 public enum FFmpegTranscoder {
     public static func transcodeToAAC(source: URL, destination: URL) async throws -> URL {

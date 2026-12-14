@@ -31,6 +31,7 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 
 | Kit | Son métier |
 |---|---|
+| LibraryKit | Tenir la bibliothèque : chansons, playlists, émissions, choix de sync et réglages, enregistrés sans risque sur l'iPod |
 | iPodKit | Comprendre le contenu d'un iPod : base de données, pochettes, sync |
 | DeviceKit | Parler à l'appareil branché : le trouver, le renommer (`VolumeRenamer` et son helper), l'éjecter |
 | MediaKit | Travailler sur les fichiers : tags, pochettes, conversion |

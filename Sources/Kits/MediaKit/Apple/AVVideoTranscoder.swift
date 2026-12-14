@@ -12,6 +12,7 @@ import AVFoundation
 import CoreMedia
 import VideoToolbox
 import iPodKit
+import LibraryKit
 
 /// macOS 12 for AVAsset's `load`; older Macs convert with ffmpeg (MediaServices).
 @available(macOS 12, *)

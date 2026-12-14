@@ -1,6 +1,6 @@
 import AppLogic
 import Foundation
-import iPodKit
+import LibraryKit
 import MediaKit
 import PluginKit
 import SubscriptionKit

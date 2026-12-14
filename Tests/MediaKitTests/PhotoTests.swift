@@ -4,6 +4,7 @@ import ImageIO
 import CoreGraphics
 #endif
 import iPodKit
+import LibraryKit
 @testable import MediaKit
 
 final class PhotoTests: XCTestCase {

@@ -26,7 +26,7 @@ public enum FileOps {
         let tmp = destination.deletingLastPathComponent().appendingPathComponent(destination.lastPathComponent + ".ipodpromax.tmp")
         if fm.fileExists(atPath: tmp.path) { try? fm.removeItem(at: tmp) }
         guard fm.createFile(atPath: tmp.path, contents: nil) else {
-            throw IPodDBError.io("Couldn't create \(tmp.lastPathComponent)")
+            throw LibraryStorageError.io("Couldn't create \(tmp.lastPathComponent)")
         }
         let handle = try FileHandle(forWritingTo: tmp)
         do {
@@ -49,14 +49,14 @@ public enum FileOps {
             }
         }
         if !ok {
-            throw IPodDBError.io("Couldn't replace \(destination.lastPathComponent) (error \(GetLastError()))")
+            throw LibraryStorageError.io("Couldn't replace \(destination.lastPathComponent) (error \(GetLastError()))")
         }
         #else
         let result = source.withUnsafeFileSystemRepresentation { src in
             destination.withUnsafeFileSystemRepresentation { dst in rename(src!, dst!) }
         }
         if result != 0 {
-            throw IPodDBError.io("Couldn't replace \(destination.lastPathComponent) (errno \(errno))")
+            throw LibraryStorageError.io("Couldn't replace \(destination.lastPathComponent) (errno \(errno))")
         }
         #endif
     }

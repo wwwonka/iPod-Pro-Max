@@ -2,7 +2,6 @@
 import AppKit
 import AppLogic
 import MacTheme
-import iPodKit
 import SwiftCrossUI
 
 @MainActor func playTracksInOrder(_ rows: [TrackRow], artworkFolder: URL?, onPlay: (TrackRow, [TrackRow]) -> Void) {

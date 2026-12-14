@@ -1,5 +1,5 @@
 import Foundation
-import iPodKit
+import LibraryKit
 
 /// Which Photos-app albums this computer sends to iPods, kept in `photos.json` on the launching iPod.
 /// Changes are saved in order, off the main actor; `flush` waits for the last one (before a transfer

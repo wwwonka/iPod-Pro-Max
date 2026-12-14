@@ -13,6 +13,7 @@ import Foundation
 import WinSDK
 import CWinDevices
 import iPodKit
+import LibraryKit
 
 private func wide(_ s: String) -> [WCHAR] { Array(s.utf16) + [0] }
 private func string(_ buffer: [UInt16]) -> String {

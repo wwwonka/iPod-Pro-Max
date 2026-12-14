@@ -2,7 +2,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
-import iPodKit
+import LibraryKit
 import MediaKit
 import MetadataKit
 import PluginKit

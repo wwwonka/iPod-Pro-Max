@@ -21,7 +21,7 @@ Un dossier ne devient pas nécessairement un module Swift pendant son déménage
 
 ```text
 Sources/
-  Kits/          iPodKit  DeviceKit  MediaKit  MetadataKit  PlaybackKit  PluginKit  SubscriptionKit
+  Kits/          LibraryKit  iPodKit  DeviceKit  MediaKit  MetadataKit  PlaybackKit  PluginKit  SubscriptionKit
   Logic/         Library/  Playback/  Sync/  Devices/  Install/  Navigation/  Sections/  Plugins/  Settings/
   UI/            MacTheme/  AppShell/  Pages/  Panels/  Components/  Rendering/
   Platforms/     Mac/  Windows/  Linux/ : Rendering/ et System/, plus ponts C propres
@@ -67,7 +67,8 @@ Restent : `Plugins/Template/`, le module `AppUI` et la suite des extractions ver
 - `SubscriptionKit` réunit le suivi des playlists en ligne. Les plug-ins apportent les services, l'app compare, choisit et range. Les podcasts restent à part jusqu'à la fin de la section Music.
 - `CSockets` et `CZlib` sont dans `Plugins/Soulseek/Libraries/`, leur seul utilisateur. Le helper FAT32 est dans DeviceKit, derrière `VolumeRenamer`, parce que donner à un disque FAT32 un nom qui garde ses minuscules concerne les trois OS. `Sources/Helpers/` et `Sources/CLibraries/` n'existent plus.
 - `MetadataKit` réunit la recherche en ligne des infos, pochettes et paroles manquantes. `MediaKit` ne fait plus que travailler sur les fichiers et ne dépend plus de PluginKit. SHA-256, utile aux deux, a son propre module `Hashing`.
-- Restent : iPodKit contient encore le modèle de la bibliothèque et les réglages de l'app, liés aux fichiers enregistrés ; du code propre à Spotify et YouTube Music est encore dans l'app.
+- `LibraryKit` tient la bibliothèque : le modèle (`LibraryTrack`, playlists, émissions), les choix de sync, les réglages et leur enregistrement sûr sur l'iPod. iPodKit en dépend, parce que la sync part de la bibliothèque, et ne parle plus que des formats de l'iPod. Les erreurs d'enregistrement ont leur type, `LibraryStorageError`, avec les mêmes textes. Le format des fichiers enregistrés n'a pas changé.
+- Reste : du code propre à Spotify et YouTube Music est encore dans l'app.
 
 **Extractions vers `AppLogic`.** Le module contient la bibliothèque indexée, la recherche, le contenu des pages (`DetailPane`), la barre latérale et le rail, la sélection d'artistes et les livres audio. Règles suivies :
 
@@ -75,7 +76,7 @@ Restent : `Plugins/Template/`, le module `AppUI` et la suite des extractions ver
 - un module ne va pas chercher un singleton : on lui passe ce dont il a besoin (`sidebarSections(… subscription:)`), ce qui permet de le tester ;
 - les vérifications qui vivaient dans l'app deviennent des tests de `Tests/LogicTests/`.
 
-Le type `Playlist` de l'app s'appelle `PlaylistInfo`, comme `AlbumInfo` : PluginKit a déjà un `Playlist` (playlist en ligne), et iPodKit un `LibraryPlaylist` (playlist enregistrée).
+Le type `Playlist` de l'app s'appelle `PlaylistInfo`, comme `AlbumInfo` : PluginKit a déjà un `Playlist` (playlist en ligne), et LibraryKit un `LibraryPlaylist` (playlist enregistrée).
 
 Première extraction faite : `PlaylistKind` donne l'état vide d'une playlist, d'un dossier ou d'un abonnement, pour la page Mac et pour `DetailPane`. Une recherche qui masque toutes les chansons affiche « No Results » (demande du propriétaire). Un dossier dont les playlists sont toutes vides affiche encore « Empty Playlist Folder ».
 

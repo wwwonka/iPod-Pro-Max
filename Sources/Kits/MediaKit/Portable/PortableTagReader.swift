@@ -10,6 +10,7 @@
 
 import Foundation
 import iPodKit
+import LibraryKit
 
 public enum PortableTagReader {
     public static func read(_ url: URL) throws -> ExtractedMetadata {

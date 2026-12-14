@@ -3,6 +3,7 @@
 import AppKit
 import AppLogic
 import iPodKit
+import LibraryKit
 
 /// Opt-in native regression check, no music writes and no use of the user's clipboard.
 @MainActor

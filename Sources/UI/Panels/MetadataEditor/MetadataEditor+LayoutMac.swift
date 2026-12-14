@@ -1,7 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
 import Foundation
-import iPodKit
 
 extension MetadataEditorWindowController {
     // MARK: - UI Construction

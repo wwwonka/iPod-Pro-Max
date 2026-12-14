@@ -3,7 +3,6 @@
 import AppKit
 import AppKitBackend
 import Foundation
-import iPodKit
 
 extension MacChrome {
     func checkPlayerToolbarLayout() {

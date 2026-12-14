@@ -1,5 +1,6 @@
 import XCTest
 @testable import iPodKit
+import LibraryKit
 
 final class DeviceTrackRemovalTests: XCTestCase {
     func testRemovesFilesDatabaseEntriesPlaylistsPlayCountsAndManifest() throws {

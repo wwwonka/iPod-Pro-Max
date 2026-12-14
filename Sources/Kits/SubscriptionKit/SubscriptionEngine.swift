@@ -1,5 +1,5 @@
 import Foundation
-import iPodKit
+import LibraryKit
 import PluginKit
 
 /// Async counting semaphore for bounding plugin search and download concurrency (`SUB-12`).

@@ -9,6 +9,7 @@
 
 import Foundation
 import iPodKit
+import LibraryKit
 
 /// A mounted volume that may be an iPod.
 public struct MountedVolume: Sendable, Hashable {

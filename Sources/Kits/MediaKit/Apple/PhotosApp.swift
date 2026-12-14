@@ -12,6 +12,7 @@ import Foundation
 import Photos
 import AppKit
 import iPodKit
+import LibraryKit
 
 public struct PhotosAlbumInfo: Identifiable, Hashable, Sendable {
     public let id: String

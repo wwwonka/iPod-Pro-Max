@@ -4,7 +4,6 @@ import AppKitBackend
 import AppLogic
 import Foundation
 import MacTheme
-import iPodKit
 import SwiftCrossUI
 
 // MARK: - Left Cover Panel (Recycled per visible album)

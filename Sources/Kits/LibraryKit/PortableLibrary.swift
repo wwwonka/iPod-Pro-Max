@@ -343,7 +343,7 @@ public struct PortableLibraryStore: Sendable {
     public func register(name: String, musicFolder: URL? = nil, audiobooksFolder: URL? = nil) throws -> KnownHost {
         try data.requireAvailableStorage()
         var registry = try data.readChecked(KnownHosts.self, from: "known_hosts.json") ?? KnownHosts()
-        guard registry.version == 1 else { throw IPodDBError.unsupported("Unsupported known_hosts.json version") }
+        guard registry.version == 1 else { throw LibraryStorageError.unsupported("Unsupported known_hosts.json version") }
         var host = registry.hosts.first { $0.id == hostID } ?? KnownHost(id: hostID, name: name)
         host.name = name
         if let musicFolder {
@@ -363,7 +363,7 @@ public struct PortableLibraryStore: Sendable {
     public func cacheChecked() throws -> PortableLibraryCache {
         try data.requireAvailableStorage()
         let cache = try hostFolder.readChecked(PortableLibraryCache.self, from: "library.json") ?? PortableLibraryCache()
-        guard cache.version == 1 else { throw IPodDBError.unsupported("Unsupported library.json version") }
+        guard cache.version == 1 else { throw LibraryStorageError.unsupported("Unsupported library.json version") }
         return cache
     }
     public func save(_ cache: PortableLibraryCache) throws { try data.requireAvailableStorage(); try hostFolder.write(cache, to: "library.json") }
@@ -375,7 +375,7 @@ public struct PortableLibraryStore: Sendable {
     public func updateCurrentHost(_ mutate: (inout KnownHost) -> Void) throws {
         try data.requireAvailableStorage()
         var registry = try data.readChecked(KnownHosts.self, from: "known_hosts.json") ?? KnownHosts()
-        guard registry.version == 1 else { throw IPodDBError.unsupported("Unsupported known_hosts.json version") }
+        guard registry.version == 1 else { throw LibraryStorageError.unsupported("Unsupported known_hosts.json version") }
         var host = registry.hosts.first { $0.id == hostID } ?? KnownHost(id: hostID, name: hostID)
         mutate(&host)
         registry.hosts.removeAll { $0.id == hostID }

@@ -1,5 +1,6 @@
 import Foundation
 import iPodKit
+import LibraryKit
 import PluginKit
 
 /// Builds the Soulseek upload share index from local Music folders or connected iPod storage (`SUB-17`).

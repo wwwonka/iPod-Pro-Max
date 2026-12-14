@@ -10,6 +10,7 @@
 import Foundation
 import XCTest
 @testable import iPodKit
+import LibraryKit
 #if canImport(CryptoKit)
 import CryptoKit
 #endif
@@ -195,34 +196,6 @@ final class ReferenceTests: XCTestCase {
         XCTAssertEqual(usb.firewireGUIDFromSerial, "000A27001A5D2ABC")
         XCTAssertEqual(usb.generation, .classic1)
         XCTAssertNil(USBDeviceIdentity(vendorID: 0x05AC, productID: 0x1209, serialNumber: "8K5100XYZ", productName: nil).firewireGUIDFromSerial)
-    }
-
-    func testSafeReplaceAndDataFolder() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ipodkit-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let folder = DeviceDataFolder(mountPoint: dir)
-        var record = DeviceSyncRecord(deviceID: "x", deviceName: "Test")
-        record.lyricsFixedDates[UUID()] = Date(timeIntervalSince1970: 1_700_000_000.123456)
-        try folder.write(record, to: "r.json")
-        record.deviceName = "Second"
-        try folder.write(record, to: "r.json")
-        let back = try XCTUnwrap(folder.read(DeviceSyncRecord.self, from: "r.json"))
-        XCTAssertEqual(back, record, "dates must survive with their fractions of a second")
-        // A damaged file falls back to the previous generation.
-        try Data("{".utf8).write(to: folder.url.appendingPathComponent("r.json"))
-        XCTAssertEqual(folder.read(DeviceSyncRecord.self, from: "r.json")?.deviceName, "Test")
-    }
-
-    func testDataFolderReadsLegacyFolder() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ipodkit-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let legacy = DeviceDataFolder(url: dir.appendingPathComponent("iPod Pro Max/Data", isDirectory: true))
-        try legacy.write(DeviceSyncRecord(deviceID: "x", deviceName: "Old"), to: "r.json")
-        let folder = DeviceDataFolder(mountPoint: dir)
-        XCTAssertEqual(folder.url.lastPathComponent, "Persistent Data")
-        XCTAssertEqual(folder.read(DeviceSyncRecord.self, from: "r.json")?.deviceName, "Old")
-        try folder.write(DeviceSyncRecord(deviceID: "x", deviceName: "New"), to: "r.json")
-        XCTAssertEqual(folder.read(DeviceSyncRecord.self, from: "r.json")?.deviceName, "New")
     }
 
     /// Recorded on macOS. `IPODKIT_PRINT_REFERENCES=1 swift test --filter testPrintReferences` prints the

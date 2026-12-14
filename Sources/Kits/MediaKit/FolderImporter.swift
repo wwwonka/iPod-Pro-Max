@@ -9,6 +9,7 @@
 
 import Foundation
 import iPodKit
+import LibraryKit
 
 public struct FolderImport: Sendable {
     public var tracks: [LibraryTrack]

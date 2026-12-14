@@ -3,6 +3,7 @@
 // iPod Pro Max: SwiftCrossUI application, portable libraries and command-line tool.
 // See Docs/Architecture/Modules.md.
 //
+//   LibraryKit  the library (songs, playlists, shows), what to sync and the settings, saved safely on the iPod.
 //   iPodKit     iTunesDB, ArtworkDB, PhotoDB, Play Counts, hash58, the sync engine. Foundation only.
 //   MediaKit    tags, artwork decoding, transcoding: AVFoundation/ImageIO on macOS, pure Swift + ffmpeg elsewhere.
 //   DeviceKit   finds, watches, identifies and ejects iPods (one implementation per OS).
@@ -59,6 +60,7 @@ let package = Package(
     platforms: [.macOS("10.15.4")],
     products: [
         .executable(name: "iPodProMaxApp", targets: ["iPodProMaxApp"]),
+        .library(name: "LibraryKit", targets: ["LibraryKit"]),
         .library(name: "iPodKit", targets: ["iPodKit"]),
         .library(name: "PluginKit", targets: ["PluginKit"]),
         .library(name: "MediaKit", targets: ["MediaKit"]),
@@ -83,7 +85,7 @@ let package = Package(
             name: "iPodProMaxApp",
             dependencies: [
                 "AppLogic", "MacTheme",
-                "iPodKit", "DeviceKit", "MediaKit", "PlaybackKit", "PluginKit", "MetadataKit", "SubscriptionKit",
+                "LibraryKit", "iPodKit", "DeviceKit", "MediaKit", "PlaybackKit", "PluginKit", "MetadataKit", "SubscriptionKit",
                 .product(name: "SwiftCrossUI", package: "swift-cross-ui"),
                 .product(name: "DefaultBackend", package: "swift-cross-ui"),
             ],
@@ -100,7 +102,7 @@ let package = Package(
         ),
         // What the app decides, without any UI framework, and tested. Files of Sources/Logic join this
         // list (and the app target's `exclude`) one extraction at a time, leaving this `exclude`.
-        .target(name: "AppLogic", dependencies: ["iPodKit", "MediaKit"], path: "Sources/Logic",
+        .target(name: "AppLogic", dependencies: ["LibraryKit", "iPodKit", "MediaKit"], path: "Sources/Logic",
                 exclude: [
                     "Devices", "Install/PortablePreferences.swift", "Library/ArtistPhotoController.swift",
                     "Library/LibrarySession.swift", "Library/ListAppearance.swift",
@@ -126,14 +128,15 @@ let package = Package(
         .target(name: "AppAssets", path: "Resources",
                 exclude: ["AppIcon.appiconset", "AppIcon-Dark.icns", "Symbols", "VolumeIcon"],
                 sources: ["AppAssets.swift"], resources: [.copy("DeviceIcons")]),
-        .target(name: "iPodKit", dependencies: ["AppAssets"], path: "Sources/Kits/iPodKit"),
+        .target(name: "LibraryKit", path: "Sources/Kits/LibraryKit"),
+        .target(name: "iPodKit", dependencies: ["LibraryKit", "AppAssets"], path: "Sources/Kits/iPodKit"),
         // SHA-256 in plain Swift, the same on the three OSes: file identities and plug-in packages.
         .target(name: "Hashing", path: "Sources/Kits/Hashing"),
         .target(name: "PluginKit", dependencies: ["Hashing"], path: "Sources/Kits/PluginKit"),
         .target(
             name: "MediaKit",
             dependencies: [
-                "iPodKit",
+                "LibraryKit", "iPodKit",
                 "Hashing",
                 .product(name: "ImageFormats", package: "swift-image-formats",
                          condition: .when(platforms: [.linux, .windows])),
@@ -142,12 +145,12 @@ let package = Package(
         ),
         .target(
             name: "MetadataKit",
-            dependencies: ["iPodKit", "MediaKit", "PluginKit"],
+            dependencies: ["LibraryKit", "iPodKit", "MediaKit", "PluginKit"],
             path: "Sources/Kits/MetadataKit"
         ),
         .target(
             name: "SubscriptionKit",
-            dependencies: ["iPodKit", "MediaKit", "PluginKit", "MetadataKit"],
+            dependencies: ["LibraryKit", "iPodKit", "MediaKit", "PluginKit", "MetadataKit"],
             path: "Sources/Kits/SubscriptionKit"
         ),
         // Plug and Play (cfgmgr32) helpers in C for DeviceKit on Windows. Empty elsewhere.
@@ -159,7 +162,7 @@ let package = Package(
         .target(
             name: "DeviceKit",
             dependencies: [
-                "iPodKit",
+                "LibraryKit", "iPodKit",
                 .target(name: "CWinDevices", condition: .when(platforms: [.windows])),
                 .target(name: "CMacAuth", condition: .when(platforms: [.macOS])),
             ],
@@ -177,7 +180,7 @@ let package = Package(
                 .unsafeFlags(["-Xlinker", "/STACK:8388608"], .when(platforms: [.windows])),
             ]
         ),
-        .executableTarget(name: "ipodpromax", dependencies: ["iPodKit", "PluginKit", "MediaKit", "DeviceKit"], path: "Sources/CLI"),
+        .executableTarget(name: "ipodpromax", dependencies: ["LibraryKit", "iPodKit", "PluginKit", "MediaKit", "DeviceKit"], path: "Sources/CLI"),
         .executableTarget(name: "FAT32LabelHelper", dependencies: ["DeviceKit"], path: "Sources/Kits/DeviceKit/FAT32LabelHelper"),
         .target(name: "CSockets", path: "Plugins/Soulseek/Libraries/CSockets", linkerSettings: [
             .linkedLibrary("ws2_32", .when(platforms: [.windows])),
@@ -203,16 +206,17 @@ let package = Package(
             dependencies: ["PluginKit"],
             path: "Plugins/yt-dlp/Sources/YtDlpPlugin"
         ),
-        .testTarget(name: "AppLogicTests", dependencies: ["AppLogic", "MediaKit", "PlaybackKit", "iPodKit"], path: "Tests/LogicTests"),
+        .testTarget(name: "AppLogicTests", dependencies: ["AppLogic", "MediaKit", "PlaybackKit", "LibraryKit", "iPodKit"], path: "Tests/LogicTests"),
         .testTarget(name: "MacThemeTests", dependencies: ["MacTheme"]),
-        .testTarget(name: "iPodKitTests", dependencies: ["iPodKit"]),
+        .testTarget(name: "LibraryKitTests", dependencies: ["LibraryKit"]),
+        .testTarget(name: "iPodKitTests", dependencies: ["LibraryKit", "iPodKit"]),
         .testTarget(name: "DeviceKitTests", dependencies: ["DeviceKit"]),
         .testTarget(name: "HashingTests", dependencies: ["Hashing"]),
         .testTarget(name: "PluginKitTests", dependencies: ["PluginKit", "SpotifyPlugin", "YouTubeMusicPlugin", "SoulseekPlugin", "YtDlpPlugin"]),
-        .testTarget(name: "PlaybackKitTests", dependencies: ["PlaybackKit", "MediaKit", "iPodKit"], path: "Tests/PlaybackKitTests"),
-        .testTarget(name: "MediaKitTests", dependencies: ["MediaKit", "iPodKit"]),
-        .testTarget(name: "MetadataKitTests", dependencies: ["MetadataKit", "MediaKit", "PluginKit", "iPodKit"], path: "Tests/MetadataKitTests"),
-        .testTarget(name: "SubscriptionKitTests", dependencies: ["SubscriptionKit", "MediaKit", "PluginKit", "iPodKit"]),
+        .testTarget(name: "PlaybackKitTests", dependencies: ["PlaybackKit", "MediaKit", "LibraryKit", "iPodKit"], path: "Tests/PlaybackKitTests"),
+        .testTarget(name: "MediaKitTests", dependencies: ["MediaKit", "LibraryKit", "iPodKit"]),
+        .testTarget(name: "MetadataKitTests", dependencies: ["MetadataKit", "MediaKit", "PluginKit", "LibraryKit", "iPodKit"], path: "Tests/MetadataKitTests"),
+        .testTarget(name: "SubscriptionKitTests", dependencies: ["SubscriptionKit", "MediaKit", "PluginKit", "LibraryKit", "iPodKit"]),
     ],
     // Same language mode as the Xcode app; strict concurrency comes with the AppModel work (phase 3).
     swiftLanguageModes: [.v5]

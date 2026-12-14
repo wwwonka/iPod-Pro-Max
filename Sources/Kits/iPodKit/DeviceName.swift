@@ -1,4 +1,5 @@
 import Foundation
+import LibraryKit
 
 /// Database naming is independent of the operating system's volume-label API.
 public enum DeviceName {

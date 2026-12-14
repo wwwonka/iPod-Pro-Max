@@ -1,5 +1,6 @@
 import Foundation
 import iPodKit
+import LibraryKit
 
 public enum PortableMusicTransfer {
     public struct Prepared {

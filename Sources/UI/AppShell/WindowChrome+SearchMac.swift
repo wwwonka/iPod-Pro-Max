@@ -3,7 +3,6 @@ import AppKit
 import AppKitBackend
 import Foundation
 import AppLogic
-import iPodKit
 
 extension MacChrome {
     /// AppKit lazily creates the window's focus-ring surface on first focus, which skips the

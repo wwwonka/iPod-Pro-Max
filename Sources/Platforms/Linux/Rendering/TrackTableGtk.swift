@@ -4,7 +4,6 @@ import CGtk
 import Foundation
 import Gtk
 import GtkBackend
-import iPodKit
 import MediaKit
 import SubscriptionKit
 import SwiftCrossUI

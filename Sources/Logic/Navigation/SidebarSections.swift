@@ -1,5 +1,4 @@
 import Foundation
-import iPodKit
 
 /// What the sidebar shows of a subscribed playlist, besides its name.
 public struct SidebarSubscription {
