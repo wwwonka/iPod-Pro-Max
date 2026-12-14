@@ -1,5 +1,5 @@
 import Foundation
-import PluginKit
+import Hashing
 
 /// Content identity of the encoded audio stream alone, excluding tag blocks (ID3v1/v2, APEv2,
 /// MP4 moov/udta/meta, FLAC metadata blocks, Ogg identification/comment packets and page headers,

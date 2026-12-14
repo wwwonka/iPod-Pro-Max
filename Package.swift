@@ -127,12 +127,14 @@ let package = Package(
                 exclude: ["AppIcon.appiconset", "AppIcon-Dark.icns", "Symbols", "VolumeIcon"],
                 sources: ["AppAssets.swift"], resources: [.copy("DeviceIcons")]),
         .target(name: "iPodKit", dependencies: ["AppAssets"], path: "Sources/Kits/iPodKit"),
-        .target(name: "PluginKit", path: "Sources/Kits/PluginKit"),
+        // SHA-256 in plain Swift, the same on the three OSes: file identities and plug-in packages.
+        .target(name: "Hashing", path: "Sources/Kits/Hashing"),
+        .target(name: "PluginKit", dependencies: ["Hashing"], path: "Sources/Kits/PluginKit"),
         .target(
             name: "MediaKit",
             dependencies: [
                 "iPodKit",
-                "PluginKit",
+                "Hashing",
                 .product(name: "ImageFormats", package: "swift-image-formats",
                          condition: .when(platforms: [.linux, .windows])),
             ],
@@ -205,6 +207,7 @@ let package = Package(
         .testTarget(name: "MacThemeTests", dependencies: ["MacTheme"]),
         .testTarget(name: "iPodKitTests", dependencies: ["iPodKit"]),
         .testTarget(name: "DeviceKitTests", dependencies: ["DeviceKit"]),
+        .testTarget(name: "HashingTests", dependencies: ["Hashing"]),
         .testTarget(name: "PluginKitTests", dependencies: ["PluginKit", "SpotifyPlugin", "YouTubeMusicPlugin", "SoulseekPlugin", "YtDlpPlugin"]),
         .testTarget(name: "PlaybackKitTests", dependencies: ["PlaybackKit", "MediaKit", "iPodKit"], path: "Tests/PlaybackKitTests"),
         .testTarget(name: "MediaKitTests", dependencies: ["MediaKit", "iPodKit"]),
