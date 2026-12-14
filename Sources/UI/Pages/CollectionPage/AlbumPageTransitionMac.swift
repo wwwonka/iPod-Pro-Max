@@ -113,7 +113,7 @@ import MacTheme
         layer.add(animation, forKey: "fade")
     }
 
-    private static func arrive(_ view: NSView, delay: Double, duration: Double, rise: CGFloat = 4) {
+    private static func arrive(_ view: NSView, delay: Double, duration: Double, rise: CGFloat = AlbumGridStyle.arrivalRise) {
         view.wantsLayer = true
         guard let layer = view.layer else { view.alphaValue = 1; return }
         view.alphaValue = 1
@@ -274,11 +274,11 @@ import MacTheme
         }
         // Sober: the page's cover rises in place where the tile's would fly to it; everything else
         // arrives in the same sequence either way.
-        var duration = 0.4
+        var duration = AlbumGridStyle.pageOpenDuration
         if simpleFade {
             hideTileCover(true)
-            for label in tileLabels { fade(label, from: label.alphaValue, to: 0, duration: 0.2) }
-            arrive(page.coverShadow, delay: 0.06, duration: 0.38, rise: 8)
+            for label in tileLabels { fade(label, from: label.alphaValue, to: 0, duration: AlbumGridStyle.tileLabelFade) }
+            arrive(page.coverShadow, delay: AlbumGridStyle.coverDelay, duration: AlbumGridStyle.coverDuration, rise: AlbumGridStyle.coverRise)
         } else {
             let target = page.convert(page.coverFrame, to: host)
             duration = ViewTransitionTiming.flightDuration(distance: Double(hypot(target.midX - from.midX, target.midY - from.midY)), opening: true)
@@ -322,14 +322,14 @@ import MacTheme
         fade(page.backdrop.backgroundArtwork, from: 0, to: page.backdrop.artworkOpacity, duration: ViewTransitionTiming.artworkFade,
              delay: ViewTransitionTiming.artworkDelay, timing: CAMediaTimingFunction(name: .easeOut))
         fade(grid, from: grid.alphaValue, to: CGFloat(ViewTransitionTiming.backgroundOpacity), duration: ViewTransitionTiming.backgroundFade, delay: ViewTransitionTiming.gridFadeDelay)
-        for view in page.headingViews { arrive(view, delay: duration * 0.24, duration: ViewTransitionTiming.headerFade, rise: 3) }
-        for view in page.transportViews { arrive(view, delay: ViewTransitionTiming.transportDelay(flightDuration: duration), duration: 0.26) }
-        arrive(page.overflowView, delay: ViewTransitionTiming.overflowDelay(flightDuration: duration), duration: 0.26, rise: 3)
+        for view in page.headingViews { arrive(view, delay: duration * AlbumGridStyle.headingDelay, duration: ViewTransitionTiming.headerFade, rise: AlbumGridStyle.headingRise) }
+        for view in page.transportViews { arrive(view, delay: ViewTransitionTiming.transportDelay(flightDuration: duration), duration: AlbumGridStyle.controlDuration) }
+        arrive(page.overflowView, delay: ViewTransitionTiming.overflowDelay(flightDuration: duration), duration: AlbumGridStyle.controlDuration, rise: AlbumGridStyle.headingRise)
         // One quiet entrance for the entire visible batch, with the card just ahead of text.
         for (index, row) in rows.enumerated() { enter(row, delay: ViewTransitionTiming.rowDelay(index, flightDuration: duration), clock: page.animationClock) }
-        arrive(page.footer, delay: ViewTransitionTiming.rowDelay(rows.count, flightDuration: duration), duration: ViewTransitionTiming.rowFade, rise: 4)
+        arrive(page.footer, delay: ViewTransitionTiming.rowDelay(rows.count, flightDuration: duration), duration: ViewTransitionTiming.rowFade, rise: AlbumGridStyle.arrivalRise)
         page.animatesNewRows = true
-        let end = max(duration, ViewTransitionTiming.overflowDelay(flightDuration: duration) + 0.26)
+        let end = max(duration, ViewTransitionTiming.overflowDelay(flightDuration: duration) + AlbumGridStyle.controlDuration)
         after(ViewTransitionTiming.rowDelay(rows.count, flightDuration: duration), in: host, page: page) { page.animatesNewRows = true }
         after(end, in: host, page: page) { done() }
     }

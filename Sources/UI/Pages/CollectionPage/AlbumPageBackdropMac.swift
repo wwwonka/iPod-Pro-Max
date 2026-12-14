@@ -27,11 +27,11 @@ import MacTheme
         // Multiply a top/bottom fade by a separate right-edge fade. Each mask follows the
         // viewport, so all three edges stay soft at every window size.
         backgroundMask.colors = [NSColor.clear.cgColor, NSColor.white.cgColor, NSColor.white.cgColor, NSColor.clear.cgColor]
-        backgroundMask.locations = [0.0, 0.20, 0.86, 1.0]
+        backgroundMask.locations = AlbumPageStyle.backdropStops.map { NSNumber(value: $0) }
         backgroundMask.startPoint = CGPoint(x: 0.5, y: 0)
         backgroundMask.endPoint = CGPoint(x: 0.5, y: 1)
         backgroundRightMask.colors = [NSColor.white.cgColor, NSColor.white.cgColor, NSColor.clear.cgColor]
-        backgroundRightMask.locations = [0.0, 0.30, 1.0]
+        backgroundRightMask.locations = AlbumPageStyle.backdropRightStops.map { NSNumber(value: $0) }
         backgroundRightMask.startPoint = CGPoint(x: 0, y: 0.5)
         backgroundRightMask.endPoint = CGPoint(x: 1, y: 0.5)
         backgroundMask.mask = backgroundRightMask
@@ -75,6 +75,6 @@ import MacTheme
         veil.layer?.backgroundColor = NSColor.black.withAlphaComponent(GlassDepth.tintAlpha(for: .content, dark: isDark)).cgColor
         if backgroundArtwork.alphaValue > 0 { backgroundArtwork.alphaValue = artworkOpacity }
     }
-    var artworkOpacity: CGFloat { isDark ? 0.18 : 0.14 }
+    var artworkOpacity: CGFloat { isDark ? AlbumPageStyle.darkArtworkOpacity : AlbumPageStyle.lightArtworkOpacity }
 }
 #endif

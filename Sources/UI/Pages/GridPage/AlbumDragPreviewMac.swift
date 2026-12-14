@@ -1,18 +1,19 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppLogic
+import MacTheme
 
 /// Draws the drag image from covers already held by the grid; never reads or decodes files.
 @MainActor enum AlbumDragPreview {
     static func image(for draggedAlbums: [AlbumInfo], artworkSize: Double, artwork: @escaping (AlbumInfo, Bool) -> NSImage) -> NSImage {
-        let side = round(artworkSize * 0.82)
+        let side = round(artworkSize * AlbumDragStyle.scale)
         if draggedAlbums.count <= 1 {
             let source = draggedAlbums.first.map { artwork($0, true) } ?? NSImage()
             return NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
                 NSGraphicsContext.current?.imageInterpolation = .high
-                let path = NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4)
+                let path = NSBezierPath(roundedRect: rect, xRadius: AlbumDragStyle.radius, yRadius: AlbumDragStyle.radius)
                 path.addClip()
-                source.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.78)
+                source.draw(in: rect, from: .zero, operation: .sourceOver, fraction: AlbumDragStyle.singleOpacity)
                 return true
             }
         }
@@ -21,14 +22,14 @@ import AppLogic
         let stackAlbums = Array(draggedAlbums.prefix(3))
         let canvasSize = NSSize(width: side, height: side)
         let trackCount = draggedAlbums.reduce(0) { $0 + $1.rows.count }
-        let mini = round(side * 0.74 / 3)
+        let mini = round(side * AlbumDragStyle.stackScale / 3)
         return NSImage(size: canvasSize, flipped: false) { _ in
             NSGraphicsContext.current?.imageInterpolation = .high
-            let offsets: [(CGFloat, CGFloat, CGFloat)] = [(-6, 10, -4), (6, 4, 4), (0, 0, 0)]
+            let offsets = AlbumDragStyle.offsets
             let start = max(0, offsets.count - stackAlbums.count)
             for (idx, album) in stackAlbums.enumerated().reversed() {
                 let (dx0, dy0, angle) = offsets[start + idx]
-                let dx = dx0 * 0.7, dy = dy0 * 0.7 - 4
+                let dx = dx0 * AlbumDragStyle.offsetScale, dy = dy0 * AlbumDragStyle.offsetScale + AlbumDragStyle.verticalOffset
                 let img = artwork(album, idx == 0)
                 NSGraphicsContext.saveGraphicsState()
                 let center = NSPoint(x: canvasSize.width / 2 + dx, y: canvasSize.height / 2 + dy)
@@ -38,24 +39,24 @@ import AppLogic
                 xform.translateX(by: -mini / 2, yBy: -mini / 2)
                 xform.concat()
                 let rect = NSRect(x: 0, y: 0, width: mini, height: mini)
-                NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4).addClip()
-                img.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.85)
-                NSColor.white.withAlphaComponent(0.35).setStroke()
-                let border = NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4)
+                NSBezierPath(roundedRect: rect, xRadius: AlbumDragStyle.radius, yRadius: AlbumDragStyle.radius).addClip()
+                img.draw(in: rect, from: .zero, operation: .sourceOver, fraction: AlbumDragStyle.stackOpacity)
+                NSColor.white.withAlphaComponent(AlbumDragStyle.borderOpacity).setStroke()
+                let border = NSBezierPath(roundedRect: rect, xRadius: AlbumDragStyle.radius, yRadius: AlbumDragStyle.radius)
                 border.lineWidth = 1
                 border.stroke()
                 NSGraphicsContext.restoreGraphicsState()
             }
             let badgeText = "\(trackCount)" as NSString
             let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 12, weight: .bold),
+                .font: NSFont.systemFont(ofSize: AlbumDragStyle.badgeFont, weight: .bold),
                 .foregroundColor: NSColor.white
             ]
             let textSize = badgeText.size(withAttributes: attrs)
-            let badgeW = max(22, textSize.width + 12)
-            let badgeRect = NSRect(x: canvasSize.width - badgeW - 2, y: 2, width: badgeW, height: 22)
+            let badgeW = max(AlbumDragStyle.badgeHeight, textSize.width + AlbumDragStyle.badgePadding)
+            let badgeRect = NSRect(x: canvasSize.width - badgeW - AlbumDragStyle.badgeInset, y: AlbumDragStyle.badgeInset, width: badgeW, height: AlbumDragStyle.badgeHeight)
             NSColor.systemRed.setFill()
-            NSBezierPath(roundedRect: badgeRect, xRadius: 11, yRadius: 11).fill()
+            NSBezierPath(roundedRect: badgeRect, xRadius: AlbumDragStyle.badgeHeight / 2, yRadius: AlbumDragStyle.badgeHeight / 2).fill()
             badgeText.draw(at: NSPoint(x: badgeRect.midX - textSize.width / 2, y: badgeRect.midY - textSize.height / 2), withAttributes: attrs)
             return true
         }

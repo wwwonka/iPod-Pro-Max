@@ -27,7 +27,7 @@ final class AlbumTile: NSCollectionViewItem {
     var transitionArtwork: NSImage? { cover.image }
     private var placeholderSymbol: String?
     private var fallbackArtwork: NSImage? {
-        compact ? AlbumArtwork.placeholder(symbol: placeholderSymbol, for: view) : systemSymbol("square.stack", pointSize: 55)
+        compact ? AlbumArtwork.placeholder(symbol: placeholderSymbol, for: view) : systemSymbol("square.stack", pointSize: AlbumGridStyle.gameTilePlaceholderSize)
     }
     private let cover = NSImageView()
     private let coverDrop = ImageDropView()
@@ -61,40 +61,32 @@ final class AlbumTile: NSCollectionViewItem {
     required init?(coder: NSCoder) { super.init(coder: coder) }
     override func viewDidLayout() {
         super.viewDidLayout()
-        let width = view.bounds.width
+        let frames = AlbumTileLayout(size: view.bounds.size, compact: compact)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        let caption = compact ? AlbumArtworkStyle.gridCaption : 50
-        let slot = NSRect(x: 0, y: caption, width: width, height: max(0, view.bounds.height - caption))
-        shadow.frame = compact ? slot : slot.insetBy(dx: 3, dy: 3)
-        selectionRing.frame = compact ? slot.insetBy(dx: -3, dy: -3) : slot
+        shadow.frame = frames.shadow
+        selectionRing.frame = frames.selection
         cover.frame = shadow.bounds
         coverDrop.frame = shadow.bounds
         if compact {
             let radius = AlbumArtworkStyle.cornerRadius(width: shadow.bounds.width)
             cover.layer?.cornerRadius = radius
             cover.layer?.cornerCurve = .circular
-            selectionRing.layer?.cornerRadius = radius + 3
+            selectionRing.layer?.cornerRadius = radius + AlbumGridStyle.ringWidth
             AlbumArtwork.styleShadow(shadow.layer, expanded: false, isPlaceholder: !hasRealArtwork)
         } else {
-            shadow.layer?.shadowOpacity = 0.28
-            shadow.layer?.shadowRadius = 4
-            shadow.layer?.shadowOffset = CGSize(width: 0, height: -2)
-            cover.layer?.cornerRadius = 3
-            selectionRing.layer?.cornerRadius = 6
-            shadow.layer?.shadowPath = CGPath(roundedRect: shadow.bounds, cornerWidth: 3, cornerHeight: 3, transform: nil)
+            shadow.layer?.shadowOpacity = AlbumGridStyle.gameShadowOpacity
+            shadow.layer?.shadowRadius = AlbumGridStyle.gameShadowRadius
+            shadow.layer?.shadowOffset = CGSize(width: 0, height: AlbumGridStyle.gameShadowOffset)
+            cover.layer?.cornerRadius = AlbumGridStyle.gameCornerRadius
+            selectionRing.layer?.cornerRadius = AlbumGridStyle.gameRingRadius
+            shadow.layer?.shadowPath = CGPath(roundedRect: shadow.bounds, cornerWidth: AlbumGridStyle.gameCornerRadius, cornerHeight: AlbumGridStyle.gameCornerRadius, transform: nil)
         }
         coverDrop.wantsLayer = true
         coverDrop.layer?.cornerRadius = cover.layer?.cornerRadius ?? 0
-        let btnSize = min(32, max(24, round(shadow.frame.width * 0.165)))
-        playButton.frame = NSRect(
-            x: shadow.frame.minX + 7,
-            y: shadow.frame.minY + 7,
-            width: btnSize,
-            height: btnSize
-        )
-        albumTitle.frame = NSRect(x: 0, y: compact ? 18 : 25, width: width, height: compact ? 18 : 19)
-        artist.frame = NSRect(x: 0, y: compact ? 1 : 6, width: width, height: compact ? 16 : 17)
+        playButton.frame = frames.play
+        albumTitle.frame = frames.title
+        artist.frame = frames.artist
         refreshTrackingArea()
         if isHovered && !cursorInsideArtwork() {
             onHoverChange(self, false, false)
@@ -141,7 +133,7 @@ final class AlbumTile: NSCollectionViewItem {
     func hitTestPlayButton(_ pointInCollectionView: NSPoint, in collectionView: NSCollectionView) -> Bool {
         guard canPlay && !interactionBlocked && !isDraggingHidden && playButton.alphaValue > 0.05 else { return false }
         let pt = view.convert(pointInCollectionView, from: collectionView)
-        return playButton.frame.insetBy(dx: -4, dy: -4).contains(pt)
+        return playButton.frame.insetBy(dx: -AlbumGridStyle.playHitInset, dy: -AlbumGridStyle.playHitInset).contains(pt)
     }
     func setPlayButtonPressed(_ pressed: Bool) {
         playButton.setPressed(pressed)
@@ -166,7 +158,7 @@ final class AlbumTile: NSCollectionViewItem {
     func animateScrollReveal() {
         guard !coverInTransition, !isDraggingHidden else { return }
         for target in [shadow, albumTitle, artist] as [NSView] {
-            addBottomToTopScrollReveal(to: target, flipped: false, rise: 16, duration: 0.42)
+            addBottomToTopScrollReveal(to: target, flipped: false, rise: AlbumGridStyle.scrollRise, duration: AlbumGridStyle.scrollDuration)
         }
     }
     var ringAllowed = true
@@ -191,7 +183,7 @@ final class AlbumTile: NSCollectionViewItem {
         let target: CGFloat = show ? 1 : 0
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.14
+                ctx.duration = AlbumGridStyle.tileFade
                 playButton.animator().alphaValue = target
             }
         } else {
@@ -201,7 +193,7 @@ final class AlbumTile: NSCollectionViewItem {
     private func currentRingColor() -> CGColor {
         let saved = NSAppearance.current
         NSAppearance.current = view.effectiveAppearance
-        let color = (ringEmphasized ? NSColor.controlAccentColor : NSColor.labelColor.withAlphaComponent(0.24)).cgColor
+        let color = (ringEmphasized ? NSColor.controlAccentColor : NSColor.labelColor.withAlphaComponent(AlbumGridStyle.dimRing)).cgColor
         NSAppearance.current = saved
         return color
     }
@@ -210,11 +202,11 @@ final class AlbumTile: NSCollectionViewItem {
         let ringAlpha: CGFloat = showBorder ? 1 : 0
         let ringColor = currentRingColor()
         let textAlpha: CGFloat = 1
-        let coverAlpha: CGFloat = coverInTransition ? 0 : isDraggingHidden ? 0.35 : 1
+        let coverAlpha: CGFloat = coverInTransition ? 0 : isDraggingHidden ? AlbumGridStyle.draggedCover : 1
         if animated {
             selectionRing.layer?.borderColor = ringColor
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.14
+                ctx.duration = AlbumGridStyle.tileFade
                 selectionRing.animator().alphaValue = ringAlpha
                 if !coverInTransition {
                     albumTitle.animator().alphaValue = textAlpha
@@ -253,17 +245,17 @@ final class AlbumTile: NSCollectionViewItem {
         view = accessibleView
         selectionRing.frame = NSRect(x: 0, y: 50, width: 172, height: 172)
         selectionRing.wantsLayer = true
-        selectionRing.layer?.cornerRadius = 6
-        selectionRing.layer?.borderWidth = 3
+        selectionRing.layer?.cornerRadius = AlbumGridStyle.gameRingRadius
+        selectionRing.layer?.borderWidth = AlbumGridStyle.ringWidth
         selectionRing.layer?.borderColor = NSColor.controlAccentColor.cgColor
         selectionRing.alphaValue = 0
         cover.frame = NSRect(x: 0, y: 0, width: 166, height: 166)
         cover.imageScaling = .scaleProportionallyUpOrDown
         shadow.wantsLayer = true
         shadow.clipsToBounds = false
-        shadow.layer?.shadowColor = NSColor.black.cgColor; shadow.layer?.shadowOpacity = 0.28
-        shadow.layer?.shadowRadius = 4; shadow.layer?.shadowOffset = CGSize(width: 0, height: -2)
-        cover.wantsLayer = true; cover.layer?.cornerRadius = 3; cover.layer?.masksToBounds = true
+        shadow.layer?.shadowColor = NSColor.black.cgColor; shadow.layer?.shadowOpacity = AlbumGridStyle.gameShadowOpacity
+        shadow.layer?.shadowRadius = AlbumGridStyle.gameShadowRadius; shadow.layer?.shadowOffset = CGSize(width: 0, height: AlbumGridStyle.gameShadowOffset)
+        cover.wantsLayer = true; cover.layer?.cornerRadius = AlbumGridStyle.gameCornerRadius; cover.layer?.masksToBounds = true
         shadow.addSubview(cover)
         coverDrop.passesClicksThrough = true
         coverDrop.autoresizingMask = [.width, .height]
@@ -271,8 +263,8 @@ final class AlbumTile: NSCollectionViewItem {
         playButton.alphaValue = 0
         albumTitle.frame = NSRect(x: 0, y: 25, width: 172, height: 19)
         artist.frame = NSRect(x: 0, y: 6, width: 172, height: 17)
-        albumTitle.font = .systemFont(ofSize: 13, weight: .semibold)
-        artist.font = .systemFont(ofSize: 12); artist.textColor = .secondaryLabelColor
+        albumTitle.font = .systemFont(ofSize: AlbumGridStyle.titleFontSize, weight: .semibold)
+        artist.font = .systemFont(ofSize: AlbumGridStyle.artistFontSize); artist.textColor = .secondaryLabelColor
         for field in [albumTitle, artist] { field.lineBreakMode = .byTruncatingTail }
         for child in [selectionRing, shadow, playButton, albumTitle, artist] { view.addSubview(child) }
     }
@@ -321,7 +313,7 @@ final class AlbumTile: NSCollectionViewItem {
         artworkURL = url
         // The same album with a new cover (one was dropped on it): keep the old one until the new one fades in.
         let replacing = previousURL != nil && previousURL != url
-        if let image = retained ?? ThumbnailStore.shared.cached(url, pixels: 344) {
+        if let image = retained ?? ThumbnailStore.shared.cached(url, pixels: AlbumGridStyle.thumbnailPixels) {
             if replacing { ImageDrop.crossfade(cover.layer) }
             hasRealArtwork = true; cover.image = image; return
         }
@@ -330,7 +322,7 @@ final class AlbumTile: NSCollectionViewItem {
             cover.image = fallbackArtwork
         }
         task = Task { [weak self] in
-            let image = await ThumbnailStore.shared.image(url, pixels: 344)
+            let image = await ThumbnailStore.shared.image(url, pixels: AlbumGridStyle.thumbnailPixels)
             guard !Task.isCancelled, let self, self.albumID == album.id else { return }
             if let image {
                 if replacing { ImageDrop.crossfade(self.cover.layer) }

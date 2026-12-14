@@ -37,8 +37,8 @@ struct AlbumBrowser: NSViewRepresentable {
         collection.dataSource = coordinator; collection.delegate = coordinator
         let layout = NSCollectionViewFlowLayout()
         layout.itemSize = NSSize(width: AlbumArtworkStyle.defaultGridSize, height: AlbumArtworkStyle.defaultGridSize + AlbumArtworkStyle.gridCaption)
-        layout.minimumInteritemSpacing = 20; layout.minimumLineSpacing = 20
-        layout.sectionInset = NSEdgeInsets(top: 24, left: 24, bottom: 24, right: 24)
+        layout.minimumInteritemSpacing = AlbumGridStyle.initialSpacing; layout.minimumLineSpacing = AlbumGridStyle.initialSpacing
+        layout.sectionInset = NSEdgeInsets(top: AlbumArtworkStyle.gridMargin, left: AlbumArtworkStyle.gridMargin, bottom: AlbumArtworkStyle.gridMargin, right: AlbumArtworkStyle.gridMargin)
         collection.collectionViewLayout = layout
         // Assigning the first layout switches NSCollectionView out of legacy mode and clears registrations.
         collection.register(AlbumTile.self, forItemWithIdentifier: .init("album"))
@@ -228,8 +228,8 @@ struct AlbumBrowser: NSViewRepresentable {
                     // holding the size back (the next step of the pinch simply retargets them).
                     covers.retain(in: collection)
                     NSAnimationContext.runAnimationGroup { context in
-                        context.duration = 0.16
-                        context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+                        context.duration = AlbumGridStyle.pinchReflow
+                        context.timingFunction = CAMediaTimingFunction(controlPoints: Float(AlbumGridStyle.reflowCurve.0), Float(AlbumGridStyle.reflowCurve.1), Float(AlbumGridStyle.reflowCurve.2), Float(AlbumGridStyle.reflowCurve.3))
                         context.allowsImplicitAnimation = true
                         collection.animator().performBatchUpdates(nil)
                     }
@@ -238,8 +238,8 @@ struct AlbumBrowser: NSViewRepresentable {
                     isBatchAnimating = true
                     pendingReflowAfterBatch = false
                     NSAnimationContext.runAnimationGroup({ context in
-                        context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.14
-                        context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+                        context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : AlbumGridStyle.windowReflow
+                        context.timingFunction = CAMediaTimingFunction(controlPoints: Float(AlbumGridStyle.reflowCurve.0), Float(AlbumGridStyle.reflowCurve.1), Float(AlbumGridStyle.reflowCurve.2), Float(AlbumGridStyle.reflowCurve.3))
                         collection.animator().performBatchUpdates(nil)
                     }, completionHandler: { [weak self, weak collection] in
                         Task { @MainActor [weak self, weak collection] in
@@ -540,11 +540,11 @@ struct AlbumBrowser: NSViewRepresentable {
             if fallbackTile?.albumID == album.id, let tileImage = fallbackTile?.transitionArtwork { return tileImage }
             if let key = album.artworkKey, let folder {
                 let url = folder.appendingPathComponent(key + ".jpg")
-                if let cached = covers.retained(url) ?? ThumbnailStore.shared.cached(url, pixels: 344) {
+                if let cached = covers.retained(url) ?? ThumbnailStore.shared.cached(url, pixels: AlbumGridStyle.thumbnailPixels) {
                     return cached
                 }
             }
-            return onOpen == nil ? AlbumArtwork.placeholder(dark: true) : (systemSymbol("square.stack", pointSize: 45) ?? NSImage())
+            return onOpen == nil ? AlbumArtwork.placeholder(dark: true) : (systemSymbol("square.stack", pointSize: AlbumGridStyle.gameDragPlaceholderSize) ?? NSImage())
         }
     }
 }

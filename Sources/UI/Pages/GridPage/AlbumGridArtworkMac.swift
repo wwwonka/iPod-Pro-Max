@@ -1,6 +1,7 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppLogic
+import MacTheme
 
 /// Pins visible covers across reloads and warms nearby thumbnails once per URL.
 @MainActor final class AlbumGridArtwork {
@@ -23,9 +24,9 @@ import AppLogic
             guard let index = attributes.indexPath?.item, albums.indices.contains(index),
                   let key = albums[index].artworkKey else { continue }
             let url = folder.appendingPathComponent(key + ".jpg")
-            guard !prefetched.contains(url), ThumbnailStore.shared.cached(url, pixels: 344) == nil else { continue }
+            guard !prefetched.contains(url), ThumbnailStore.shared.cached(url, pixels: AlbumGridStyle.thumbnailPixels) == nil else { continue }
             prefetched.insert(url)
-            Task { _ = await ThumbnailStore.shared.image(url, pixels: 344) }
+            Task { _ = await ThumbnailStore.shared.image(url, pixels: AlbumGridStyle.thumbnailPixels) }
         }
         if prefetched.count > 2000 { prefetched.removeAll() }
     }

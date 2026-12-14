@@ -3,6 +3,7 @@ import AppKit
 import AppKitBackend
 import AppLogic
 import Foundation
+import MacTheme
 import SwiftCrossUI
 
 final class SelectionMarqueeView: NSView {
@@ -10,8 +11,8 @@ final class SelectionMarqueeView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         // Finder's rubber band: a neutral gray, not the accent color.
-        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
-        layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.35).cgColor
+        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(AlbumGridStyle.marqueeFill).cgColor
+        layer?.borderColor = NSColor.labelColor.withAlphaComponent(AlbumGridStyle.marqueeBorder).cgColor
         layer?.borderWidth = 1
         layer?.cornerRadius = 0
     }
@@ -171,7 +172,7 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
             finishZoom()
             return
         }
-        let size = coordinator.artworkSize * (1 + event.magnification * 1.35)
+        let size = coordinator.artworkSize * (1 + event.magnification * AlbumGridStyle.pinchSpeed)
         // Stage only: no observed UI state is changed during the gesture. This also covers
         // an exit/eject before AppKit sends the final gesture event.
         coordinator.updateZoom(size, in: self)
@@ -280,7 +281,7 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
                     }
                     return
                 }
-                if hypot(point.x - startPoint.x, point.y - startPoint.y) >= 5 {
+                if hypot(point.x - startPoint.x, point.y - startPoint.y) >= AlbumGridStyle.dragThreshold {
                     coordinator.beginDrag(for: path, event: event, in: self)
                     return
                 }
@@ -294,7 +295,7 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
         while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
             let point = convert(next.locationInWindow, from: nil)
             if next.type == .leftMouseDragged {
-                if !dragged && hypot(point.x - startPoint.x, point.y - startPoint.y) >= 4 {
+                if !dragged && hypot(point.x - startPoint.x, point.y - startPoint.y) >= AlbumGridStyle.marqueeThreshold {
                     dragged = true
                 }
                 if dragged {

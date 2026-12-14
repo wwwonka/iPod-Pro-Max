@@ -18,7 +18,18 @@
 import PackageDescription
 
 /// The files of `Sources/UI/MacTheme` in the tested `MacTheme` module: plain numbers, no UI framework.
-let macTheme = ["AlbumArtworkStyle.swift", "ArtworkGeometry.swift", "DownloadGlyphStyle.swift", "ViewTransitionTiming.swift", "PageControlStyle.swift", "ArtistLayoutMetrics.swift"]
+let macTheme = [
+    "AlbumArtworkStyle.swift",
+    "AlbumGridStyle.swift",
+    "AlbumPageStyle.swift",
+    "AlbumTileLayout.swift",
+    "ArtistLayoutMetrics.swift",
+    "ArtworkGeometry.swift",
+    "DownloadGlyphStyle.swift",
+    "GridSection.swift",
+    "PageControlStyle.swift",
+    "ViewTransitionTiming.swift",
+]
 
 let package = Package(
     name: "iPodProMax",

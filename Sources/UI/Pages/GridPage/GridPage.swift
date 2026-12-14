@@ -4,22 +4,6 @@ import SwiftCrossUI
 import MacTheme
 import LibraryKit
 
-/// A page shown as a cover grid. Each section is one configuration of the same page: only its
-/// key (for the saved zoom), its cover shape and what a click does differ.
-enum GridSection: String {
-    case albums, games, playlists
-
-    var key: String { rawValue }
-    var defaultArtworkSize: Double { self == .games ? 200 : AlbumArtworkStyle.defaultGridSize }
-    /// Cover height over width.
-    var artworkAspect: Double { self == .games ? 0.75 : 1 }
-
-    static let artworkSizeRange = 96.0...280.0
-    func artworkSize(in sizes: [String: Double]) -> Double {
-        min(max(sizes[key] ?? defaultArtworkSize, Self.artworkSizeRange.lowerBound), Self.artworkSizeRange.upperBound)
-    }
-}
-
 /// What a click on a grid item does.
 enum GridAction {
     /// Albums: a click opens the item's Album page; they can be played.

@@ -12,48 +12,8 @@ import SwiftCrossUI
     if let first = AppModel.shared.playback.first(of: rows, shuffled: true) { onPlay(first, rows) }
 }
 
-/// Apple Music's album page, measured on its screenshots (points, from the section's top-left
-/// below the toolbar).
-enum PageMetrics {
-    static let backSize: CGFloat = 24
-    /// The back button sits as far from the section's top as from its left.
-    static let backInset: CGFloat = 10
-    static let margin: CGFloat = 40
-    static let rightMargin: CGFloat = 40
-    static let coverTop: CGFloat = 36
-    static let coverMax: CGFloat = 270
-    static let coverRadius: CGFloat = 10
-    static let textGap: CGFloat = 34
-    static let titleBaseline: CGFloat = 104
-    static let artistBaseline: CGFloat = 135
-    static let detailsBaseline: CGFloat = 159.5
-    static let titleSize: CGFloat = 25
-    static let detailsSize: CGFloat = 12
-    static let buttonSize = NSSize(width: 100, height: 28)
-    static let buttonGap: CGFloat = 10
-    static let circleSize: CGFloat = 28
-    static let listGap: CGFloat = 20
-    static let rowHeight: CGFloat = 46
-    static let cardRadius: CGFloat = 5
-    /// Inside a song's card: the number's centre, the title's start, the time's end, the "…" centre.
-    static let numberCenter: CGFloat = 20
-    static let titleX: CGFloat = 44
-    static let timeTrailing: CGFloat = 50
-    static let moreCenterTrailing: CGFloat = 26
-    /// The favorite sits in the margin left of the card.
-    static let favoriteCenter: CGFloat = 26
-    static let rowFontSize: CGFloat = 13
-    static let bottomPadding: CGFloat = 40
-    /// Playlists, as in Apple Music: a cover thumbnail instead of the number, then Song, Artist,
-    /// Album and Time columns under a quiet heading row.
-    static let thumbX: CGFloat = 8
-    static let thumbSize: CGFloat = 36
-    static let thumbRadius: CGFloat = 4
-    /// The veil over a cover under its ▶ or bars (Apple Music's is about this dark).
-    static let thumbVeilOpacity: CGFloat = 0.4
-    static let headerHeight: CGFloat = 30
-    static let headerFontSize: CGFloat = 11
-}
+// Shared row views still use this name.
+typealias PageMetrics = AlbumPageStyle
 
 /// The album's own colour (its cover's average, made calm and readable), as Apple Music tints the
 /// artist and the Play and Shuffle buttons.
@@ -68,9 +28,8 @@ enum PageMetrics {
     var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
     average.usingColorSpace(.sRGB)?.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
     // A grey cover keeps a hint of blue, as Apple Music does; vivid ones are calmed down.
-    let saturation = s < 0.08 ? 0.28 : min(max(s, 0.3), 0.55)
-    if s < 0.08 { h = 0.58 }
-    return NSColor(hue: h, saturation: saturation, brightness: 0.62, alpha: 1)
+    let tint = AlbumPageStyle.tint(hue: h, saturation: s)
+    return NSColor(hue: tint.hue, saturation: tint.saturation, brightness: tint.brightness, alpha: 1)
 }
 
 // MARK: - Page
@@ -122,7 +81,7 @@ enum PageMetrics {
     /// The section empty state (symbol, title, message), as the other sections show it.
     var emptyState = PlaylistKind.standard.emptyState {
         didSet {
-            emptyIcon.image = systemSymbol(emptyState.icon, pointSize: 44)
+            emptyIcon.image = systemSymbol(emptyState.icon, pointSize: AlbumPageStyle.emptySymbolSize)
             emptyIcon.image?.isTemplate = true
             emptyTitle.stringValue = emptyState.title
             emptyText.stringValue = emptyState.message
@@ -214,9 +173,9 @@ enum PageMetrics {
         details.font = .systemFont(ofSize: PageMetrics.detailsSize, weight: .semibold)
         details.textColor = .secondaryLabelColor
         details.lineBreakMode = .byTruncatingTail
-        notes.font = .systemFont(ofSize: 14)
+        notes.font = .systemFont(ofSize: AlbumPageStyle.notesSize)
         notes.textColor = .secondaryLabelColor
-        notes.maximumNumberOfLines = 3
+        notes.maximumNumberOfLines = AlbumPageStyle.notesMaxLines
         notes.lineBreakMode = .byTruncatingTail
         notes.isSelectable = false
         notes.cell?.truncatesLastVisibleLine = true
@@ -224,7 +183,7 @@ enum PageMetrics {
         shuffle.target = self; shuffle.action = #selector(shuffleAlbum)
         more.target = self; more.action = #selector(showAlbumMenu)
         more.toolTip = AlbumPageText.more
-        footer.font = .systemFont(ofSize: 11, weight: .semibold)
+        footer.font = .systemFont(ofSize: AlbumPageStyle.footerSize, weight: .semibold)
         footer.textColor = .secondaryLabelColor
         footer.lineBreakMode = .byTruncatingTail
         refreshButton.target = self; refreshButton.action = #selector(refreshClicked)
@@ -265,9 +224,6 @@ enum PageMetrics {
         if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
     }
 
-    /// A source list's gap between a row's icon and its title.
-    static let iconTextGap: CGFloat = 6
-
     /// A template symbol drawn in one colour (text attachments don't tint templates).
     static func tinted(_ image: NSImage, _ color: NSColor) -> NSImage {
         NSImage(size: image.size, flipped: false) { rect in
@@ -294,13 +250,13 @@ enum PageMetrics {
         placeholderSymbol = album.placeholderSymbol
         if !sameAlbum || cover.image == nil { cover.image = image ?? AlbumArtwork.placeholder(symbol: placeholderSymbol, for: self) }
         let tint = albumTint(image ?? cover.image)
-        let artistColor = tint.blended(withFraction: 0.25, of: .white) ?? tint
+        let artistColor = tint.blended(withFraction: AlbumPageStyle.artistWhiteBlend, of: .white) ?? tint
         artist.textColor = artistColor
         artist.links = []
         if let plugin = album.sourcePluginID, let font = artist.font {
             // "[logo] Playlist by wwwonka": only the owner's name is a link, to their profile.
             let badge = AppModel.shared.plugins.plugins.first(where: { $0.id == plugin })?.badgeSVG
-            let symbol = serviceLogo(pluginID: plugin, side: ceil(font.capHeight * 1.15)) {
+            let symbol = serviceLogo(pluginID: plugin, side: ceil(font.capHeight * AlbumPageStyle.creditLogoScale)) {
                 subscriptionSidebarSymbol(pluginID: plugin, parsedBadge: badge, description: nil, pointSize: Double(font.capHeight))
             }
             let attachment = NSTextAttachment()
@@ -325,9 +281,9 @@ enum PageMetrics {
         emptyLabel.isHidden = !empty
         if empty, emptyLabel.superview == nil {
             emptyIcon.contentTintColor = .secondaryLabelColor
-            emptyTitle.font = .systemFont(ofSize: 17, weight: .bold)
+            emptyTitle.font = .systemFont(ofSize: AlbumPageStyle.emptyTitleSize, weight: .bold)
             emptyTitle.alignment = .center
-            emptyText.font = .systemFont(ofSize: 13)
+            emptyText.font = .systemFont(ofSize: AlbumPageStyle.emptyTextSize)
             emptyText.textColor = .secondaryLabelColor
             emptyText.alignment = .center
             for view in [emptyIcon, emptyTitle, emptyText] as [NSView] { emptyLabel.addSubview(view) }
@@ -347,9 +303,7 @@ enum PageMetrics {
     /// The cover's place, in this view's coordinates (it scrolls with the page).
     var coverFrame: NSRect { content.convert(coverRect, to: self) }
     private var coverRect: NSRect {
-        let width = scroll.contentView.bounds.width
-        let side = min(PageMetrics.coverMax, max(160, (width - PageMetrics.margin - PageMetrics.rightMargin) * 0.36))
-        return NSRect(x: PageMetrics.margin, y: PageMetrics.coverTop, width: side, height: side)
+        AlbumPageStyle.coverFrame(width: scroll.contentView.bounds.width)
     }
 
     override func layout() {
@@ -382,12 +336,12 @@ enum PageMetrics {
         cover.layer?.cornerCurve = .circular
         AlbumArtwork.styleShadow(coverShadow.layer, expanded: true, isPlaceholder: AlbumArtwork.isPlaceholder(cover.image))
         let x = c.maxX + PageMetrics.textGap
-        let textWidth = max(0, width - x - PageMetrics.rightMargin - PageMetrics.circleSize - 12)
-        let baselineOffset = (c.height - PageMetrics.coverMax) * 0.38
+        let textWidth = max(0, width - x - PageMetrics.rightMargin - PageMetrics.circleSize - AlbumPageStyle.textTrailingGap)
+        let baselineOffset = (c.height - PageMetrics.coverMax) * AlbumPageStyle.baselineScale
         func place(_ field: NSTextField, baseline: CGFloat) {
-            let font = field.font ?? .systemFont(ofSize: 13)
-            let height = ceil(font.ascender - font.descender + 2)
-            field.frame = NSRect(x: x - 2, y: (c.minY + baseline + baselineOffset - font.ascender - 1).rounded(), width: textWidth, height: height)
+            let font = field.font ?? .systemFont(ofSize: AlbumPageStyle.rowFontSize)
+            let height = ceil(font.ascender - font.descender + AlbumPageStyle.textInset)
+            field.frame = NSRect(x: x - AlbumPageStyle.textInset, y: (c.minY + baseline + baselineOffset - font.ascender - AlbumPageStyle.baselineInset).rounded(), width: textWidth, height: height)
         }
         place(title, baseline: PageMetrics.titleBaseline)
         place(artist, baseline: PageMetrics.artistBaseline)
@@ -395,11 +349,11 @@ enum PageMetrics {
         if !notes.isHidden {
             // Right under the last line shown (no empty details line in between).
             let above = (details.stringValue.isEmpty ? artist : details).frame.maxY
-            let top = above + 9
-            let bottom = c.maxY - PageMetrics.buttonSize.height - 8
+            let top = above + AlbumPageStyle.notesGap
+            let bottom = c.maxY - PageMetrics.buttonSize.height - AlbumPageStyle.notesBottomGap
             notes.preferredMaxLayoutWidth = textWidth
             let fitted = min(max(0, bottom - top), ceil(notes.sizeThatFits(NSSize(width: textWidth, height: .greatestFiniteMagnitude)).height))
-            notes.frame = NSRect(x: x - 2, y: top, width: textWidth, height: fitted)
+            notes.frame = NSRect(x: x - AlbumPageStyle.textInset, y: top, width: textWidth, height: fitted)
         }
         let b = PageMetrics.buttonSize
         play.frame = NSRect(x: x, y: c.maxY - b.height, width: b.width, height: b.height)
@@ -416,28 +370,28 @@ enum PageMetrics {
         var listTop = c.maxY + PageMetrics.listGap
         if table.playlistMode {
             columnHeader.frame = NSRect(x: 0, y: listTop, width: width, height: PageMetrics.headerHeight)
-            listTop += PageMetrics.headerHeight + 4
+            listTop += PageMetrics.headerHeight + AlbumPageStyle.columnHeaderGap
         }
         let listHeight = CGFloat(table.numberOfRows) * PageMetrics.rowHeight
         table.tableColumns.first?.width = width
         table.frame = NSRect(x: 0, y: listTop, width: width, height: listHeight)
         // A little more room after the last song in playlists before "45 SONGS, 3 HOURS".
-        let footerTop = listTop + listHeight + (table.playlistMode ? 28 : 16)
+        let footerTop = listTop + listHeight + (table.playlistMode ? AlbumPageStyle.playlistFooterGap : AlbumPageStyle.albumFooterGap)
         let footerHeight = ceil(footer.intrinsicContentSize.height)
         footer.frame = NSRect(x: PageMetrics.margin, y: footerTop, width: max(0, width - PageMetrics.margin - PageMetrics.rightMargin), height: footerHeight)
         if isEmptyPlaylist {
             // The title and message are centred in the space under the header; the symbol sits
             // above them (10 pt apart), never closer to the header than a symbol's height.
-            let textWidth = min(400, width - 40)
+            let textWidth = min(AlbumPageStyle.emptyMaxTextWidth, width - AlbumPageStyle.emptySideMargins)
             let titleH = ceil(emptyTitle.intrinsicContentSize.height)
             let textH = ceil(emptyText.sizeThatFits(NSSize(width: textWidth, height: .greatestFiniteMagnitude)).height)
-            let words = titleH + 10 + textH
-            let total = 56 + 10 + words
+            let words = titleH + AlbumPageStyle.emptyGap + textH
+            let total = AlbumPageStyle.emptyIconSize + AlbumPageStyle.emptyGap + words
             let below = scroll.contentView.bounds.height - topInset - c.maxY
-            let y = c.maxY + max(44, ((below - words) / 2).rounded() - 66)
+            let y = c.maxY + max(AlbumPageStyle.emptyMinimumTop, ((below - words) / 2).rounded() - AlbumPageStyle.emptyBottomInset)
             emptyLabel.frame = NSRect(x: 0, y: y, width: width, height: total)
-            emptyIcon.frame = NSRect(x: (width - 56) / 2, y: total - 56, width: 56, height: 56)
-            emptyTitle.frame = NSRect(x: 0, y: textH + 10, width: width, height: titleH)
+            emptyIcon.frame = NSRect(x: (width - AlbumPageStyle.emptyIconSize) / 2, y: total - AlbumPageStyle.emptyIconSize, width: AlbumPageStyle.emptyIconSize, height: AlbumPageStyle.emptyIconSize)
+            emptyTitle.frame = NSRect(x: 0, y: textH + AlbumPageStyle.emptyGap, width: width, height: titleH)
             emptyText.frame = NSRect(x: (width - textWidth) / 2, y: 0, width: textWidth, height: textH)
         }
         // An empty playlist is just its header and its message, with the page's margin below.
