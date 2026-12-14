@@ -85,7 +85,7 @@ struct AlbumBrowser: NSViewRepresentable {
         var albums: [AlbumInfo] = [] {
             didSet {
                 let valid = Set(albums.map(\.id))
-                selectedIDs = selectedIDs.intersection(valid)
+                selection.retain(valid)
             }
         }
         var query = ""
@@ -107,8 +107,7 @@ struct AlbumBrowser: NSViewRepresentable {
         private(set) var page: AlbumPageView?
         var transitioning = false
         var closingPage = false
-        var selectionAnchor: String?
-        private var selectionIntent = false
+        var selection = AlbumSelection()
         /// The tile whose album is "in hand" on the page: its place in the grid stays empty.
         private weak var hiddenTile: AlbumTile?
         var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
@@ -116,7 +115,6 @@ struct AlbumBrowser: NSViewRepresentable {
         var artworkSize = AlbumArtworkStyle.defaultGridSize
         private(set) var selectedID: String?
         var selectedIndex: Int? { selectedID.flatMap { id in albums.firstIndex { $0.id == id } } }
-        var selectedIDs: Set<String> = []
         var columns = 0
         var dragPayload: String?
         private var draggedTileIDs: Set<String> = []
@@ -362,7 +360,7 @@ struct AlbumBrowser: NSViewRepresentable {
                 guard let self, let first = album.rows.first else { return }
                 if !AppModel.shared.playback.toggle(ifCurrentIn: album.rows) { self.onPlay(first, album.rows) }
             }
-            let isSelected = selectedIDs.contains(album.id) || album.id == selectedID
+            let isSelected = selection.ids.contains(album.id) || album.id == selectedID
             let showsSync = onOpen == nil && artworkAspect == 1
             tile.compact = showsSync
             tile.ringAllowed = showsSelectionRing
@@ -395,9 +393,7 @@ struct AlbumBrowser: NSViewRepresentable {
         @MainActor func activate(_ path: IndexPath, in collectionView: NSCollectionView) {
             let index = path.item
             guard albums.indices.contains(index) else { return }
-            selectionIntent = false
-            selectionAnchor = albums[index].id
-            selectedIDs = [albums[index].id]
+            selection.activate(albums[index].id)
             collectionView.deselectAll(nil)
             updateVisibleSelection(in: collectionView)
             openPage(index, in: collectionView, animated: true)
@@ -521,29 +517,20 @@ struct AlbumBrowser: NSViewRepresentable {
             let index = path.item
             guard albums.indices.contains(index) else { return }
             let id = albums[index].id
-            selectionIntent = true
-            selectionAnchor = id
-            if selectedIDs.contains(id) { selectedIDs.remove(id) }
-            else { selectedIDs.insert(id) }
+            selection.toggle(id)
             updateVisibleSelection(in: collectionView)
         }
         @MainActor func selectAll(in collectionView: NSCollectionView) {
-            selectionIntent = true
-            selectedIDs = Set(albums.map(\.id))
+            selection.set(Set(albums.map(\.id)))
             updateVisibleSelection(in: collectionView)
         }
         @MainActor func setSelectedIDs(_ ids: Set<String>, in collectionView: NSCollectionView) {
-            let hadIntent = selectionIntent
-            selectionIntent = true
-            guard selectedIDs != ids || !hadIntent else { return }
-            selectedIDs = ids
+            guard selection.set(ids) else { return }
             updateVisibleSelection(in: collectionView)
         }
         @MainActor func selectRange(to path: IndexPath, in collection: NSCollectionView) {
             guard let id = albumID(at: path) else { return }
-            selectionIntent = true
-            selectedIDs = AlbumSelectionRules.range(in: albums.map(\.id), from: selectionAnchor, to: id, addingTo: selectedIDs)
-            if selectionAnchor == nil { selectionAnchor = id }
+            selection.extend(to: id, in: albums.map(\.id))
             updateVisibleSelection(in: collection)
         }
         func setInteractionBlocked(_ blocked: Bool, in collectionView: NSCollectionView) {
@@ -560,19 +547,11 @@ struct AlbumBrowser: NSViewRepresentable {
         }
         /// Albums open their page on a click: the ring marks only a selection of several.
         /// Games, which a click selects, keep it for one.
-        var showsSelectionRing: Bool { selectionIntent || onOpen != nil || selectedIDs.count > 1 || contextMenuOpen }
-        /// A right-click rings the album its menu acts on, until the menu closes.
-        var contextMenuOpen = false
-        var temporaryContextSelection = false
-        @MainActor func clearContextSelection(in collectionView: NSCollectionView) {
-            selectionIntent = false
-            selectedIDs = []
-            updateVisibleSelection(in: collectionView)
-        }
+        var showsSelectionRing: Bool { selection.showsRing(selectsOnClick: onOpen != nil) }
         @MainActor func refreshSelectionRings(in collectionView: NSCollectionView) { updateVisibleSelection(in: collectionView) }
         @MainActor var selectionRingEmphasized: Bool {
             guard let collectionView, let window = collectionView.window else { return true }
-            return MacWindowLifecycle.shared.isWindowVisuallyActive(window) && (contextMenuOpen || window.firstResponder === collectionView)
+            return MacWindowLifecycle.shared.isWindowVisuallyActive(window) && (selection.contextMenuOpen || window.firstResponder === collectionView)
         }
         @MainActor private func updateVisibleSelection(in collectionView: NSCollectionView) {
             let emphasized = selectionRingEmphasized
@@ -583,7 +562,7 @@ struct AlbumBrowser: NSViewRepresentable {
                 tile.compact = onOpen == nil && artworkAspect == 1
                 tile.ringAllowed = showsSelectionRing
                 tile.ringEmphasized = emphasized
-                tile.setSelected(selectedIDs.contains(id) || id == selectedID)
+                tile.setSelected(selection.ids.contains(id) || id == selectedID)
             }
         }
         func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {
@@ -624,8 +603,8 @@ struct AlbumBrowser: NSViewRepresentable {
             let index = path.item
             guard albums.indices.contains(index) else { return }
             let clicked = albums[index]
-            let draggedAlbums = selectedIDs.contains(clicked.id)
-                ? albums.filter { selectedIDs.contains($0.id) }
+            let draggedAlbums = selection.ids.contains(clicked.id)
+                ? albums.filter { selection.ids.contains($0.id) }
                 : [clicked]
             let trackIDs = draggedAlbums.flatMap { $0.rows.map(\.id) }
             // Games have no tracks: their ids are the archives' paths.

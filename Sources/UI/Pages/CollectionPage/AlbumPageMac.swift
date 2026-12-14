@@ -95,7 +95,7 @@ enum PageMetrics {
         let appears = (phase == nil) != (downloadGlyph.phase == nil)
         downloadGlyph.phase = phase
         downloadButton.isHidden = phase == nil
-        downloadButton.toolTip = phase == .offered ? "Download All" : phase?.help
+        downloadButton.toolTip = AlbumPageText.download(phase)
         downloadButton.setAccessibilityLabel(downloadButton.toolTip)
         if appears { needsLayout = true }
     }
@@ -150,8 +150,8 @@ enum PageMetrics {
     private let details = NSTextField(labelWithString: "")
     /// A playlist's description, up to three lines between the details and the buttons.
     private let notes = NSTextField(wrappingLabelWithString: "")
-    private let play = PillButton(title: "Play", symbolName: "play.fill")
-    private let shuffle = PillButton(title: "Shuffle", symbolName: "shuffle")
+    private let play = PillButton(title: AlbumPageText.play, symbolName: "play.fill")
+    private let shuffle = PillButton(title: AlbumPageText.shuffle, symbolName: "shuffle")
     private let more = CircleButton(symbolName: "ellipsis")
     /// Playlists only, left of "…": reload from the service, then edit name and cover.
     private let refreshButton = CircleButton(symbolName: "arrow.clockwise")
@@ -161,7 +161,7 @@ enum PageMetrics {
     var onRefresh: (() -> Void)? { didSet { refreshButton.isHidden = onRefresh == nil; needsLayout = true } }
     var onEdit: (() -> Void)? { didSet { editButton.isHidden = onEdit == nil; needsLayout = true } }
     func setRefreshing(_ refreshing: Bool) {
-        refreshButton.toolTip = refreshing ? "Stop Refresh" : "Refresh Playlist"
+        refreshButton.toolTip = AlbumPageText.refresh(refreshing)
         refreshButton.setAccessibilityLabel(refreshButton.toolTip)
     }
     let scroll = NSScrollView()
@@ -253,14 +253,14 @@ enum PageMetrics {
         play.target = self; play.action = #selector(playAlbum)
         shuffle.target = self; shuffle.action = #selector(shuffleAlbum)
         more.target = self; more.action = #selector(showAlbumMenu)
-        more.toolTip = "More"
+        more.toolTip = AlbumPageText.more
         footer.font = .systemFont(ofSize: 11, weight: .semibold)
         footer.textColor = .secondaryLabelColor
         footer.lineBreakMode = .byTruncatingTail
         refreshButton.target = self; refreshButton.action = #selector(refreshClicked)
         editButton.target = self; editButton.action = #selector(editClicked)
-        refreshButton.toolTip = "Refresh Playlist"; editButton.toolTip = "Edit Playlist"
-        editButton.setAccessibilityLabel("Edit Playlist")
+        refreshButton.toolTip = AlbumPageText.refresh(false); editButton.toolTip = AlbumPageText.edit
+        editButton.setAccessibilityLabel(AlbumPageText.edit)
         downloadButton.target = self; downloadButton.action = #selector(downloadClicked)
         downloadGlyph.isOnColor = true
         downloadGlyph.setAccessibilityElement(false)
@@ -282,8 +282,8 @@ enum PageMetrics {
         backButton.isBordered = false
         backButton.imageScaling = .scaleNone
         backButton.setSymbol("chevron.left", size: 13, animated: false)
-        backButton.setAccessibilityLabel("Back")
-        backButton.toolTip = "Back"
+        backButton.setAccessibilityLabel(AlbumPageText.back)
+        backButton.toolTip = AlbumPageText.back
         backButton.target = self; backButton.action = #selector(goBack)
         addSubview(backButton)
         AppModel.shared.appearance.didChange.observe(self) { [weak self] in self?.table.refreshFavorites() }
@@ -318,12 +318,10 @@ enum PageMetrics {
         // A service playlist's title opens it on the web.
         title.links = album.link.map { [(NSRange(location: 0, length: (album.title as NSString).length), $0)] } ?? []
         artist.stringValue = album.artist
-        var parts: [String] = []
-        if let genre = album.genre, !genre.isEmpty { parts.append(genre) }
-        if !album.year.isEmpty { parts.append(album.year) }
-        details.stringValue = parts.joined(separator: " · ")
-        notes.stringValue = album.notes ?? ""
-        notes.isHidden = (album.notes ?? "").isEmpty
+        let words = AlbumPageText(album)
+        details.stringValue = words.details
+        notes.stringValue = words.notes
+        notes.isHidden = words.notes.isEmpty
         placeholderSymbol = album.placeholderSymbol
         if !sameAlbum || cover.image == nil { cover.image = image ?? AlbumArtwork.placeholder(symbol: placeholderSymbol, for: self) }
         let tint = albumTint(image ?? cover.image)
@@ -342,15 +340,11 @@ enum PageMetrics {
             attachment.bounds = NSRect(x: 0, y: ((font.capHeight - side) / 2).rounded(), width: symbol.size.width, height: side)
             let plain: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: artistColor]
             let text = NSMutableAttributedString(attachment: attachment)
-            // A clear gap between the logo and the word, as in the sidebar.
-            // A real space between the logo and the word.
             text.append(NSAttributedString(string: " ", attributes: plain))
-            text.append(NSAttributedString(string: album.artist, attributes: plain))
-            if let owner = album.ownerName, !owner.isEmpty {
-                text.append(NSAttributedString(string: " by ", attributes: plain))
-                let start = text.length
-                text.append(NSAttributedString(string: owner, attributes: plain))
-                if let link = album.ownerLink { artist.links.append((NSRange(location: start, length: owner.utf16.count), link)) }
+            let offset = text.length
+            text.append(NSAttributedString(string: words.artist, attributes: plain))
+            if let range = words.ownerRange, let link = album.ownerLink {
+                artist.links = [(NSRange(location: offset + range.location, length: range.length), link)]
             }
             artist.setText(text)
         }
@@ -370,12 +364,7 @@ enum PageMetrics {
             for view in [emptyIcon, emptyTitle, emptyText] as [NSView] { emptyLabel.addSubview(view) }
             content.addSubview(emptyLabel)
         }
-        let songs = songCount(album.rows.count)
-        if let durationText = formattedAlbumDuration(durationMs: album.durationMs, fullUnits: true) {
-            footer.stringValue = "\(songs), \(durationText)".uppercased()
-        } else {
-            footer.stringValue = songs.uppercased()
-        }
+        footer.stringValue = words.footer
         if !sameAlbum { showBlurredArtwork(album, folder: folder) }
         needsLayout = true
     }

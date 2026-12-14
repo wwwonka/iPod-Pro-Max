@@ -71,7 +71,7 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
     /// Track Info edits every song of the selected albums.
     func selectedSongs() -> [TrackRow] {
         guard let coordinator else { return [] }
-        return TrackInfoSelection.songs(coordinator.albums.filter { coordinator.selectedIDs.contains($0.id) }.map(\.rows))
+        return TrackInfoSelection.songs(coordinator.albums.filter { coordinator.selection.ids.contains($0.id) }.map(\.rows))
     }
     override func becomeFirstResponder() -> Bool {
         TrackInfoCommand.register { [weak self] in self?.selectedSongs() ?? [] }
@@ -98,24 +98,17 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let coordinator else { return nil }
         let point = convert(event.locationInWindow, from: nil)
-        if let path = indexPathForItem(at: point), let id = coordinator.albumID(at: path) {
-            if coordinator.selectedIDs.count > 1 && coordinator.selectedIDs.contains(id) {
-                coordinator.temporaryContextSelection = false
-            } else {
-                coordinator.temporaryContextSelection = true
-                coordinator.setSelectedIDs([id], in: self)
-            }
-        } else {
-            coordinator.temporaryContextSelection = false
+        if coordinator.selection.prepareMenu(at: indexPathForItem(at: point).flatMap { coordinator.albumID(at: $0) }) {
+            coordinator.refreshSelectionRings(in: self)
         }
-        let selectedAlbums = coordinator.albums.filter { coordinator.selectedIDs.contains($0.id) }
+        let selectedAlbums = coordinator.albums.filter { coordinator.selection.ids.contains($0.id) }
         let title = selectedAlbums.count == 1 ? selectedAlbums[0].title : nil
         guard let menu = CollectionContextMenu.menu(
             title: title,
             tracks: selectedSongs(),
             onPlay: coordinator.onPlay
         ) else {
-            coordinator.temporaryContextSelection = false
+            coordinator.selection.refuseMenu()
             return nil
         }
         clearContextObservers()
@@ -142,7 +135,7 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
             }
             return event
         }
-        coordinator.contextMenuOpen = true
+        coordinator.selection.openMenu()
         coordinator.refreshSelectionRings(in: self)
         return menu
     }
@@ -162,14 +155,7 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
     private func finishContextMenu() {
         clearContextObservers()
         guard let coordinator else { return }
-        guard coordinator.contextMenuOpen || coordinator.temporaryContextSelection else { return }
-        coordinator.contextMenuOpen = false
-        if coordinator.temporaryContextSelection {
-            coordinator.temporaryContextSelection = false
-            coordinator.clearContextSelection(in: self)
-        } else {
-            coordinator.refreshSelectionRings(in: self)
-        }
+        if coordinator.selection.closeMenu() { coordinator.refreshSelectionRings(in: self) }
     }
     override func selectAll(_ sender: Any?) {
         coordinator?.selectAll(in: self)
@@ -302,7 +288,7 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
             return
         }
         // MUS-14: rubber-band selection starting in empty grid space.
-        let initialSelected = coordinator.selectedIDs
+        let initialSelected = coordinator.selection.ids
         coordinator.setInteractionBlocked(true, in: self)
         var dragged = false
         while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {

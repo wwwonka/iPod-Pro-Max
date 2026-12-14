@@ -1,0 +1,65 @@
+import Foundation
+import LibraryKit
+
+/// The game folders, their contents, and the result of the user's last action.
+@MainActor public final class GameBrowser {
+    public let didChange = ChangeSignal()
+    public private(set) var catalog = GameCatalog.Snapshot()
+    public private(set) var loaded = false
+    public private(set) var message = ""
+    private let load: (PortableLibraryStore, Bool) async -> GameCatalog.Snapshot
+    private let instructions: (URL) async -> URL?
+
+    public init(load: @escaping (PortableLibraryStore, Bool) async -> GameCatalog.Snapshot,
+                instructions: @escaping (URL) async -> URL?) {
+        self.load = load
+        self.instructions = instructions
+    }
+
+    public var summary: String {
+        let count = catalog.games.count
+        return count == 0 ? "No games" : "\(count) game\(count == 1 ? "" : "s")"
+    }
+    public var emptyTitle: String { loaded ? "No Games Yet" : "Loading…" }
+    public static let emptyMessage = "Add a folder of iPod games (.ipg), such as iTunes Media/iPod Games. Each game shows its cover and publisher, like an album."
+    public static let addFolder = "Add Folder…"
+    public static let folderPrompt = "Choose a Folder of iPod Games"
+    public static let folderButton = "Add Folder"
+    public static func removeFolder(_ path: String) -> String { "Remove \(URL(fileURLWithPath: path).lastPathComponent)" }
+
+    public func refresh(_ store: PortableLibraryStore?, force: Bool = false) async {
+        guard let store else { return }
+        let snapshot = await load(store, force)
+        guard !Task.isCancelled else { return }
+        catalog = snapshot
+        loaded = true
+        didChange.send()
+    }
+
+    public func add(_ folder: URL, store: PortableLibraryStore?, using add: (URL) async -> Bool) async {
+        setMessage("")
+        guard await add(folder) else { setMessage("Couldn't add the folder."); return }
+        await refresh(store, force: true)
+    }
+
+    public func remove(_ id: UUID, store: PortableLibraryStore?, using remove: (UUID) async -> Bool) async {
+        guard await remove(id) else { setMessage("Couldn't remove the folder."); return }
+        await refresh(store, force: true)
+    }
+
+    public func open(_ id: String) async -> URL? {
+        guard let page = await instructions(URL(fileURLWithPath: id)) else {
+            setMessage("This game has no instructions."); return nil
+        }
+        setMessage("")
+        return page
+    }
+
+    public func refuseDrop(count: Int, device: String) -> Bool {
+        // Copying alone cannot supply the authorization that iTunes writes for click-wheel games.
+        setMessage("\(count) game\(count == 1 ? "" : "s") for \(device): installing games on an iPod isn't possible yet.")
+        return false
+    }
+
+    private func setMessage(_ text: String) { message = text; didChange.send() }
+}

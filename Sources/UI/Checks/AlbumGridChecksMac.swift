@@ -204,13 +204,13 @@ import MacTheme
     c.setSelectedIDs(["a"], in: grid)
     precondition(c.showsSelectionRing, "The first marquee-selected album must be highlighted")
     c.toggleSelection(IndexPath(item: 1, section: 0), in: grid)
-    precondition(c.selectedIDs == ["a", "b"])
+    precondition(c.selection.ids == ["a", "b"])
     c.selectRange(to: IndexPath(item: 3, section: 0), in: grid)
-    precondition(c.selectedIDs == ["a", "b", "c", "d"])
+    precondition(c.selection.ids == ["a", "b", "c", "d"])
     c.toggleSelection(IndexPath(item: 2, section: 0), in: grid)
-    precondition(c.selectedIDs == ["a", "b", "d"])
+    precondition(c.selection.ids == ["a", "b", "d"])
     grid.selectAll(nil)
-    precondition(c.selectedIDs == ["a", "b", "c", "d"])
+    precondition(c.selection.ids == ["a", "b", "c", "d"])
     log("PASS: single album highlight, command toggle, shift range and select all")
 }
 
