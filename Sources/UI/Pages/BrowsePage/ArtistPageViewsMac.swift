@@ -346,10 +346,7 @@ extension ArtistTrackList {
                 let panel: AlbumArtworkPanel
                 let playAlbumAction: () -> Void = { [weak c] in
                     guard let c else { return }
-                    if let activeID = AppModel.shared.playback.track?.id,
-                       section.album.rows.contains(where: { $0.id == activeID }) {
-                        AppModel.shared.playback.toggle()
-                    } else {
+                    if !AppModel.shared.playback.toggle(ifCurrentIn: section.album.rows) {
                         playTracksInOrder(section.album.rows, onPlay: c.onPlay)
                     }
                 }
@@ -554,7 +551,7 @@ extension ArtistTrackList {
 
         private func playRow(_ index: Int) {
             guard let c = artistCoordinator, c.entries.indices.contains(index), case .song(let row) = c.entries[index], row.path != nil else { return }
-            if AppModel.shared.playback.track?.id == row.id { AppModel.shared.playback.toggle(); return }
+            if AppModel.shared.playback.toggle(ifCurrentIn: [row]) { return }
             let allSongs = c.entries.compactMap { if case .song(let s) = $0 { s } else { nil } }
             c.onPlay(row, allSongs)
         }

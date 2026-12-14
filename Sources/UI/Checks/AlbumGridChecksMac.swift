@@ -46,7 +46,7 @@ import MacTheme
     coordinator.reflow(collection, reload: true)
     precondition(coordinator.selectedID == "check" && coordinator.selectedIndex == 1,
                  "An open album must keep its identity when the list is reordered")
-    coordinator.albums = coordinator.filterAlbums(coordinator.albums, query: "Album", sameSource: false)
+    coordinator.albums = coordinator.filterAlbums(coordinator.albums, query: "Album")
     coordinator.reflow(collection, reload: true)
     precondition(coordinator.selectedID == "check" && coordinator.selectedIndex == 0,
                  "Filtering must relocate the selected album without dropping it")

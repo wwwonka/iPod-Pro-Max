@@ -5,15 +5,11 @@ import MacTheme
 import SwiftCrossUI
 
 @MainActor func playTracksInOrder(_ rows: [TrackRow], onPlay: (TrackRow, [TrackRow]) -> Void) {
-    guard let first = rows.first(where: { $0.path != nil }) else { return }
-    if AppModel.shared.playback.shuffled { AppModel.shared.playback.toggleShuffle() }
-    onPlay(first, rows)
+    if let first = AppModel.shared.playback.first(of: rows, shuffled: false) { onPlay(first, rows) }
 }
 
 @MainActor func shuffleTracks(_ rows: [TrackRow], onPlay: (TrackRow, [TrackRow]) -> Void) {
-    guard let any = rows.filter({ $0.path != nil }).randomElement() else { return }
-    if !AppModel.shared.playback.shuffled { AppModel.shared.playback.toggleShuffle() }
-    onPlay(any, rows)
+    if let first = AppModel.shared.playback.first(of: rows, shuffled: true) { onPlay(first, rows) }
 }
 
 /// Apple Music's album page, measured on its screenshots (points, from the section's top-left

@@ -145,11 +145,10 @@ struct ArtistTrackList: NSViewRepresentable {
         let tableWidth = table?.bounds.width ?? host.bounds.width
         let selected = artistChanged ? [] : table.map { Set(c.selectedSongIDs($0)) } ?? []
         if changedRows {
-            let sameAlbums = c.albums.sameStorage(as: albums)
             c.albums = albums
             c.artworkFolder = artworkFolder
             c.query = query
-            c.rebuildEntries(sameAlbums: sameAlbums, tableWidth: tableWidth)
+            c.rebuildEntries(tableWidth: tableWidth)
         }
         let allTracks = c.albumSections.flatMap { $0.album.rows }
         let allIDs = allTracks.map(\.id)

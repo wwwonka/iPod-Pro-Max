@@ -13,13 +13,26 @@ public enum AlbumArtworkStyle {
     public static let detailShadowRadius = 30.0
     public static let gridShadowOffset = -8.0
     public static let detailShadowOffset = -18.0
+}
 
-    public static func columns(width: Double, requestedSize: Double) -> Int {
-        max(1, Int((max(0, width - gridMargin * 2) + gridGap) / (max(1, requestedSize) + gridGap)))
-    }
-    /// Fill each row with covers instead of allowing the flow layout to stretch its gutters.
-    public static func fittedGridSize(width: Double, requestedSize: Double) -> Double {
-        let count = columns(width: width, requestedSize: requestedSize)
-        return max(1, floor((width - gridMargin * 2 - Double(count - 1) * gridGap) / Double(count)))
+/// How a grid of covers fills this width. The covers keep the size the user chose: what is left goes
+/// between the columns.
+public struct AlbumGridLayout: Equatable {
+    public var columns: Int
+    public var tileWidth: Double
+    public var tileHeight: Double
+    public var columnGap: Double
+    public var rowGap: Double
+
+    /// `tall` is the cover's height over its width. The grids that open something else than an album
+    /// (games) are a little looser.
+    public init(width: Double, artworkSize: Double, tall: Double = 1, isAlbums: Bool = true) {
+        let margin = AlbumArtworkStyle.gridMargin
+        rowGap = isAlbums ? AlbumArtworkStyle.gridGap : 20
+        let room = max(0, width - margin * 2)
+        columns = max(1, Int((room + rowGap) / (max(1, artworkSize) + rowGap)))
+        tileWidth = isAlbums && room > 0 ? min(max(1, floor(room)), artworkSize) : artworkSize
+        tileHeight = (tileWidth * tall).rounded() + (isAlbums ? AlbumArtworkStyle.gridCaption : 50)
+        columnGap = room > 0 && columns > 1 ? max(rowGap, (room - Double(columns) * tileWidth) / Double(columns - 1)) : rowGap
     }
 }

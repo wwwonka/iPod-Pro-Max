@@ -70,48 +70,17 @@ struct AlbumBrowser: NSViewRepresentable {
             if let id = NativePlaybackReveal.pendingAlbumID { c.revealPlaybackTrack(id, in: collection) }
         }
         guard changed || sizeChanged else { return }
-        let sameAlbums = c.source.sameStorage(as: albums)
         c.source = albums; c.query = query; c.folder = artworkFolder
         if !c.zoomActive { c.artworkSize = artworkSize }
-        if changed { c.albums = c.filterAlbums(albums, query: query, sameSource: sameAlbums); c.refreshPage() }
+        if changed { c.albums = c.filterAlbums(albums, query: query); c.refreshPage() }
         c.reflow(collection, reload: changed)
     }
     final class Coordinator: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout, NSDraggingSource {
         var source: [AlbumInfo] = []
-        private var keysSource: [AlbumInfo] = []
-        private var foldedKeys: [String] = []
-        private var lastFoldedQuery = ""
-        private var filteredIndices: [Int] = []
+        private var search = IncrementalSearch.albums
 
-        func filterAlbums(_ albums: [AlbumInfo], query: String, sameSource: Bool) -> [AlbumInfo] {
-            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else {
-                lastFoldedQuery = ""
-                filteredIndices = []
-                return albums
-            }
-            if !albums.sameStorage(as: keysSource) {
-                foldedKeys = albums.map(FastSearch.albumKey)
-                keysSource = albums
-            }
-            let needle = FastSearch.fold(trimmed)
-            let narrowing = sameSource && !lastFoldedQuery.isEmpty && needle.hasPrefix(lastFoldedQuery)
-            var nextIndices: [Int] = []
-            var nextAlbums: [AlbumInfo] = []
-            if narrowing {
-                for i in filteredIndices where FastSearch.containsUTF8(foldedKeys[i], needle: needle) {
-                    nextIndices.append(i)
-                    nextAlbums.append(albums[i])
-                }
-            } else {
-                for i in albums.indices where FastSearch.containsUTF8(foldedKeys[i], needle: needle) {
-                    nextIndices.append(i)
-                    nextAlbums.append(albums[i])
-                }
-            }
-            lastFoldedQuery = needle
-            filteredIndices = nextIndices
-            return nextAlbums
+        func filterAlbums(_ albums: [AlbumInfo], query: String) -> [AlbumInfo] {
+            search.filter(albums, query: query.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         var albums: [AlbumInfo] = [] {
             didSet {
@@ -168,10 +137,6 @@ struct AlbumBrowser: NSViewRepresentable {
                 MainActor.assumeIsolated { self?.refreshPlaybackState() }
             }
         }
-        private func isAlbumPlaying(_ album: AlbumInfo) -> Bool {
-            guard isPlaybackPlaying, let trackID = currentPlayingTrackID else { return false }
-            return album.rows.contains { $0.id == trackID }
-        }
         @MainActor private func refreshPlaybackState() {
             let trackID = AppModel.shared.playback.track?.id
             let playing = AppModel.shared.playback.playing
@@ -184,7 +149,7 @@ struct AlbumBrowser: NSViewRepresentable {
                       let path = collectionView.indexPath(for: tile) else { continue }
                 let index = path.item
                 guard albums.indices.contains(index) else { continue }
-                tile.setAlbumPlaying(isAlbumPlaying(albums[index]), animated: true)
+                tile.setAlbumPlaying(AppModel.shared.playback.isPlaying(oneOf: albums[index].rows), animated: true)
             }
         }
         @MainActor fileprivate func setHovered(_ hovered: Bool, tile: AlbumTile, animated: Bool) {
@@ -261,13 +226,9 @@ struct AlbumBrowser: NSViewRepresentable {
             }
         }
         @MainActor func reflow(_ collection: NSCollectionView, reload: Bool = false) {
-            let compact = onOpen == nil && artworkAspect == 1
-            let width = Double(collection.bounds.width)
-            let gap = compact ? AlbumArtworkStyle.gridGap : 20.0
-            let margin = compact ? AlbumArtworkStyle.gridMargin : 24.0
-            let n = compact ? AlbumArtworkStyle.columns(width: width, requestedSize: artworkSize)
-                            : max(1, Int((max(0, width - margin * 2) + gap) / (max(1, artworkSize) + gap)))
-            let columnChanged = !reload && columns != 0 && n != columns
+            let grid = AlbumGridLayout(width: Double(collection.bounds.width), artworkSize: artworkSize,
+                                       tall: artworkAspect, isAlbums: onOpen == nil && artworkAspect == 1)
+            let columnChanged = !reload && columns != 0 && grid.columns != columns
             if let layout = collection.collectionViewLayout as? NSCollectionViewFlowLayout {
                 // During a pinch the grid follows the fingers directly: nothing is held back
                 // behind an animation, so the size never stalls.
@@ -275,14 +236,10 @@ struct AlbumBrowser: NSViewRepresentable {
                     pendingReflowAfterBatch = true
                     return
                 }
-                columns = n
-                let side = (compact && width > margin * 2) ? min(max(1, floor(width - margin * 2)), artworkSize) : artworkSize
-                let spacing = (width > margin * 2 && n > 1)
-                    ? max(gap, (width - margin * 2 - Double(n) * side) / Double(n - 1))
-                    : gap
-                layout.itemSize = NSSize(width: side, height: (side * artworkAspect).rounded() + (compact ? AlbumArtworkStyle.gridCaption : 50))
-                layout.minimumInteritemSpacing = spacing
-                layout.minimumLineSpacing = gap
+                columns = grid.columns
+                layout.itemSize = NSSize(width: grid.tileWidth, height: grid.tileHeight)
+                layout.minimumInteritemSpacing = grid.columnGap
+                layout.minimumLineSpacing = grid.rowGap
                 if columnChanged, collection.window != nil, zoomActive,
                    !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                     // Mid-pinch, covers hop to their new row as in Launchpad: quick, and never
@@ -321,7 +278,7 @@ struct AlbumBrowser: NSViewRepresentable {
                     CATransaction.commit()
                 }
             } else {
-                columns = n
+                columns = grid.columns
             }
             if reload {
                 isBatchAnimating = false
@@ -403,11 +360,7 @@ struct AlbumBrowser: NSViewRepresentable {
             }
             tile.onPlayAlbum = { [weak self] in
                 guard let self, let first = album.rows.first else { return }
-                if let activeID = AppModel.shared.playback.track?.id, album.rows.contains(where: { $0.id == activeID }) {
-                    AppModel.shared.playback.toggle()
-                } else {
-                    self.onPlay(first, album.rows)
-                }
+                if !AppModel.shared.playback.toggle(ifCurrentIn: album.rows) { self.onPlay(first, album.rows) }
             }
             let isSelected = selectedIDs.contains(album.id) || album.id == selectedID
             let showsSync = onOpen == nil && artworkAspect == 1
@@ -421,7 +374,7 @@ struct AlbumBrowser: NSViewRepresentable {
                 album,
                 folder: folder,
                 selected: isSelected,
-                isPlaying: isAlbumPlaying(album),
+                isPlaying: AppModel.shared.playback.isPlaying(oneOf: album.rows),
                 interactionBlocked: interactionBlocked || zoomActive,
                 draggingHidden: draggedTileIDs.contains(album.id),
                 retained: url.flatMap { visibleArtwork[$0] }

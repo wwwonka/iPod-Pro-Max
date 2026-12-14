@@ -118,4 +118,25 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(cache.filter(rows, query: "alphab").map(\.title), ["Alphabet"], "typing on narrows the search")
         XCTAssertEqual(cache.filter(rows, query: "bet").count, 2, "a new search starts over")
     }
+
+    func testAnotherListIsSearchedFromTheStart() {
+        let first = Library.sample([.song("Alpha"), .song("Beta")]).allRows
+        let second = Library.sample([.song("Gamma"), .song("Alpine")]).allRows
+        let cache = SearchCache()
+        XCTAssertEqual(cache.filter(first, query: "alp").map(\.title), ["Alpha"])
+        XCTAssertEqual(cache.filter(second, query: "alpi").map(\.title), ["Alpine"])
+    }
+
+    func testAnArtistKeepsOnlyTheAlbumsWithSongsFound() {
+        let library = Library.sample([.song("Alpha", album: "One"), .song("Beta", album: "One"), .song("Gamma", album: "Two")])
+        let albums = Dictionary(grouping: library.allRows, by: \.album).sorted { $0.key < $1.key }
+            .map { AlbumInfo(id: $0.key, title: $0.key, year: "", rows: $0.value, durationMs: 0) }
+        var search = AlbumSongSearch()
+        XCTAssertTrue(search.filter(albums, query: " ").sameStorage(as: albums))
+        let found = search.filter(albums, query: "alph")
+        XCTAssertEqual(found.map(\.title), ["One"])
+        XCTAssertEqual(found.first?.rows.map(\.title), ["Alpha"])
+        var titles = IncrementalSearch.albums
+        XCTAssertEqual(titles.filter(albums, query: "tw").map(\.title), ["Two"])
+    }
 }

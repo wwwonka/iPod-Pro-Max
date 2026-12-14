@@ -427,7 +427,7 @@ private func checkSongListAppearance() {
     precondition(browseArtistCell.avatar.layer?.backgroundColor != nil, "No-photo artist reused from All Artists gets translucent placeholder pill")
     let trackListCoord = ArtistTrackList.Coordinator()
     trackListCoord.albums = allGroup.albums
-    trackListCoord.rebuildEntries(sameAlbums: false)
+    trackListCoord.rebuildEntries()
     precondition(trackListCoord.entries.count == 7, "Each album emits header + songs + spacer")
     let wideSpacer = trackListCoord.updateSpacerHeights(forTableWidth: 1000)
     precondition(wideSpacer.count == 2, "Widening the table expands cover spacers responsively")

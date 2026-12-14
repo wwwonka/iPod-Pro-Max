@@ -103,32 +103,16 @@ private struct SendButtons: View {
 }
 
 /// Reuse one flattened buffer so progress/photo updates preserve native table selection.
-final class ArtistRowsCache: SwiftCrossUI.ObservableObject {
+@MainActor final class ArtistRowsCache: SwiftCrossUI.ObservableObject {
     private var albums: [AlbumInfo] = []
-    private var cached: [TrackRow] = []
-    private var query = ""
-    private var keysAlbums: [AlbumInfo] = []
-    private var flatRows: [TrackRow] = []
-    private var foldedKeys: [String] = []
+    private var songs: [TrackRow] = []
+    private let search = SearchCache()
     func rows(_ albums: [AlbumInfo], query: String) -> [TrackRow] {
-        let same = self.albums.sameStorage(as: albums)
-        guard !same || self.query != query else { return cached }
-        self.albums = albums
-        self.query = query
-        if !albums.sameStorage(as: keysAlbums) {
-            flatRows = albums.flatMap(\.rows)
-            foldedKeys = flatRows.map(FastSearch.rowKey)
-            keysAlbums = albums
+        if !self.albums.sameStorage(as: albums) {
+            self.albums = albums
+            songs = albums.flatMap(\.rows)
         }
-        guard !query.isEmpty else {
-            cached = flatRows
-            return cached
-        }
-        let needle = FastSearch.fold(query)
-        cached = flatRows.indices.compactMap { i in
-            FastSearch.containsUTF8(foldedKeys[i], needle: needle) ? flatRows[i] : nil
-        }
-        return cached
+        return search.filter(songs, query: query)
     }
 }
 

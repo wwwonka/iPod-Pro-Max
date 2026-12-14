@@ -26,6 +26,28 @@ final class PlaybackControllerTests: XCTestCase {
         XCTAssertEqual(playback.track?.id, "a")
     }
 
+    func testClickingWhatIsPlayingPausesIt() {
+        XCTAssertFalse(playback.toggle(ifCurrentIn: [a, b]))
+        playback.start(b, in: [a, b], covers: nil)
+        XCTAssertTrue(playback.isPlaying(oneOf: [a, b]))
+        XCTAssertFalse(playback.isPlaying(oneOf: [a]))
+        XCTAssertFalse(playback.toggle(ifCurrentIn: [a]), "another song: the list starts it")
+        XCTAssertTrue(playback.toggle(ifCurrentIn: [a, b]))
+        XCTAssertFalse(playback.isPlaying(oneOf: [a, b]))
+        XCTAssertTrue(playback.isCurrent(b))
+    }
+
+    func testPlayAndShuffleSkipTheSongsWithoutAFile() {
+        var missing = song("missing")
+        missing.path = nil
+        XCTAssertEqual(playback.first(of: [missing, a], shuffled: true)?.id, "a")
+        XCTAssertTrue(playback.shuffled)
+        XCTAssertEqual(playback.first(of: [missing, b, a], shuffled: false)?.id, "b")
+        XCTAssertFalse(playback.shuffled)
+        XCTAssertNil(playback.first(of: [missing], shuffled: true))
+        XCTAssertFalse(playback.shuffled)
+    }
+
     func testPreviousRestartsASongPlayedAWhile() {
         playback.start(b, in: [a, b], covers: nil)
         engine.onProgress?(4, 60)

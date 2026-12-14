@@ -24,8 +24,7 @@ extension ArtistTrackList {
         var albums: [AlbumInfo] = []
         var showArtistInAlbumHeader = false
         var allowsPhotoSelection = false
-        private var keysAlbums: [AlbumInfo] = []
-        private var foldedSongKeys: [[String]] = []
+        private var search = AlbumSongSearch()
         var artworkFolder: URL?
         var playlists: [PlaylistInfo] = []
         var entries: [Entry] = []
@@ -55,31 +54,8 @@ extension ArtistTrackList {
             return changed
         }
 
-        func rebuildEntries(sameAlbums: Bool, tableWidth: CGFloat = 0) {
-            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            var matchedAlbums: [AlbumInfo] = []
-            if trimmed.isEmpty {
-                matchedAlbums = albums
-            } else {
-                if !sameAlbums || !albums.sameStorage(as: keysAlbums) {
-                    foldedSongKeys = albums.map { $0.rows.map(FastSearch.rowKey) }
-                    keysAlbums = albums
-                }
-                let needle = FastSearch.fold(trimmed)
-                for (albumIndex, album) in albums.enumerated() {
-                    let keys = foldedSongKeys[albumIndex]
-                    var matched: [TrackRow] = []
-                    for (rowIndex, row) in album.rows.enumerated() where FastSearch.containsUTF8(keys[rowIndex], needle: needle) {
-                        matched.append(row)
-                    }
-                    if !matched.isEmpty {
-                        var copy = album
-                        copy.rows = matched
-                        matchedAlbums.append(copy)
-                    }
-                }
-            }
-
+        func rebuildEntries(tableWidth: CGFloat = 0) {
+            let matchedAlbums = search.filter(albums, query: query)
             var nextEntries: [Entry] = []
             var nextSections: [AlbumSection] = []
             var nextAlbumIndex: [Int] = []

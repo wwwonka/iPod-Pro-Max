@@ -125,7 +125,7 @@ struct PlaylistColumns {
         let playback = AppModel.shared.playback
         enumerateAvailableRowViews { view, row in
             guard self.rows.indices.contains(row), let cell = view.view(atColumn: 0) as? SongCell else { return }
-            cell.isCurrent = self.rows[row].id == playback.track?.id
+            cell.isCurrent = playback.isCurrent(self.rows[row])
             cell.isPlaying = playback.playing && cell.isCurrent
         }
         refreshSpectrumLink()
@@ -182,7 +182,7 @@ struct PlaylistColumns {
         } else { cell.toolTip = nil }
         cell.entranceContent.isCard = row % 2 == 0
         cell.hovered = row == songHoverRow
-        cell.isCurrent = song.id == AppModel.shared.playback.track?.id
+        cell.isCurrent = AppModel.shared.playback.isCurrent(song)
         cell.isPlaying = cell.isCurrent && AppModel.shared.playback.playing
         cell.entranceContent.joinsAbove = (row > 0 && selectedRowIndexes.contains(row - 1))
         cell.entranceContent.joinsBelow = selectedRowIndexes.contains(row + 1)
@@ -261,7 +261,7 @@ struct PlaylistColumns {
     @objc private func playClicked() { play(clickedRow) }
     private func play(_ index: Int) {
         guard rows.indices.contains(index), rows[index].path != nil else { return }
-        if AppModel.shared.playback.track?.id == rows[index].id { AppModel.shared.playback.toggle(); return }
+        if AppModel.shared.playback.toggle(ifCurrentIn: [rows[index]]) { return }
         onPlay(rows[index], rows)
     }
 
