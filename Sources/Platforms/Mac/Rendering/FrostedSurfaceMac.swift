@@ -4,56 +4,6 @@ import AppKitBackend
 import Foundation
 import SwiftCrossUI
 
-/// Squares off the main view's left corners: the panel is clipped by an ancestor layer whose
-/// rounding is switched to the right corners only.
-struct RightCornersOnly: NSViewRepresentable {
-    /// False when no sidebar sits at the panel's left: all four corners are round then.
-    var squareLeft = true
-    func makeNSView(context: Context) -> NSView { let view = RightCornersView(); view.squareLeft = squareLeft; return view }
-    func updateNSView(_ view: NSView, context: Context) {
-        guard let view = view as? RightCornersView else { return }
-        view.squareLeft = squareLeft
-        view.apply()
-    }
-}
-
-final class RightCornersView: NSView {
-    var squareLeft = true
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        apply()
-        DispatchQueue.main.async { [weak self] in self?.apply() }
-    }
-    /// Runs whenever the panel's frame changes, which is what opening or closing the sidebar does.
-    override func layout() {
-        super.layout()
-        apply()
-    }
-    /// The sidebar's real state decides: square at the left only while it sits there.
-    private func sidebarIsBesidePanel() -> Bool {
-        var view = superview
-        while let current = view {
-            if let split = current as? NSCustomSplitView { return split.isSidebarOpen && split.dividerDragEnabled }
-            view = current.superview
-        }
-        return squareLeft
-    }
-    func apply() {
-        let square = sidebarIsBesidePanel()
-        var view = superview
-        while let current = view {
-            if let layer = current.layer, layer.cornerRadius == CGFloat(floatingPanelRadius) {
-                let corners: CACornerMask = square
-                    ? [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
-                    : [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
-                if layer.maskedCorners != corners { layer.maskedCorners = corners }
-                return
-            }
-            view = current.superview
-        }
-    }
-}
-
 /// Stepped frosted-glass depth tiers: deeper layers become progressively darker while keeping blur.
 enum GlassTier {
     /// Sidebar panel, floating one step below the un-tinted top toolbar / rail (`windowGlass`).

@@ -6,15 +6,6 @@ final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
-private final class ClickToDeselectView: NSView {
-    var onClickOutside: (() -> Void)?
-
-    override func mouseDown(with event: NSEvent) {
-        onClickOutside?()
-        super.mouseDown(with: event)
-    }
-}
-
 /// Bottom-bar icon button that renders via an internal `NSImageView` (supporting SF Symbol `.appear`
 /// transitions like MediaRail pinned icons), reports hover states, and forwards right-click context actions.
 /// The bottom bar's buttons all share one square, so their glyphs line up on one centre line.
