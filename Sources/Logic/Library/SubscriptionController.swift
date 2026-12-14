@@ -35,8 +35,7 @@ final class SubscriptionController {
 
     private var activeTasks: [UUID: Task<Void, Never>] = [:]
     private var activeActivityCounts: [UUID: Int] = [:]
-    private var recentTitleOverrides: [UUID: (value: String, expiresAt: Date)] = [:]
-    private var recentCoverOverrides: [UUID: (key: String, expiresAt: Date)] = [:]
+    private var remoteOverrides = RemoteMetadataOverrides()
     private var verifiedArtworkKeys: Set<String> = []
     private var launchSyncTask: Task<Void, Never>?
     private var didScheduleLaunchSync = false
@@ -204,8 +203,7 @@ final class SubscriptionController {
     /// Open-playlist trigger (`SUB-8`): refreshes if never synced or synced more than 15 minutes ago.
     func onPlaylistSelected(_ playlistID: String) {
         guard let sub = subscription(forPlaylistID: playlistID) else { return }
-        guard !syncingSubIDs.contains(sub.id) else { return }
-        if let last = sub.lastSyncedAt, Date().timeIntervalSince(last) < 15 * 60 {
+        guard SubscriptionLifecycle.shouldRefreshOnOpen(sub, isSyncing: syncingSubIDs.contains(sub.id)) else {
             return
         }
         startSync(subscriptionID: sub.id, forceRetryFailed: false)
@@ -277,17 +275,10 @@ final class SubscriptionController {
     }
 
     func matchSource(for rawURL: String) -> (url: URL, plugin: DiscoveredPlugin?)? {
-        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        let normalized = trimmed.contains("://") || trimmed.contains(":") ? trimmed : "https://\(trimmed)"
-        guard let url = URL(string: normalized),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https" || scheme == "spotify" || scheme == "ytmusic" else {
-            return nil
-        }
-        let plugin = PluginController.shared.registry?.matchPlaylistSource(for: trimmed, includeDisabled: true)
-            ?? PluginController.shared.registry?.matchPlaylistSource(for: normalized, includeDisabled: true)
-        return (url, plugin)
+        guard let parsed = SubscriptionLifecycle.parseSourceURL(rawURL) else { return nil }
+        let plugin = PluginController.shared.registry?.matchPlaylistSource(for: parsed.trimmed, includeDisabled: true)
+            ?? PluginController.shared.registry?.matchPlaylistSource(for: parsed.normalized, includeDisabled: true)
+        return (parsed.url, plugin)
     }
 
     func subscribe(urlString: String, plugin: DiscoveredPlugin) async throws -> SubscriptionEntry {
@@ -505,38 +496,6 @@ final class SubscriptionController {
         selectPlaylist: Bool = true,
         syncFavorites: Bool = false
     ) async -> SubscriptionEntry {
-
-        let subID = UUID()
-        let playlistID = UUID()
-        let entries = fetched.tracks.enumerated().map { idx, ref in
-            SubscribedTrackEntry(
-                key: SubscribedTrackEntry.makeKey(for: ref, position: idx),
-                trackRef: ref,
-                position: idx,
-                status: .pending
-            )
-        }
-        let title = fetched.playlist.title.isEmpty ? "Subscribed Playlist" : fetched.playlist.title
-        var sub = SubscriptionEntry(
-            id: subID,
-            playlistID: playlistID,
-            sourcePluginID: plugin.id,
-            sourceName: plugin.name,
-            sourceURL: resolvedURL.absoluteString,
-            sourcePlaylistID: fetched.playlist.sourceID,
-            title: title,
-            owner: fetched.playlist.owner,
-            description: fetched.playlist.description,
-            artworkURL: fetched.playlist.artworkURL,
-            revision: fetched.playlist.revision,
-            lastSyncedAt: Date(),
-            lastError: nil,
-            dateAdded: Date(),
-            syncFavorites: syncFavorites ? true : nil,
-            tracks: entries
-        )
-        sub.ownerURL = fetched.playlist.ownerURL
-
         // Match against both in-memory tracks and any already-downloaded files on disk (`SUB-10`).
         let downloadInfo = Self.resolveDownloadFolder(for: store)
         let currentTracks = await discoverUnindexedDownloads(
@@ -544,34 +503,25 @@ final class SubscriptionController {
             artworkDir: store.artwork,
             existingTracks: getTracksSnapshot()
         )
-        let matcher = LibraryTrackMatcher(tracks: currentTracks, downloadFolderPath: downloadInfo.url.path)
-        var linkedEntries = entries
-        var initialTrackIDs: [UUID] = []
-        for idx in linkedEntries.indices {
-            if let matched = matcher.match(for: linkedEntries[idx].trackRef, linkedTrackID: nil) {
-                linkedEntries[idx].libraryTrackID = matched.id
-                linkedEntries[idx].status = .available
-                initialTrackIDs.append(matched.id)
-            }
-        }
-        var finalizedSub = sub
-        finalizedSub.tracks = linkedEntries
+        let created = SubscriptionLifecycle.makeSubscription(
+            sourcePluginID: plugin.id,
+            sourceName: plugin.name,
+            sourceURL: resolvedURL,
+            fetched: fetched,
+            existingTracks: currentTracks,
+            downloadFolderPath: downloadInfo.url.path,
+            syncFavorites: syncFavorites
+        )
+        let finalizedSub = created.entry
+        let subID = finalizedSub.id
+        let playlistID = finalizedSub.playlistID
 
         subscriptions.append(finalizedSub)
         liveStatesBySubID[subID] = Self.initialStates(for: finalizedSub)
         saveSubscriptionsAsync()
 
-        let playlist = LibraryPlaylist(
-            id: playlistID,
-            name: finalizedSub.title,
-            trackIDs: initialTrackIDs,
-            syncEnabled: true,
-            dateCreated: Date(),
-            isFolder: false,
-            parentID: nil,
-            subscriptionID: subID
-        )
-        let syncedTrackIDs = initialTrackIDs
+        let playlist = created.playlist
+        let syncedTrackIDs = created.initialTrackIDs
         applyLibraryMutation { cache in
             cache.playlists.append(playlist)
             Self.markTrackIDsFavoriteIfNeeded(syncedTrackIDs, cache: &cache, syncFavorites: syncFavorites)
@@ -589,7 +539,7 @@ final class SubscriptionController {
         }
 
         // Kick off downloads if there are missing tracks
-        if linkedEntries.contains(where: { $0.libraryTrackID == nil }) {
+        if created.hasMissingTracks {
             startSync(subscriptionID: subID, forceRetryFailed: true, attemptQualityUpgrades: false)
         }
         return finalizedSub
@@ -627,39 +577,24 @@ final class SubscriptionController {
         saveSubscriptionsAsync()
 
         let pUUID = sub.playlistID
-        let allTracks = getTracksSnapshot()
-        let allPlaylists = getPlaylistsSnapshot()
-        let storeRef = store
-        let downloadPrefix: String? = storeRef.map {
-            let p = Self.resolveDownloadFolder(for: $0).url.standardizedFileURL.path
-            return p.hasSuffix("/") ? p : p + "/"
-        }
-
-        // Tracks referenced by any other manual or subscribed playlist stay untouched on disk.
-        let otherReferencedIDs = Set(
-            allPlaylists
-                .filter { $0.id != pUUID }
-                .flatMap(\.trackIDs)
+        let downloadFolder = store.map { Self.resolveDownloadFolder(for: $0).url }
+        let plan = SubscriptionLifecycle.planRemoveEverything(
+            for: sub,
+            allPlaylists: getPlaylistsSnapshot(),
+            allTracks: getTracksSnapshot(),
+            downloadFolder: downloadFolder
         )
-        let candidateTrackIDs = Set(sub.tracks.compactMap(\.libraryTrackID)).subtracting(otherReferencedIDs)
-        let candidateTrackIDStrings = Set(candidateTrackIDs.map(\.uuidString))
-        PlaybackController.shared.removeTracks(ids: candidateTrackIDStrings)
-
-        let tracksToTrash = allTracks.filter { track in
-            guard candidateTrackIDs.contains(track.id), let downloadPrefix else { return false }
-            return URL(fileURLWithPath: track.path).standardizedFileURL.path.hasPrefix(downloadPrefix)
-        }
+        PlaybackController.shared.removeTracks(ids: Set(plan.playbackTrackIDs.map(\.uuidString)))
 
         applyLibraryMutation { cache in
             cache.playlists.removeAll { $0.id == pUUID }
-            let trashIDs = Set(tracksToTrash.map(\.id))
-            cache.tracks.removeAll { trashIDs.contains($0.id) }
+            cache.tracks.removeAll { plan.libraryTrackIDsToRemove.contains($0.id) }
         }
 
-        if let downloadPrefix {
-            let rootURL = URL(fileURLWithPath: String(downloadPrefix.dropLast()), isDirectory: true)
+        if let rootURL = downloadFolder?.standardizedFileURL, !plan.fileURLsToTrash.isEmpty {
+            let urls = plan.fileURLsToTrash
             Task.detached(priority: .utility) {
-                Self.trashFilesAndPruneEmptyParents(tracksToTrash.map { URL(fileURLWithPath: $0.path) }, stoppingAt: rootURL)
+                Self.trashFilesAndPruneEmptyParents(urls, stoppingAt: rootURL)
             }
         }
         notify()
@@ -670,42 +605,18 @@ final class SubscriptionController {
     func reorderTracks(playlistID: String, movedIDs: [String], toTargetRow targetRow: Int) {
         guard let subIdx = subscriptions.firstIndex(where: {
             $0.playlistID.uuidString == playlistID || $0.id.uuidString == playlistID
-        }) else { return }
-        let movedSet = Set(movedIDs)
-        guard !movedSet.isEmpty else { return }
-
-        var sub = subscriptions[subIdx]
-        let original = sub.tracks
-        func isMoved(_ entry: SubscribedTrackEntry) -> Bool {
-            movedSet.contains(entry.key) || (entry.libraryTrackID.map { movedSet.contains($0.uuidString) } ?? false)
+        }),
+        let plan = SubscriptionPlaylistEdits.reorder(subscriptions[subIdx], movedIDs: movedIDs, toTargetRow: targetRow) else {
+            return
         }
 
-        guard let firstOriginalIndex = original.firstIndex(where: isMoved) else { return }
-        let clamped = max(0, min(original.count, targetRow))
-        let beforeCount = original[..<clamped].filter(isMoved).count
-        let orderedMoving = original.filter(isMoved)
-        guard !orderedMoving.isEmpty else { return }
-
-        var remaining = original.filter { !isMoved($0) }
-        let insertAt = max(0, min(remaining.count, clamped - beforeCount))
-
-        let atStart = (insertAt == 0)
-        let atEnd = (insertAt == remaining.count)
-        let beforeUID = (!atStart && !atEnd) ? remaining[insertAt].trackRef.remoteItemUID : nil
-        let afterUID = (insertAt > 0) ? remaining[insertAt - 1].trackRef.remoteItemUID : nil
-
-        remaining.insert(contentsOf: orderedMoving, at: insertAt)
-        for idx in remaining.indices {
-            remaining[idx].position = idx
-        }
-
-        sub.tracks = remaining
+        let sub = plan.entry
         subscriptions[subIdx] = sub
         liveStatesBySubID[sub.id] = Self.initialStates(for: sub)
         saveSubscriptionsAsync()
 
         let playlistUUID = sub.playlistID
-        let newTrackIDs = remaining.compactMap(\.libraryTrackID)
+        let newTrackIDs = sub.tracks.compactMap(\.libraryTrackID)
         applyLibraryMutation { cache in
             if let pIdx = cache.playlists.firstIndex(where: { $0.id == playlistUUID }) {
                 cache.playlists[pIdx].trackIDs = newTrackIDs
@@ -716,23 +627,7 @@ final class SubscriptionController {
         // Push upstream silently when the source plug-in supports `PlaylistReorderable`.
         let subID = sub.id
         let pluginID = sub.sourcePluginID
-        let sourcePlaylistID = sub.sourcePlaylistID
         let sourceURLString = sub.sourceURL
-        let movedKeys = orderedMoving.map(\.key)
-        let beforeKey = (!atStart && !atEnd) ? remaining[insertAt + orderedMoving.count].key : nil
-        let afterKey = (!atStart && insertAt > 0) ? remaining[insertAt - 1].key : nil
-
-        var request = PlaylistReorderRequest(
-            playlistID: sourcePlaylistID,
-            movedItemUIDs: orderedMoving.compactMap(\.trackRef.remoteItemUID),
-            beforeItemUID: beforeUID,
-            afterItemUID: afterUID,
-            atStart: atStart,
-            atEnd: atEnd,
-            rangeStart: firstOriginalIndex,
-            rangeLength: orderedMoving.count,
-            insertBefore: clamped
-        )
 
         beginActivity(subID)
 
@@ -741,10 +636,7 @@ final class SubscriptionController {
                 subscriptionID: subID,
                 pluginID: pluginID,
                 sourceURLString: sourceURLString,
-                movedKeys: movedKeys,
-                beforeKey: beforeKey,
-                afterKey: afterKey,
-                request: &request
+                plan: plan
             )
         }
     }
@@ -753,44 +645,29 @@ final class SubscriptionController {
         subscriptionID: UUID,
         pluginID: String,
         sourceURLString: String,
-        movedKeys: [String],
-        beforeKey: String?,
-        afterKey: String?,
-        request: inout PlaylistReorderRequest
+        plan initialPlan: SubscriptionPlaylistEdits.ReorderPlan
     ) async {
+        var plan = initialPlan
         // Resolve `remoteItemUID` values on demand if the subscription predates UID tracking.
-        if request.movedItemUIDs.count != movedKeys.count,
+        if plan.needsUIDBackfill,
            let runtime = PluginController.shared.registry?.runtime(for: pluginID),
            let url = URL(string: sourceURLString),
            let fetched = try? await executeWithAuthRetry(
             pluginID: pluginID,
-            preferredPlaylistID: request.playlistID,
+            preferredPlaylistID: plan.request.playlistID,
             runtime: runtime,
             operation: { try await runtime.fetch(url: url) }
            ) {
-            var uidByKey: [String: String] = [:]
-            for (idx, ref) in fetched.tracks.enumerated() {
-                if let uid = ref.remoteItemUID {
-                    uidByKey[SubscribedTrackEntry.makeKey(for: ref, position: idx)] = uid
-                }
-            }
-            if let subIdx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) {
-                for i in subscriptions[subIdx].tracks.indices {
-                    if let uid = uidByKey[subscriptions[subIdx].tracks[i].key] {
-                        subscriptions[subIdx].tracks[i].trackRef.remoteItemUID = uid
-                    }
-                }
+            var currentEntry = subscriptions.first(where: { $0.id == subscriptionID })
+            plan.backfillUIDs(from: fetched.tracks, into: &currentEntry)
+            if let updated = currentEntry,
+               let subIdx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) {
+                subscriptions[subIdx] = updated
                 saveSubscriptionsAsync()
-            }
-            let updatedMoved = movedKeys.compactMap { uidByKey[$0] }
-            if updatedMoved.count == movedKeys.count {
-                request.movedItemUIDs = updatedMoved
-                if let beforeKey { request.beforeItemUID = uidByKey[beforeKey] }
-                if let afterKey { request.afterItemUID = uidByKey[afterKey] }
             }
         }
 
-        let finalRequest = request
+        let finalRequest = plan.request
         await runSubscriptionMutation(
             subscriptionID: subscriptionID,
             pluginID: pluginID,
@@ -801,21 +678,6 @@ final class SubscriptionController {
                 try await runtime.reorderPlaylist(request: finalRequest)
             }
         )
-    }
-
-    private static func reorderFailureMessage(_ detail: String) -> String {
-        failureNoticeMessage(detail, prefix: "Order changed manually (local only)")
-    }
-
-    private static func failureNoticeMessage(_ detail: String, prefix: String) -> String {
-        let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.localizedCaseInsensitiveContains("only playlists") && trimmed.localizedCaseInsensitiveContains("own") {
-            return trimmed
-        }
-        if trimmed.isEmpty {
-            return prefix
-        }
-        return "\(prefix) — \(trimmed)"
     }
 
     private func clearReorderError(for subscriptionID: UUID) {
@@ -889,22 +751,14 @@ final class SubscriptionController {
     // MARK: - Add Personal Library Tracks (Search & Append Upstream)
 
     func addLibraryTracks(_ trackIDs: [String], toPlaylistID playlistID: String) {
-        guard let sub = subscription(forPlaylistID: playlistID) else { return }
-        let wantedUUIDs = trackIDs.compactMap(UUID.init(uuidString:))
-        guard !wantedUUIDs.isEmpty else { return }
-
-        let allTracks = getTracksSnapshot()
-        let trackByID = Dictionary(allTracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let existingLocalIDs = Set(sub.tracks.compactMap(\.libraryTrackID))
-
-        var chosen: [LibraryTrack] = []
-        var seen = existingLocalIDs
-        for id in wantedUUIDs where seen.insert(id).inserted {
-            if let track = trackByID[id] {
-                chosen.append(track)
-            }
+        guard let sub = subscription(forPlaylistID: playlistID),
+              let plan = SubscriptionPlaylistEdits.prepareAdd(
+                trackIDs: trackIDs,
+                from: getTracksSnapshot(),
+                to: sub
+              ) else {
+            return
         }
-        guard !chosen.isEmpty else { return }
 
         let subID = sub.id
         let pluginID = sub.sourcePluginID
@@ -916,7 +770,7 @@ final class SubscriptionController {
                 subscriptionID: subID,
                 pluginID: pluginID,
                 sourcePlaylistID: sourcePlaylistID,
-                tracks: chosen
+                plan: plan
             )
         }
     }
@@ -925,7 +779,7 @@ final class SubscriptionController {
         subscriptionID: UUID,
         pluginID: String,
         sourcePlaylistID: String,
-        tracks: [LibraryTrack]
+        plan: SubscriptionPlaylistEdits.AddPlan
     ) async {
         defer { endActivity(subscriptionID) }
 
@@ -933,21 +787,10 @@ final class SubscriptionController {
         guard let runtime = PluginController.shared.registry?.runtime(for: pluginID) else {
             setReorderNotice(
                 for: subscriptionID,
-                message: "Cannot add tracks upstream — plug-in '\(pluginID)' is not running. Only playlists that you own can be modified on \(serviceName)."
+                message: SubscriptionFailureMessages.addMissingRuntimeMessage(pluginID: pluginID, serviceName: serviceName)
             )
             return
         }
-
-        let inputs = tracks.map { t in
-            PlaylistAddTrackInput(
-                title: t.title,
-                artist: t.artist ?? "",
-                album: t.album,
-                durationMs: t.durationMs > 0 ? t.durationMs : nil,
-                isrc: nil
-            )
-        }
-        let request = PlaylistAddTracksRequest(playlistID: sourcePlaylistID, tracks: inputs)
 
         let result: PlaylistAddTracksResult
         do {
@@ -956,60 +799,30 @@ final class SubscriptionController {
                 preferredPlaylistID: sourcePlaylistID,
                 runtime: runtime,
                 operation: {
-                    try await runtime.addTracksToPlaylist(request: request)
+                    try await runtime.addTracksToPlaylist(request: plan.request)
                 }
             )
-        } catch let err as PluginError where err.code == .unauthorized {
+        } catch {
             setReorderNotice(
                 for: subscriptionID,
-                message: "Sign in to \(serviceName) in Settings › Accounts to add songs — only playlists that you own can be modified on \(serviceName)."
+                message: SubscriptionFailureMessages.addFailureMessage(for: error, serviceName: serviceName)
             )
-            return
-        } catch let err as PluginError {
-            setReorderNotice(for: subscriptionID, message: Self.addFailureMessage(err.message, serviceName: serviceName))
-            return
-        } catch {
-            setReorderNotice(for: subscriptionID, message: Self.addFailureMessage(error.localizedDescription, serviceName: serviceName))
             return
         }
 
         guard let subIdx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
-        var sub = subscriptions[subIdx]
-        var nextPos = sub.tracks.count
-        var appendedLocalIDs: [UUID] = []
-
-        for item in result.added {
-            guard tracks.indices.contains(item.index) else { continue }
-            let localTrack = tracks[item.index]
-            let key = SubscribedTrackEntry.makeKey(for: item.matchedTrack, position: nextPos)
-            let entry = SubscribedTrackEntry(
-                key: key,
-                trackRef: item.matchedTrack,
-                position: nextPos,
-                libraryTrackID: localTrack.id,
-                status: .available,
-                isYouTubeFallback: false
-            )
-            sub.tracks.append(entry)
+        let outcome = SubscriptionPlaylistEdits.applyAdded(result, from: plan, to: subscriptions[subIdx])
+        for localTrack in outcome.appendedTracks {
             readyTracksByID[localTrack.id] = localTrack
-            appendedLocalIDs.append(localTrack.id)
-            nextPos += 1
         }
 
-        if result.notFoundTitles.isEmpty {
-            sub.lastError = nil
-        } else {
-            let listed = result.notFoundTitles.prefix(3).joined(separator: ", ")
-            let suffix = result.notFoundTitles.count > 3 ? " (+\(result.notFoundTitles.count - 3) more)" : ""
-            sub.lastError = "Added \(result.added.count) track(s); not found on \(serviceName): \(listed)\(suffix)."
-        }
-
+        let sub = outcome.entry
         subscriptions[subIdx] = sub
         liveStatesBySubID[sub.id] = Self.initialStates(for: sub)
         saveSubscriptionsAsync()
 
         let playlistUUID = sub.playlistID
-        let addedIDsSnapshot = appendedLocalIDs
+        let addedIDsSnapshot = outcome.appendedTracks.map(\.id)
         applyLibraryMutation { cache in
             if let pIdx = cache.playlists.firstIndex(where: { $0.id == playlistUUID }) {
                 var existing = Set(cache.playlists[pIdx].trackIDs)
@@ -1021,44 +834,21 @@ final class SubscriptionController {
         await refreshAfterMutation(subscriptionID: subscriptionID, pluginID: pluginID, runtime: runtime)
     }
 
-    private static func addFailureMessage(_ detail: String, serviceName: String) -> String {
-        failureNoticeMessage(detail, prefix: "Couldn't add song(s) to \(serviceName)")
-    }
-
     // MARK: - Remove Tracks Upstream
 
     func removeTracks(_ rowIDs: [String], fromPlaylistID playlistID: String) {
-        let removeSet = Set(rowIDs)
-        guard !removeSet.isEmpty,
-              let subIdx = subscriptions.firstIndex(where: { $0.playlistID.uuidString == playlistID }) else { return }
-
-        var sub = subscriptions[subIdx]
-        var removedEntries: [SubscribedTrackEntry] = []
-        var remaining: [SubscribedTrackEntry] = []
-        remaining.reserveCapacity(sub.tracks.count)
-
-        // Match exact occurrence keys first; fall back to `libraryTrackID` only for callers passing UUIDs.
-        let matchedAnyExactKey = sub.tracks.contains { removeSet.contains($0.key) }
-        for entry in sub.tracks {
-            let matches = removeSet.contains(entry.key)
-                || (!matchedAnyExactKey && (entry.libraryTrackID.map { removeSet.contains($0.uuidString) } ?? false))
-            if matches {
-                removedEntries.append(entry)
-            } else {
-                var updated = entry
-                updated.position = remaining.count
-                remaining.append(updated)
-            }
+        guard let subIdx = subscriptions.firstIndex(where: { $0.playlistID.uuidString == playlistID }),
+              let plan = SubscriptionPlaylistEdits.remove(rowIDs, from: subscriptions[subIdx]) else {
+            return
         }
-        guard !removedEntries.isEmpty else { return }
 
-        sub.tracks = remaining
+        let sub = plan.entry
         subscriptions[subIdx] = sub
         liveStatesBySubID[sub.id] = Self.initialStates(for: sub)
         saveSubscriptionsAsync()
 
         let playlistUUID = sub.playlistID
-        let updatedTrackIDs = remaining.compactMap(\.libraryTrackID)
+        let updatedTrackIDs = sub.tracks.compactMap(\.libraryTrackID)
         applyLibraryMutation { cache in
             if let pIdx = cache.playlists.firstIndex(where: { $0.id == playlistUUID }) {
                 cache.playlists[pIdx].trackIDs = updatedTrackIDs
@@ -1066,33 +856,21 @@ final class SubscriptionController {
         }
         notify()
 
+        guard let request = plan.request else { return }
         let subID = sub.id
         let pluginID = sub.sourcePluginID
         let sourcePlaylistID = sub.sourcePlaylistID
-        let trackIDs = removedEntries.map(\.trackRef.sourceID).filter { !$0.isEmpty }
-        let removedSourceIDSet = Set(trackIDs)
-        let hasRemainingDuplicate = remaining.contains { removedSourceIDSet.contains($0.trackRef.sourceID) }
-        let uids = removedEntries.compactMap(\.trackRef.remoteItemUID)
         beginActivity(subID)
 
         Task(priority: .utility) { [weak self] in
             guard let self else { return }
-            guard !trackIDs.isEmpty || !uids.isEmpty else {
-                self.endActivity(subID)
-                return
-            }
-            let request = PlaylistRemoveTracksRequest(
-                playlistID: sourcePlaylistID,
-                trackIDs: trackIDs,
-                itemUIDs: uids
-            )
             await self.runSubscriptionMutation(
                 subscriptionID: subID,
                 pluginID: pluginID,
                 preferredPlaylistID: sourcePlaylistID,
                 failurePrefix: "Removed locally",
                 unauthAction: "remove tracks",
-                skipPlaylistRefetch: !hasRemainingDuplicate,
+                skipPlaylistRefetch: !plan.hasRemainingDuplicate,
                 operation: { runtime in
                     try await runtime.removeTracksFromPlaylist(request: request)
                 }
@@ -1103,29 +881,30 @@ final class SubscriptionController {
     // MARK: - Rename Playlist Upstream
 
     func renamePlaylist(playlistID: String, to rawName: String) {
-        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty,
-              let subIdx = subscriptions.firstIndex(where: { $0.playlistID.uuidString == playlistID }) else { return }
+        guard let subIdx = subscriptions.firstIndex(where: { $0.playlistID.uuidString == playlistID }),
+              let plan = SubscriptionPlaylistEdits.rename(subscriptions[subIdx], to: rawName) else {
+            return
+        }
 
-        subscriptions[subIdx].title = trimmed
-        let subID = subscriptions[subIdx].id
-        recentTitleOverrides[subID] = (trimmed, Date().addingTimeInterval(10))
+        subscriptions[subIdx] = plan.entry
+        let subID = plan.entry.id
+        let trimmed = plan.entry.title
+        remoteOverrides.setTitle(trimmed, for: subID)
         saveSubscriptionsAsync()
 
-        let playlistUUID = subscriptions[subIdx].playlistID
+        let playlistUUID = plan.entry.playlistID
         applyLibraryMutation { cache in
             if let pIdx = cache.playlists.firstIndex(where: { $0.id == playlistUUID }) {
                 cache.playlists[pIdx].name = trimmed
             }
         }
 
-        let pluginID = subscriptions[subIdx].sourcePluginID
-        let sourcePlaylistID = subscriptions[subIdx].sourcePlaylistID
+        let pluginID = plan.entry.sourcePluginID
+        let sourcePlaylistID = plan.entry.sourcePlaylistID
         beginActivity(subID)
 
         Task(priority: .utility) { [weak self] in
             guard let self else { return }
-            let request = PlaylistRenameRequest(playlistID: sourcePlaylistID, name: trimmed)
             await self.runSubscriptionMutation(
                 subscriptionID: subID,
                 pluginID: pluginID,
@@ -1134,7 +913,7 @@ final class SubscriptionController {
                 unauthAction: "rename playlists",
                 expectedTitle: trimmed,
                 operation: { runtime in
-                    try await runtime.renamePlaylist(request: request)
+                    try await runtime.renamePlaylist(request: plan.request)
                 }
             )
         }
@@ -1144,19 +923,19 @@ final class SubscriptionController {
 
     /// Shown at once, then sent to the service (only playlists the user owns accept it).
     func setPlaylistDescription(playlistID: String, to rawText: String) {
-        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let subIdx = subscriptions.firstIndex(where: { $0.playlistID.uuidString == playlistID }),
-              (subscriptions[subIdx].description ?? "") != text else { return }
-        subscriptions[subIdx].description = text.isEmpty ? nil : text
+              let plan = SubscriptionPlaylistEdits.setDescription(subscriptions[subIdx], to: rawText) else {
+            return
+        }
+        subscriptions[subIdx] = plan.entry
         saveSubscriptionsAsync()
         notify()
-        let subID = subscriptions[subIdx].id
-        let pluginID = subscriptions[subIdx].sourcePluginID
-        let sourcePlaylistID = subscriptions[subIdx].sourcePlaylistID
+        let subID = plan.entry.id
+        let pluginID = plan.entry.sourcePluginID
+        let sourcePlaylistID = plan.entry.sourcePlaylistID
         beginActivity(subID)
         Task(priority: .utility) { [weak self] in
             guard let self else { return }
-            let request = PlaylistDescriptionRequest(playlistID: sourcePlaylistID, description: text)
             await self.runSubscriptionMutation(
                 subscriptionID: subID,
                 pluginID: pluginID,
@@ -1165,7 +944,7 @@ final class SubscriptionController {
                 unauthAction: "edit playlist descriptions",
                 skipPlaylistRefetch: true,
                 operation: { runtime in
-                    try await runtime.setPlaylistDescription(request: request)
+                    try await runtime.setPlaylistDescription(request: plan.request)
                 }
             )
         }
@@ -1215,7 +994,7 @@ final class SubscriptionController {
                     if let previousArtworkKey, previousArtworkKey.hasPrefix("subcover-") {
                         self.verifiedArtworkKeys.remove(previousArtworkKey)
                     }
-                    self.recentCoverOverrides[subID] = (prepared.key, Date().addingTimeInterval(10))
+                    self.remoteOverrides.setCoverKey(prepared.key, for: subID)
                     self.saveSubscriptionsAsync()
                     self.notify()
                 }
@@ -1233,21 +1012,19 @@ final class SubscriptionController {
                     try await runtime.setPlaylistArtwork(request: request)
                 },
                 onFailure: { error in
-                    let msg = error.localizedDescription
-                    let needsPhoneVerification = pluginID == "youtube-music"
-                        && (msg.localizedCaseInsensitiveContains("phone")
-                            || msg.localizedCaseInsensitiveContains("verify"))
-                    guard needsPhoneVerification else { return }
+                    guard let notice = SubscriptionFailureMessages.coverVerificationNotice(pluginID: pluginID, error: error) else {
+                        return
+                    }
                     await MainActor.run {
                         if let idx = self.subscriptions.firstIndex(where: { $0.id == subID }) {
                             self.subscriptions[idx].artworkKey = previousArtworkKey
-                            self.subscriptions[idx].lastError = "YouTube requires verifying your phone number before custom playlist covers can be set."
+                            self.subscriptions[idx].lastError = notice.lastError
                         }
                         self.verifiedArtworkKeys.remove(prepared.key)
-                        self.recentCoverOverrides.removeValue(forKey: subID)
+                        self.remoteOverrides.clearCoverKey(for: subID)
                         try? FileManager.default.removeItem(at: store.artwork.appendingPathComponent("\(prepared.key).jpg"))
-                        self.pendingCoverVerificationMessage = "YouTube Phone Verification Required\n\nYouTube requires verifying your phone number before adding custom playlist thumbnails.\n\nConfirm your number on YouTube first (youtube.com/verify or directly inside YouTube Music), then try changing the cover again."
-                        self.pendingCoverVerificationURL = URL(string: "https://www.youtube.com/verify")
+                        self.pendingCoverVerificationMessage = notice.alertMessage
+                        self.pendingCoverVerificationURL = notice.helpURL
                         self.saveSubscriptionsAsync()
                         self.notify()
                     }
@@ -1272,7 +1049,10 @@ final class SubscriptionController {
     ) async {
         defer { endActivity(subscriptionID) }
         guard let runtime = PluginController.shared.registry?.runtime(for: pluginID) else {
-            setReorderNotice(for: subscriptionID, message: "\(failurePrefix) (plug-in '\(pluginID)' is not running).")
+            setReorderNotice(
+                for: subscriptionID,
+                message: SubscriptionFailureMessages.missingRuntimeMessage(prefix: failurePrefix, pluginID: pluginID)
+            )
             return
         }
 
@@ -1286,11 +1066,7 @@ final class SubscriptionController {
             clearReorderError(for: subscriptionID)
             if skipPlaylistRefetch {
                 if let idx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) {
-                    subscriptions[idx].revision = Self.safeRevision(
-                        title: subscriptions[idx].title,
-                        trackIDs: subscriptions[idx].tracks.map(\.trackRef.sourceID)
-                    )
-                    subscriptions[idx].lastSyncedAt = Date()
+                    SubscriptionReconciliation.markLocalMutationSynced(&subscriptions[idx])
                     saveSubscriptionsAsync()
                     notify()
                 }
@@ -1303,18 +1079,17 @@ final class SubscriptionController {
                     expectedArtworkKey: expectedArtworkKey
                 )
             }
-        } catch let err as PluginError where err.code == .unauthorized {
+        } catch {
             let serviceName = subscription(id: subscriptionID)?.sourceName ?? "this service"
             setReorderNotice(
                 for: subscriptionID,
-                message: "\(failurePrefix). Sign in to \(serviceName) in Settings › Accounts to \(unauthAction) — only playlists that you own can be modified on \(serviceName)."
+                message: SubscriptionFailureMessages.mutationFailureMessage(
+                    for: error,
+                    prefix: failurePrefix,
+                    serviceName: serviceName,
+                    unauthAction: unauthAction
+                )
             )
-            await onFailure?(err)
-        } catch let err as PluginError {
-            setReorderNotice(for: subscriptionID, message: Self.failureNoticeMessage(err.message, prefix: failurePrefix))
-            await onFailure?(err)
-        } catch {
-            setReorderNotice(for: subscriptionID, message: Self.failureNoticeMessage(error.localizedDescription, prefix: failurePrefix))
             await onFailure?(error)
         }
     }
@@ -1349,53 +1124,16 @@ final class SubscriptionController {
         guard let idx = subscriptions.firstIndex(where: { $0.id == subscriptionID }),
               let url = URL(string: subscriptions[idx].sourceURL) else { return }
 
-        if let fetched = try? await runtime.fetch(url: url),
-           let freshIdx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) {
-            var uidByTrackID: [String: [String]] = [:]
-            for ref in fetched.tracks {
-                if let uid = ref.remoteItemUID, !uid.isEmpty {
-                    uidByTrackID[ref.sourceID, default: []].append(uid)
-                }
-            }
-            for i in subscriptions[freshIdx].tracks.indices {
-                let sid = subscriptions[freshIdx].tracks[i].trackRef.sourceID
-                if var list = uidByTrackID[sid], !list.isEmpty {
-                    subscriptions[freshIdx].tracks[i].trackRef.remoteItemUID = list.removeFirst()
-                    uidByTrackID[sid] = list
-                }
-            }
-            if let owner = fetched.playlist.owner, !owner.isEmpty {
-                subscriptions[freshIdx].owner = owner
-            }
-            if subscriptions[freshIdx].hasDescription { subscriptions[freshIdx].description = fetched.playlist.description }
-            if let ownerURL = fetched.playlist.ownerURL { subscriptions[freshIdx].ownerURL = ownerURL }
-            if let expectedTitle, !expectedTitle.isEmpty {
-                subscriptions[freshIdx].title = expectedTitle
-            } else if !fetched.playlist.title.isEmpty {
-                subscriptions[freshIdx].title = fetched.playlist.title
-            }
-            if let expectedArtworkKey, !expectedArtworkKey.isEmpty {
-                subscriptions[freshIdx].artworkKey = expectedArtworkKey
-            } else if let remoteArt = fetched.playlist.artworkURL {
-                subscriptions[freshIdx].artworkURL = remoteArt
-            }
-            subscriptions[freshIdx].revision = Self.safeRevision(
-                title: subscriptions[freshIdx].title,
-                trackIDs: subscriptions[freshIdx].tracks.map(\.trackRef.sourceID)
-            )
-            subscriptions[freshIdx].lastSyncedAt = Date()
-            saveSubscriptionsAsync()
-            notify()
-        } else if let fallbackIdx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) {
-            subscriptions[fallbackIdx].lastSyncedAt = Date()
-            saveSubscriptionsAsync()
-            notify()
-        }
-    }
-
-    private static func safeRevision(title: String, trackIDs: [String]) -> String {
-        let canonical = ([title] + trackIDs).joined(separator: "\n")
-        return SHA256.hex(Data(canonical.utf8))
+        let fetched = try? await runtime.fetch(url: url)
+        guard let freshIdx = subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return }
+        SubscriptionReconciliation.reconcileAfterMutation(
+            &subscriptions[freshIdx],
+            fetched: fetched,
+            expectedTitle: expectedTitle,
+            expectedArtworkKey: expectedArtworkKey
+        )
+        saveSubscriptionsAsync()
+        notify()
     }
 
     private nonisolated static func trackRow(from track: LibraryTrack, subscriptionKey: String?) -> TrackRow {
@@ -1530,17 +1268,7 @@ final class SubscriptionController {
 
         let wasCancelled = Task.isCancelled
         var finalEntry = result.updatedEntry
-        let now = Date()
-        if let titleOverride = recentTitleOverrides[subscriptionID], now < titleOverride.expiresAt {
-            finalEntry.title = titleOverride.value
-        } else {
-            recentTitleOverrides.removeValue(forKey: subscriptionID)
-        }
-        if let coverOverride = recentCoverOverrides[subscriptionID], now < coverOverride.expiresAt {
-            finalEntry.artworkKey = coverOverride.key
-        } else {
-            recentCoverOverrides.removeValue(forKey: subscriptionID)
-        }
+        remoteOverrides.applyActive(to: &finalEntry)
         if let key = finalEntry.artworkKey, !key.isEmpty {
             verifiedArtworkKeys.insert(key)
         }
@@ -1843,21 +1571,7 @@ final class SubscriptionController {
     }
 
     private nonisolated static func initialStates(for sub: SubscriptionEntry) -> [String: SubscribedTrackState] {
-        var map: [String: SubscribedTrackState] = [:]
-        map.reserveCapacity(sub.tracks.count)
-        for item in sub.tracks {
-            switch item.status {
-            case .available:
-                map[item.key] = .available(isYouTubeFallback: item.isYouTubeFallback)
-            case .notFound:
-                map[item.key] = .notFound
-            case .failed:
-                map[item.key] = .failed(reason: item.lastFailureReason ?? "Download failed")
-            case .pending:
-                map[item.key] = .waiting
-            }
-        }
-        return map
+        SubscribedTrackEntry.liveStates(for: sub.tracks)
     }
 
     private static let rememberedPluginsKey = "SubscriptionPluginByPlaylist"

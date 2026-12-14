@@ -820,37 +820,11 @@ public actor SubscriptionEngine {
     }
 
     private func buildLiveStates(for items: [SubscribedTrackEntry], noDownloadSource: Bool) -> [String: SubscribedTrackState] {
-        var states: [String: SubscribedTrackState] = [:]
-        states.reserveCapacity(items.count)
-        for item in items {
-            switch item.status {
-            case .available:
-                states[item.key] = .available(isYouTubeFallback: item.isYouTubeFallback)
-            case .notFound:
-                states[item.key] = noDownloadSource ? .noDownloadSource : .notFound
-            case .failed:
-                states[item.key] = noDownloadSource ? .noDownloadSource : .failed(reason: item.lastFailureReason ?? "Download failed")
-            case .pending:
-                states[item.key] = noDownloadSource ? .noDownloadSource : .waiting
-            }
-        }
-        return states
+        SubscribedTrackEntry.liveStates(for: items, noDownloadSource: noDownloadSource)
     }
 
     private func friendlyMessage(for error: PluginError, serviceName: String) -> String {
-        switch error.code {
-        case .unauthorized:
-            return "Sign in to \(serviceName) again in Settings › Accounts"
-        case .network:
-            return "Offline or couldn't reach \(serviceName)"
-        case .rateLimited:
-            if let retry = error.retryAfterSeconds {
-                return "\(serviceName) rate-limited requests — try again in \(retry)s"
-            }
-            return "\(serviceName) temporarily rate-limited requests"
-        default:
-            return error.message
-        }
+        SubscriptionFailureMessages.syncFetchFailureMessage(for: error, serviceName: serviceName)
     }
 }
 

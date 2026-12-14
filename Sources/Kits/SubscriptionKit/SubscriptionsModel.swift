@@ -70,6 +70,27 @@ public struct SubscribedTrackEntry: Codable, Hashable, Sendable {
         let artist = ref.artists.first ?? ""
         return "\(ref.source):\(position):\(artist):\(ref.title)"
     }
+
+    public static func liveStates(
+        for items: [SubscribedTrackEntry],
+        noDownloadSource: Bool = false
+    ) -> [String: SubscribedTrackState] {
+        var states: [String: SubscribedTrackState] = [:]
+        states.reserveCapacity(items.count)
+        for item in items {
+            switch item.status {
+            case .available:
+                states[item.key] = .available(isYouTubeFallback: item.isYouTubeFallback)
+            case .notFound:
+                states[item.key] = noDownloadSource ? .noDownloadSource : .notFound
+            case .failed:
+                states[item.key] = noDownloadSource ? .noDownloadSource : .failed(reason: item.lastFailureReason ?? "Download failed")
+            case .pending:
+                states[item.key] = noDownloadSource ? .noDownloadSource : .waiting
+            }
+        }
+        return states
+    }
 }
 
 /// Live UI status of a subscribed track (`SUB-6`).
