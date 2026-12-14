@@ -36,10 +36,9 @@ final class DropInsertionLineView: NSView {
     }
 }
 
-/// Runs a modal reorder/folder-move drag for a sidebar row, leaving `MusicDropOutlineView` free of
-/// transient drag geometry and floating-snapshot state.
+/// Modal reorder and folder-drop drag session for a sidebar row.
 @MainActor
-enum SidebarRowDrag {
+final class SidebarRowDrag {
     static func run(
         in outline: MusicDropOutlineView,
         window: NSWindow,
@@ -51,6 +50,60 @@ enum SidebarRowDrag {
         wasAlreadySelected: Bool,
         insertionLine: DropInsertionLineView
     ) {
+        let session = SidebarRowDrag(outline: outline, window: window, node: node, groupNode: groupNode,
+                                     startPoint: startPoint, insertionLine: insertionLine)
+        guard session.start(initialRow: initialRow, eventLocationInWindow: eventLocationInWindow,
+                            wasAlreadySelected: wasAlreadySelected) else { return }
+        session.trackEvents()
+        session.finish()
+    }
+
+    private let outline: MusicDropOutlineView
+    private let window: NSWindow
+    private let node: Sidebar.Node
+    private let groupNode: Sidebar.Node
+    private let startPoint: NSPoint
+    private let insertionLine: DropInsertionLineView
+    private let hostView: NSView
+
+    private var wasExpandedFolder = false
+    private var siblingCount = 0
+    private var startIndex = 0
+    private var blockRowViews: [[NSTableRowView]] = []
+    private var blockHeights: [CGFloat] = []
+    private var groupTop: CGFloat = 0
+    private var groupBottom: CGFloat = 0
+    private var rowHeight: CGFloat = 0
+    private var grabOffset: NSPoint = .zero
+    private var draggedRowView: NSTableRowView?
+    private var draggedCell: Sidebar.SidebarCell?
+    private var neutralRow: NeutralSidebarRow?
+    private var floating: NSImageView?
+    private var drag: SidebarDragSession!
+    private var hoveredFolderRow: NeutralSidebarRow?
+    private var hoveringDevice = false
+    private var cancelled = false
+
+    private init(
+        outline: MusicDropOutlineView,
+        window: NSWindow,
+        node: Sidebar.Node,
+        groupNode: Sidebar.Node,
+        startPoint: NSPoint,
+        insertionLine: DropInsertionLineView
+    ) {
+        self.outline = outline
+        self.window = window
+        self.node = node
+        self.groupNode = groupNode
+        self.startPoint = startPoint
+        self.insertionLine = insertionLine
+        self.hostView = window.contentView ?? outline
+    }
+
+    // MARK: Lifecycle
+
+    private func start(initialRow: Int, eventLocationInWindow: NSPoint, wasAlreadySelected: Bool) -> Bool {
         var clickedRow = initialRow
         if wasAlreadySelected, let item = node.item {
             outline.coordinator?.suppressedSelectionItem = item
@@ -59,7 +112,7 @@ enum SidebarRowDrag {
             outline.coordinator?.isSyncingSelection = false
         }
 
-        let wasExpandedFolder = node.isFolder && outline.isItemExpanded(node)
+        wasExpandedFolder = node.isFolder && outline.isItemExpanded(node)
         if wasExpandedFolder {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = SidebarOutlineStyle.folderCollapseDuration
@@ -75,51 +128,50 @@ enum SidebarRowDrag {
             return r >= 0 ? r : nil
         }
         guard siblingRows.count == groupNode.children.count,
-              let startIndex = siblingRows.firstIndex(of: clickedRow) else { return }
+              let index = siblingRows.firstIndex(of: clickedRow),
+              let rowView = outline.rowView(atRow: siblingRows[index], makeIfNecessary: true) else { return false }
 
-        let slotRects = siblingRows.map { outline.rect(ofRow: $0) }
-        let rowViews = siblingRows.map { outline.rowView(atRow: $0, makeIfNecessary: true) }
-        let (blockRowViews, blockHeights) = siblingBlocks(in: outline, children: groupNode.children)
-        let startRect = slotRects[startIndex]
-        guard let draggedRowView = rowViews[startIndex] else { return }
+        siblingCount = siblingRows.count
+        startIndex = index
+        let startRect = outline.rect(ofRow: siblingRows[index])
+        let firstRect = outline.rect(ofRow: siblingRows[0])
+        measureSiblingBlocks()
 
-        let neutralRow = draggedRowView as? NeutralSidebarRow
-        let draggedCell = draggedRowView.view(atColumn: 0) as? Sidebar.SidebarCell
+        draggedRowView = rowView
+        neutralRow = rowView as? NeutralSidebarRow
+        draggedCell = rowView.view(atColumn: 0) as? Sidebar.SidebarCell
         neutralRow?.suppressSelection = true
         draggedCell?.forceBlackIcon = true
-        draggedRowView.layoutSubtreeIfNeeded()
-        draggedRowView.displayIfNeeded()
+        rowView.layoutSubtreeIfNeeded()
+        rowView.displayIfNeeded()
 
-        guard let snapshot = rowSnapshot(draggedRowView, rect: startRect) else {
+        guard let snapshot = Self.rowSnapshot(rowView, rect: startRect) else {
             draggedCell?.forceBlackIcon = false
             neutralRow?.suppressSelection = false
-            return
+            return false
         }
 
-        let hostView = window.contentView ?? outline
         let startInHost = outline.convert(startRect, to: hostView)
         let startPointInHost = hostView.convert(eventLocationInWindow, from: nil)
-        let floating = makeFloatingImageView(snapshot: snapshot, frame: startInHost)
-        hostView.addSubview(floating, positioned: .above, relativeTo: nil)
-        draggedRowView.alphaValue = 0
+        let imageView = Self.makeFloatingImageView(snapshot: snapshot, frame: startInHost)
+        hostView.addSubview(imageView, positioned: .above, relativeTo: nil)
+        floating = imageView
+        rowView.alphaValue = 0
 
         outline.coordinator?.isReordering = true
-        let grabOffset = NSPoint(x: startPointInHost.x - startInHost.minX, y: startPointInHost.y - startInHost.minY)
-        let groupTop = slotRects.first!.minY
-        let groupBottom = groupTop + blockHeights.reduce(0, +)
-        let rowH = startRect.height
+        grabOffset = NSPoint(x: startPointInHost.x - startInHost.minX, y: startPointInHost.y - startInHost.minY)
+        groupTop = firstRect.minY
+        groupBottom = groupTop + blockHeights.reduce(0, +)
+        rowHeight = startRect.height
 
-        var drag: SidebarDragSession = {
-            let playlistID: String? = { if case .playlist(let id) = node.item { return id }; return nil }()
-            let folders = Set(groupNode.children.indices.filter { groupNode.children[$0].isFolder })
-            return SidebarDragSession(count: siblingRows.count, start: startIndex, playlistID: playlistID,
-                                      movable: playlistID != nil && !node.isFolder, folders: folders)
-        }()
+        let playlistID: String? = { if case .playlist(let id) = node.item { return id }; return nil }()
+        let folders = Set(groupNode.children.indices.filter { groupNode.children[$0].isFolder })
+        drag = SidebarDragSession(count: siblingCount, start: startIndex, playlistID: playlistID,
+                                  movable: playlistID != nil && !node.isFolder, folders: folders)
+        return true
+    }
 
-        var cancelled = false
-        var hoveredFolderRow: NeutralSidebarRow?
-        var hoveringDevice = false
-
+    private func trackEvents() {
         while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .keyDown, .pressure]) {
             if next.type == .pressure { continue }
             if next.type == .keyDown {
@@ -130,83 +182,36 @@ enum SidebarRowDrag {
                 continue
             }
             if next.type == .leftMouseUp { break }
-
-            outline.autoscroll(with: next)
-            let pointer = outline.convert(next.locationInWindow, from: nil)
-            let pointerInHost = hostView.convert(next.locationInWindow, from: nil)
-            floating.frame.origin = NSPoint(x: pointerInHost.x - grabOffset.x, y: pointerInHost.y - grabOffset.y)
-
-            let hit = resolveTarget(
-                in: outline,
-                drag: drag,
-                node: node,
-                groupNode: groupNode,
-                pointer: pointer,
-                startPoint: startPoint,
-                windowPoint: next.locationInWindow,
-                grabOffsetY: grabOffset.y,
-                groupTop: groupTop,
-                groupBottom: groupBottom,
-                rowH: rowH,
-                blockHeights: blockHeights
-            )
-            let reordered = drag.hover(hit.target)
-
-            let onDevice: Bool = { if case .device = drag.target { return true }; return false }()
-            if onDevice != hoveringDevice {
-                hoveringDevice = onDevice
-                (onDevice ? NSCursor.dragCopy : NSCursor.arrow).set()
-                MediaRailDropBridge.shared.setHighlighted(onDevice)
-            }
-            let activeFolderRow: NeutralSidebarRow? = {
-                if case .folder = drag.target { return hit.folderRow }
-                return nil
-            }()
-            if hoveredFolderRow !== activeFolderRow {
-                hoveredFolderRow?.isMusicDropTarget = false
-                activeFolderRow?.isMusicDropTarget = true
-                hoveredFolderRow = activeFolderRow
-            }
-            if let line = hit.line, drag.target != .none {
-                let lineH = SidebarOutlineStyle.insertionViewHeight
-                insertionLine.circleX = line.circleX
-                insertionLine.frame = NSRect(x: 0, y: line.y - lineH / 2, width: outline.bounds.width, height: lineH)
-                insertionLine.isHidden = false
-                outline.addSubview(insertionLine, positioned: .above, relativeTo: nil)
-            } else {
-                insertionLine.isHidden = true
-            }
-            if reordered {
-                animateSiblingRows(slots: drag.slots, draggedSlotValue: startIndex,
-                                   blockRowViews: blockRowViews, blockHeights: blockHeights, groupTop: groupTop)
-            }
+            followPointer(with: next)
         }
+    }
 
+    private func followPointer(with event: NSEvent) {
+        outline.autoscroll(with: event)
+        let pointer = outline.convert(event.locationInWindow, from: nil)
+        let pointerInHost = hostView.convert(event.locationInWindow, from: nil)
+        floating?.frame.origin = NSPoint(x: pointerInHost.x - grabOffset.x, y: pointerInHost.y - grabOffset.y)
+
+        let hit = resolveTarget(pointer: pointer, windowPoint: event.locationInWindow)
+        let reordered = drag.hover(hit.target)
+        showFeedback(folderRow: hit.folderRow, line: hit.line, reordered: reordered)
+    }
+
+    private func finish() {
         insertionLine.isHidden = true
         hoveredFolderRow?.isMusicDropTarget = false
         NSCursor.arrow.set()
         MediaRailDropBridge.shared.setHighlighted(false)
-        if cancelled && !drag.inOriginalOrder {
-            var y = groupTop
-            for originalIndex in 0..<siblingRows.count {
-                if originalIndex == startIndex {
-                    y += blockHeights[originalIndex]
-                    continue
-                }
-                for rv in blockRowViews[originalIndex] {
-                    rv.frame.origin.y = y
-                    y += rv.frame.height
-                }
-            }
-        }
+        if cancelled && !drag.inOriginalOrder { restoreOriginalOrder() }
 
         let drop = drag.finish(cancelled: cancelled)
         let didFolderMove: Bool = { if case .moveToFolder = drop { return true }; return false }()
-        floating.removeFromSuperview()
+        floating?.removeFromSuperview()
         draggedCell?.forceBlackIcon = false
         neutralRow?.suppressSelection = false
-        if !didFolderMove { draggedRowView.alphaValue = 1 }
+        if !didFolderMove { draggedRowView?.alphaValue = 1 }
         outline.coordinator?.isReordering = false
+
         switch drop {
         case .none:
             break
@@ -227,11 +232,14 @@ enum SidebarRowDrag {
         }
     }
 
-    private static func siblingBlocks(
-        in outline: NSOutlineView,
-        children: [Sidebar.Node]
-    ) -> (rowViews: [[NSTableRowView]], heights: [CGFloat]) {
-        let rowViews: [[NSTableRowView]] = children.map { child in
+    // MARK: Geometry & Target Resolution
+
+    private func measureSiblingBlocks() {
+        blockRowViews = []
+        blockHeights = []
+        blockRowViews.reserveCapacity(groupNode.children.count)
+        blockHeights.reserveCapacity(groupNode.children.count)
+        for child in groupNode.children {
             var rows: [Int] = []
             let r = outline.row(forItem: child)
             if r >= 0 { rows.append(r) }
@@ -241,36 +249,14 @@ enum SidebarRowDrag {
                     if sr >= 0 { rows.append(sr) }
                 }
             }
-            return rows.compactMap { outline.rowView(atRow: $0, makeIfNecessary: true) }
+            blockRowViews.append(rows.compactMap { outline.rowView(atRow: $0, makeIfNecessary: true) })
+            blockHeights.append(rows.reduce(0) { $0 + outline.rect(ofRow: $1).height })
         }
-        let heights: [CGFloat] = children.map { child in
-            var h: CGFloat = 0
-            let r = outline.row(forItem: child)
-            if r >= 0 { h += outline.rect(ofRow: r).height }
-            if child.isFolder && outline.isItemExpanded(child) {
-                for sub in child.children {
-                    let sr = outline.row(forItem: sub)
-                    if sr >= 0 { h += outline.rect(ofRow: sr).height }
-                }
-            }
-            return h
-        }
-        return (rowViews, heights)
     }
 
-    private static func resolveTarget(
-        in outline: MusicDropOutlineView,
-        drag: SidebarDragSession,
-        node: Sidebar.Node,
-        groupNode: Sidebar.Node,
+    private func resolveTarget(
         pointer: NSPoint,
-        startPoint: NSPoint,
-        windowPoint: NSPoint,
-        grabOffsetY: CGFloat,
-        groupTop: CGFloat,
-        groupBottom: CGFloat,
-        rowH: CGFloat,
-        blockHeights: [CGFloat]
+        windowPoint: NSPoint
     ) -> (target: SidebarDragSession.Target, line: (y: CGFloat, circleX: CGFloat)?, folderRow: NeutralSidebarRow?) {
         if drag.playlistID != nil,
            let hitDevice = MediaRailDropBridge.shared.deviceAt(windowPoint: windowPoint) {
@@ -278,66 +264,139 @@ enum SidebarRowDrag {
         }
         let horizontalIntent = SidebarRules.isHorizontalIntent(dx: pointer.x - startPoint.x, dy: pointer.y - startPoint.y)
         let insideX = !horizontalIntent && pointer.x >= outline.bounds.minX && pointer.x <= outline.bounds.maxX
-        if insideX, drag.movable {
-            let hitRow = outline.row(at: NSPoint(x: outline.bounds.midX, y: pointer.y))
-            if hitRow >= 0, let targetNode = outline.item(atRow: hitRow) as? Sidebar.Node {
-                if targetNode !== node, targetNode.isFolder, case .playlist(let fID) = targetNode.item {
-                    let rowView = outline.rowView(atRow: hitRow, makeIfNecessary: false) as? NeutralSidebarRow
-                    return (.folder(fID), nil, rowView)
-                }
-                if let folderParent = outline.parent(forItem: targetNode) as? Sidebar.Node,
-                   folderParent.isFolder, folderParent !== groupNode,
-                   case .playlist(let fID) = folderParent.item {
-                    let childRows = folderParent.children.map { outline.row(forItem: $0) }.filter { $0 >= 0 }
-                    var childCircleX = CGFloat(SidebarOutlineStyle.insertionDefaultCircleX) + outline.indentationPerLevel
-                    if let firstRow = childRows.first,
-                       let childCell = outline.view(atColumn: 0, row: firstRow, makeIfNecessary: false) as? Sidebar.SidebarCell,
-                       let iv = childCell.imageView {
-                        childCircleX = outline.convert(iv.bounds, from: iv).minX - 2
-                    }
-                    let spans = childRows.map { r -> (minY: Double, maxY: Double) in
-                        let rc = outline.rect(ofRow: r)
-                        return (Double(rc.minY), Double(rc.maxY))
-                    }
-                    if let best = SidebarRules.nearestInsertion(spans: spans, to: pointer.y) {
-                        return (.folderGap(folderID: fID, index: best.index), (CGFloat(best.y), childCircleX), nil)
-                    }
-                }
-            }
+        guard insideX else { return (.none, nil, nil) }
+
+        if drag.movable, let folderHit = resolveFolderTarget(pointer: pointer) {
+            return folderHit
         }
         let insideGroupY = SidebarRules.isInsideGroup(pointerY: pointer.y, top: groupTop, bottom: groupBottom,
-                                                      rowHeight: rowH, groupIsFolder: groupNode.isFolder)
-        if insideX && insideGroupY {
-            let midY = pointer.y - grabOffsetY + rowH * 0.5
+                                                      rowHeight: rowHeight, groupIsFolder: groupNode.isFolder)
+        if insideGroupY {
+            let midY = pointer.y - grabOffset.y + rowHeight * 0.5
             let slot = SidebarRules.nearestSlot(midY: midY, heights: drag.slots.map { Double(blockHeights[$0]) },
                                                 top: groupTop) ?? drag.current
             return (.group(slot: slot), nil, nil)
         }
-        if insideX && groupNode.isFolder && drag.movable,
-           let playlistsSection = outline.coordinator?.sections.first(where: { $0.title == "Playlists" }) {
-            let sectionRow = outline.row(forItem: playlistsSection)
-            let sectionMinY = sectionRow >= 0 ? outline.rect(ofRow: sectionRow).minY : 0
-            if pointer.y >= sectionMinY {
-                let topNodes = playlistsSection.children
-                let spans = topNodes.compactMap { child -> (minY: Double, maxY: Double)? in
-                    let r = outline.row(forItem: child)
-                    guard r >= 0 else { return nil }
-                    let rc = outline.rect(ofRow: r)
-                    var maxY = rc.maxY
-                    if child.isFolder {
-                        for sub in child.children {
-                            let sr = outline.row(forItem: sub)
-                            if sr >= 0 { maxY = max(maxY, outline.rect(ofRow: sr).maxY) }
-                        }
-                    }
-                    return (Double(rc.minY), Double(maxY))
-                }
-                let best = SidebarRules.nearestInsertion(spans: spans, to: pointer.y)
-                let lineY = best.map { CGFloat($0.y) } ?? groupBottom
-                return (.topLevelGap(best?.index ?? topNodes.count), (lineY, CGFloat(SidebarOutlineStyle.insertionDefaultCircleX)), nil)
-            }
+        if groupNode.isFolder && drag.movable, let topHit = resolveTopLevelGap(pointer: pointer) {
+            return topHit
         }
         return (.none, nil, nil)
+    }
+
+    private func resolveFolderTarget(
+        pointer: NSPoint
+    ) -> (target: SidebarDragSession.Target, line: (y: CGFloat, circleX: CGFloat)?, folderRow: NeutralSidebarRow?)? {
+        let hitRow = outline.row(at: NSPoint(x: outline.bounds.midX, y: pointer.y))
+        guard hitRow >= 0, let targetNode = outline.item(atRow: hitRow) as? Sidebar.Node else { return nil }
+
+        if targetNode !== node, targetNode.isFolder, case .playlist(let folderID) = targetNode.item {
+            let rowView = outline.rowView(atRow: hitRow, makeIfNecessary: false) as? NeutralSidebarRow
+            return (.folder(folderID), nil, rowView)
+        }
+        guard let folderParent = outline.parent(forItem: targetNode) as? Sidebar.Node,
+              folderParent.isFolder, folderParent !== groupNode,
+              case .playlist(let folderID) = folderParent.item else { return nil }
+
+        let childRows = folderParent.children.map { outline.row(forItem: $0) }.filter { $0 >= 0 }
+        var childCircleX = CGFloat(SidebarOutlineStyle.insertionDefaultCircleX) + outline.indentationPerLevel
+        if let firstRow = childRows.first,
+           let childCell = outline.view(atColumn: 0, row: firstRow, makeIfNecessary: false) as? Sidebar.SidebarCell,
+           let iv = childCell.imageView {
+            childCircleX = outline.convert(iv.bounds, from: iv).minX - 2
+        }
+        let spans = childRows.map { r -> (minY: Double, maxY: Double) in
+            let rc = outline.rect(ofRow: r)
+            return (Double(rc.minY), Double(rc.maxY))
+        }
+        guard let best = SidebarRules.nearestInsertion(spans: spans, to: pointer.y) else { return nil }
+        return (.folderGap(folderID: folderID, index: best.index), (CGFloat(best.y), childCircleX), nil)
+    }
+
+    private func resolveTopLevelGap(
+        pointer: NSPoint
+    ) -> (target: SidebarDragSession.Target, line: (y: CGFloat, circleX: CGFloat)?, folderRow: NeutralSidebarRow?)? {
+        guard let playlistsSection = outline.coordinator?.sections.first(where: { $0.title == "Playlists" }) else { return nil }
+        let sectionRow = outline.row(forItem: playlistsSection)
+        let sectionMinY = sectionRow >= 0 ? outline.rect(ofRow: sectionRow).minY : 0
+        guard pointer.y >= sectionMinY else { return nil }
+
+        let topNodes = playlistsSection.children
+        let spans = topNodes.compactMap { child -> (minY: Double, maxY: Double)? in
+            let r = outline.row(forItem: child)
+            guard r >= 0 else { return nil }
+            let rc = outline.rect(ofRow: r)
+            var maxY = rc.maxY
+            if child.isFolder {
+                for sub in child.children {
+                    let sr = outline.row(forItem: sub)
+                    if sr >= 0 { maxY = max(maxY, outline.rect(ofRow: sr).maxY) }
+                }
+            }
+            return (Double(rc.minY), Double(maxY))
+        }
+        let best = SidebarRules.nearestInsertion(spans: spans, to: pointer.y)
+        let lineY = best.map { CGFloat($0.y) } ?? groupBottom
+        return (.topLevelGap(best?.index ?? topNodes.count), (lineY, CGFloat(SidebarOutlineStyle.insertionDefaultCircleX)), nil)
+    }
+
+    // MARK: Visual Feedback
+
+    private func showFeedback(folderRow: NeutralSidebarRow?, line: (y: CGFloat, circleX: CGFloat)?, reordered: Bool) {
+        let onDevice: Bool = { if case .device = drag.target { return true }; return false }()
+        if onDevice != hoveringDevice {
+            hoveringDevice = onDevice
+            (onDevice ? NSCursor.dragCopy : NSCursor.arrow).set()
+            MediaRailDropBridge.shared.setHighlighted(onDevice)
+        }
+        let activeFolderRow: NeutralSidebarRow? = {
+            if case .folder = drag.target { return folderRow }
+            return nil
+        }()
+        if hoveredFolderRow !== activeFolderRow {
+            hoveredFolderRow?.isMusicDropTarget = false
+            activeFolderRow?.isMusicDropTarget = true
+            hoveredFolderRow = activeFolderRow
+        }
+        if let line, drag.target != .none {
+            let lineH = SidebarOutlineStyle.insertionViewHeight
+            insertionLine.circleX = line.circleX
+            insertionLine.frame = NSRect(x: 0, y: line.y - lineH / 2, width: outline.bounds.width, height: lineH)
+            insertionLine.isHidden = false
+            outline.addSubview(insertionLine, positioned: .above, relativeTo: nil)
+        } else {
+            insertionLine.isHidden = true
+        }
+        if reordered { animateSiblingRows() }
+    }
+
+    private func animateSiblingRows() {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = SidebarOutlineStyle.reorderSlideDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layoutSiblingRows(slots: drag.slots, animated: true)
+        }
+    }
+
+    private func restoreOriginalOrder() {
+        layoutSiblingRows(slots: Array(0..<siblingCount), animated: false)
+    }
+
+    private func layoutSiblingRows(slots: [Int], animated: Bool) {
+        var y = groupTop
+        for originalIndex in slots {
+            if originalIndex == startIndex {
+                y += blockHeights[originalIndex]
+                continue
+            }
+            for rv in blockRowViews[originalIndex] {
+                if animated {
+                    rv.animator().frame.origin.y = y
+                } else {
+                    rv.frame.origin.y = y
+                }
+                y += rv.frame.height
+            }
+        }
     }
 
     private static func makeFloatingImageView(snapshot: NSImage, frame: NSRect) -> NSImageView {
@@ -350,30 +409,6 @@ enum SidebarRowDrag {
         floating.layer?.shadowRadius = SidebarOutlineStyle.floatingShadowRadius
         floating.layer?.shadowOffset = CGSize(width: 0, height: SidebarOutlineStyle.floatingShadowOffsetY)
         return floating
-    }
-
-    private static func animateSiblingRows(
-        slots: [Int],
-        draggedSlotValue: Int,
-        blockRowViews: [[NSTableRowView]],
-        blockHeights: [CGFloat],
-        groupTop: CGFloat
-    ) {
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = SidebarOutlineStyle.reorderSlideDuration
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            var y = groupTop
-            for originalIndex in slots {
-                if originalIndex == draggedSlotValue {
-                    y += blockHeights[originalIndex]
-                    continue
-                }
-                for rv in blockRowViews[originalIndex] {
-                    rv.animator().frame.origin.y = y
-                    y += rv.frame.height
-                }
-            }
-        }
     }
 
     private static func rowSnapshot(_ rowView: NSTableRowView, rect: NSRect) -> NSImage? {
