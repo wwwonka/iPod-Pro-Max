@@ -9,13 +9,14 @@ final class DevicePageTests: XCTestCase {
     private var device: IPodDevice!
     private var devices: ConnectedDevices!
     private var page: DevicePage!
+    private let transfer = MusicTransfer()
     private let activity = PlayerActivityController()
 
     override func setUp() async throws {
         library = try TestLibrary()
         device = try library.iPod("Jukebox")
         devices = ConnectedDevices(
-            session: library.session, navigation: AppNavigation(session: library.session, preferences: PortablePreferences()), transfer: MusicTransfer(),
+            session: library.session, navigation: AppNavigation(session: library.session, preferences: PortablePreferences()), transfer: transfer,
             imports: DeviceSongImport(session: library.session, settings: SettingsController(), activity: activity), activity: activity, launchRoot: nil)
         devices.update([device])
         page = devices.page(for: device)
@@ -88,6 +89,21 @@ final class DevicePageTests: XCTestCase {
         XCTAssertFalse(page.isManual)
         XCTAssertNil(button("automatic"))
         XCTAssertEqual(asked, ["Switch to Automatic Sync Selection?"])
+    }
+
+    func testSyncsWithAChoiceMadeJustBefore() async throws {
+        try library.open([])
+        await read()
+        var started: DeviceOptions?
+        let finished = expectation(description: "synced")
+        transfer.beforeTransfer = { device in
+            started = DeviceDataFolder(mountPoint: device.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName)
+        }
+        transfer.onActivityChanged = { if $0.isEmpty { finished.fulfill() } }
+        page.handle(.toggled("syncVideos", false))
+        page.handle(.pressed("sync"))
+        await fulfillment(of: [finished], timeout: 20)
+        XCTAssertEqual(started?.syncVideos, false)
     }
 
     func testRenamesTheIPod() async throws {

@@ -134,7 +134,9 @@ public final class ConnectedDevices {
         Task {
             let selection = SyncSelectionController.shared
             try? await selection.flush()
-            let options = DeviceDataFolder(mountPoint: device.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName) ?? DeviceOptions()
+            // The choices just made on its page may still wait to be written.
+            try? await DevicePageCache.shared.flush(device)
+            let options = await DevicePageCache.shared.load(device)?.options ?? DeviceOptions()
             let (document, manual) = (try? await selection.selectionState(for: device)) ?? (SyncSelectionDocument(), options.isManualSyncSelection)
             transfer.enqueueFullSync(device: device, loaded: loaded, options: options, shows: PodcastController.shared.shows,
                                      syncSelection: document, manualSyncSelection: manual, photoSelection: loaded.store.loadPhotoSelection())
