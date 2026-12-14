@@ -1,4 +1,5 @@
 import Foundation
+import PluginKit
 
 /// Ephemeral authenticated session tokens extracted on-demand from an OS WebView for Spotify Web.
 struct SpotifyWebAuthSession: Sendable {
@@ -18,7 +19,7 @@ import WebKit
 /// Zero background processes or timers at rest: hidden WebViews are created strictly on demand and torn
 /// down immediately after capturing `(accessToken, clientToken)`.
 @MainActor
-final class SpotifyWebBridge: NSObject {
+final class SpotifyWebBridge: NSObject, WebSignIn {
     static let shared = SpotifyWebBridge()
 
     private var activeLoginSession: InteractiveLoginSession?
@@ -93,6 +94,68 @@ final class SpotifyWebBridge: NSObject {
         await withCheckedContinuation { cont in
             store.setCookie(cookie) { cont.resume() }
         }
+    }
+
+    var savedSecretKeys: [String] { BrowserCookieService.spotify.savedSecretKeys }
+
+    func restoredLoginFields(savedSecrets: [String: String]) -> [String: String] {
+        guard savedSecrets["sp_dc"] != nil else { return [:] }
+        return savedSecrets.filter { savedSecretKeys.contains($0.key) }
+    }
+
+    func needsAccountNameResolution(_ raw: String?) -> Bool {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty || trimmed == "Account" || trimmed == "Spotify Web" || trimmed == "YouTube Music Web" {
+            return true
+        }
+        return trimmed.count >= 20 && trimmed.allSatisfy { ($0 >= "a" && $0 <= "z") || ($0 >= "0" && $0 <= "9") }
+    }
+
+    func interactiveLoginFields() async throws -> [String: String] {
+        Self.loginFields(from: try await signInInteractively())
+    }
+
+    func seedLoginFields(_ fields: [String: String]) async -> Bool {
+        guard let value = fields["sp_dc"]?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return false }
+        await seedSpDCCookie(value)
+        return true
+    }
+
+    func refreshedLoginFields(savedSecrets: [String: String], preferredPlaylistID: String?) async -> WebSignInRefresh {
+        await WebSessionRenewal.renew(
+            savedCookie: savedSecrets["sp_dc"],
+            retrySavedCookieAfterLiveFailure: false,
+            hasLiveCookies: { (await Self.readSpDCCookie())?.isEmpty == false },
+            seed: { await self.seedSpDCCookie($0) },
+            refresh: {
+                if let session = await self.refreshSilently(preferredPlaylistID: preferredPlaylistID) {
+                    return .authenticated(Self.loginFields(from: session))
+                }
+                return self.lastSilentRefreshDetectedExpiry ? .expired : .unavailable
+            }
+        )
+    }
+
+    private static func loginFields(from webSession: SpotifyWebAuthSession) -> [String: String] {
+        var fields: [String: String] = [
+            "accessToken": webSession.accessToken,
+            "expiresAtMs": String(webSession.expiresAtMs),
+        ]
+        if let spDC = webSession.spDC, !spDC.isEmpty {
+            fields["sp_dc"] = spDC
+        }
+        if let clientToken = webSession.clientToken, !clientToken.isEmpty {
+            fields["clientToken"] = clientToken
+        }
+        if let displayName = webSession.displayName, !displayName.isEmpty {
+            fields["displayName"] = displayName
+        }
+        if !webSession.pathfinderHashes.isEmpty,
+           let data = try? JSONEncoder().encode(webSession.pathfinderHashes),
+           let jsonStr = String(data: data, encoding: .utf8) {
+            fields["pathfinderHashesJSON"] = jsonStr
+        }
+        return fields
     }
 
     // MARK: - Shared JS Observer

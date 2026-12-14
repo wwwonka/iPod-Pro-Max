@@ -75,7 +75,7 @@ final class PluginController {
     var dragHoveringPackage = false
     var settingsPluginsTabActive = false
 
-    // On-demand browser cookie import choices (macOS Spotify)
+    // On-demand browser cookie import choices
     private(set) var browserImportChoices: [BrowserCookieCandidate] = []
     private(set) var browserImportPluginID: String?
     private var browserImportSetting: PluginSettingDefinition?
@@ -86,7 +86,7 @@ final class PluginController {
         observers[key] = handler
     }
 
-    /// Enabled external plug-ins implementing the `lyricsProvider` role (Spotify, Musixmatch, YouTube Music, …).
+    /// Enabled external plug-ins implementing the `lyricsProvider` role.
     func activeLyricsProviders() -> [any LyricsLookupProvider] {
         guard let registry else { return [] }
         return plugins.compactMap { plugin in
@@ -226,11 +226,8 @@ final class PluginController {
 
     private func scheduleLaunchWebSessionRefreshes() {
         var pluginIDsToRefresh: [String] = []
-        for pid in ["spotify", "youtube-music"] {
-            let bridgeSupported = (pid == "spotify")
-                ? SpotifyWebBridge.shared.isSupportedOnPlatform
-                : YouTubeMusicWebBridge.shared.isSupportedOnPlatform
-            guard bridgeSupported,
+        for pid in WebSignInRegistry.pluginIDs {
+            guard WebSignInRegistry.signIn(for: pid) != nil,
                   enabledIDs.contains(pid),
                   plugins.contains(where: { $0.id == pid && !$0.overriddenByUnpacked && $0.isEnabledEligible }),
                   let registry else { continue }
@@ -270,24 +267,8 @@ final class PluginController {
         }
         let pStore = registry.settingsStore(for: pluginID)
 
-        var fields: [String: String] = [:]
-        if pluginID == "youtube-music",
-           let cookie = savedSecretValue("cookie", pluginID: pluginID, registry: registry) {
-            fields["cookie"] = cookie
-            for k in ["authUser", "delegatedSessionID", "displayName"] {
-                if let v = savedSecretValue(k, pluginID: pluginID, registry: registry) {
-                    fields[k] = v
-                }
-            }
-        } else if pluginID == "spotify",
-                  let spDC = savedSecretValue("sp_dc", pluginID: pluginID, registry: registry) {
-            fields["sp_dc"] = spDC
-            for k in ["displayName", "username", "clientToken"] {
-                if let v = savedSecretValue(k, pluginID: pluginID, registry: registry) {
-                    fields[k] = v
-                }
-            }
-        }
+        guard let webSignIn = WebSignInRegistry.signIn(for: pluginID) else { return }
+        let fields = webSignIn.restoredLoginFields(savedSecrets: savedWebSecrets(pluginID: pluginID, registry: registry))
         guard !fields.isEmpty,
               let restored = try? await runtime.login(key: "account", fields: fields),
               restored.status == "signedIn",
@@ -526,7 +507,7 @@ final class PluginController {
                 guard running || hasSecrets || hasStoredAccount || hasCachedAccount else { return }
                 if let status = try? await runtime.accountStatus() {
                     handleAccountStatusUpdate(pluginID: plugin.id, status: status)
-                    if status.status == "signedIn" && Self.needsWebAccountNameResolution(status.displayName, pluginID: plugin.id) {
+                    if status.status == "signedIn" && WebSignInRegistry.signIn(for: plugin.id)?.needsAccountNameResolution(status.displayName) == true {
                         _ = await self.refreshWebSessionIfPossible(pluginID: plugin.id, preferredPlaylistID: nil)
                     }
                 }
@@ -820,11 +801,8 @@ final class PluginController {
         let accountPlugins = plugins(forAccount: account.id)
         let accStore = registry.accountStore()
         Task {
-            if account.id == "spotify" || account.pluginIDs.contains("spotify") {
-                await SpotifyWebBridge.shared.signOut()
-            }
-            if account.id == "google" || account.pluginIDs.contains("youtube-music") {
-                await YouTubeMusicWebBridge.shared.signOut()
+            for pid in WebSignInRegistry.pluginIDs where account.pluginIDs.contains(pid) {
+                await WebSignInRegistry.signIn(for: pid)?.signOut()
             }
             try? accStore.clear(accountID: account.id)
             for plugin in accountPlugins {
@@ -916,28 +894,14 @@ final class PluginController {
                 guard !Task.isCancelled else { return }
 
                 if let openURLStr = res.openURL, let url = URL(string: openURLStr) {
-                    if pluginID == "spotify" && SpotifyWebBridge.shared.isSupportedOnPlatform {
+                    if let webSignIn = WebSignInRegistry.signIn(for: pluginID) {
                         var state = self.accountStates[pluginID] ?? AccountUIState()
                         state.phase = .waitingForBrowser(url, openFailed: false)
                         self.setAccountStateForPlugin(state, pluginID: pluginID)
                         self.notifyObservers()
 
-                        let webSession = try await SpotifyWebBridge.shared.signInInteractively()
+                        let fields = try await webSignIn.interactiveLoginFields()
                         guard !Task.isCancelled else { return }
-                        let fields = Self.loginFields(from: webSession)
-                        let finalStatus = try await runtime.login(key: setting.key, fields: fields)
-                        guard !Task.isCancelled else { return }
-                        self.persistAccountAndPluginSecrets(pluginID: pluginID, fields: fields, pStore: pStore)
-                        self.applyAccountResult(pluginID: pluginID, status: finalStatus, setting: setting, pStore: pStore)
-                    } else if pluginID == "youtube-music" && YouTubeMusicWebBridge.shared.isSupportedOnPlatform {
-                        var state = self.accountStates[pluginID] ?? AccountUIState()
-                        state.phase = .waitingForBrowser(url, openFailed: false)
-                        self.setAccountStateForPlugin(state, pluginID: pluginID)
-                        self.notifyObservers()
-
-                        let webSession = try await YouTubeMusicWebBridge.shared.signInInteractively()
-                        guard !Task.isCancelled else { return }
-                        let fields = Self.loginFields(from: webSession)
                         let finalStatus = try await runtime.login(key: setting.key, fields: fields)
                         guard !Task.isCancelled else { return }
                         self.persistAccountAndPluginSecrets(pluginID: pluginID, fields: fields, pStore: pStore)
@@ -955,19 +919,10 @@ final class PluginController {
                     }
                 } else {
                     self.persistAccountAndPluginSecrets(pluginID: pluginID, fields: submittedFields, pStore: pStore)
-                    if pluginID == "spotify",
-                       let spDC = submittedFields["sp_dc"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-                       !spDC.isEmpty,
-                       SpotifyWebBridge.shared.isSupportedOnPlatform {
-                        await SpotifyWebBridge.shared.seedSpDCCookie(spDC)
-                        if await self.refreshSpotifyWebSessionIfPossible(preferredPlaylistID: nil) {
-                            return
-                        }
-                    } else if pluginID == "youtube-music",
-                              let cookie = submittedFields["cookie"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-                              !cookie.isEmpty,
-                              YouTubeMusicWebBridge.shared.isSupportedOnPlatform {
-                        await YouTubeMusicWebBridge.shared.seedCookies(fromHeader: cookie)
+                    if let webSignIn = WebSignInRegistry.signIn(for: pluginID),
+                       await webSignIn.seedLoginFields(submittedFields),
+                       await self.refreshWebSessionIfPossible(pluginID: pluginID, preferredPlaylistID: nil) {
+                        return
                     }
                     self.applyAccountResult(pluginID: pluginID, status: res, setting: setting, pStore: pStore)
                 }
@@ -1077,11 +1032,7 @@ final class PluginController {
 
     func cancelSignIn(pluginID: String) {
         cancelBrowserImportChoices()
-        if pluginID == "spotify" {
-            SpotifyWebBridge.shared.cancelInteractiveSignIn()
-        } else if pluginID == "youtube-music" {
-            YouTubeMusicWebBridge.shared.cancelInteractiveSignIn()
-        }
+        WebSignInRegistry.signIn(for: pluginID)?.cancelInteractiveSignIn()
         accountTasks[pluginID]?.cancel()
         accountTasks.removeValue(forKey: pluginID)
         if let cont = oauthContinuations.removeValue(forKey: pluginID) {
@@ -1104,11 +1055,7 @@ final class PluginController {
         let pStore = registry.settingsStore(for: pluginID)
         let runtime = registry.runtime(for: pluginID)
         Task {
-            if pluginID == "spotify" {
-                await SpotifyWebBridge.shared.signOut()
-            } else if pluginID == "youtube-music" {
-                await YouTubeMusicWebBridge.shared.signOut()
-            }
+            await WebSignInRegistry.signIn(for: pluginID)?.signOut()
             _ = try? await runtime?.logout()
             try? pStore.clearAccountSecrets()
             SubscriptionController.shared.clearCachedUserPlaylists(for: pluginID)
@@ -1121,7 +1068,7 @@ final class PluginController {
     }
 
     func importAccountFromBrowser(pluginID: String, setting: PluginSettingDefinition) {
-        guard let service = Self.browserCookieService(for: pluginID),
+        guard let service = WebSignInRegistry.cookieService(for: pluginID),
               BrowserCookieImporter.isSupportedOnPlatform else { return }
         accountTasks[pluginID]?.cancel()
         browserImportChoices = []
@@ -1174,8 +1121,8 @@ final class PluginController {
     }
 
     func selectBrowserImportCandidate(_ candidate: BrowserCookieCandidate) {
-        guard let pluginID = browserImportPluginID ?? "spotify" as String?,
-              let service = Self.browserCookieService(for: pluginID),
+        guard let pluginID = browserImportPluginID,
+              let service = WebSignInRegistry.cookieService(for: pluginID),
               let setting = browserImportSetting,
               let runtime = registry?.runtime(for: pluginID),
               let registry else { return }
@@ -1199,30 +1146,16 @@ final class PluginController {
                 }.value
                 guard !Task.isCancelled else { return }
 
-                switch service {
-                case .spotify:
-                    let spdcFields = ["sp_dc": payload]
-                    self.persistAccountAndPluginSecrets(pluginID: pluginID, fields: spdcFields, pStore: pStore)
-                    if SpotifyWebBridge.shared.isSupportedOnPlatform {
-                        await SpotifyWebBridge.shared.seedSpDCCookie(payload)
-                        if await self.refreshSpotifyWebSessionIfPossible(preferredPlaylistID: nil) {
-                            return
-                        }
-                    }
-                    let finalStatus = try await runtime.login(key: setting.key, fields: spdcFields)
-                    guard !Task.isCancelled else { return }
-                    self.applyAccountResult(pluginID: pluginID, status: finalStatus, setting: setting, pStore: pStore)
-
-                case .youtubeMusic:
-                    let cookieFields = ["cookie": payload]
-                    self.persistAccountAndPluginSecrets(pluginID: pluginID, fields: cookieFields, pStore: pStore)
-                    if YouTubeMusicWebBridge.shared.isSupportedOnPlatform {
-                        await YouTubeMusicWebBridge.shared.seedCookies(fromHeader: payload)
-                    }
-                    let finalStatus = try await runtime.login(key: setting.key, fields: cookieFields)
-                    guard !Task.isCancelled else { return }
-                    self.applyAccountResult(pluginID: pluginID, status: finalStatus, setting: setting, pStore: pStore)
+                let fields = service.loginFields(payload: payload)
+                self.persistAccountAndPluginSecrets(pluginID: pluginID, fields: fields, pStore: pStore)
+                if let webSignIn = WebSignInRegistry.signIn(for: pluginID),
+                   await webSignIn.seedLoginFields(fields),
+                   await self.refreshWebSessionIfPossible(pluginID: pluginID, preferredPlaylistID: nil) {
+                    return
                 }
+                let finalStatus = try await runtime.login(key: setting.key, fields: fields)
+                guard !Task.isCancelled else { return }
+                self.applyAccountResult(pluginID: pluginID, status: finalStatus, setting: setting, pStore: pStore)
             } catch {
                 guard !Task.isCancelled else { return }
                 self.failAccountSignIn(pluginID: pluginID, message: error.localizedDescription, setting: setting)
@@ -1238,64 +1171,27 @@ final class PluginController {
         notifyObservers()
     }
 
-    /// Silently boots an off-screen OS WebView to renew an expired Web session (`spotify` or `youtube-music`).
+    /// Renews a web session on demand; the platform bridge owns service sequencing.
     func refreshWebSessionIfPossible(pluginID: String, preferredPlaylistID: String?) async -> Bool {
-        switch pluginID {
-        case "spotify":
-            return await refreshSpotifyWebSessionIfPossible(preferredPlaylistID: preferredPlaylistID)
-        case "youtube-music":
-            return await refreshYouTubeMusicWebSessionIfPossible()
-        default:
-            return false
-        }
+        guard let registry, let runtime = registry.runtime(for: pluginID),
+              let webSignIn = WebSignInRegistry.signIn(for: pluginID) else { return false }
+        return await WebSignInFlow.refresh(
+            webSignIn,
+            savedSecrets: savedWebSecrets(pluginID: pluginID, registry: registry),
+            preferredPlaylistID: preferredPlaylistID,
+            login: { fields in
+                await self.commitRefreshedWebLogin(pluginID: pluginID, fields: fields, runtime: runtime, registry: registry)
+            },
+            expired: { self.markAccountSessionExpired(pluginID: pluginID) }
+        )
     }
 
-    /// Silently boots an off-screen OS WebView to renew an expired Spotify Web token on demand.
-    func refreshSpotifyWebSessionIfPossible(preferredPlaylistID: String?) async -> Bool {
-        guard let runtime = registry?.runtime(for: "spotify"),
-              let registry,
-              SpotifyWebBridge.shared.isSupportedOnPlatform else {
-            return false
+    private func savedWebSecrets(pluginID: String, registry: PluginRegistry) -> [String: String] {
+        var fields: [String: String] = [:]
+        for key in WebSignInRegistry.signIn(for: pluginID)?.savedSecretKeys ?? [] {
+            fields[key] = savedSecretValue(key, pluginID: pluginID, registry: registry)
         }
-        if (await SpotifyWebBridge.readSpDCCookie())?.isEmpty != false,
-           let savedSpDC = savedSecretValue("sp_dc", pluginID: "spotify", registry: registry) {
-            await SpotifyWebBridge.shared.seedSpDCCookie(savedSpDC)
-        }
-        guard let webSession = await SpotifyWebBridge.shared.refreshSilently(preferredPlaylistID: preferredPlaylistID) else {
-            if SpotifyWebBridge.shared.lastSilentRefreshDetectedExpiry {
-                markAccountSessionExpired(pluginID: "spotify")
-            }
-            return false
-        }
-        return await commitRefreshedWebLogin(pluginID: "spotify", fields: Self.loginFields(from: webSession), runtime: runtime, registry: registry)
-    }
-
-    func refreshYouTubeMusicWebSessionIfPossible() async -> Bool {
-        guard let runtime = registry?.runtime(for: "youtube-music"),
-              let registry,
-              YouTubeMusicWebBridge.shared.isSupportedOnPlatform else {
-            return false
-        }
-        let savedCookie = savedSecretValue("cookie", pluginID: "youtube-music", registry: registry)
-
-        let hadLiveCookies = await YouTubeMusicWebBridge.readCookieSessionFromStore().hasAuth
-        if !hadLiveCookies, let savedCookie, !savedCookie.isEmpty {
-            await YouTubeMusicWebBridge.shared.seedCookies(fromHeader: savedCookie)
-        }
-        if let webSession = await YouTubeMusicWebBridge.shared.refreshSilently() {
-            return await commitRefreshedWebLogin(pluginID: "youtube-music", fields: Self.loginFields(from: webSession), runtime: runtime, registry: registry)
-        }
-        // If existing WebKit cookies were stale and we hadn't tried `savedCookie`, seed `savedCookie` and retry once.
-        if hadLiveCookies, let savedCookie, !savedCookie.isEmpty {
-            await YouTubeMusicWebBridge.shared.seedCookies(fromHeader: savedCookie)
-            if let webSession = await YouTubeMusicWebBridge.shared.refreshSilently() {
-                return await commitRefreshedWebLogin(pluginID: "youtube-music", fields: Self.loginFields(from: webSession), runtime: runtime, registry: registry)
-            }
-        }
-        if YouTubeMusicWebBridge.shared.lastSilentRefreshDetectedExpiry {
-            markAccountSessionExpired(pluginID: "youtube-music")
-        }
-        return false
+        return fields
     }
 
     private func commitRefreshedWebLogin(
@@ -1321,7 +1217,7 @@ final class PluginController {
         fields: [String: String],
         pStore: PluginSettingsStore
     ) {
-        Self.persistWebSecretsIfPresent(pluginID: pluginID, fields: fields, pStore: pStore)
+        persistWebSecretsIfPresent(pluginID: pluginID, fields: fields, pStore: pStore)
         guard let registry, let accID = accountID(for: pluginID) else { return }
         let accStore = registry.accountStore()
         var record = accStore.load(accountID: accID) ?? StoredAccountRecord(accountID: accID)
@@ -1349,21 +1245,16 @@ final class PluginController {
         let siblingIDs = plugins(forAccount: accID).map(\.id).filter { $0 != pluginID }
         for siblingID in siblingIDs {
             let siblingStore = registry.settingsStore(for: siblingID)
-            Self.persistWebSecretsIfPresent(pluginID: siblingID, fields: fields, pStore: siblingStore)
+            persistWebSecretsIfPresent(pluginID: siblingID, fields: fields, pStore: siblingStore)
         }
     }
 
-    private nonisolated static func persistWebSecretsIfPresent(
+    private func persistWebSecretsIfPresent(
         pluginID: String,
         fields: [String: String],
         pStore: PluginSettingsStore
     ) {
-        let keys: [String]
-        switch pluginID {
-        case "spotify": keys = ["sp_dc", "displayName", "username", "clientToken"]
-        case "youtube-music": keys = ["cookie", "authUser", "delegatedSessionID", "displayName"]
-        default: keys = []
-        }
+        let keys = WebSignInRegistry.savedSecretKeys(for: pluginID)
         guard !keys.isEmpty else { return }
         var updates: [String: String] = [:]
         for k in keys {
@@ -1381,63 +1272,6 @@ final class PluginController {
         if changed {
             try? pStore.saveSecretsDict(secrets)
         }
-    }
-
-    private static func browserCookieService(for pluginID: String) -> BrowserCookieService? {
-        switch pluginID {
-        case "spotify": .spotify
-        case "youtube-music": .youtubeMusic
-        default: nil
-        }
-    }
-
-    private static func needsWebAccountNameResolution(_ raw: String?, pluginID: String) -> Bool {
-        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if trimmed.isEmpty || trimmed == "Account" || trimmed == "Spotify Web" || trimmed == "YouTube Music Web" {
-            return true
-        }
-        if pluginID == "spotify",
-           trimmed.count >= 20,
-           trimmed.allSatisfy({ ($0 >= "a" && $0 <= "z") || ($0 >= "0" && $0 <= "9") }) {
-            return true
-        }
-        return false
-    }
-
-    private static func loginFields(from webSession: YouTubeMusicWebAuthSession) -> [String: String] {
-        var fields: [String: String] = ["cookie": webSession.cookieHeader]
-        if let displayName = webSession.displayName, !displayName.isEmpty {
-            fields["displayName"] = displayName
-        }
-        if let authUser = webSession.authUser, !authUser.isEmpty {
-            fields["authUser"] = authUser
-        }
-        if let delegated = webSession.delegatedSessionID, !delegated.isEmpty {
-            fields["delegatedSessionID"] = delegated
-        }
-        return fields
-    }
-
-    private static func loginFields(from webSession: SpotifyWebAuthSession) -> [String: String] {
-        var fields: [String: String] = [
-            "accessToken": webSession.accessToken,
-            "expiresAtMs": String(webSession.expiresAtMs),
-        ]
-        if let spDC = webSession.spDC, !spDC.isEmpty {
-            fields["sp_dc"] = spDC
-        }
-        if let clientToken = webSession.clientToken, !clientToken.isEmpty {
-            fields["clientToken"] = clientToken
-        }
-        if let displayName = webSession.displayName, !displayName.isEmpty {
-            fields["displayName"] = displayName
-        }
-        if !webSession.pathfinderHashes.isEmpty,
-           let data = try? JSONEncoder().encode(webSession.pathfinderHashes),
-           let jsonStr = String(data: data, encoding: .utf8) {
-            fields["pathfinderHashesJSON"] = jsonStr
-        }
-        return fields
     }
 
     // MARK: - Actions (action/<key>)

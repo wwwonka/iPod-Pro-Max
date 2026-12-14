@@ -1,4 +1,5 @@
 import Foundation
+import PluginKit
 
 /// Ephemeral authenticated cookie session extracted on-demand from an OS WebView for YouTube Music.
 struct YouTubeMusicWebAuthSession: Sendable {
@@ -16,7 +17,7 @@ import WebKit
 /// Zero background processes or timers at rest: hidden WebViews are created strictly on demand and torn down
 /// immediately once YouTube Music authentication cookies (`SAPISID` / `__Secure-3PAPISID`) are captured.
 @MainActor
-final class YouTubeMusicWebBridge: NSObject {
+final class YouTubeMusicWebBridge: NSObject, WebSignIn {
     static let shared = YouTubeMusicWebBridge()
 
     private var activeLoginSession: YTInteractiveLoginSession?
@@ -65,6 +66,61 @@ final class YouTubeMusicWebBridge: NSObject {
 
     func signOut() async {
         await Self.clearGoogleAndYouTubeWebsiteData()
+    }
+
+    var savedSecretKeys: [String] { BrowserCookieService.youtubeMusic.savedSecretKeys }
+
+    func restoredLoginFields(savedSecrets: [String: String]) -> [String: String] {
+        guard savedSecrets["cookie"] != nil else { return [:] }
+        return savedSecrets.filter { savedSecretKeys.contains($0.key) }
+    }
+
+    func needsAccountNameResolution(_ raw: String?) -> Bool {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty || trimmed == "Account" || trimmed == "Spotify Web" || trimmed == "YouTube Music Web" {
+            return true
+        }
+        return false
+    }
+
+    func interactiveLoginFields() async throws -> [String: String] {
+        Self.loginFields(from: try await signInInteractively())
+    }
+
+    func seedLoginFields(_ fields: [String: String]) async -> Bool {
+        if let value = fields["cookie"]?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+            await seedCookies(fromHeader: value)
+        }
+        return false
+    }
+
+    func refreshedLoginFields(savedSecrets: [String: String], preferredPlaylistID: String?) async -> WebSignInRefresh {
+        await WebSessionRenewal.renew(
+            savedCookie: savedSecrets["cookie"],
+            retrySavedCookieAfterLiveFailure: true,
+            hasLiveCookies: { await Self.readCookieSessionFromStore().hasAuth },
+            seed: { await self.seedCookies(fromHeader: $0) },
+            refresh: {
+                if let session = await self.refreshSilently() {
+                    return .authenticated(Self.loginFields(from: session))
+                }
+                return self.lastSilentRefreshDetectedExpiry ? .expired : .unavailable
+            }
+        )
+    }
+
+    private static func loginFields(from webSession: YouTubeMusicWebAuthSession) -> [String: String] {
+        var fields: [String: String] = ["cookie": webSession.cookieHeader]
+        if let displayName = webSession.displayName, !displayName.isEmpty {
+            fields["displayName"] = displayName
+        }
+        if let authUser = webSession.authUser, !authUser.isEmpty {
+            fields["authUser"] = authUser
+        }
+        if let delegated = webSession.delegatedSessionID, !delegated.isEmpty {
+            fields["delegatedSessionID"] = delegated
+        }
+        return fields
     }
 
     static func clearGoogleAndYouTubeWebsiteData() async {
