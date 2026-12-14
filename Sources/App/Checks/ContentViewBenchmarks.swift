@@ -1,6 +1,9 @@
 #if APP_CHECKS
 import AppLogic
 import Foundation
+#if canImport(AppKitBackend)
+import AppKit
+#endif
 import SwiftCrossUI
 
 extension ContentView {
@@ -61,21 +64,30 @@ extension ContentView {
         _ = await PhotoInventory.shared.load(loaded.store)
         log("[bench] photos inventory first load: \(Int(Date().timeIntervalSince(photoStart) * 1000)) ms")
         let scans = PhotoInventory.shared.scanCount
-        var steps: [SidebarItem] = [.music, .recentMusic, .artists, .albums, .favorites, .soundtracks, .classical,
+        var steps: [SidebarItem] = [.music, .recentMusic, .artists, .albums, .music, .albums, .artists, .favorites, .soundtracks, .classical,
                                     .allPlaylists, .podcasts, .audiobooks, .photos, .videos]
         steps += library.playlists.prefix(3).map { .playlist($0.id) }
         steps += ipods.map { .device($0.id) }
-        for round in 1...3 {
+        for round in 1...6 {
             for item in steps {
                 let start = Date()
                 selection = item
-                let idle = await mainThreadIdle()
-                log("[bench] views round \(round) \(item.title): \(Int(idle.timeIntervalSince(start) * 1000)) ms")
+                _ = await mainThreadIdle()
+                drawVisibleWindows()
+                log("[bench] views round \(round) \(item.title): \(String(format: "%.1f", Date().timeIntervalSince(start) * 1000)) ms")
             }
         }
         log("[bench] repeat navigation: additional device reads \(DevicePageCache.shared.readCount - reads), photo scans \(PhotoInventory.shared.scanCount - scans)")
         log("[bench] populated library: \(library.allRows.count) songs, \(PodcastController.shared.shows.count) podcast shows, \(audiobookRows.count) audiobook chapters")
         await benchSidebar()
+    }
+
+    /// The time to a page the user can see, not only to a view that is laid out.
+    private func drawVisibleWindows() {
+        #if canImport(AppKitBackend)
+        for window in NSApplication.shared.windows where window.isVisible { window.displayIfNeeded() }
+        CATransaction.flush()
+        #endif
     }
 
     var deviceBenchmarkReady: Bool {
