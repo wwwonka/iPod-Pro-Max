@@ -3,7 +3,7 @@ import iPodKit
 import PluginKit
 
 /// Shared title and artist normalization for local library matching (`SUB-10`) and candidate scoring (`SUB-11`).
-public enum TrackTextNormalizer {
+enum TrackTextNormalizer {
     private static let noiseBrackets: [String] = [
         "official video",
         "official music video",
@@ -36,7 +36,7 @@ public enum TrackTextNormalizer {
 
     /// True when a track title/album explicitly asks for a music/lyric/official video version
     /// rather than a studio album track.
-    public static func hasVideoVersionQualifier(title: String, album: String? = nil) -> Bool {
+    static func hasVideoVersionQualifier(title: String, album: String? = nil) -> Bool {
         let texts = [title, album].compactMap { $0 }.map(foldAndLowercase)
         for raw in texts where !raw.isEmpty {
             let collapsed = collapseWhitespaceAndPunctuation(raw)
@@ -67,7 +67,7 @@ public enum TrackTextNormalizer {
 
     /// Normalizes a track title for matching, stripping upload noise (`(Official Video)`,
     /// `[Explicit]`, `(Remastered 2021)`, etc.) while keeping remix / live / acoustic qualifiers.
-    public static func normalizeTitle(_ raw: String) -> String {
+    static func normalizeTitle(_ raw: String) -> String {
         var text = foldAndLowercase(raw)
         // Strip trailing bracketed/parenthesized noise unless it describes a musical variant.
         text = stripNoiseParentheticals(in: text)
@@ -77,7 +77,7 @@ public enum TrackTextNormalizer {
     }
 
     /// Normalizes a single artist name: folds case/diacritics, removes leading "The ".
-    public static func normalizeSingleArtist(_ raw: String) -> String {
+    static func normalizeSingleArtist(_ raw: String) -> String {
         var s = collapseWhitespaceAndPunctuation(foldAndLowercase(raw))
         if s.hasPrefix("the ") {
             s = String(s.dropFirst(4))
@@ -86,7 +86,7 @@ public enum TrackTextNormalizer {
     }
 
     /// Splits an artist string into normalized primary & collaborator names.
-    public static func artistComponents(_ raw: String) -> [String] {
+    static func artistComponents(_ raw: String) -> [String] {
         var s = foldAndLowercase(raw)
         let separators = [
             " featuring ", " feat. ", " feat ", " ft. ", " ft ",
@@ -103,7 +103,7 @@ public enum TrackTextNormalizer {
     }
 
     /// Normalized album name for secondary matching (`SUB-10`).
-    public static func normalizeAlbum(_ raw: String?) -> String {
+    static func normalizeAlbum(_ raw: String?) -> String {
         guard let raw, !raw.isEmpty else { return "" }
         var text = foldAndLowercase(raw)
         text = stripNoiseParentheticals(in: text, stripDeluxe: true)
@@ -111,7 +111,7 @@ public enum TrackTextNormalizer {
     }
 
     /// Meaningful words (>= 3 chars, excluding "the" and "and") used by candidate rejection (`SUB-11`).
-    public static func significantWords(in rawTitle: String) -> [String] {
+    static func significantWords(in rawTitle: String) -> [String] {
         let normalized = normalizeTitle(rawTitle)
         let stop: Set<String> = ["the", "and"]
         return normalized.split(separator: " ")
@@ -120,13 +120,13 @@ public enum TrackTextNormalizer {
     }
 
     /// Words tokenized across the raw lowercase folded text (punctuation replaced by spaces).
-    public static func rawWords(in raw: String) -> [String] {
+    static func rawWords(in raw: String) -> [String] {
         collapseWhitespaceAndPunctuation(foldAndLowercase(raw))
             .split(separator: " ")
             .map(String.init)
     }
 
-    public static func foldAndLowercase(_ s: String) -> String {
+    static func foldAndLowercase(_ s: String) -> String {
         s.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
             .lowercased()
     }
@@ -174,7 +174,7 @@ public enum TrackTextNormalizer {
         return s
     }
 
-    public static func collapseWhitespaceAndPunctuation(_ s: String) -> String {
+    static func collapseWhitespaceAndPunctuation(_ s: String) -> String {
         var result = ""
         result.reserveCapacity(s.count)
         var lastWasSpace = true

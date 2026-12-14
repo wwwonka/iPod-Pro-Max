@@ -12,15 +12,15 @@ public enum PersistedSubscribedTrackStatus: String, Codable, Hashable, Sendable 
 
 /// Persisted record for a track inside a subscribed playlist (`SUB-7`).
 public struct SubscribedTrackEntry: Codable, Hashable, Sendable {
-    public var key: String
+    public private(set) var key: String
     public var trackRef: TrackRef
     public var position: Int
     public var libraryTrackID: UUID?
     public var status: PersistedSubscribedTrackStatus
-    public var isYouTubeFallback: Bool
-    public var lastFailureReason: String?
-    public var lastFailureAt: Date?
-    public var failedAttempts: Int
+    public internal(set) var isYouTubeFallback: Bool
+    public internal(set) var lastFailureReason: String?
+    var lastFailureAt: Date?
+    var failedAttempts: Int
 
     public init(
         key: String,
@@ -28,9 +28,28 @@ public struct SubscribedTrackEntry: Codable, Hashable, Sendable {
         position: Int,
         libraryTrackID: UUID? = nil,
         status: PersistedSubscribedTrackStatus = .pending,
+        isYouTubeFallback: Bool = false
+    ) {
+        self.key = key
+        self.trackRef = trackRef
+        self.position = position
+        self.libraryTrackID = libraryTrackID
+        self.status = status
+        self.isYouTubeFallback = isYouTubeFallback
+        self.lastFailureReason = nil
+        self.lastFailureAt = nil
+        self.failedAttempts = 0
+    }
+
+    init(
+        key: String,
+        trackRef: TrackRef,
+        position: Int,
+        libraryTrackID: UUID? = nil,
+        status: PersistedSubscribedTrackStatus = .pending,
         isYouTubeFallback: Bool = false,
         lastFailureReason: String? = nil,
-        lastFailureAt: Date? = nil,
+        lastFailureAt: Date?,
         failedAttempts: Int = 0
     ) {
         self.key = key
@@ -66,12 +85,12 @@ public enum SubscribedTrackState: Equatable, Sendable {
 
 /// Persisted subscription metadata for a playlist (`SUB-7`).
 public struct SubscriptionEntry: Identifiable, Codable, Hashable, Sendable {
-    public var id: UUID
-    public var playlistID: UUID
-    public var sourcePluginID: String
-    public var sourceName: String
-    public var sourceURL: String
-    public var sourcePlaylistID: String
+    public private(set) var id: UUID
+    public private(set) var playlistID: UUID
+    public private(set) var sourcePluginID: String
+    public private(set) var sourceName: String
+    public private(set) var sourceURL: String
+    public internal(set) var sourcePlaylistID: String
     public var title: String
     public var owner: String?
     /// The playlist's description on its service.
@@ -85,8 +104,8 @@ public struct SubscriptionEntry: Identifiable, Codable, Hashable, Sendable {
     public var revision: String?
     public var lastSyncedAt: Date?
     public var lastError: String?
-    public var dateAdded: Date
-    public var syncFavorites: Bool?
+    public private(set) var dateAdded: Date
+    public private(set) var syncFavorites: Bool?
     public var tracks: [SubscribedTrackEntry]
 
     public init(
@@ -130,8 +149,8 @@ public struct SubscriptionEntry: Identifiable, Codable, Hashable, Sendable {
 
 /// Root document stored in `Persistent Data/subscriptions.json` (`SUB-7`).
 public struct SubscriptionsDocument: Codable, Equatable, Sendable {
-    public var version: Int = 1
-    public var subscriptions: [SubscriptionEntry] = []
+    public private(set) var version: Int = 1
+    public private(set) var subscriptions: [SubscriptionEntry] = []
 
     public init(version: Int = 1, subscriptions: [SubscriptionEntry] = []) {
         self.version = version
@@ -141,11 +160,11 @@ public struct SubscriptionsDocument: Codable, Equatable, Sendable {
 
 /// Outcome of loading `Persistent Data/subscriptions.json` with `.bak` recovery.
 public struct SubscriptionsLoadResult: Sendable {
-    public var document: SubscriptionsDocument
-    public var recoveredFromBackup: Bool
-    public var bothCorrupted: Bool
+    public private(set) var document: SubscriptionsDocument
+    var recoveredFromBackup: Bool
+    public private(set) var bothCorrupted: Bool
 
-    public init(
+    init(
         document: SubscriptionsDocument,
         recoveredFromBackup: Bool = false,
         bothCorrupted: Bool = false
@@ -158,7 +177,7 @@ public struct SubscriptionsLoadResult: Sendable {
 
 /// Reads and writes `Persistent Data/subscriptions.json` safely with `.bak` fallback (`SUB-7`).
 public enum SubscriptionsStore {
-    public static let fileName = "subscriptions.json"
+    static let fileName = "subscriptions.json"
 
     public static func load(from folder: DeviceDataFolder) -> SubscriptionsLoadResult {
         do {

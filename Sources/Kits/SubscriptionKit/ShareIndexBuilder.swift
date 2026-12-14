@@ -5,12 +5,12 @@ import PluginKit
 /// Builds the Soulseek upload share index from local Music folders or connected iPod storage (`SUB-17`).
 public enum ShareIndexBuilder {
     public struct BuiltIndex: Sendable {
-        public var entries: [ShareIndexEntry]
-        public var uploadSlots: Int
-        public var summary: String
-        public var sourceKind: SourceKind
+        public private(set) var entries: [ShareIndexEntry]
+        public private(set) var uploadSlots: Int
+        public private(set) var summary: String
+        var sourceKind: SourceKind
 
-        public enum SourceKind: Equatable, Sendable {
+        enum SourceKind: Equatable, Sendable {
             case hostFolders(folderCount: Int)
             case ipodFallback
             case none
