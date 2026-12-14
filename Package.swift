@@ -28,6 +28,7 @@ let macTheme = [
     "DownloadGlyphStyle.swift",
     "GridSection.swift",
     "PageControlStyle.swift",
+    "TransportSymbolStyle.swift",
     "ViewTransitionTiming.swift",
 ]
 

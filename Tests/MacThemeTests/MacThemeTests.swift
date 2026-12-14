@@ -62,3 +62,13 @@ import Testing
         #expect(grid.tileHeight == 100 + AlbumArtworkStyle.gridCaption)
     }
 }
+
+@Suite struct TransportSymbolStyleTests {
+    @Test func waveStepsAndWipeBoundsStayPositive() {
+        #expect(TransportSymbolStyle.waveStep > 0 && TransportSymbolStyle.waveFade > TransportSymbolStyle.waveStep)
+        #expect(TransportSymbolStyle.slashDuration > 0 && TransportSymbolStyle.unmuteWaveDelay < 1)
+        #expect(TransportSymbolStyle.firstWaveX < TransportSymbolStyle.secondWaveX)
+        #expect(TransportSymbolStyle.secondWaveX < TransportSymbolStyle.thirdWaveX)
+        #expect(TransportSymbolStyle.maskHalfExtent > TransportSymbolStyle.wipeSpan)
+    }
+}
