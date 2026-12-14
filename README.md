@@ -19,7 +19,7 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | `Sources/Logic/` | Ce que l'app sait et décide : Library, Playback, Sync, Devices, Install, Navigation, Sections, Subscriptions, Plugins, Settings |
 | `Sources/UI/` | À quoi l'app ressemble : MacTheme, AppShell, Pages, Panels, Components, Rendering (contrat de dessin) |
 | `Sources/Platforms/` | Mac, Windows, Linux : Rendering (dessin natif), System (lien avec l'OS) et ponts C |
-| `Sources/App/` | Point d'entrée et assemblage ; `Checks/` contient les contrôles intégrés, lancés par variables `IPPM_CHECK_*`, absents de l'app livrée |
+| `Sources/App/` | Point d'entrée : les fenêtres et le menu de l'app |
 | `Sources/Launcher/`, `CLI/` | Lanceur portable et outil `ipodpromax` |
 | `Plugins/` | Sources des plug-ins livrés, avec les bibliothèques C qu'ils sont seuls à utiliser (sur l'iPod, ils s'installent dans `iPod Pro Max/Plug-ins/`) |
 | `Resources/` | Tous les assets de l'app : icône, symboles, icônes d'iPod et de volume ; `Local/` (polices privées) n'est pas dans Git |
@@ -46,8 +46,8 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 
 - `Pages/<Type de page>/` : ListPage (tables de chansons), GridPage (grilles de pochettes), BrowsePage (artistes), CollectionPage (album, playlist), DevicePage (iPod).
 - Suffixe `Mac`, `Gtk` ou `WinUI` : ce fichier dessine pour un seul OS. Sans suffixe, il vaut pour tous.
-- `Type+Sujet.swift` : un gros type réparti par sujet. Exemple : `App/ContentView+Playlists.swift`, `AppShell/WindowChrome+SearchMac.swift`, `MetadataEditor/MetadataEditor+UndoMac.swift`.
-- `App/Checks/` : contrôles et mesures qui pilotent la vraie app ; aucune fonctionnalité. Ils n'existent que dans les builds de développement (`APP_CHECKS`). Pour mesurer un build optimisé : `swift build -c release -Xswiftc -DAPP_CHECKS`.
+- `Type+Sujet.swift` : un gros type réparti par sujet. Exemple : `AppShell/Window/ContentView+Pages.swift`, `AppShell/WindowChrome+SearchMac.swift`, `MetadataEditor/MetadataEditor+UndoMac.swift`.
+- `UI/Checks/` : contrôles, lancés par des variables `IPPM_CHECK_*` et mesures qui pilotent la vraie app ; aucune fonctionnalité. Ils n'existent que dans les builds de développement (`APP_CHECKS`). Pour mesurer un build optimisé : `swift build -c release -Xswiftc -DAPP_CHECKS`.
 
 **Où se prennent les décisions.** Tout `Sources/Logic/` forme le module `AppLogic`, sans interface graphique : le compilateur refuse qu'il touche à une vue. Chaque question y a une seule réponse, la même pour tous les OS :
 

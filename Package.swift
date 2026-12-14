@@ -62,7 +62,7 @@ let package = Package(
                 "Platforms/Linux/CGStreamerPlayback", "Platforms/Linux/GStreamer",
             ] + macTheme.map { "UI/MacTheme/" + $0 },
             sources: ["App", "UI", "Platforms"],
-            // The built-in checks (Sources/App/Checks) never ship. To measure an optimized build:
+            // The built-in checks (Sources/UI/Checks) never ship. To measure an optimized build:
             // swift build -c release -Xswiftc -DAPP_CHECKS
             swiftSettings: [.define("APP_CHECKS", .when(configuration: .debug))]
         ),
