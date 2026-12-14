@@ -27,6 +27,7 @@ let macTheme = [
     "ArtworkGeometry.swift",
     "DownloadGlyphStyle.swift",
     "GridSection.swift",
+    "MediaRailStyle.swift",
     "PageControlStyle.swift",
     "PlayerLCDLayout.swift",
     "PlayerLCDStyle.swift",

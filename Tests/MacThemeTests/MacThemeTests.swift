@@ -138,3 +138,28 @@ import Testing
         }
     }
 }
+
+@Suite struct MediaRailLayoutTests {
+    @Test func slotYLeavesRoomForDeviceAndExtrasSeparator() {
+        let withDevice = MediaRailLayout.slotY(
+            slot: 0, containerHeight: 600, titleBarHeight: 44, topGap: 8,
+            buttonSize: 36, pitch: 44, separatorExtra: 12, libraryCount: 5, hasDevices: true
+        )
+        let withoutDevice = MediaRailLayout.slotY(
+            slot: 0, containerHeight: 600, titleBarHeight: 44, topGap: 8,
+            buttonSize: 36, pitch: 44, separatorExtra: 12, libraryCount: 5, hasDevices: false
+        )
+        #expect(withoutDevice - withDevice == 44 + 12)
+
+        let lastMain = MediaRailLayout.slotY(
+            slot: 4, containerHeight: 600, titleBarHeight: 44, topGap: 8,
+            buttonSize: 36, pitch: 44, separatorExtra: 12, libraryCount: 5, hasDevices: false
+        )
+        let firstExtra = MediaRailLayout.slotY(
+            slot: 5, containerHeight: 600, titleBarHeight: 44, topGap: 8,
+            buttonSize: 36, pitch: 44, separatorExtra: 12, libraryCount: 5, hasDevices: false
+        )
+        #expect(lastMain - firstExtra == 44 + 12)
+        #expect(MediaRailLayout.extrasDividerY(lastMainY: lastMain, firstExtraY: firstExtra, buttonSize: 36) == (lastMain + firstExtra + 36) / 2)
+    }
+}
