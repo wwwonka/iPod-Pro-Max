@@ -44,10 +44,7 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
     var dirtyFields: Set<EditedField> = []
     var isMultiEdit: Bool { multiTracks.count > 1 }
     var artworkFolder: URL?
-    var trackLookup: MetadataEditorController.TrackLookup?
-    var genreProvider: MetadataEditorController.GenreProvider?
-    private var suggestionsProvider: MetadataEditorController.SuggestionsProvider?
-    var onSaveTracks: MetadataEditorController.SaveHandler?
+    var edits: MetadataEdits?
 
     struct EditorSnapshot {
         var draft: MetadataDraft?
@@ -188,7 +185,7 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
     var prefetchedArtworks: [UUID: [ArtworkSlot]] = [:]
     var inspectedTrackID: UUID?
     var cachedGenres: [String]?
-    var cachedSuggestions: LibraryAutocompleteValues?
+    var cachedSuggestions: MetadataSuggestions?
     private var transparencyObserver: NSObjectProtocol?
     var detailsScrollView: NSScrollView?
     var sortingScrollView: NSScrollView?
@@ -395,21 +392,14 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
     func configure(
         rows: [TrackRow],
         indices: [Int],
-        artworkFolder: URL?,
-        trackLookup: MetadataEditorController.TrackLookup?,
-        genreProvider: MetadataEditorController.GenreProvider?,
-        suggestionsProvider: MetadataEditorController.SuggestionsProvider?,
-        onSaveTracks: MetadataEditorController.SaveHandler?
+        edits: MetadataEdits?
     ) {
         self.rows = rows
         self.currentIndex = indices.first ?? 0
-        self.artworkFolder = artworkFolder
-        self.trackLookup = trackLookup
-        self.genreProvider = genreProvider
-        self.suggestionsProvider = suggestionsProvider
-        self.onSaveTracks = onSaveTracks
+        self.edits = edits
+        self.artworkFolder = edits?.artworkFolder
         self.cachedGenres = nil
-        self.cachedSuggestions = suggestionsProvider?()
+        self.cachedSuggestions = edits?.suggestions
         prefetchTask?.cancel()
         prefetchedArtworks.removeAll()
         editorUndoManager.removeAllActions()

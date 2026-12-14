@@ -146,7 +146,7 @@ extension ContentView {
                         ForEach(ipods, id: \.id) { device in
                             RetainedPage(active: selection == .device(device.id)) {
                             DeviceView(device: device, library: library, libraryTracks: session.loaded?.cache.tracks ?? [], revision: contentRevision, isBusy: busyDevices.contains(device.id),
-                                isImporting: importingFromDeviceIDs.contains(device.id),
+                                isImporting: model.deviceImport.running.contains(device.id),
                                 onEject: { eject(.device(device.id)) },
                                 onSync: { syncDevice(device) },
                                 onRename: { name in
@@ -154,7 +154,7 @@ extension ContentView {
                                     contentRevision += 1
                                 },
                                 onImportSongs: { tracks in
-                                    importSongsFromDevice(tracks, device: device)
+                                    model.deviceImport.start(tracks, from: device)
                                 },
                                 onPlayTrack: { row, rows, artworkFolder in
                                     playDeviceTrack(row, displayed: rows, artworkFolder: artworkFolder, deviceID: device.id)

@@ -60,8 +60,11 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | Que montre le LCD, et dans quel ordre ? | `PlayerLCDPresentation`, `PlayerLCDSection`, `PlayerActivityList` |
 | Comment trier, choisir et déplacer ? | `TrackListSort`, `AlbumSelectionRules`, `SidebarDragSession` |
 | Que dit une page vide ? | `PlaylistKind`, `EmptyStateContent` |
+| Comment une modification arrive-t-elle sur le disque ? | `LibrarySession` (playlists, favoris), `MetadataEdits` (infos et pochettes) |
+| Quels fichiers déplacer, et avec quel accord ? | `MusicFolderOrganization` |
+| Comment une chanson passe-t-elle de l'iPod à la bibliothèque ? | `DeviceSongImport` |
 
-**Comment les morceaux se parlent.** Les vues appellent Logic ; Logic ne connaît pas les vues. Quand un contrôleur change, il le dit par son `didChange` (`ChangeSignal`), et qui l'affiche se redessine. Ce que seul l'OS sait faire (fenêtre de connexion, accord pour renommer un iPod) est branché au lancement, à un seul endroit : `connectPlatform()` dans `App/App.swift`.
+**Comment les morceaux se parlent.** Les vues appellent Logic ; Logic ne connaît pas les vues. Quand un contrôleur change, il le dit par son `didChange` (`ChangeSignal`), et qui l'affiche se redessine. `AppModel` est le seul endroit qui dit qui parle à qui. Une question à l'utilisateur est une `Question` : Logic écrit les mots, l'OS montre la fenêtre. Ce que seul l'OS sait faire (fenêtre de connexion, accord pour renommer un iPod) est branché au lancement, à un seul endroit : `connectPlatform()` dans `App/App.swift`.
 
 `MacTheme` contient les valeurs visuelles ; les fichiers déjà dans le module testé sont listés en haut de `Package.swift` (`macTheme`).
 

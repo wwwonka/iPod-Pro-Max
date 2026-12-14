@@ -39,7 +39,7 @@ extension MetadataEditorWindowController {
                 ? multiArtworkByTrackID
                 : nil
         }
-        guard let onSaveTracks else {
+        guard let edits else {
             window?.close()
             return
         }
@@ -49,22 +49,19 @@ extension MetadataEditorWindowController {
 
         let activityID = "metadata-save-" + UUID().uuidString
         PlayerActivityController.shared.begin(activityID, kind: .importing, title: "Saving song information")
-        onSaveTracks(tracksToSave, primaryArtworkData, extraArtworkData, perTrackArtworkData) { [weak self] result in
-            switch result {
-            case .success: PlayerActivityController.shared.finish(activityID)
-            case .failure(let error): PlayerActivityController.shared.finish(activityID, error: error.localizedDescription)
-            }
+        let artwork = MetadataArtwork(cover: primaryArtworkData, additional: extraArtworkData, byTrack: perTrackArtworkData)
+        Task { [weak self] in
+            var failure: Error?
+            do { try await edits.save(tracksToSave, artwork: artwork) } catch { failure = error }
+            PlayerActivityController.shared.finish(activityID, error: failure?.localizedDescription)
             guard let self else { return }
             self.isSaving = false
             self.updateNavButtons()
-            switch result {
-            case .success:
-                self.fileInspectTask?.cancel()
-                self.lookupTask?.cancel()
-                self.lyricsTask?.cancel()
-                self.window?.close()
-            case .failure: break
-            }
+            guard failure == nil else { return }
+            self.fileInspectTask?.cancel()
+            self.lookupTask?.cancel()
+            self.lyricsTask?.cancel()
+            self.window?.close()
         }
     }
 

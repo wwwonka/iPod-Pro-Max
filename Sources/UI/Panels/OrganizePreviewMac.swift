@@ -1,17 +1,14 @@
-#if canImport(AppKit)
+#if canImport(AppKitBackend)
 import AppKit
+import AppLogic
 import MediaKit
 
 /// Full move-preview window shown before enabling "Keep Music folders organized" (ADR 0013).
 @MainActor
-final class OrganizePreviewController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
+final class OrganizePreviewController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate {
     static let shared = OrganizePreviewController()
 
-    enum Choice {
-        case cancel
-        case enableOnly
-        case enableAndMove
-    }
+    typealias Choice = MusicFolderOrganization.Choice
 
     private var moves: [LibraryOrganizer.PlannedMove] = []
     private var completion: ((Choice) -> Void)?
@@ -34,12 +31,18 @@ final class OrganizePreviewController: NSWindowController, NSTableViewDataSource
         win.minSize = NSSize(width: 600, height: 340)
         win.isReleasedWhenClosed = false
         super.init(window: win)
+        win.delegate = self
         buildUI()
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(moves: [LibraryOrganizer.PlannedMove], completion: @escaping (Choice) -> Void) {
+    func choice(for moves: [LibraryOrganizer.PlannedMove]) async -> Choice {
+        await withCheckedContinuation { continuation in show(moves: moves) { continuation.resume(returning: $0) } }
+    }
+
+    private func show(moves: [LibraryOrganizer.PlannedMove], completion: @escaping (Choice) -> Void) {
+        self.completion?(.cancel)
         self.moves = moves
         self.completion = completion
         summaryLabel.stringValue = "\(moves.count) file\(moves.count == 1 ? "" : "s") will be moved into Music/, Soundtracks/, and Classical/ subfolders. Review every move below before confirming:"
@@ -117,7 +120,11 @@ final class OrganizePreviewController: NSWindowController, NSTableViewDataSource
     @objc private func enableOnlyClicked() { finish(.enableOnly) }
     @objc private func enableAndMoveClicked() { finish(.enableAndMove) }
 
+    /// Closing the window is giving up.
+    func windowWillClose(_ notification: Notification) { finish(.cancel) }
+
     private func finish(_ choice: Choice) {
+        guard completion != nil else { return }
         let cb = completion
         completion = nil
         window?.close()

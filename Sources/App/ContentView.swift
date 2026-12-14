@@ -20,8 +20,9 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.presentAlert) var presentAlert
     /// The library and its edits (see `LibrarySession`); the view only reads and forwards.
-    @State private var watchedSession = Watched(LibrarySession(), \.didChange)
-    var session: LibrarySession { watchedSession.value }
+    @State private var watchedModel = Watched(AppModel.shared, \.didChange)
+    var model: AppModel { watchedModel.value }
+    var session: LibrarySession { model.session }
     var portableLibrary: LoadedPortableLibrary? { session.loaded }
     var library: Library? {
         get { session.library }
@@ -29,7 +30,6 @@ struct ContentView: View {
     }
     var playlistSaving: Bool { session.saving }
     @State var busyDevices: Set<String> = []
-    @State var importingFromDeviceIDs: Set<String> = []
     @State var transferStatus = ""
     @State var scanning = false
     @State var selectedSongIDs: [String] = []
@@ -208,6 +208,7 @@ struct ContentView: View {
             AppCommands.addSource = { kind, folder in Task { await addSource(kind: kind, folder: folder) } }
             AppCommands.removeSource = { id in Task { await removeSource(id: id) } }
             #if canImport(AppKitBackend)
+            connectSongCommands()
             MacChrome.shared.installContainerMask()
             MacChrome.shared.onSidebarChange = { open in
                 sidebarOpen = open
@@ -239,9 +240,6 @@ struct ContentView: View {
                 applyArtistPhotos()
                 ShareController.shared.update(tracks: portableLibrary?.cache.tracks ?? [], connectedDevice: ipods.first)
                 SyncSelectionController.shared.updateLibrary(portableLibrary)
-                #if canImport(AppKitBackend)
-                configureMetadataEditor()
-                #endif
             }
             ApplicationLifecycle.shared.savePreferences = { try await flushPreferences() }
             ApplicationLifecycle.shared.beforeExit = {
@@ -276,6 +274,10 @@ struct ContentView: View {
             MusicTransfer.shared.onStatus = { transferStatus = $0 }
             MusicTransfer.shared.onDeviceFinished = { device in
                 DevicePageCache.shared.invalidate(device)
+                contentRevision += 1
+            }
+            model.deviceImport.onImported = { device, tracks in
+                _ = DevicePageCache.shared.refreshMusicMembership(for: device, libraryTracks: tracks)
                 contentRevision += 1
             }
             MusicTransfer.shared.onDrop = { ids, name in

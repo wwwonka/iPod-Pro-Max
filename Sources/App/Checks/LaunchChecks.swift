@@ -114,9 +114,6 @@ extension ContentView {
                 preview.artworkFolder = URL(fileURLWithPath: path)
             }
             library = preview
-            #if canImport(AppKitBackend)
-            configureMetadataEditor()
-            #endif
             if let page = ProcessInfo.processInfo.environment["IPPM_PREVIEW_PAGE"],
                let item = SidebarItem(persistentName: page) {
                 if item == .artists {

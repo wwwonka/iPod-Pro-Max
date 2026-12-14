@@ -97,9 +97,6 @@ extension ContentView {
             session.install(loaded, indexed: indexed)
             SyncSelectionController.shared.updateLibrary(loaded)
             SettingsController.shared.attach(loaded.store)
-            #if canImport(AppKitBackend)
-            configureMetadataEditor()
-            #endif
             await ArtistPhotoController.shared.load(store: loaded.store)
             applyArtistPhotos()
             if ProcessInfo.processInfo.environment["IPPM_BENCH_VIEWS"] == nil {

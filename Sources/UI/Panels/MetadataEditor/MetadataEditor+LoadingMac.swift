@@ -18,7 +18,7 @@ extension MetadataEditorWindowController {
         let previousHadArt = !(draft?.artworks.isEmpty ?? true)
 
         let row = rows[currentIndex]
-        let track = UUID(uuidString: row.id).flatMap { trackLookup?($0) } ?? fallbackTrack(from: row)
+        let track = UUID(uuidString: row.id).flatMap { edits?.track(id: $0) } ?? fallbackTrack(from: row)
         multiTracks = [track]
         multiArtworkByTrackID.removeAll()
         dirtyFields.removeAll()
@@ -97,7 +97,7 @@ extension MetadataEditorWindowController {
         let tracks = indices.compactMap { idx -> LibraryTrack? in
             guard rows.indices.contains(idx) else { return nil }
             let row = rows[idx]
-            return UUID(uuidString: row.id).flatMap { trackLookup?($0) } ?? fallbackTrack(from: row)
+            return UUID(uuidString: row.id).flatMap { edits?.track(id: $0) } ?? fallbackTrack(from: row)
         }
         guard let first = tracks.first else { return }
         multiTracks = tracks
@@ -261,7 +261,7 @@ extension MetadataEditorWindowController {
 
     private func populateGenres() {
         if cachedGenres == nil {
-            let genres = genreProvider?() ?? []
+            let genres = edits?.genres ?? []
             cachedGenres = genres
             genreCombo.removeAllItems()
             if !genres.isEmpty {

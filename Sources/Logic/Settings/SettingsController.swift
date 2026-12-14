@@ -19,7 +19,7 @@ public final class SettingsController {
         public var path: String
     }
     /// Folders the library is built from.
-    public private(set) var sources: [Source] = []
+    public internal(set) var sources: [Source] = []
     public var onChange: () -> Void = {}
     public var onSetKeepMusicFoldersOrganized: ((Bool) -> Void)?
     public var onUndoOrganization: (() -> Void)?

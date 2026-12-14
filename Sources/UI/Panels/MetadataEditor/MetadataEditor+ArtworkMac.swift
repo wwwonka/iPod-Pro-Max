@@ -86,7 +86,7 @@ extension MetadataEditorWindowController {
             let idx = currentIndex + offset
             guard validWindowIndices.contains(idx) else { continue }
             let row = rows[idx]
-            let track = UUID(uuidString: row.id).flatMap { trackLookup?($0) } ?? fallbackTrack(from: row)
+            let track = UUID(uuidString: row.id).flatMap { edits?.track(id: $0) } ?? fallbackTrack(from: row)
             if prefetchedArtworks[track.id] == nil {
                 targets.append((track.id, track.path, track.artworkKey))
             }

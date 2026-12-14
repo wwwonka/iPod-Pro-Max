@@ -836,34 +836,4 @@ final class ArtworkDropContainer: NSView {
         return pb.availableType(from: [.png, .tiff]) != nil
     }
 }
-
-/// Encodes an image to JPEG (max 600 px) and stores it in `artworkFolder` under its SHA-1 key, returning the key.
-enum MetadataArtworkSaver {
-    static func saveCustomArtwork(_ data: Data, into artworkFolder: URL) -> String? {
-        guard !data.isEmpty,
-              let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceThumbnailMaxPixelSize: 600,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-              ] as CFDictionary) else { return nil }
-
-        let out = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(dest, cgImage, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
-        guard CGImageDestinationFinalize(dest) else { return nil }
-
-        let jpegData = out as Data
-        let digest = Insecure.SHA1.hash(data: jpegData)
-        let key = digest.prefix(12).map { String(format: "%02x", $0) }.joined()
-        try? FileManager.default.createDirectory(at: artworkFolder, withIntermediateDirectories: true)
-        let fileURL = artworkFolder.appendingPathComponent("\(key).jpg")
-        do {
-            try jpegData.write(to: fileURL, options: .atomic)
-            return key
-        } catch {
-            return nil
-        }
-    }
-}
 #endif

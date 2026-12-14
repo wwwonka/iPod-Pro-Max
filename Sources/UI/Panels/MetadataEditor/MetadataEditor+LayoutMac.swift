@@ -1,5 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
+import AppLogic
 import Foundation
 
 extension MetadataEditorWindowController {
@@ -406,7 +407,7 @@ extension MetadataEditorWindowController {
             self?.syncFieldToDraft(control)
         }
 
-        let fieldValues: [(NSTextField, KeyPath<LibraryAutocompleteValues, [String]>)] = [
+        let fieldValues: [(NSTextField, KeyPath<MetadataSuggestions, [String]>)] = [
             (songField, \.titles),
             (artistField, \.artists),
             (albumField, \.albums),
@@ -745,7 +746,7 @@ extension MetadataEditorWindowController {
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        let suggestedFields: [(NSTextField, KeyPath<LibraryAutocompleteValues, [String]>)] = [
+        let suggestedFields: [(NSTextField, KeyPath<MetadataSuggestions, [String]>)] = [
             (sortNameField, \.titles),
             (sortAlbumField, \.albums),
             (sortAlbumArtistField, \.albumArtists),
