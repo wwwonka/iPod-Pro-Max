@@ -443,7 +443,119 @@ private func checkSongListAppearance() {
     }
     precondition(artistScroll.contentView.layer?.mask is CAGradientLayer, "Clip view carries soft top fade mask")
 
+    checkSongMenusAndRowBackground()
     log("PASS: Recently Added order, favorite icon toggles, shared column visibility and Artists layout")
+}
+
+@MainActor
+private func checkSongMenusAndRowBackground() {
+    let available = [
+        TrackRow(id: "m1", title: "One", artist: "Artist", album: "Album", number: "1", year: "", duration: "1:00", path: "/m1.mp3"),
+        TrackRow(id: "m2", title: "Two", artist: "Artist", album: "Album", number: "2", year: "", duration: "2:00", path: "/m2.mp3"),
+    ]
+    let missing = TrackRow(id: "m3", title: "Cloud", artist: "Artist", album: "Album", number: "3", year: "", duration: "3:00", path: nil)
+    let playlists = [
+        PlaylistInfo(id: "folder", name: "Folder", trackIDs: [], isFolder: true),
+        PlaylistInfo(id: "p1", name: "Current", trackIDs: []),
+        PlaylistInfo(id: "p2", name: "Favorites Mix", trackIDs: []),
+    ]
+    let table = MusicTrackTable(frame: NSRect(x: 0, y: 0, width: 600, height: 300))
+    for index in trackColumns.indices { table.addTableColumn(NSTableColumn(identifier: .init("\(index)"))) }
+    table.allowsMultipleSelection = true
+    let coord = TrackTable.Coordinator()
+    coord.table = table
+    table.coordinator = coord
+    table.dataSource = coord
+    table.delegate = coord
+    coord.playlists = playlists
+
+    var playedID: String?
+    var addedToPlaylist: (ids: [String], playlist: String)?
+    var removedFromPlaylist: (ids: [String], playlist: String)?
+    var downloadedID: String?
+    coord.onPlay = { row, _ in playedID = row.id }
+    coord.onAddToPlaylist = { addedToPlaylist = ($0, $1) }
+    coord.onRemoveFromPlaylist = { removedFromPlaylist = ($0, $1) }
+    table.onDownload = { downloadedID = $0.id }
+
+    let rows = available + [missing]
+    coord.setRows(rows, in: table)
+    table.layoutSubtreeIfNeeded()
+
+    // Joined selected rows in RoundedTrackRowView via SongCard
+    table.selectRowIndexes(IndexSet([0, 1]), byExtendingSelection: false)
+    coord.tableViewSelectionDidChange(Notification(name: NSTableView.selectionDidChangeNotification, object: table))
+    let row0 = table.rowView(atRow: 0, makeIfNecessary: false) as? RoundedTrackRowView
+    let row1 = table.rowView(atRow: 1, makeIfNecessary: false) as? RoundedTrackRowView
+    let row2 = table.rowView(atRow: 2, makeIfNecessary: false) as? RoundedTrackRowView
+    precondition(row0?.subviews.first is SongCard && row1?.subviews.first is SongCard)
+    precondition(row0?.joinsAbove == false && row0?.joinsBelow == true)
+    precondition(row1?.joinsAbove == true && row1?.joinsBelow == false)
+    precondition(row2?.isSelected == false && row2?.joinsAbove == true && row2?.joinsBelow == false)
+    let card0 = row0!.subviews.first as! SongCard
+    let card2 = row2!.subviews.first as! SongCard
+    precondition(card0.selected && card0.joinsBelow && !card0.joinsAbove && !card2.selected)
+    row0?.fillsFullRow = true
+    precondition(card0.cornerRadius == 0)
+    row0?.fillsFullRow = false
+    precondition(card0.cornerRadius == PageMetrics.cardRadius)
+
+    // 1. One song menu
+    table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+    let oneMenu = table.menuForRow(0)!
+    precondition(oneMenu.items.allSatisfy { $0.keyEquivalent.isEmpty })
+    precondition(oneMenu.items.first?.title == "Play")
+    precondition(oneMenu.items.contains { $0.title == "Play Next" })
+    precondition(oneMenu.items.contains { $0.title == "Add to Queue" })
+    precondition(oneMenu.items.contains { $0.title == "Reveal in Finder" })
+    precondition(oneMenu.items.last?.title == "Track Info")
+    let addSubmenu = oneMenu.items.first { $0.title == "Add to Playlist" }?.submenu
+    precondition(addSubmenu?.items.map(\.title) == ["Current", "Favorites Mix"])
+    oneMenu.performActionForItem(at: 0)
+    precondition(playedID == "m1")
+    addSubmenu?.performActionForItem(at: 1)
+    precondition(addedToPlaylist?.ids == ["m1"] && addedToPlaylist?.playlist == "p2")
+
+    // 2. Several songs menu
+    table.selectRowIndexes(IndexSet([0, 1]), byExtendingSelection: false)
+    let multiMenu = table.menuForRow(0)!
+    precondition(!multiMenu.items.contains { $0.title == "Play" })
+    precondition(multiMenu.items.last?.title == "Track Info (2 Tracks)")
+
+    // 3. Song not downloaded menu (outside and inside playlist)
+    precondition(table.menuForRow(2) == nil, "Unavailable song without download phase has no menu")
+    table.downloadPhase = { $0.path == nil ? .offered : nil }
+    let offeredMenu = table.menuForRow(2)!
+    precondition(offeredMenu.items.map(\.title) == ["Download", "Copy Song Info"])
+    offeredMenu.performActionForItem(at: 0)
+    precondition(downloadedID == "m3")
+
+    // 4. Inside a playlist (both available and not downloaded)
+    coord.currentPlaylistID = "p1"
+    let playlistMissingMenu = table.menuForRow(2)!
+    precondition(playlistMissingMenu.items.map(\.title) == ["Download", "Copy Song Info", "", "Remove from Playlist"])
+    playlistMissingMenu.performActionForItem(at: 3)
+    precondition(removedFromPlaylist?.ids == ["m3"] && removedFromPlaylist?.playlist == "p1")
+
+    table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+    let playlistAvailableMenu = table.menuForRow(0)!
+    let playlistAddSubmenu = playlistAvailableMenu.items.first { $0.title == "Add to Playlist" }?.submenu
+    precondition(playlistAddSubmenu?.items.map(\.title) == ["Favorites Mix"])
+    precondition(playlistAvailableMenu.items.contains { $0.title == "Remove from Playlist" })
+
+    // 5. An album menu (SongTable without coordinator)
+    let albumTable = SongTable()
+    albumTable.rows = available
+    albumTable.reloadData()
+    albumTable.selectRowIndexes(IndexSet([0, 1]), byExtendingSelection: false)
+    let albumMenu = albumTable.songMenu()
+    precondition(!albumMenu.items.contains { $0.title == "Play" })
+    precondition(!albumMenu.items.contains { $0.title == "Add to Playlist" })
+    precondition(!albumMenu.items.contains { $0.title == "Reveal in Finder" })
+    precondition(albumMenu.items.contains { $0.title == "Play Next" } && albumMenu.items.contains { $0.title == "Add to Queue" })
+    precondition(albumMenu.items.last?.title == "Track Info (2 Tracks)")
+
+    log("PASS: shared SongRowMenu (1 song, several, not downloaded, playlist, album) and RoundedTrackRowView SongCard")
 }
 
 /// Measures scrolling a 5,000-row virtualized `TrackTable` through `UnderToolbarHost` + `ContentReflectionView`.

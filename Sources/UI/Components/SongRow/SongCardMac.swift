@@ -13,6 +13,7 @@ import AppLogic
     var emphasized = false { didSet { if emphasized != oldValue { syncCard() } } }
     var joinsAbove = false { didSet { if joinsAbove != oldValue { syncCard() } } }
     var joinsBelow = false { didSet { if joinsBelow != oldValue { syncCard() } } }
+    var cornerRadius: CGFloat = PageMetrics.cardRadius { didSet { if cornerRadius != oldValue { syncCard(); syncHover(animated: false) } } }
     /// Where the card sits in a row this wide: from its left edge to its right one.
     private let span: (CGFloat) -> (left: CGFloat, right: CGFloat)
     /// The row's cut-out; the tinted card is the layer inside it.
@@ -57,8 +58,8 @@ import AppLogic
         NSAppearance.current = saved
 
         var rect = cardRect
-        if selected, joinsAbove { rect.size.height += PageMetrics.cardRadius }
-        if selected, joinsBelow { rect.origin.y -= PageMetrics.cardRadius; rect.size.height += PageMetrics.cardRadius }
+        if selected, joinsAbove { rect.size.height += cornerRadius }
+        if selected, joinsBelow { rect.origin.y -= cornerRadius; rect.size.height += cornerRadius }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let card = cardLayer.sublayers?.first ?? {
@@ -69,7 +70,8 @@ import AppLogic
         }()
         cardLayer.frame = bounds
         card.frame = rect
-        card.cornerRadius = PageMetrics.cardRadius
+        card.cornerRadius = cornerRadius
+        if #available(macOS 10.15, *) { card.cornerCurve = .continuous }
         card.backgroundColor = fill
         CATransaction.commit()
     }
@@ -85,7 +87,7 @@ import AppLogic
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         hoverLayer.frame = cardRect
-        hoverLayer.cornerRadius = PageMetrics.cardRadius
+        hoverLayer.cornerRadius = cornerRadius
         if #available(macOS 10.15, *) { hoverLayer.cornerCurve = .continuous }
         hoverLayer.backgroundColor = bgColor
         hoverLayer.opacity = targetOpacity

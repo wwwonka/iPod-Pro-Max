@@ -4,14 +4,20 @@ import AppKitBackend
 import AppLogic
 import Foundation
 
-/// Translucent rounded card/selection row backed by one CALayer for zero CPU rasterization while scrolling.
+/// Translucent rounded card/selection row backed by the shared `SongCard`.
 final class RoundedTrackRowView: NSTableRowView {
-    private let cardLayer = CALayer()
-    var isCard = false { didSet { if isCard != oldValue { updateCardAppearance() } } }
+    private lazy var card = SongCard { [weak self] width in
+        let inset: CGFloat = self?.fillsFullRow == true ? 0 : 6
+        return (inset, width - inset)
+    }
+    var isCard = false { didSet { if isCard != oldValue { syncCardState() } } }
+    var joinsAbove = false { didSet { if joinsAbove != oldValue { syncCardState() } } }
+    var joinsBelow = false { didSet { if joinsBelow != oldValue { syncCardState() } } }
     var fillsFullRow = false {
         didSet {
             guard fillsFullRow != oldValue else { return }
-            cardLayer.cornerRadius = fillsFullRow ? 0 : 6
+            card.cornerRadius = fillsFullRow ? 0 : PageMetrics.cardRadius
+            syncCardState()
             needsLayout = true
         }
     }
@@ -19,16 +25,22 @@ final class RoundedTrackRowView: NSTableRowView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        cardLayer.cornerRadius = 6
-        if #available(macOS 10.15, *) { cardLayer.cornerCurve = .continuous }
-        layer?.addSublayer(cardLayer)
+        addSubview(card, positioned: .below, relativeTo: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        isHovered = false
+        joinsAbove = false
+        joinsBelow = false
+        isCard = false
+    }
 
     override var isSelected: Bool {
         didSet {
             if isSelected != oldValue {
-                updateCardAppearance()
+                syncCardState()
                 updateCells()
             }
         }
@@ -36,6 +48,7 @@ final class RoundedTrackRowView: NSTableRowView {
     var isHovered = false {
         didSet {
             if isHovered != oldValue {
+                syncCardState()
                 updateCells()
             }
         }
@@ -43,10 +56,19 @@ final class RoundedTrackRowView: NSTableRowView {
     override var isEmphasized: Bool {
         didSet {
             if isEmphasized != oldValue {
-                updateCardAppearance()
+                syncCardState()
                 updateCells()
             }
         }
+    }
+
+    private func syncCardState() {
+        card.isCard = !fillsFullRow && isCard
+        card.hovered = !fillsFullRow && isHovered
+        card.selected = isSelected && selectionHighlightStyle != .none
+        card.emphasized = isEmphasized
+        card.joinsAbove = !fillsFullRow && joinsAbove
+        card.joinsBelow = !fillsFullRow && joinsBelow
     }
 
     private func updateCells() {
@@ -58,42 +80,15 @@ final class RoundedTrackRowView: NSTableRowView {
         }
     }
     override var selectionHighlightStyle: NSTableView.SelectionHighlightStyle {
-        didSet { if selectionHighlightStyle != oldValue { updateCardAppearance() } }
-    }
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        updateCardAppearance()
+        didSet { if selectionHighlightStyle != oldValue { syncCardState() } }
     }
     override func layout() {
         super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        cardLayer.frame = fillsFullRow ? bounds : bounds.insetBy(dx: 6, dy: 1)
-        CATransaction.commit()
+        if subviews.first !== card { addSubview(card, positioned: .below, relativeTo: nil) }
+        card.frame = bounds
     }
     override func drawBackground(in dirtyRect: NSRect) {}
     override func drawSelection(in dirtyRect: NSRect) {}
-
-    private func updateCardAppearance() {
-        let saved = NSAppearance.current
-        NSAppearance.current = effectiveAppearance
-        defer { NSAppearance.current = saved }
-        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let color: CGColor?
-        if isSelected && selectionHighlightStyle != .none {
-            color = trackSelectionColor(emphasized: isEmphasized).cgColor
-        } else if isCard {
-            color = (isDark
-                ? NSColor.white.withAlphaComponent(0.038)
-                : NSColor.black.withAlphaComponent(0.032)).cgColor
-        } else {
-            color = nil
-        }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        cardLayer.backgroundColor = color
-        CATransaction.commit()
-    }
 }
 
 class MusicTrackTable: NSTableView {
@@ -203,95 +198,50 @@ class MusicTrackTable: NSTableView {
         super.mouseDown(with: event)
     }
 
+    private let rowMenu = SongRowMenu()
     override func menu(for event: NSEvent) -> NSMenu? {
         menuForRow(row(at: convert(event.locationInWindow, from: nil)))
     }
     func menuForRow(_ clicked: Int) -> NSMenu? {
         guard let coordinator, coordinator.isActive, coordinator.rows.indices.contains(clicked) else { return nil }
         let clickedRow = coordinator.rows[clicked]
-        if clickedRow.path == nil {
-            guard let phase = downloadPhase(clickedRow) else { return nil }
-            if !selectedRowIndexes.contains(clicked) { selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false) }
-            let menu = NSMenu()
-            let title = phase.isUnderWay ? "Stop Download" : phase == .offered ? "Download" : "Try Again"
-            let download = NSMenuItem(title: title, action: #selector(downloadSelection(_:)), keyEquivalent: "")
-            download.representedObject = phase.isUnderWay
-            download.target = self
-            menu.addItem(download)
-            let copy = NSMenuItem(title: "Copy Song Info", action: #selector(copySongInfo(_:)), keyEquivalent: "")
-            copy.representedObject = clickedRow.artist.isEmpty ? clickedRow.title : "\(clickedRow.artist) - \(clickedRow.title)"
-            copy.target = self
-            menu.addItem(copy)
-            if coordinator.currentPlaylistID != nil {
-                menu.addItem(.separator())
-                let remove = NSMenuItem(title: coordinator.removeTitle, action: #selector(removeFromPlaylist), keyEquivalent: "")
-                remove.target = self
-                menu.addItem(remove)
-            }
-            return menu
-        }
+        let phase = clickedRow.path == nil ? downloadPhase(clickedRow) : nil
+        if clickedRow.path == nil && phase == nil { return nil }
         if !selectedRowIndexes.contains(clicked) { selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false) }
-        let menu = NSMenu()
-        if selectedRowIndexes.count == 1 {
-            let play = NSMenuItem(title: "Play", action: #selector(playSelection), keyEquivalent: "")
-            play.target = self
-            menu.addItem(play)
-            menu.addItem(.separator())
+        let rows = selectedRowIndexes.compactMap { coordinator.rows.indices.contains($0) ? coordinator.rows[$0] : nil }
+        let choices = SongMenu.playlistChoices(coordinator.playlists, excluding: coordinator.currentPlaylistID) { id in
+            AppModel.shared.subscriptions.playlists[id]?.sourceName
         }
-        for (title, action) in [("Play Next", #selector(playNext)), ("Add to Queue", #selector(addToQueue))] {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item)
-        }
-        let targetPlaylists = coordinator.playlists.filter { !$0.isFolder && $0.id != coordinator.currentPlaylistID }
-        if !targetPlaylists.isEmpty {
-            let parent = NSMenuItem(title: "Add to Playlist", action: nil, keyEquivalent: "")
-            let choices = NSMenu()
-            for playlist in targetPlaylists {
-                let sourceSuffix = playlist.subscriptionID.flatMap { _ in
-                    AppModel.shared.subscriptions.playlists[playlist.id]?.sourceName
-                }
-                let title = sourceSuffix.map { "\(playlist.name) (\($0))" } ?? playlist.name
-                let item = NSMenuItem(title: title, action: #selector(addToPlaylist(_:)), keyEquivalent: "")
-                item.representedObject = playlist.id
-                item.target = self
-                choices.addItem(item)
-            }
-            parent.submenu = choices
-            menu.addItem(parent)
-        }
-        if coordinator.currentPlaylistID != nil {
-            let remove = NSMenuItem(title: coordinator.removeTitle, action: #selector(removeFromPlaylist), keyEquivalent: "")
-            remove.target = self
-            menu.addItem(remove)
-        }
-        let reveal = NSMenuItem(title: "Reveal in Finder", action: #selector(revealSelection), keyEquivalent: "")
-        reveal.target = self
-        menu.addItem(reveal)
-        if selectedRowIndexes.count >= 1 {
-            let rows = selectedRowIndexes.compactMap { coordinator.rows.indices.contains($0) ? coordinator.rows[$0] : nil }
-            if let batch = BatchLookupCommand.menuItem(for: rows) {
-                menu.addItem(.separator())
-                menu.addItem(batch)
-            }
-            let title = TrackInfoSelection.title(count: selectedRowIndexes.count)
-            let info = NSMenuItem(title: title, action: #selector(showTrackInfo), keyEquivalent: "")
-            info.target = self
-            menu.addItem(info)
-        }
-        return menu
-    }
-
-    /// Every selected song that is in the same state as the clicked one.
-    @objc private func downloadSelection(_ sender: NSMenuItem) {
-        guard let rows = coordinator?.rows, let stops = sender.representedObject as? Bool else { return }
-        for row in selectedRowIndexes where rows.indices.contains(row) && downloadPhase(rows[row])?.isUnderWay == stops {
-            onDownload(rows[row])
-        }
-    }
-
-    @objc private func copySongInfo(_ sender: NSMenuItem) {
-        guard let info = sender.representedObject as? String else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(info, forType: .string)
+        return rowMenu.make(
+            songs: rows,
+            playlists: choices,
+            artworkFolder: coordinator.artworkFolder,
+            context: .trackList(
+                clicked: clickedRow,
+                currentPlaylistID: coordinator.currentPlaylistID,
+                removeTitle: coordinator.removeTitle,
+                downloadPhase: phase,
+                canBatchLookup: BatchLookupCommand.onLookup != nil
+            ),
+            actions: .init(
+                play: { [weak self] _ in
+                    guard let coordinator = self?.coordinator, coordinator.rows.indices.contains(self?.selectedRow ?? -1),
+                          let selectedRow = self?.selectedRow else { return }
+                    coordinator.onPlay(coordinator.rows[selectedRow], coordinator.rows)
+                },
+                addToPlaylist: { [weak self] ids, playlist in
+                    self?.coordinator?.onAddToPlaylist(ids, playlist)
+                },
+                removeFromPlaylist: { [weak self] in self?.removeFromPlaylist() },
+                download: { [weak self] stops in
+                    guard let self, let rows = self.coordinator?.rows else { return }
+                    for row in self.selectedRowIndexes where rows.indices.contains(row) && self.downloadPhase(rows[row])?.isUnderWay == stops {
+                        self.onDownload(rows[row])
+                    }
+                },
+                trackInfo: { [weak self] _ in self?.showTrackInfo() }
+            )
+        )
     }
 
     override func keyDown(with event: NSEvent) {
@@ -320,15 +270,6 @@ class MusicTrackTable: NSTableView {
         }
     }
 
-    @objc private func playSelection() {
-        guard let coordinator, coordinator.rows.indices.contains(selectedRow) else { return }
-        coordinator.onPlay(coordinator.rows[selectedRow], coordinator.rows)
-    }
-    @objc private func addToPlaylist(_ sender: NSMenuItem) {
-        guard let coordinator, let playlist = sender.representedObject as? String else { return }
-        let ids = selectedRowIndexes.compactMap { coordinator.rows.indices.contains($0) ? coordinator.rows[$0].id : nil }
-        coordinator.onAddToPlaylist(ids, playlist)
-    }
     @objc private func removeFromPlaylist() {
         guard let coordinator, let playlist = coordinator.currentPlaylistID else { return }
         let isSubscribed = coordinator.subscriptionPlaylistID != nil
@@ -338,19 +279,6 @@ class MusicTrackTable: NSTableView {
             return isSubscribed ? (coordinator.rows[row].subscriptionKey ?? coordinator.rows[row].id) : coordinator.rows[row].id
         }
         coordinator.onRemoveFromPlaylist(ids, playlist)
-    }
-
-    @objc private func playNext() { enqueueSelection(next: true) }
-    @objc private func addToQueue() { enqueueSelection(next: false) }
-    private func enqueueSelection(next: Bool) {
-        guard let coordinator else { return }
-        let selected = selectedRowIndexes.compactMap { coordinator.rows.indices.contains($0) ? coordinator.rows[$0] : nil }
-        AppModel.shared.playback.enqueue(selected, covers: coordinator.artworkFolder, next: next)
-    }
-    @objc private func revealSelection() {
-        guard let coordinator else { return }
-        let urls = selectedRowIndexes.compactMap { coordinator.rows.indices.contains($0) ? coordinator.rows[$0].path.map { URL(fileURLWithPath: $0) } : nil }
-        NSWorkspace.shared.activateFileViewerSelecting(urls)
     }
 
     @objc private func showTrackInfo() {

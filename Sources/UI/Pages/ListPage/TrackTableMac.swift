@@ -156,6 +156,7 @@ struct TrackTable: NSViewRepresentable {
         }
         func tableViewSelectionDidChange(_ notification: Notification) {
             guard let table = notification.object as? NSTableView else { return }
+            syncSelectionCards(in: table)
             onSelectionChange(table.selectedRowIndexes.compactMap { rows.indices.contains($0) ? rows[$0].id : nil })
             (table as? MusicTrackTable)?.updateTrackInfoCommand()
         }
@@ -304,6 +305,7 @@ struct TrackTable: NSViewRepresentable {
         }
         private func select(_ selected: Set<String>, in table: NSTableView) {
             table.selectRowIndexes(IndexSet(TrackListSort.reselect(selected, in: rows, id: \.id)), byExtendingSelection: false)
+            syncSelectionCards(in: table)
         }
         private var sortRevision = 0
 
@@ -333,7 +335,23 @@ struct TrackTable: NSViewRepresentable {
         /// Called when a row's view is made (a song scrolling into view): the Album page fades it in.
         var onRowAdded: ((NSTableRowView, Int) -> Void)?
         private static let rowViewID = NSUserInterfaceItemIdentifier("trackRow")
+        private func syncSelectionCards(in table: NSTableView) {
+            let selected = table.selectedRowIndexes
+            table.enumerateAvailableRowViews { view, row in
+                guard let rowView = view as? RoundedTrackRowView else { return }
+                rowView.joinsAbove = row > 0 && selected.contains(row - 1)
+                rowView.joinsBelow = selected.contains(row + 1)
+            }
+        }
+
         func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
+            if let rowView = rowView as? RoundedTrackRowView {
+                rowView.joinsAbove = row > 0 && tableView.selectedRowIndexes.contains(row - 1)
+                rowView.joinsBelow = tableView.selectedRowIndexes.contains(row + 1)
+                if let musicTable = tableView as? MusicTrackTable {
+                    rowView.isHovered = row == musicTable.hoveredRow
+                }
+            }
             onRowAdded?(rowView, row)
         }
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
@@ -343,6 +361,8 @@ struct TrackTable: NSViewRepresentable {
                 return v
             }()
             view.isCard = cardRows && row % 2 == 0
+            view.joinsAbove = row > 0 && tableView.selectedRowIndexes.contains(row - 1)
+            view.joinsBelow = tableView.selectedRowIndexes.contains(row + 1)
             return view
         }
 
