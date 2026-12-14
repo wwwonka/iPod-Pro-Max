@@ -29,42 +29,14 @@ Un plug-in compile et tourne sur **macOS, Windows et Linux** :
 
 ## Marche à suivre pour ajouter un plug-in
 
-Un agent qui écrit un nouveau plug-in ne touche **ni au moteur d'abonnements, ni aux Préférences, ni aux autres plug-ins** :
+Un agent qui écrit un nouveau plug-in ne touche **ni au moteur d'abonnements, ni aux Préférences, ni aux autres plug-ins**.
 
-1. **Créer le squelette** :
-   ```sh
-   swift run ipodpromax plugin new Deezer --role playlistSource
-   ```
-   Crée `Plugins/Deezer/` avec `plugin.json`, `Sources/DeezerPlugin/main.swift`, `DeezerHandler.swift`, `badge.svg`, `README.md` et `Tests/fixtures.json`.
-2. **Implémenter le rôle** (en s'inspirant de `Plugins/Spotify/` et `Plugins/YouTubeMusic/` pour les sources) :
-   - conformer le gestionnaire aux protocoles nécessaires (`PlaylistSource`, `Resolver`, `Downloader`, `ShareProvider`, `PluginConfigurable`, `PluginAccountHandling`, `PluginActionHandling`) ;
-   - vérifier `Task.checkCancellation()` pendant les appels longs pour répondre `cancelled` en moins de 2 s ;
-   - pour un `PlaylistSource`, calculer une `Playlist.revision` déterministe (par exemple `SHA256` du titre + `sourceID` ordonnés).
-3. **Déclarer `urlPatterns` et `badge.svg`** dans `plugin.json` :
-   - `urlPatterns` : expressions régulières testées sur l'URL sans lancer de processus ;
-   - `badge.svg` : monochrome, boîte carrée (`viewBox="0 0 N N"`), **un seul `<path>`** avec commandes `M`, `L`, `C`, `Z` uniquement (lisible par `CustomSymbol`).
-4. **Renseigner `Tests/fixtures.json`** avec des entrées d'exemple et, si possible, des réponses enregistrées pour `--offline`.
-5. **Ajouter la cible exécutable au `Package.swift` racine** (dépendant uniquement de `"PluginKit"`), puis compiler et vérifier :
-   ```sh
-   swift build --product DeezerPlugin
-   mkdir -p Plugins/Deezer/bin/macos
-   cp .build/debug/DeezerPlugin Plugins/Deezer/bin/macos/deezer-plugin
-   swift run ipodpromax plugin test Plugins/Deezer --offline
-   ```
-   `plugin test` vérifie dans l'ordre :
-   1. manifeste valide ;
-   2. exécutable présent pour l'OS courant ;
-   3. `initialize` en moins de 10 s ;
-   4. appel de chaque rôle déclaré avec `Tests/fixtures.json` ;
-   5. annulation (`$/cancelRequest`) renvoyant `cancelled` en moins de 2 s ;
-   6. `badge.svg` lisible par `SVGBadgeParser` / `CustomSymbol` ;
-   7. `shutdown` propre (code de sortie 0) ;
-   8. arrêt du processus lorsque `stdin` se ferme.
-6. **Empaqueter** pour distribution ou **laisser dans `Plugins/`** si le plug-in est fourni avec l'app (`Tools/Build/build.sh` et `assemble-ipod.sh` compilent et installent automatiquement les cibles présentes sous `Plugins/` dans `Build/iPod Pro Max/Plug-ins/`) :
-   ```sh
-   swift run ipodpromax plugin pack Plugins/Deezer
-   swift run ipodpromax plugin install Deezer-1.0.0.ippmplugin
-   ```
+Partir du modèle exécutable **`Plugins/Template/`** (ou de `swift run ipodpromax plugin new <Nom> --role <rôle>`), dont le guide pas à pas dans `Plugins/Template/README.md` détaille la copie, le renommage, le choix des rôles, la compilation, la vérification de conformité (`ipodpromax plugin test`), l'empaquetage `.ippmplugin` et l'installation.
+
+Règles d'architecture à respecter dans ce dépôt :
+- pour un `PlaylistSource` réel, s'inspirer de `Plugins/Spotify/` et `Plugins/YouTubeMusic/` (calcul déterministe de `Playlist.revision`, `urlPatterns`, `badge.svg` à un seul `<path>` monochrome carré) ;
+- tout plug-in livré avec l'app déclare sa cible exécutable dans le `Package.swift` racine (dépendante uniquement de `"PluginKit"`), et `Tools/Build/` l'empaquette automatiquement dans `Build/iPod Pro Max/Plug-ins/` — seul `Plugins/Template/` en est explicitement exclu ;
+- chaque nouveau plug-in est couvert par des tests dans `Tests/PluginKitTests/`.
 
 ## Annexe A : protocole JSON-RPC 2.0
 
