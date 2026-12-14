@@ -340,6 +340,11 @@ final class SubscriptionTests: XCTestCase {
         let second = DownloadPlacement.uniqueDestinationURL(for: ref, fileExtension: "mp3", in: root)
         XCTAssertNotEqual(first.path, second.path)
         XCTAssertTrue(second.deletingPathExtension().lastPathComponent.hasSuffix(" (2)"))
+
+        var video = ref
+        video.isVideo = true
+        let third = DownloadPlacement.uniqueDestinationURL(for: video, fileExtension: "m4a", in: root)
+        XCTAssertEqual(third.deletingLastPathComponent().lastPathComponent, "Videos")
     }
 
     // MARK: - SUB-15: Tag Stripping + ReplayGain + ISRC

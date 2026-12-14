@@ -745,7 +745,7 @@ final class YouTubeMusicPluginTests: XCTestCase {
                             "overlay": {"musicItemThumbnailOverlayRenderer":{"content":{"musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"omvVid1","watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_OMV"}}}}}}}},
                             "thumbnail": {"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/omvVid1/hqdefault.jpg","width":480,"height":360}]}}},
                             "flexColumns": [
-                              {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"My Song (Live Video)"}]}}},
+                              {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"My Song (Live) [Official Music Video]"}]}}},
                               {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Artist Name"}]}}}
                             ]
                           }
@@ -775,6 +775,11 @@ final class YouTubeMusicPluginTests: XCTestCase {
         let page = try YTMusicParsers.parseBrowseInitial(data: Data(playlistJSON.utf8), target: target)
         XCTAssertEqual(page.tracks.count, 2)
         XCTAssertEqual(page.tracks[0].isVideo, true)
+        XCTAssertEqual(page.tracks[0].title, "My Song (Live)")
+        XCTAssertNil(page.tracks[0].album)
+        XCTAssertEqual(YTMusicParsers.songTitle(ofClip: "Bonnie & Clyde (Clip officiel)"), "Bonnie & Clyde")
+        XCTAssertEqual(YTMusicParsers.songTitle(ofClip: "Video Games (Remix)"), "Video Games (Remix)")
+        XCTAssertEqual(YTMusicParsers.songTitle(ofClip: "(Official Video)"), "(Official Video)")
         XCTAssertEqual(page.tracks[1].isVideo, false)
 
         let mode = SendableYTMusicOpsState()

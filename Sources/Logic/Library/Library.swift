@@ -93,7 +93,7 @@ public struct Library {
         let tracks = cache.tracks.filter { $0.kind == nil || $0.kind == .song }.map {
             Track(id: $0.id.uuidString, title: $0.title, path: $0.path, artist: $0.artist, album: $0.album,
                   albumArtist: $0.albumArtist, year: $0.year, trackNumber: $0.trackNumber,
-                  discNumber: $0.discNumber, durationMs: $0.durationMs, genre: $0.genre, artworkKey: $0.artworkKey, lyrics: $0.lyrics, hasLyrics: $0.hasLyrics, dateAdded: $0.dateAdded, isFavorite: $0.isFavorite, section: $0.section, audioFingerprint: $0.audioFingerprint)
+                  discNumber: $0.discNumber, durationMs: $0.durationMs, genre: $0.genre, artworkKey: $0.artworkKey, lyrics: $0.lyrics, hasLyrics: $0.hasLyrics, dateAdded: $0.dateAdded, isFavorite: $0.isFavorite, section: $0.section, audioFingerprint: $0.audioFingerprint, isVideoSound: $0.isVideoSound)
         }
         let playlists = cache.playlists.map {
             PlaylistInfo(
@@ -163,6 +163,7 @@ public struct Library {
             copy.title = edited.title
             copy.artist = edited.artist
             copy.album = edited.album
+            copy.isVideoSound = edited.isVideoSound
             copy.albumArtist = edited.albumArtist
             copy.year = edited.year > 0 ? edited.year : nil
             copy.trackNumber = edited.trackNumber > 0 ? edited.trackNumber : nil
@@ -313,7 +314,7 @@ public struct Library {
         func groups(_ d: [String: [TrackRow]]) -> [NamedGroup] {
             d.map { name, rows in
                 let list = albums[name] ?? []
-                return NamedGroup(id: name, count: rows.count, albumCount: list.count, artworkKey: list.first { $0.artworkKey != nil }?.artworkKey)
+                return NamedGroup(id: name, count: rows.count, albumCount: list.count { $0.id != AlbumInfo.videosID }, artworkKey: list.first { $0.artworkKey != nil }?.artworkKey)
             }
             .sorted { $0.id.localizedCaseInsensitiveCompare($1.id) == .orderedAscending }
         }
@@ -336,7 +337,7 @@ public struct Library {
         let recentOrder: [Int] = all.indices.sorted { a, b in days[a] == days[b] ? a < b : days[a] > days[b] }
         library.recentRows = recentOrder.map { all[$0] }
         library.albums = albums.keys.sorted().flatMap { artist in
-            (albums[artist] ?? []).map { album in
+            (albums[artist] ?? []).filter { $0.id != AlbumInfo.videosID }.map { album in
                 var album = album
                 album.artist = artist
                 album.id = "\(artist.utf8.count):\(artist)\(album.id)"
@@ -361,7 +362,7 @@ public struct Library {
         var order: [String] = []
         var byAlbum: [String: [Track]] = [:]
         for t in tracks {
-            let name = t.album ?? ""
+            let name = t.isVideoSound == true ? AlbumInfo.videosID : t.album ?? ""
             if byAlbum[name] == nil { order.append(name) }
             byAlbum[name, default: []].append(t)
         }
@@ -369,7 +370,7 @@ public struct Library {
             let songs = byAlbum[name] ?? []
             let year = songs.compactMap(\.year).filter { $0 > 0 }.min()
             return AlbumInfo(
-                id: name, title: name.isEmpty ? "Unknown Album" : name, year: year.map(String.init) ?? "",
+                id: name, title: name == AlbumInfo.videosID ? "Videos" : name.isEmpty ? "Unknown Album" : name, year: year.map(String.init) ?? "",
                 genre: songs.compactMap(\.genre).first { !$0.isEmpty },
                 section: songs.compactMap(\.section).first,
                 artworkKey: songs.compactMap(\.artworkKey).first,

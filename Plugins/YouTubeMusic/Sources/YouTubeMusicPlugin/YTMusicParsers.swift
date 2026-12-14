@@ -1105,7 +1105,7 @@ public enum YTMusicParsers {
         return TrackRef(
             source: "youtube-music",
             sourceID: videoID,
-            title: title,
+            title: videoType == "MUSIC_VIDEO_TYPE_OMV" ? songTitle(ofClip: title) : title,
             artists: artists,
             album: album,
             albumArtist: albumDefaults?.albumArtist ?? artists.first,
@@ -1119,6 +1119,14 @@ public enum YTMusicParsers {
             remoteItemUID: setVideoID,
             isVideo: isVideo
         )
+    }
+
+    /// An official clip is listed as its song: without "(Official Video)" and the like.
+    static func songTitle(ofClip title: String) -> String {
+        let mention = #"\s*[\(\[][^\(\)\[\]]*\b(official|officiel|music video|lyrics? video|video ?clip)\b[^\(\)\[\]]*[\)\]]"#
+        let song = title.replacingOccurrences(of: mention, with: "", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespaces)
+        return song.isEmpty ? title : song
     }
 
     private static func extractWatchVideoType(from renderer: [String: Any]) -> String? {

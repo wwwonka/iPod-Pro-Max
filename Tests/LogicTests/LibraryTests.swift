@@ -31,6 +31,22 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(library.albums.first?.rows.first?.album, "")
     }
 
+    func testAnArtistsVideosAreGroupedOnTheirPageButAreNoAlbum() {
+        let album = LibraryTrack.song("Song", album: "Album")
+        var clip = LibraryTrack(path: "/clip", title: "Clip", artist: "Artist", fileExtension: "m4a",
+                                sourcePluginID: "youtube-music", sourceTrackID: "1")
+        let library = Library.sample([album, clip])
+        XCTAssertEqual(library.albumsByArtist["Artist"]?.map(\.title).sorted(), ["Album", "Videos"])
+        XCTAssertEqual(library.artists.first?.albumCount, 1)
+        XCTAssertEqual(library.albums.map(\.title), ["Album"])
+        XCTAssertEqual(library.recentRows.count, 2)
+
+        clip.album = "Album"
+        let edited = library.updatingMetadata([clip], savedArtworkKey: nil)
+        XCTAssertEqual(edited.albumsByArtist["Artist"]?.map(\.title), ["Album"], "given an album, it is a song like the others")
+        XCTAssertEqual(edited.albums.first?.rows.count, 2)
+    }
+
     func testGenresFillTheShelves() {
         let library = Library.sample([.song("A", album: "Film", genre: "Bande originale"),
                                       .song("B", album: "Opera", genre: "Opéra"), .song("C", album: "Pop", genre: "Pop")])

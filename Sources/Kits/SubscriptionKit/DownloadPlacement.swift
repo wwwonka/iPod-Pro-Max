@@ -62,11 +62,11 @@ enum DownloadPlacement {
         return cleaned
     }
 
-    /// Computes destination path `<folder>/<AlbumArtist or Artist>/<Album or "Singles">/<NN> <Title>.<ext>`
+    /// Computes destination path `<folder>/<AlbumArtist or Artist>/<Album, "Videos" or "Singles">/<NN> <Title>.<ext>`
     /// (with `<D>-<NN>` for multi-disc releases) and resolves collisions with ` (2)`, ` (3)`, … (`SUB-14`).
     static func uniqueDestinationURL(for ref: TrackRef, fileExtension ext: String, in rootFolder: URL) -> URL {
         let artistDir = sanitizeComponent(ref.albumArtist ?? ref.artists.first, fallback: "Unknown Artist")
-        let albumDir = sanitizeComponent(ref.album, fallback: "Singles")
+        let albumDir = sanitizeComponent(ref.album, fallback: ref.isVideo == true ? "Videos" : "Singles")
         let safeExt = ext.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
         let normalizedExt = safeExt.isEmpty ? "mp3" : safeExt
 
@@ -233,7 +233,8 @@ enum DownloadPlacement {
             kind: .song,
             title: ref.title,
             artist: artistDisplay ?? verified.metadata.artist,
-            album: ref.album ?? verified.metadata.album,
+            // A video is on no album: none is guessed from its file.
+            album: ref.album ?? (ref.isVideo == true ? nil : verified.metadata.album),
             albumArtist: ref.albumArtist ?? ref.artists.first ?? verified.metadata.albumArtist,
             genre: verified.metadata.genre,
             composer: verified.metadata.composer,

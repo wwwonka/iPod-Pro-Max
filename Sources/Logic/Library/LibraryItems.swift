@@ -21,12 +21,15 @@ public struct Track: Decodable {
     public var isFavorite: Bool? = nil
     public var section: MusicSection? = nil
     public var audioFingerprint: String? = nil
+    /// `LibraryTrack.isVideoSound`.
+    var isVideoSound: Bool? = nil
 
     init(id: String, title: String, path: String? = nil, artist: String? = nil, album: String? = nil,
                 albumArtist: String? = nil, year: Int? = nil, trackNumber: Int? = nil, discNumber: Int? = nil,
                 durationMs: Int? = nil, genre: String? = nil, artworkKey: String? = nil, lyrics: String? = nil,
                 hasLyrics: Bool? = nil, dateAdded: Date? = nil, isFavorite: Bool? = nil,
-                section: MusicSection? = nil, audioFingerprint: String? = nil) {
+                section: MusicSection? = nil, audioFingerprint: String? = nil, isVideoSound: Bool? = nil) {
+        self.isVideoSound = isVideoSound
         self.id = id
         self.title = title
         self.path = path
@@ -180,6 +183,9 @@ public enum AlbumShelf: CaseIterable {
 
 /// One album of an artist, with its songs in disc and track order.
 public struct AlbumInfo: Identifiable {
+    /// The group of an artist's videos, which are on no album: shown on their page, not among the albums.
+    static let videosID = "\u{1}Videos"
+
     public var id: String
     public var title: String
     /// "" when unknown.

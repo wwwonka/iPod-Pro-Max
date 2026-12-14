@@ -111,6 +111,9 @@ public struct LibraryTrack: Identifiable, Codable, Hashable, Sendable {
 
     public var mediaKind: MediaKind { kind ?? .song }
     public var isVideo: Bool { mediaKind == .video }
+    /// The sound of a YouTube video (clip, cover, concert): a song that is on no album. Giving it one
+    /// makes it a song like the others.
+    public var isVideoSound: Bool { mediaKind == .song && sourcePluginID == "youtube-music" && (album ?? "").isEmpty }
     public var isAudiobook: Bool { mediaKind == .audiobook }
     public var isPodcast: Bool { mediaKind == .podcast }
 
