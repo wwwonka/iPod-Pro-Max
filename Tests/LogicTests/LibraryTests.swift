@@ -25,6 +25,12 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(library.recentAlbums.first?.rows.count, 2)
     }
 
+    func testASongWithoutAnAlbumShowsNone() {
+        let library = Library.sample([LibraryTrack(path: "/a", title: "A", artist: "Artist", fileExtension: "m4a")])
+        XCTAssertEqual(library.allRows.first?.album, "")
+        XCTAssertEqual(library.albums.first?.rows.first?.album, "")
+    }
+
     func testGenresFillTheShelves() {
         let library = Library.sample([.song("A", album: "Film", genre: "Bande originale"),
                                       .song("B", album: "Opera", genre: "Opéra"), .song("C", album: "Pop", genre: "Pop")])

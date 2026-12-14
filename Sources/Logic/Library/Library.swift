@@ -290,7 +290,7 @@ public struct Library {
             let row = TrackRow(
                 id: t.id, title: t.title,
                 artist: t.artist ?? "Unknown Artist",
-                album: t.album ?? "Unknown Album",
+                album: t.album ?? "",
                 number: (t.trackNumber ?? 0) > 0 ? "\(t.trackNumber!)" : "",
                 year: (t.year ?? 0) > 0 ? "\(t.year!)" : "",
                 duration: formatDuration(t.durationMs ?? 0), path: t.path, lyrics: t.lyrics, hasLyrics: t.hasLyrics ?? false, artworkKey: t.artworkKey, dateAdded: t.dateAdded, isFavorite: t.isFavorite ?? false
@@ -374,7 +374,7 @@ public struct Library {
                 section: songs.compactMap(\.section).first,
                 artworkKey: songs.compactMap(\.artworkKey).first,
                 rows: songs.map { t in
-                    TrackRow(id: t.id, title: t.title, artist: t.artist ?? "Unknown Artist", album: t.album ?? "Unknown Album",
+                    TrackRow(id: t.id, title: t.title, artist: t.artist ?? "Unknown Artist", album: t.album ?? "",
                              number: (t.trackNumber ?? 0) > 0 ? "\(t.trackNumber!)" : "", year: "", duration: formatDuration(t.durationMs ?? 0), path: t.path, lyrics: t.lyrics, hasLyrics: t.hasLyrics ?? false, artworkKey: t.artworkKey, dateAdded: t.dateAdded, isFavorite: t.isFavorite ?? false, audioFingerprint: t.audioFingerprint)
                 },
                 durationMs: songs.reduce(0) { $0 + ($1.durationMs ?? 0) })
