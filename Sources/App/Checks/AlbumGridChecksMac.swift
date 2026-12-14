@@ -1,3 +1,4 @@
+#if APP_CHECKS
 #if canImport(AppKitBackend)
 import AppKit
 import AppKitBackend
@@ -239,4 +240,5 @@ import iPodKit
     }
     log("PASS: missing-art placeholder is shared across grid/flight/detail with matching corners and stronger shadow")
 }
+#endif
 #endif

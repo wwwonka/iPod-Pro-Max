@@ -1,3 +1,4 @@
+#if APP_CHECKS
 #if canImport(AppKitBackend)
 import AppKit
 import SwiftCrossUI
@@ -41,4 +42,5 @@ import iPodKit
     withExtendedLifetime(firstToken) {}
     log("PASS: LCD subscriptions remain independent; same-device free space invalidates on events with zero reads per render")
 }
+#endif
 #endif

@@ -122,6 +122,7 @@ import iPodKit
         refresh(); updateWidth()
     }
     deinit { if let keyMonitor { NSEvent.removeMonitor(keyMonitor) } }
+    #if APP_CHECKS
     func checkInteractions() {
         precondition(!play.isEnabled && !previous.isEnabled && !next.isEnabled)
         let row = TrackRow(id: "toolbar-check", title: "Toolbar", artist: "", album: "", number: "", year: "", duration: "", path: "/missing")
@@ -160,6 +161,7 @@ import iPodKit
         PlayerLCDContent().checkScrollRouting()
         log("PASS: toolbar selection playback, transport state and mute restore")
     }
+    #endif
     private func configure(_ button: NSButton, symbol: String, label: String, action: Selector) {
         button.bezelStyle = .texturedRounded; button.isBordered = false
         button.controlSize = .small; button.imageScaling = .scaleNone
@@ -241,6 +243,7 @@ import iPodKit
         let muteInk = mute.cell?.imageRect(forBounds: mute.bounds) ?? mute.bounds
         return mute.convert(muteInk, to: root).minX - next.convert(nextInk, to: root).maxX
     }
+    #if APP_CHECKS
     func checkVolumeSlider() {
         slider.checkThumbInteraction(); route.checkNativeControl()
         TransportSymbolView.checkSpeakerAlignment()
@@ -251,6 +254,7 @@ import iPodKit
         }
         precondition(mute.symbolTransition == .crossfade, "Speaker waves crossfade on a fixed leading canvas")
     }
+    #endif
     func trafficToBackGap(in root: NSView) -> CGFloat {
         guard playerControlWindow(for: transport) != nil, let zoom = MacChrome.shared.windowControl(.zoomButton) else { return 10 + transportLeadingSpace }
         let symbolRect = previous.cell?.imageRect(forBounds: previous.bounds) ?? previous.bounds

@@ -28,9 +28,11 @@ import AppKit
     override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true }
     required init?(coder: NSCoder) { fatalError() }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    #if APP_CHECKS
     func checkTextFits() {
         precondition(bounds.width - 8 >= ceil(textSize.width), "The complete time must fit inside its label")
     }
+    #endif
     override func draw(_ dirtyRect: NSRect) {
         // Draw this tiny passive label directly: no NSTextField cell sizing or
         // truncation state can turn a freshly updated timestamp into an ellipse.
@@ -63,6 +65,7 @@ import AppKit
             layer?.add(fade, forKey: kCATransition)
         }
     }
+    #if APP_CHECKS
     static func checkTransitions(in host: NSView, behind cover: NSView) {
         let view = LCDArtworkButton(frame: NSRect(x: 0, y: 0, width: 41, height: 41))
         host.addSubview(view, positioned: .below, relativeTo: cover)
@@ -81,6 +84,7 @@ import AppKit
         view.showArtwork(nil, key: nil); view.layer?.removeAllAnimations(); view.showArtwork(nil, key: nil)
         precondition(view.layer?.animation(forKey: kCATransition) == nil && view.alphaValue == 1)
     }
+    #endif
     private let placeholder = LCDArtworkPlaceholder()
     var fillsArtwork = false { didSet { placeholder.isHidden = fillsArtwork; needsDisplay = true } }
     override func mouseDown(with event: NSEvent) {

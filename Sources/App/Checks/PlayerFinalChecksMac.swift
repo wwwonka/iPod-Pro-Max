@@ -1,3 +1,4 @@
+#if APP_CHECKS
 import PlaybackKit
 #if canImport(AppKitBackend)
 import AppKit
@@ -190,4 +191,5 @@ import MediaKit
     log("PASS: final native player integration checks complete")
     return true
 }
+#endif
 #endif

@@ -163,7 +163,9 @@ import SwiftCrossUI
             observeWindowWidthForSearch(window)
             shapeAreaWhenReady()
             keepTrafficLightsCentered(in: window)
+            #if APP_CHECKS
             snapshotIfRequested(window)
+            #endif
             if Self.launchPanelEnabled { MacLaunchTransition.shared.prepare(window) }
             // Foreground requests must retain an ordinary Mission Control window.
             // Floating is reserved for explicit screenshot runs.

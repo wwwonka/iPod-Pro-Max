@@ -33,11 +33,13 @@ import AVKit
         if let result = view as? NSButton { return result }
         return view.subviews.lazy.compactMap { self.nativeButton(in: $0) }.first
     }
+    #if APP_CHECKS
     func checkNativeControl() {
         precondition(nativeButton(in: picker) != nil, "AirPlay plate forwards to the real AVKit button")
         layoutSubtreeIfNeeded()
         precondition(plate.frame == bounds && plate.symbolName == "airplay.audio")
     }
+    #endif
     @objc private func openRoutes() { nativeButton(in: picker)?.performClick(nil) }
     func routePickerViewWillBeginPresentingRoutes(_ routePickerView: AVRoutePickerView) { plate.isLatched = true }
     func routePickerViewDidEndPresentingRoutes(_ routePickerView: AVRoutePickerView) { plate.isLatched = false }

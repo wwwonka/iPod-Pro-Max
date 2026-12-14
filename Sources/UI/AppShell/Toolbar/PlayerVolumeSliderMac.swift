@@ -311,6 +311,7 @@ import AppKit
         doubleValue = min(1, max(0, doubleValue + Double(event.scrollingDeltaY) * sensitivity))
         sendAction(action, to: target)
     }
+    #if APP_CHECKS
     func checkThumbInteraction() {
         precondition(thumb.sublayers?.isEmpty != false && volumeFillGroup.mask === volumeFillMask && volumeFillMask.fillRule == .evenOdd && volumeFillMask.path != nil, "The 1 px mask acts on the volume track, not around the thumb")
         precondition(channelGlass.maskImage != nil, "The glass channel carries the 1 px thumb cutout")
@@ -372,6 +373,7 @@ import AppKit
         precondition(volumeFill.animation(forKey: "fillTint") == nil && thumb.animation(forKey: "hoverTint") == nil, "Inactive volume dimming is instantaneous")
         log("PASS: inactive volume fill and thumb dim instantaneously to \(volumeFill.backgroundColor?.alpha ?? 1) / \(thumb.opacity)")
     }
+    #endif
     deinit { maskRestoreWork?.cancel(); hoverWork?.cancel(); activationObservers.forEach(NotificationCenter.default.removeObserver) }
 }
 

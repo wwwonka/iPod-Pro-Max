@@ -166,6 +166,7 @@ import MediaKit
         }
         return false
     }
+    #if APP_CHECKS
     func checkHoverRendering() {
         let savedFrame = frame
         if bounds.width < 40 { frame = NSRect(x: savedFrame.minX, y: savedFrame.minY, width: 240, height: 7) }
@@ -208,6 +209,7 @@ import MediaKit
         precondition(thickness == 2 && track.bounds.height == 2)
         log("PASS: timeline gizmo stays discreet, flat-bottomed, masks the timeline bar and clears tint off-hover")
     }
+    #endif
     override func layout() { super.layout(); render(animated: false) }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); render(animated: false) }
     private func render(animated: Bool, interpolateProgress: Bool = false) {

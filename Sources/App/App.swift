@@ -30,11 +30,15 @@ struct IPodProMaxApp: App {
 
     var body: some Scene {
         WindowGroup("iPod Pro Max") {
+            #if APP_CHECKS
             if let path = ProcessInfo.processInfo.environment["IPPM_CHECK_AUDIO"] {
                 AudioCheckView(path: path)
             } else {
                 ContentView()
             }
+            #else
+            ContentView()
+            #endif
         }
         .defaultSize(width: initialWindowWidth, height: 700)
         .commands {

@@ -1,3 +1,4 @@
+#if APP_CHECKS
 #if canImport(AppKitBackend)
 import AppKit
 import ImageIO
@@ -316,4 +317,5 @@ import iPodKit
     log(String(format: "Main scroller geometry/update median %.3f ms, max %.3f ms (synthetic native fixture)", times[times.count/2], times.last!))
     log("PASS: main scroller lives above rounded mask, reaches visible top and preserves native scroll fraction")
 }
+#endif
 #endif

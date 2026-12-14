@@ -1,3 +1,4 @@
+#if APP_CHECKS
 #if canImport(AppKitBackend)
 import AppKit
 import AppKitBackend
@@ -151,4 +152,5 @@ extension MacChrome {
         return true
     }
 }
+#endif
 #endif

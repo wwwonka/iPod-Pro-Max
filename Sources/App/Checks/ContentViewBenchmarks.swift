@@ -1,3 +1,4 @@
+#if APP_CHECKS
 import AppLogic
 import Foundation
 import SwiftCrossUI
@@ -99,3 +100,4 @@ extension ContentView {
         exit(0)
     }
 }
+#endif

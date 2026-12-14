@@ -1,3 +1,4 @@
+#if APP_CHECKS
 #if canImport(AppKitBackend)
 import AppKit
 import AppLogic
@@ -170,4 +171,5 @@ import iPodKit
     precondition(abs((text?.beginTime ?? 0) - expected - 0.1 - ViewTransitionTiming.rowTextLead) < 0.05)
     log("PASS: detached song card/text entries use the album clock after accumulated slow motion")
 }
+#endif
 #endif

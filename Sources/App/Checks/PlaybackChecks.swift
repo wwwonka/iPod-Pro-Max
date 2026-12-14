@@ -1,3 +1,4 @@
+#if APP_CHECKS
 import PlaybackKit
 import AppLogic
 import Foundation
@@ -269,3 +270,4 @@ private final class SpectrumPreviewProbe: @unchecked Sendable {
     await cleanup()
     return true
 }
+#endif

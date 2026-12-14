@@ -1,3 +1,4 @@
+#if APP_CHECKS
 #if canImport(AppKitBackend)
 import AppKit
 import AppKitBackend
@@ -351,4 +352,5 @@ private func checkGlassFrameAlignment() {
     }
     log("PASS: frame and panel share exact top/right/bottom geometry in both coordinate orientations and after resize")
 }
+#endif
 #endif

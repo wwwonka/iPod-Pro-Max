@@ -1,3 +1,4 @@
+#if APP_CHECKS
 import Foundation
 import SwiftCrossUI
 
@@ -11,3 +12,4 @@ struct AudioCheckView: View {
         }
     }
 }
+#endif

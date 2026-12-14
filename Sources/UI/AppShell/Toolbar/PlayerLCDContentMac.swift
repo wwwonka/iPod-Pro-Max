@@ -323,6 +323,7 @@ import SwiftCrossUI
 
     }
     override func scrollWheel(with event: NSEvent) { plot.scrollWheel(with: event) }
+    #if APP_CHECKS
     func checkReactiveWaveformPlayback() async -> Bool {
         await playback.waitForAnalysis()
         display.choose(.waveform)
@@ -429,7 +430,9 @@ import SwiftCrossUI
         progressOverlay.checkHoverRendering()
         log("PASS: LCD vertical/horizontal scroll and click/drag without responder recursion; idle title hidden")
     }
+    #endif
 
+    #if APP_CHECKS
     func checkInactiveAppearance() {
         guard let window, !window.isKeyWindow else { preconditionFailure("Inactive appearance requires a background window") }
         let oldMode = display.mode
@@ -450,7 +453,9 @@ import SwiftCrossUI
         display.choose(oldMode); refresh(force: true)
         log("PASS: inactive LCD metadata, both clocks and sidebar headings share restrained emphasis")
     }
+    #endif
 
+    #if APP_CHECKS
     func checkComposition() {
         LCDArtworkButton.checkTransitions(in: self, behind: cover)
         guard playback.track != nil, activities.list.selected == nil else { return }
@@ -500,6 +505,7 @@ import SwiftCrossUI
         display.choose(.waveform); refresh(force: true); layoutSubtreeIfNeeded(); snapshot("waveform")
         log("PASS: right-side LCD controls below timeline; spectrum hover preserves bars; artwork and accent title actions")
     }
+    #endif
 
     private func findVolumeSlider(in view: NSView?) -> PlayerVolumeSlider? {
         guard let view else { return nil }

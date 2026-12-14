@@ -1,3 +1,4 @@
+#if APP_CHECKS
 import PlaybackKit
 #if canImport(AppKitBackend)
 import Foundation
@@ -17,4 +18,5 @@ import MediaKit
     precondition(center.nowPlayingInfo == nil && !remote.playCommand.isEnabled)
     log("PASS: macOS Now Playing metadata/rate/pause/stop and spoken remote-command availability")
 }
+#endif
 #endif

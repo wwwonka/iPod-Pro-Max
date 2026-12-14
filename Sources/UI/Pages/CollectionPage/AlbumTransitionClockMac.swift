@@ -65,6 +65,7 @@ import ObjectiveC
     }
 }
 
+#if APP_CHECKS
 @MainActor func checkAlbumTransitionClock() {
     let root = CALayer(), child = CALayer()
     root.addSublayer(child)
@@ -80,4 +81,5 @@ import ObjectiveC
     precondition(abs(child.convertTime(later + 1, from: nil) - slowed - 1) < 0.00001)
     log("PASS: live album speed preserves the frame and the timing of child layers")
 }
+#endif
 #endif

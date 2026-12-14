@@ -61,8 +61,10 @@ import AppKit
         addSubview(content)
     }
     var isSpectrumAnimating: Bool { content.isSpectrumAnimating }
+    #if APP_CHECKS
     func checkInactiveAppearance() { content.checkInactiveAppearance() }
     func checkComposition() { content.checkComposition() }
+    #endif
     required init?(coder: NSCoder) { fatalError() }
     override func layout() {
         super.layout()

@@ -99,6 +99,7 @@
             }
         }
     }
+    #if APP_CHECKS
     @MainActor func checkToolbarScrollerGeometry() {
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
@@ -127,4 +128,5 @@
         window.orderOut(nil)
         log("PASS: list/grid and Album scrollbars begin immediately below the toolbar")
     }
+    #endif
 #endif

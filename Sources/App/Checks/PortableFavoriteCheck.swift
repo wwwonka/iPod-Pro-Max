@@ -1,3 +1,4 @@
+#if APP_CHECKS
 #if canImport(AppKitBackend)
 import AppLogic
 import Foundation
@@ -235,4 +236,5 @@ func checkPortableFavoriteRecovery() async throws {
     }
     log("PASS: portable loader preserves offline favorites, explicit removal and corrupt caches")
 }
+#endif
 #endif

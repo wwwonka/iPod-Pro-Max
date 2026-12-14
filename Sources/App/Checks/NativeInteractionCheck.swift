@@ -1,3 +1,4 @@
+#if APP_CHECKS
 #if canImport(AppKitBackend)
 import AppKit
 import AppLogic
@@ -544,4 +545,5 @@ func checkSongListScrollPerformance() {
     log(String(format: "PASS: 5000-row TrackTable scroll (%d frames): median %.2f ms, p95 %.2f ms, max %.2f ms", steps, median, p95, worst))
     precondition(median < 16.0, "Long list scroll median frame time must stay well under 16 ms (got \(median) ms)")
 }
+#endif
 #endif

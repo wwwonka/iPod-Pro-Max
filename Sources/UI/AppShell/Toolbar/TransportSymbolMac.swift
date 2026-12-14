@@ -232,6 +232,7 @@ import Symbols
         Self.alignedImages[key] = drawn
         return drawn
     }
+    #if APP_CHECKS
     static func checkSpeakerAlignment() {
         let view = TransportSymbolView(frame: NSRect(x: 0, y: 0, width: 28, height: 32))
         view.transition = .crossfade
@@ -266,6 +267,7 @@ import Symbols
         precondition(abs((anchors["play.fill"]?.x ?? 0) - (anchors["pause.fill"]?.x ?? 0)) > 0.5, "Play and Pause need different optical anchors")
         log("PASS: Play/Pause/Stop share one ink centre; raw anchors \(String(format: "%.2f/%.2f", anchors["play.fill"]?.x ?? 0, anchors["pause.fill"]?.x ?? 0)) pt")
     }
+    #endif
     var hasImage: Bool { current.image != nil }
     private var storedTint: NSColor?
     var tint: NSColor? {

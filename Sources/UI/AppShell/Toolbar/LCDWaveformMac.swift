@@ -116,6 +116,7 @@ import MediaKit
             }
         }
     }
+    #if APP_CHECKS
     func checkReactiveRendering() {
         frame = NSRect(x: 0, y: 0, width: 400, height: 40)
         layoutSubtreeIfNeeded()
@@ -132,5 +133,6 @@ import MediaKit
         precondition(colors.count == 3 && contours.allSatisfy { $0.animationKeys()?.isEmpty != false })
         log("PASS: reactive waveform responds to audio, interpolates its contour and rests without an animation")
     }
+    #endif
 }
 #endif

@@ -155,6 +155,7 @@ import AppKit
         defer { pressed = false; updateInteraction(animated: false) }
         super.mouseDown(with: event)
     }
+    #if APP_CHECKS
     static func checkHoverFeedback() async -> Bool {
         let previous = NSApp.keyWindow
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 80), styleMask: [.titled], backing: .buffered, defer: false)
@@ -249,6 +250,7 @@ import AppKit
         log("PASS: toolbar hover waits 400 ms, uses 6.5% neutral plate, cancels on leave and dims when inactive")
         return true
     }
+    #endif
     private func updateInteraction(animated: Bool = true) {
         let active = isEnabled && MacWindowLifecycle.shared.isWindowVisuallyActive(playerControlWindow(for: self))
         let lit = active && (hovered || pressed || isLatched)

@@ -1,3 +1,4 @@
+#if APP_CHECKS
 #if canImport(AppKitBackend)
 import AppKit
 import AppKitBackend
@@ -48,4 +49,5 @@ func snapshotIfRequested(_ window: NSWindow) {
         NSApp.terminate(nil)
     }
 }
+#endif
 #endif

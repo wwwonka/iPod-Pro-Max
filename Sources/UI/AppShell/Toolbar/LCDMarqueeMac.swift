@@ -83,6 +83,7 @@ import SwiftCrossUI
         if oldFrame != label.frame { stop() }
         scrollOnce()
     }
+    #if APP_CHECKS
     func checkLoop() {
         layoutSubtreeIfNeeded()
         guard naturalWidth > bounds.width + 4, canAnimate, window?.occlusionState.contains(.visible) == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
@@ -93,6 +94,7 @@ import SwiftCrossUI
         canAnimate = true; layoutSubtreeIfNeeded()
         precondition(label.layer?.animation(forKey: "marquee") != nil, "Resuming a visible long label restores its loop")
     }
+    #endif
     func stop() {
         for view in [label, continuation] {
             if let layer = view.layer {

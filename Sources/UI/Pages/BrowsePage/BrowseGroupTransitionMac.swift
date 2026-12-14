@@ -45,6 +45,7 @@ import iPodKit
     }
 }
 
+#if APP_CHECKS
 @MainActor func checkBrowseGroupTransition() {
     let view = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
     BrowseGroupTransition.update(view, identity: "Artist A", reduceMotion: false)
@@ -60,4 +61,5 @@ import iPodKit
     precondition(reduced?.animations?.count == 1, "Reduce Motion must omit the translation")
     log("PASS: Browse group changes animate once; same-group updates stay still; Reduce Motion only fades")
 }
+#endif
 #endif

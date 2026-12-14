@@ -91,7 +91,10 @@ let package = Package(
                 "Platforms/Mac/CMacAuth", "Platforms/Windows/CWinDevices",
                 "Platforms/Linux/CGStreamerPlayback", "Platforms/Linux/GStreamer",
             ] + appLogic.map { "Logic/" + $0 } + macTheme.map { "UI/MacTheme/" + $0 },
-            sources: ["App", "Logic", "UI", "Platforms"]
+            sources: ["App", "Logic", "UI", "Platforms"],
+            // The built-in checks (Sources/App/Checks) never ship. To measure an optimized build:
+            // swift build -c release -Xswiftc -DAPP_CHECKS
+            swiftSettings: [.define("APP_CHECKS", .when(configuration: .debug))]
         ),
         // What the app decides, without any UI framework, and tested. Files of Sources/Logic join this
         // list (and the app target's `exclude`) one extraction at a time, leaving this `exclude`.

@@ -68,6 +68,7 @@ import SwiftCrossUI
         subscription = playback.didChange.observe { [weak self] in self?.refresh() }
         refresh()
     }
+    #if APP_CHECKS
     func checkPresentation(expectedCount: Int) {
         _ = view; view.layoutSubtreeIfNeeded()
         precondition(table.numberOfRows == expectedCount, "Queue must show the frozen order")
@@ -93,6 +94,7 @@ import SwiftCrossUI
         precondition(!playback.queueRows.contains { moving.contains($0.id) })
         log("PASS: native multi-item queue drop preserves group order; cancelled outside drag retains tracks; deletion removes the group")
     }
+    #endif
     func snapshot(to path: String) {
         _ = view
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
