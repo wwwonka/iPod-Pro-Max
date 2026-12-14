@@ -20,7 +20,6 @@ final class AccessibleAlbumTileView: NSView {
 final class AlbumTile: NSCollectionViewItem {
     var onActivate: () -> Void = {}
     var onPlayAlbum: () -> Void = {}
-    var onToggleSync: () -> Void = {}
     var onHoverChange: (AlbumTile, Bool, Bool) -> Void = { _, _, _ in }
     private let selectionRing = NSView()
     private let shadow = NSView()

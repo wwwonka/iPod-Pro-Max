@@ -61,7 +61,7 @@ struct AlbumBrowser: NSViewRepresentable {
         host.refresh()
         let c = context.coordinator
         c.onOpen = onOpen; c.artworkAspect = artworkAspect
-        c.onSelect = onSelect; c.onArtworkSize = onArtworkSize; c.onArtworkCommit = onArtworkCommit; c.onPlay = onPlay; c.onToggleFavorite = onToggleFavorite
+        c.onArtworkSize = onArtworkSize; c.onArtworkCommit = onArtworkCommit; c.onPlay = onPlay; c.onToggleFavorite = onToggleFavorite
         guard let collection = scroll.documentView as? AlbumCollectionView else { return }
         let changed = !c.source.sameStorage(as: albums) || c.query != query || c.folder != artworkFolder
         // An unrelated update must not restore the pre-gesture size over a live pinch.
@@ -90,17 +90,13 @@ struct AlbumBrowser: NSViewRepresentable {
         }
         var query = ""
         var folder: URL?
-        var onSelect: (String) -> Void = { _ in }
         var onOpen: ((String) -> Void)?
         var artworkAspect = 1.0
         var onArtworkSize: (Double) -> Void = { _ in }
         var onArtworkCommit: (Double) -> Void = { _ in }
         var zoomActive = false
-        var mouseTracking = false
-        var dragStarted = false
         var interactionBlocked = false
-        // Only the currently displayed covers are pinned through a collection reload.
-        private var visibleArtwork: [URL: NSImage] = [:]
+        private let covers = AlbumGridArtwork()
         weak var collectionView: NSCollectionView?
         weak var host: UnderToolbarHost?
         let overlay = AlbumPageOverlay()
@@ -186,17 +182,11 @@ struct AlbumBrowser: NSViewRepresentable {
                 clearHover(animated: false)
             }
         }
-        private func retainVisibleArtwork(in collection: NSCollectionView) {
-            let visible = collection.visibleItems().compactMap { ($0 as? AlbumTile)?.displayedArtwork }
-            guard !visible.isEmpty else { return }
-            if visibleArtwork.count > 160 { visibleArtwork.removeAll(keepingCapacity: true) }
-            for (url, image) in visible { visibleArtwork[url] = image }
-        }
         @MainActor func updateZoom(_ size: Double, in collection: NSCollectionView) {
             if !zoomActive {
                 zoomActive = true
                 clearHover(animated: false)
-                retainVisibleArtwork(in: collection)
+                covers.retain(in: collection)
             }
             let minSize = GridSection.artworkSizeRange.lowerBound
             let maxSize = GridSection.artworkSizeRange.upperBound
@@ -205,7 +195,7 @@ struct AlbumBrowser: NSViewRepresentable {
             artworkSize = clamped
             reflow(collection)
             // Covers that a smaller size brings in are decoded before they show (no grey flash).
-            retainVisibleArtwork(in: collection)
+            covers.retain(in: collection)
             prefetchCovers(around: collection)
             onArtworkSize(clamped)
         }
@@ -236,7 +226,7 @@ struct AlbumBrowser: NSViewRepresentable {
                    !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                     // Mid-pinch, covers hop to their new row as in Launchpad: quick, and never
                     // holding the size back (the next step of the pinch simply retargets them).
-                    retainVisibleArtwork(in: collection)
+                    covers.retain(in: collection)
                     NSAnimationContext.runAnimationGroup { context in
                         context.duration = 0.16
                         context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
@@ -244,7 +234,7 @@ struct AlbumBrowser: NSViewRepresentable {
                         collection.animator().performBatchUpdates(nil)
                     }
                 } else if columnChanged, collection.window != nil, !zoomActive {
-                    retainVisibleArtwork(in: collection)
+                    covers.retain(in: collection)
                     isBatchAnimating = true
                     pendingReflowAfterBatch = false
                     NSAnimationContext.runAnimationGroup({ context in
@@ -275,7 +265,7 @@ struct AlbumBrowser: NSViewRepresentable {
             if reload {
                 isBatchAnimating = false
                 pendingReflowAfterBatch = false
-                retainVisibleArtwork(in: collection)
+                covers.retain(in: collection)
                 revealGeneration &+= 1
                 let gen = revealGeneration
                 scrollRevealArmed = false
@@ -307,7 +297,6 @@ struct AlbumBrowser: NSViewRepresentable {
         }
 
         var scrollObserver: NSObjectProtocol?
-        private var prefetched: Set<URL> = []
 
         /// Tiles coming into view as the user scrolls rise into place.
         @MainActor func revealEntering(in collection: NSCollectionView) {
@@ -324,18 +313,7 @@ struct AlbumBrowser: NSViewRepresentable {
         /// Decodes the covers about a screen and a half above and below the visible ones, so they're
         /// ready before they scroll in.
         @MainActor func prefetchCovers(around collection: NSCollectionView) {
-            guard let folder, let layout = collection.collectionViewLayout else { return }
-            let visible = collection.visibleRect
-            let area = visible.insetBy(dx: 0, dy: -visible.height * 1.5)
-            for attributes in layout.layoutAttributesForElements(in: area) {
-                guard let index = attributes.indexPath?.item, albums.indices.contains(index),
-                      let key = albums[index].artworkKey else { continue }
-                let url = folder.appendingPathComponent(key + ".jpg")
-                guard !prefetched.contains(url), ThumbnailStore.shared.cached(url, pixels: 344) == nil else { continue }
-                prefetched.insert(url)
-                Task { _ = await ThumbnailStore.shared.image(url, pixels: 344) }
-            }
-            if prefetched.count > 2000 { prefetched.removeAll() }
+            covers.prefetch(albums, folder: folder, around: collection)
         }
         func numberOfSections(in collectionView: NSCollectionView) -> Int { 1 }
         func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
@@ -369,13 +347,13 @@ struct AlbumBrowser: NSViewRepresentable {
                 isPlaying: AppModel.shared.playback.isPlaying(oneOf: album.rows),
                 interactionBlocked: interactionBlocked || zoomActive,
                 draggingHidden: draggedTileIDs.contains(album.id),
-                retained: url.flatMap { visibleArtwork[$0] }
+                retained: url.flatMap { covers.retained($0) }
             )
             tile.setCoverHidden(overlay.page?.album?.id == album.id)
             return tile
         }
         func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt paths: Set<IndexPath>) {
-            guard !mouseTracking, let path = paths.first else { return }
+            guard let path = paths.first else { return }
             activate(path, in: collectionView)
         }
         @MainActor func revealPlaybackTrack(_ id: String, in collection: NSCollectionView) {
@@ -500,9 +478,7 @@ struct AlbumBrowser: NSViewRepresentable {
             item.setString(payload, forType: .string)
             return item
         }
-        func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint, forItemsAt indexPaths: Set<IndexPath>) {
-            dragStarted = true
-        }
+        func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint, forItemsAt indexPaths: Set<IndexPath>) {}
         func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, dragOperation operation: NSDragOperation) {
             endDragSession()
         }
@@ -536,7 +512,6 @@ struct AlbumBrowser: NSViewRepresentable {
             // Games have no tracks: their ids are the archives' paths.
             guard let payload = onOpen != nil ? TrackDrag.beginGames(draggedAlbums.map(\.id)) : TrackDrag.begin(trackIDs) else { return }
             dragPayload = payload
-            dragStarted = true
             interactionBlocked = true
             draggedTileIDs = Set(draggedAlbums.map(\.id))
             for item in collectionView.visibleItems() {
@@ -552,7 +527,10 @@ struct AlbumBrowser: NSViewRepresentable {
             item.setString(payload, forType: .string)
             let draggingItem = NSDraggingItem(pasteboardWriter: item)
             let frame = collectionView.layoutAttributesForItem(at: path)?.frame ?? NSRect(x: 0, y: 0, width: artworkSize, height: artworkSize)
-            let preview = dragPreviewImage(for: draggedAlbums, clickedTile: collectionView.item(at: path) as? AlbumTile)
+            let clickedTile = collectionView.item(at: path) as? AlbumTile
+            let preview = AlbumDragPreview.image(for: draggedAlbums, artworkSize: artworkSize) { album, first in
+                self.artworkImage(for: album, fallbackTile: first ? clickedTile : nil)
+            }
             let previewSize = preview.size
             let origin = NSPoint(x: frame.midX - previewSize.width / 2, y: frame.minY + (artworkSize - previewSize.height) / 2)
             draggingItem.setDraggingFrame(NSRect(origin: origin, size: previewSize), contents: preview)
@@ -562,69 +540,12 @@ struct AlbumBrowser: NSViewRepresentable {
             if fallbackTile?.albumID == album.id, let tileImage = fallbackTile?.transitionArtwork { return tileImage }
             if let key = album.artworkKey, let folder {
                 let url = folder.appendingPathComponent(key + ".jpg")
-                if let cached = visibleArtwork[url] ?? ThumbnailStore.shared.cached(url, pixels: 344) {
+                if let cached = covers.retained(url) ?? ThumbnailStore.shared.cached(url, pixels: 344) {
                     return cached
                 }
             }
             return onOpen == nil ? AlbumArtwork.placeholder(dark: true) : (systemSymbol("square.stack", pointSize: 45) ?? NSImage())
         }
-        @MainActor private func dragPreviewImage(for draggedAlbums: [AlbumInfo], clickedTile: AlbumTile?) -> NSImage {
-            let side = round(artworkSize * 0.82)
-            if draggedAlbums.count <= 1 {
-                let source = draggedAlbums.first.map { artworkImage(for: $0, fallbackTile: clickedTile) } ?? NSImage()
-                return NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
-                    NSGraphicsContext.current?.imageInterpolation = .high
-                    let path = NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4)
-                    path.addClip()
-                    source.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.78)
-                    return true
-                }
-            }
-            // Several albums: a stack of smaller covers in the space of one, with the song count
-            // in a red badge at its lower right, like Finder's.
-            let stackAlbums = Array(draggedAlbums.prefix(3))
-            let canvasSize = NSSize(width: side, height: side)
-            let trackCount = draggedAlbums.reduce(0) { $0 + $1.rows.count }
-            let mini = round(side * 0.74 / 3)
-            return NSImage(size: canvasSize, flipped: false) { _ in
-                NSGraphicsContext.current?.imageInterpolation = .high
-                let offsets: [(CGFloat, CGFloat, CGFloat)] = [(-6, 10, -4), (6, 4, 4), (0, 0, 0)]
-                let start = max(0, offsets.count - stackAlbums.count)
-                for (idx, album) in stackAlbums.enumerated().reversed() {
-                    let (dx0, dy0, angle) = offsets[start + idx]
-                    let dx = dx0 * 0.7, dy = dy0 * 0.7 - 4
-                    let img = self.artworkImage(for: album, fallbackTile: idx == 0 ? clickedTile : nil)
-                    NSGraphicsContext.saveGraphicsState()
-                    let center = NSPoint(x: canvasSize.width / 2 + dx, y: canvasSize.height / 2 + dy)
-                    let xform = NSAffineTransform()
-                    xform.translateX(by: center.x, yBy: center.y)
-                    xform.rotate(byDegrees: angle)
-                    xform.translateX(by: -mini / 2, yBy: -mini / 2)
-                    xform.concat()
-                    let rect = NSRect(x: 0, y: 0, width: mini, height: mini)
-                    NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4).addClip()
-                    img.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.85)
-                    NSColor.white.withAlphaComponent(0.35).setStroke()
-                    let border = NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4)
-                    border.lineWidth = 1
-                    border.stroke()
-                    NSGraphicsContext.restoreGraphicsState()
-                }
-                let badgeText = "\(trackCount)" as NSString
-                let attrs: [NSAttributedString.Key: Any] = [
-                    .font: NSFont.systemFont(ofSize: 12, weight: .bold),
-                    .foregroundColor: NSColor.white
-                ]
-                let textSize = badgeText.size(withAttributes: attrs)
-                let badgeW = max(22, textSize.width + 12)
-                let badgeRect = NSRect(x: canvasSize.width - badgeW - 2, y: 2, width: badgeW, height: 22)
-                NSColor.systemRed.setFill()
-                NSBezierPath(roundedRect: badgeRect, xRadius: 11, yRadius: 11).fill()
-                badgeText.draw(at: NSPoint(x: badgeRect.midX - textSize.width / 2, y: badgeRect.midY - textSize.height / 2), withAttributes: attrs)
-                return true
-            }
-        }
-
     }
 }
 #endif
