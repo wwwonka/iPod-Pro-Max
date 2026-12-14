@@ -143,7 +143,7 @@ extension ContentView {
                 if let name = selection.persistentName, let other = SidebarEntries.replacement(for: name, hidden: hiddenSidebarEntries), let item = SidebarItem(persistentName: other) { selection = item }
                 if let name = settings?.lastTab, let item = SidebarItem(persistentName: name), let key = item.media?.persistentName, sectionTabs[key] == nil {
                     sectionTabs[key] = name
-                    PortablePreferences.shared.stageSectionTab(name, section: key, store: loaded.store)
+                    PortablePreferences.shared.change(in: loaded.store) { $0.sectionTabs[key] = name }
                 }
                 // The page shown last time (a deleted playlist falls back to Music).
                 // A launch with an iPod opens on its page, not on the page shown last time.
@@ -167,17 +167,17 @@ extension ContentView {
                 let savedFrame = await Task.detached(priority: .utility) { store.windowFrame() }.value
                 if let savedFrame { MacChrome.shared.restoreWindowFrame(savedFrame) }
                 let actualOpen = MacChrome.shared.restoreSidebar(open: open, width: width) { width in
-                    PortablePreferences.shared.stageSidebarWidth(width, store: store)
+                    PortablePreferences.shared.change(in: store) { $0.sidebarWidth = width }
                 }
-                if actualOpen != open { PortablePreferences.shared.stageSidebarOpen(actualOpen, store: store) }
+                if actualOpen != open { PortablePreferences.shared.change(in: store) { $0.sidebarOpen = actualOpen } }
                 #elseif canImport(GtkBackend)
                 GtkChrome.shared.restoreSidebar(open: open, width: width,
-                    onOpen: { PortablePreferences.shared.stageSidebarOpen($0, store: store) },
-                    onWidth: { PortablePreferences.shared.stageSidebarWidth($0, store: store) })
+                    onOpen: { open in PortablePreferences.shared.change(in: store) { $0.sidebarOpen = open } },
+                    onWidth: { width in PortablePreferences.shared.change(in: store) { $0.sidebarWidth = width } })
                 #elseif canImport(WinUIBackend)
                 WinUIChrome.shared.restoreSidebar(open: open, width: width,
-                    onOpen: { PortablePreferences.shared.stageSidebarOpen($0, store: store) },
-                    onWidth: { PortablePreferences.shared.stageSidebarWidth($0, store: store) })
+                    onOpen: { open in PortablePreferences.shared.change(in: store) { $0.sidebarOpen = open } },
+                    onWidth: { width in PortablePreferences.shared.change(in: store) { $0.sidebarWidth = width } })
                 #endif
                 settingsLoaded = true
             }

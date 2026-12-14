@@ -91,7 +91,11 @@ import LibraryKit
     public func cycle() { guard PlaybackController.shared.track != nil else { return }; choose(mode.next(hasLyrics: !lyrics.isEmpty)) }
     public func toggleTime() { showsRemaining.toggle(); persist(); didChange.send() }
     private func persist() {
-        if let store { PortablePreferences.shared.stagePlayer(mode: mode.rawValue, remaining: showsRemaining, store: store) }
+        guard let store else { return }
+        PortablePreferences.shared.change(in: store) { [mode, showsRemaining] in
+            $0.playerLCDMode = mode.rawValue
+            $0.playerShowsRemaining = showsRemaining
+        }
     }
     public func setVisible(_ value: Bool) { guard visible != value else { return }; visible = value; refresh() }
     func refresh() {

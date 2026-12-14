@@ -1260,12 +1260,11 @@ public final class PluginController {
 
     private func persistQualityPolicy() {
         guard let store else { return }
-        PortablePreferences.shared.stageQualityPolicy(
-            preferredFormats: preferredFormats,
-            minimumBitrateKbps: minimumBitrateKbps,
-            acceptYouTubeFallback: acceptYouTubeFallback,
-            store: store
-        )
+        PortablePreferences.shared.change(in: store) { [preferredFormats, minimumBitrateKbps, acceptYouTubeFallback] in
+            $0.preferredFormats = preferredFormats
+            $0.minimumBitrateKbps = minimumBitrateKbps
+            $0.acceptYouTubeFallback = acceptYouTubeFallback
+        }
     }
 
     public var effectiveDownloadFolderDisplay: String {

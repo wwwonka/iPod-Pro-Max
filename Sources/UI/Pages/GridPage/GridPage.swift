@@ -65,7 +65,7 @@ struct GridPage: View {
                                 #if !canImport(AppKitBackend)
                                 commit(size)
                                 #endif
-                                if let store { PortablePreferences.shared.stageGridArtworkSize(size, section: key, store: store) }
+                                if let store { PortablePreferences.shared.change(in: store) { $0.gridArtworkSizes[key] = size } }
                             },
                             onArtworkCommit: commit, onPlay: onPlay,
                             artworkAspect: section.artworkAspect, onOpen: onOpen)

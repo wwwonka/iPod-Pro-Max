@@ -31,7 +31,7 @@ struct PortableCheck {
         if let index = refreshed.cache.tracks.firstIndex(where: { $0.id == selected[0].id }) { refreshed.cache.tracks[index] = selected[0] }
         var preferences = DeviceOptions(); preferences.useAlbumArtistForGrouping = false
         DevicePageCache.shared.stage(preferences, for: device)
-        PortablePreferences.shared.stageMusicMode("By Artist", store: refreshed.store)
+        PortablePreferences.shared.change(in: refreshed.store) { $0.musicViewMode = "By Artist" }
         MusicTransfer.shared.beforeTransfer = { _ in
             try await PortablePreferences.shared.flush()
             try await DevicePageCache.shared.flushAll()

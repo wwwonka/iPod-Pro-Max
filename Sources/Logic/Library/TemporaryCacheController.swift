@@ -40,7 +40,13 @@ import PluginKit
     public func change(limitMB: Int? = nil, spectrum: Bool? = nil, waveforms: Bool? = nil) {
         if let limitMB { self.limitMB = min(2048, max(10, limitMB)) }
         if let spectrum { clearSpectrum = spectrum }; if let waveforms { clearWaveforms = waveforms }
-        if let store { PortablePreferences.shared.stageCache(limitMB: self.limitMB, clearSpectrum: clearSpectrum, clearWaveforms: clearWaveforms, store: store) }
+        if let store {
+            PortablePreferences.shared.change(in: store) { [limitMB = self.limitMB, clearSpectrum, clearWaveforms] in
+                $0.temporaryCacheLimitMB = limitMB
+                $0.clearSpectrumOnExit = clearSpectrum
+                $0.clearWaveformsOnExit = clearWaveforms
+            }
+        }
         let policy = policy
         onChange()
         configure(policy)

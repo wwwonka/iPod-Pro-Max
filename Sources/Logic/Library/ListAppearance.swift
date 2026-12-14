@@ -76,7 +76,7 @@ public final class ListAppearance {
     public func setFavoriteIcon(_ icon: FavoriteIcon) {
         guard icon != favoriteIcon else { return }
         favoriteIcon = icon
-        if let store { PortablePreferences.shared.stageFavoriteIcon(icon.rawValue, store: store) }
+        if let store { PortablePreferences.shared.change(in: store) { $0.favoriteIcon = icon.rawValue } }
         notify()
     }
 
@@ -87,8 +87,8 @@ public final class ListAppearance {
         hiddenColumnsByList[kind] = current
         if let store {
             let sorted = current.sorted()
-            PortablePreferences.shared.stageHiddenTrackColumns(sorted, listKind: kind.rawValue, store: store)
-            if kind == .allSongs { PortablePreferences.shared.stageHiddenTrackColumns(sorted, store: store) }
+            PortablePreferences.shared.change(in: store) { $0.hiddenTrackColumnsByList[kind.rawValue] = sorted }
+            if kind == .allSongs { PortablePreferences.shared.change(in: store) { $0.hiddenTrackColumns = sorted } }
         }
         notify()
     }

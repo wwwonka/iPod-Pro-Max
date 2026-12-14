@@ -225,9 +225,9 @@ func checkNativeSidebarPersistence() async {
         let priorWindow = window(prior)
         let priorChrome = MacChrome.sidebarCheckChrome(window: priorWindow)
 
-        priorChrome.onSidebarChange = { PortablePreferences.shared.stageSidebarOpen($0, store: store) }
+        priorChrome.onSidebarChange = { open in PortablePreferences.shared.change(in: store) { $0.sidebarOpen = open } }
         priorChrome.setSidebarAvailable(false)
-        priorChrome.restoreSidebar(open: true, width: 319) { PortablePreferences.shared.stageSidebarWidth($0, store: store) }
+        priorChrome.restoreSidebar(open: true, width: 319) { width in PortablePreferences.shared.change(in: store) { $0.sidebarWidth = width } }
         priorChrome.setSidebarAvailable(true)
         priorChrome.toggleSidebar()
         try! await PortablePreferences.shared.flush()

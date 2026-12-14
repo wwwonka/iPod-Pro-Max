@@ -79,7 +79,7 @@ extension ContentView {
         } else {
             sidebarOrder[section] = items.compactMap(\.persistentName)
             if let store = portableLibrary?.store {
-                PortablePreferences.shared.stageSidebarOrder(sidebarOrder, store: store)
+                PortablePreferences.shared.change(in: store) { [sidebarOrder] in $0.sidebarOrder.merge(sidebarOrder) { $1 } }
             }
         }
     }
@@ -93,7 +93,7 @@ extension ContentView {
             selection = item
         }
         if let store = portableLibrary?.store {
-            PortablePreferences.shared.stageHiddenSidebarEntries(hidden, store: store)
+            PortablePreferences.shared.change(in: store) { $0.hiddenSidebarEntries = hidden }
         }
     }
 
@@ -148,11 +148,11 @@ extension ContentView {
                 SubscriptionController.shared.onPlaylistSelected(id)
             }
             if settingsLoaded, let store = portableLibrary?.store, let mode {
-                PortablePreferences.shared.stageMusicMode(mode.rawValue, store: store)
+                PortablePreferences.shared.change(in: store) { $0.musicViewMode = mode.rawValue }
                 if let tab = item.persistentName, let section = item.media?.persistentName {
                     sectionTabs[section] = tab
-                    PortablePreferences.shared.stageLastTab(tab, store: store)
-                    PortablePreferences.shared.stageSectionTab(tab, section: section, store: store)
+                    PortablePreferences.shared.change(in: store) { $0.lastTab = tab }
+                    PortablePreferences.shared.change(in: store) { $0.sectionTabs[section] = tab }
                 }
             }
         })

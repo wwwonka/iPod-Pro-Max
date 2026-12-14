@@ -212,11 +212,11 @@ struct ContentView: View {
             MacChrome.shared.installContainerMask()
             MacChrome.shared.onSidebarChange = { open in
                 sidebarOpen = open
-                if settingsLoaded, let store = portableLibrary?.store { PortablePreferences.shared.stageSidebarOpen(open, store: store) }
+                if settingsLoaded, let store = portableLibrary?.store { PortablePreferences.shared.change(in: store) { $0.sidebarOpen = open } }
             }
             MacChrome.shared.onSidebarWidth = { points in
                 sidebarPoints = points
-                if settingsLoaded, let store = portableLibrary?.store { PortablePreferences.shared.stageSidebarWidth(Double(points), store: store) }
+                if settingsLoaded, let store = portableLibrary?.store { PortablePreferences.shared.change(in: store) { $0.sidebarWidth = Double(points) } }
             }
             #endif
             #if APP_CHECKS
@@ -492,10 +492,10 @@ struct ContentView: View {
         }
         #endif
         if settingsLoaded, let store = portableLibrary?.store, let mode {
-            PortablePreferences.shared.stageMusicMode(mode.rawValue, store: store)
+            PortablePreferences.shared.change(in: store) { $0.musicViewMode = mode.rawValue }
             if let tab = navigationSelection.wrappedValue.persistentName, let section = navigationSelection.wrappedValue.media?.persistentName {
-                PortablePreferences.shared.stageLastTab(tab, store: store)
-                PortablePreferences.shared.stageSectionTab(tab, section: section, store: store)
+                PortablePreferences.shared.change(in: store) { $0.lastTab = tab }
+                PortablePreferences.shared.change(in: store) { $0.sectionTabs[section] = tab }
             }
         }
         try await PortablePreferences.shared.flush()

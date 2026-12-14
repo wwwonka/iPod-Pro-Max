@@ -156,7 +156,7 @@ extension ContentView {
               let device = await Task.detached(priority: .utility, operation: { PortableRoot.simulatedIPod(besides: []) }).value,
               device.sysInfo["pszSerialNumber"] == "TEST0000000" else { log("FAIL: exit check requires a simulated iPod"); return }
         mode = .byArtist
-        PortablePreferences.shared.stageMusicMode(MusicMode.byArtist.rawValue, store: loaded.store)
+        PortablePreferences.shared.change(in: loaded.store) { $0.musicViewMode = MusicMode.byArtist.rawValue }
         var options = DeviceOptions()
         options.syncPodcasts = false; options.useAlbumArtistForGrouping = false
         DevicePageCache.shared.stage(options, for: device)

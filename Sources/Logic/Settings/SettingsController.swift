@@ -72,7 +72,7 @@ public final class SettingsController {
     public func setSyncArtwork(_ value: Bool) {
         guard let store, value != syncArtwork else { return }
         syncArtwork = value
-        PortablePreferences.shared.stageSyncArtwork(value, store: store)
+        PortablePreferences.shared.change(in: store) { $0.syncArtwork = value }
         onChange()
     }
 

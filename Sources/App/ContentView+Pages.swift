@@ -14,7 +14,7 @@ extension ContentView {
 
     private func setListWidth(_ width: Double, page: String) {
         listWidths[page] = width
-        if let store = portableLibrary?.store { PortablePreferences.shared.stageListWidth(width, page: page, store: store) }
+        if let store = portableLibrary?.store { PortablePreferences.shared.change(in: store) { $0.listWidths[page] = width } }
     }
 
     /// The Browse view's selection on this page: the artists, or this shelf's own.

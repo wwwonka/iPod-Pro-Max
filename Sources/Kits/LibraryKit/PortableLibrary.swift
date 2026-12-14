@@ -242,7 +242,7 @@ public struct PortableLibraryCache: Codable, Equatable, Sendable {
     }
 }
 
-public struct PortableSettings: Codable, Sendable {
+public struct PortableSettings: Codable, Equatable, Sendable {
     public var version = 1
     public var syncArtwork = true
     public var musicViewMode = "All Songs"
