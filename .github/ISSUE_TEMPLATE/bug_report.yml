@@ -1,0 +1,43 @@
+name: Bug report
+description: Signaler un comportement incorrect sur macOS
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Décrivez le problème et le résultat attendu.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Étapes précises pour reproduire le problème.
+      placeholder: |
+        1. Connecter ...
+        2. Ouvrir ...
+        3. Cliquer ...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environnement macOS
+      description: Version macOS, modèle Mac, modèle iPod et firmware.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Preuves
+      description: Captures d’écran, logs utiles ou étapes déjà vérifiées. Aucune donnée personnelle.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Vérifications
+      options:
+        - label: J’ai vérifié que ce problème ne vient pas d’un périphérique déconnecté ou inaccessible.
+        - label: J’ai vérifié qu’aucun chemin local, secret ou donnée personnelle n’est inclus.

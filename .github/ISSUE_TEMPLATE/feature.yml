@@ -1,0 +1,43 @@
+name: Feature
+description: Proposer une fonctionnalité V1 macOS
+title: "[Feature]: "
+labels:
+  - enhancement
+  - v1-macos
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Besoin utilisateur
+      description: Quelle tâche l’utilisateur veut-il accomplir ?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposition
+      description: Comportement attendu, écrans concernés et limites.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Critères d’acceptation
+      description: Résultats observables et vérifiables.
+      placeholder: |
+        - Sur macOS...
+        - Sans iPod connecté...
+    validations:
+      required: true
+  - type: dropdown
+    id: milestone
+    attributes:
+      label: Jalons V1 macOS suggéré
+      options:
+        - Foundation
+        - Player
+        - Library and Sync
+        - Release
+        - Non décidé
+    validations:
+      required: true

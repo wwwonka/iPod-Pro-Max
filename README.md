@@ -1,66 +1,71 @@
 # iPod Pro Max
 
-Une application Swift multiplateforme pour gérer et synchroniser des iPods classiques, avec SwiftCrossUI : AppKit sur macOS, GTK 4 sur Linux et WinUI sur Windows.
+**L’application macOS moderne pour retrouver les classiques d’iTunes sur les iPod classiques.**
 
-Le projet est issu du [projet de Stephen Robles](https://github.com/stephenrobles/iPod-Pro-Max), conservé comme origine et référence. L’interface SwiftCrossUI, auparavant expérimentale, est désormais l’application principale. Les fonctionnalités de l’ancienne application sont reprises progressivement.
+iPod Pro Max découvre les iPod connectés, parcourt votre bibliothèque, synchronise les chansons et playlists, et conserve les données importantes sur l’appareil. Son interface en verre native est conçue pour macOS.
 
-## Organisation
+<p align="center">
+  <img src="Refs/Site/public/img/music.png" alt="Bibliothèque musicale dans iPod Pro Max" width="880">
+</p>
 
-| Dossier | Rôle |
-|---|---|
-| `iPod Pro Max/App/` | Entrée de l’application et composition des écrans |
-| `iPod Pro Max/UI/` | Interface et composants natifs par plateforme |
-| `iPod Pro Max/Library/` | Lecture et indexation de la bibliothèque |
-| `iPod Pro Max/Platforms/` | Intégration système et suivi des appareils |
-| `iPod Pro Max/Resources/` | Icônes et ressources |
-| `Sources/` | Modules partagés : iPodKit, MediaKit, DeviceKit, CWinDevices et CLI |
-| `Tests/` | Tests des modules partagés |
-| `Tools/Build/` | Compilation, lancement et correctifs SwiftCrossUI |
-| `Tools/DbTest/`, `Tools/GpodCheck/`, `Tools/FFmpeg/` | Diagnostics et outils média |
-| `Docs/` | Documentation et vault Obsidian |
-| `Refs/` | Liens, ancienne app SwiftUI, site d’origine et diagnostics conservés |
+<p align="center">
+  <img src="Refs/Site/public/img/device.png" alt="Page de synchronisation d’un iPod" width="880">
+</p>
 
-Un seul `Package.swift` à la racine décrit l’application, les bibliothèques et la CLI. Les dossiers utilisent une majuscule initiale ; les noms techniques existants comme `iPodKit`, `ipodpromax` et les dossiers cachés des outils gardent leur orthographe. Aucun dossier vide n’est ajouté pour les fonctionnalités futures.
+## L’essentiel
 
-## Compiler et lancer
+- Bibliothèque musicale rapide avec artistes, albums, chansons, playlists et recherche.
+- Sélection multiple native et transfert glissé-déposé vers un iPod connecté.
+- Synchronisation de la musique, des playlists et des métadonnées.
+- Lecteur avec file de lecture, lecture aléatoire, répétition, volume et effets visuels.
+- Détection, identification et éjection des iPod.
+- Interface verre macOS, responsive et pensée pour rester légère au repos.
+- Données de bibliothèque et caches conservés sur l’ordinateur ; données propres à chaque iPod conservées sur cet iPod.
 
-Depuis le Finder, double-cliquer sur `Build.command` : il construit les trois OS, puis fait de `Build/` la **racine d’un iPod** (FAT32) avec les applications, la CLI, un `iPod_Control/` simulé et le lanceur `LAUNCHER.bat`. Le build ne touche jamais un vrai iPod. Linux se compile dans Docker (OrbStack) sur le Mac ; Windows utilise encore la VM Parallels.
+## Premier lancement
 
-Depuis la racine du dépôt :
+macOS 10.15.4 ou plus récent est requis. Connectez un iPod pris en charge, lancez iPod Pro Max et choisissez les dossiers musicaux à utiliser dans les réglages.
+
+L’app doit être lancée sur macOS à partir du dépôt tant que les releases installables ne sont pas publiées :
 
 ```sh
-Tools/Build/build.sh              # mac + linux + windows, puis Build/
-Tools/Build/build.sh mac --run    # seulement macOS, puis lance l’app par Build/LAUNCHER.bat
-Tools/Build/build.sh --clean      # repart de zéro, iPod_Control et Persistent Data compris
-sh Build/LAUNCHER.bat cli list    # la CLI de cet OS, depuis l’iPod simulé
-Tools/Build/run-mac.sh            # lancement de développement
-Tools/Build/run-mac.sh gtk        # aperçu GTK sur Mac
+Tools/Build/build.sh mac --run
 ```
 
-`iPod_Control/` et `iPod Pro Max/Persistent Data/` (réglages partagés par les 3 OS) sont conservés d’un build à l’autre. Ce qu’on veut simplement retrouver sur l’iPod va dans `Distribution/iPod Root/`. Disposition : [Sur l’iPod](Docs/Données/Sur%20l'iPod.md).
+Cette commande construit l’application macOS universelle puis ouvre le résultat.
 
-Les scripts résolvent les dépendances et appliquent les correctifs SwiftCrossUI avant de compiler. Les exécutables s’appellent `iPodProMaxApp` (interface) et `ipodpromax` (CLI), pour éviter une collision sur les disques insensibles à la casse.
+## Développement
+
+La racine du dépôt contient un `Package.swift` Swift partagé. Les sources publiques sont organisées ainsi :
+
+| Emplacement | Rôle |
+|---|---|
+| `iPod Pro Max/` | Entrée de l’app macOS et vues SwiftCrossUI |
+| `Sources/` | iPodKit, MediaKit, DeviceKit, PluginKit et la CLI |
+| `Tests/` | Tests des modules Swift |
+| `Tools/Build/` | Compilation et lancement macOS |
+| `Tools/DbTest/` | Benchmarks et diagnostics de bibliothèque |
+| `Docs/` | Architecture, décisions, spécifications et feuille de route |
+
+Compiler et tester :
 
 ```sh
+swift build --product iPodProMaxApp
 swift build --product ipodpromax
 swift test
-.build/debug/ipodpromax list
+Tools/Build/build.sh mac --run
 ```
 
-Détails : [application SwiftCrossUI](Docs/Architecture/Application%20SwiftCrossUI.md). Les étapes intermédiaires (ffmpeg, icônes, logs, build de chaque OS) vont dans `.build-work/`, l’iPod dans `Build/`, les ressources privées restent dans `iPod Pro Max/Resources/Local/`. Ces dossiers sont ignorés par Git.
+La documentation développeur vit dans [Docs](Docs/) et sera progressivement mise à disposition dans le Wiki GitHub.
 
-## État fonctionnel
+## Fonctionnement
 
-L’interface propose une barre de médias, une navigation musicale secondaire (ajouts récents, chansons, artistes, albums et playlists), des tables à pochettes et une grille d’albums virtualisées. Le lecteur flottant conserve une file issue de l’ordre affiché, avec précédent/suivant, aléatoire, répétition, volume et waveform analysée en arrière-plan. La lecture utilise AVPlayer sur Mac, MediaPlayer sur Windows et GStreamer sur Linux. Voir [interface verre et lecture](Docs/Interface/Interface%20verre%20et%20lecture.md) pour les choix techniques et les mesures.
+iPod Pro Max utilise les formats iTunesDB et les structures de données nécessaires aux iPod classiques. Le noyau est écrit en Swift et les intégrations système restent séparées de la logique métier.
 
-La page appareil lit les informations et permet l’éjection. La sélection multiple de chansons ou d’artistes (Cmd/Ctrl-clic et Shift-clic) et leur dépôt sur un iPod lancent un transfert en ajout uniquement, sans supprimer les autres pistes, playlists ou pochettes. Sync complet (avec crochets par piste), Import et Forget restent à connecter. Les données de l’app restent sur l’iPod : `known_hosts.json`, caches de bibliothèque par hôte, pochettes, conversions et préférences. Seuls les médias accessibles apparaissent ; les dossiers sources restent mémorisés même indisponibles. Le lanceur exécute directement l’app depuis l’iPod. Le noyau portable fournit aussi une CLI.
+Le travail lourd est parallèle, les mises à jour d’interface sont regroupées et l’application ne lance aucun timer ni sondage lorsque rien ne lui est demandé.
 
-L’ancienne application macOS SwiftUI a été retirée du dépôt ; sa dernière version, projet Xcode compris, reste dans l’historique (commit `9461a18`, dossier `Refs/SwiftUI/`). L’application principale se compile avec `Tools/Build/build.sh`.
+## Licence
 
-## Documentation et suite
+Le projet est distribué sous licence MIT. Voir [LICENSE](LICENSE).
 
-Ouvrir `Docs/` dans Obsidian. Les anciennes phases et décisions documentent l’évolution du projet ; elles ne constituent pas une nouvelle liste de tâches. La vision finale et le prochain GitHub Project seront définis avec le propriétaire après ce rangement.
-
-## Licence et origine
-
-MIT — voir [LICENSE](LICENSE). Le code issu du projet de Stephen Robles conserve ses mentions d’origine. iPod est une marque d’Apple ; ce projet n’est ni affilié à Apple ni approuvé par Apple.
+iPod est une marque d’Apple. iPod Pro Max n’est ni affilié à Apple ni approuvé par Apple.
