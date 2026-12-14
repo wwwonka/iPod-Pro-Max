@@ -13,8 +13,10 @@ public final class ArtistSelectionCache {
     }
     private var selected: Set<String> = []
     private var rows: [TrackRow] = []
-    private var artists: [NamedGroup] = []
+    private var groups: [NamedGroup] = []
     private var result: Group?
+    /// The albums of each group merged in `result`.
+    private var merged: [(id: String, albums: [AlbumInfo])] = []
 
     public init() {}
 
@@ -23,32 +25,27 @@ public final class ArtistSelectionCache {
     }
 
     /// The Browse view's selection: "All Artists", one group, or several merged under "N Artists".
+    /// The same album array comes back until the albums themselves change: an artist's new photo doesn't count.
     public func group(_ library: Library, index: BrowseIndex, selected: Set<String>) -> Group? {
-        if self.selected == selected, rows.sameStorage(as: library.allRows), artists.sameStorage(as: index.groups) { return result }
-        let changedAlbums = self.selected != selected || !rows.sameStorage(as: library.allRows) || !artists.sameStorage(as: index.groups)
+        if self.selected == selected, rows.sameStorage(as: library.allRows), groups.sameStorage(as: index.groups) { return result }
         self.selected = selected
         rows = library.allRows
-        artists = index.groups
-        if selected.contains(NamedGroup.allArtistsID), !index.groups.isEmpty {
-            let albums: [AlbumInfo] = changedAlbums || result == nil
-                ? index.groups.flatMap { group in
-                    (index.albumsByGroup[group.id] ?? []).map { var a = $0; if a.artist.isEmpty { a.artist = group.id }; return a }
-                }
-                : result!.albums
-            let artist = NamedGroup(id: "All Artists", count: index.groups.reduce(0) { $0 + $1.count },
-                                    albumCount: albums.count, displayName: "All Artists", isAllEntry: true)
-            result = Group(artist: artist, albums: albums, photoArtist: nil)
-            return result
+        groups = index.groups
+        let all = selected.contains(NamedGroup.allArtistsID) && !groups.isEmpty
+        let picked = all ? groups : groups.filter { selected.contains($0.id) }
+        guard !picked.isEmpty else { result = nil; merged = []; return nil }
+
+        let parts = picked.map { (id: $0.id, albums: index.albumsByGroup[$0.id] ?? []) }
+        let same = result != nil && parts.count == merged.count
+            && zip(parts, merged).allSatisfy { $0.id == $1.id && $0.albums.sameStorage(as: $1.albums) }
+        let albums = same ? result!.albums : parts.flatMap { part in
+            part.albums.map { var album = $0; if album.artist.isEmpty { album.artist = part.id }; return album }
         }
-        let names = index.groups.filter { selected.contains($0.id) }
-        guard !names.isEmpty else { result = nil; return nil }
-        let albums: [AlbumInfo] = changedAlbums || result == nil
-            ? names.flatMap { group in
-                (index.albumsByGroup[group.id] ?? []).map { var a = $0; if a.artist.isEmpty { a.artist = group.id }; return a }
-            }
-            : result!.albums
-        let artist = names.count == 1 ? names[0] : NamedGroup(id: "\(names.count) Artists", count: names.reduce(0) { $0 + $1.count }, albumCount: albums.count)
-        result = Group(artist: artist, albums: albums, photoArtist: names.count == 1 ? names[0].id : nil)
+        merged = parts
+        let count = picked.reduce(0) { $0 + $1.count }
+        let artist = all ? NamedGroup(id: "All Artists", count: count, albumCount: albums.count, displayName: "All Artists", isAllEntry: true)
+            : picked.count == 1 ? picked[0] : NamedGroup(id: "\(picked.count) Artists", count: count, albumCount: albums.count)
+        result = Group(artist: artist, albums: albums, photoArtist: !all && picked.count == 1 ? picked[0].id : nil)
         return result
     }
 }

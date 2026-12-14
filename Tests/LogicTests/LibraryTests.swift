@@ -1,4 +1,4 @@
-import AppLogic
+@testable import AppLogic
 import LibraryKit
 import XCTest
 
@@ -67,6 +67,19 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(two?.albums.map(\.title), ["X", "Y"])
         XCTAssertNil(two?.photoArtist)
         XCTAssertEqual(selection.group(library, selected: [NamedGroup.allArtistsID])?.albums.count, 3)
+    }
+
+    /// Photos arrive one by one while the user is choosing songs on the page.
+    func testAnArtistPhotoDoesNotRebuildTheAlbumsShown() throws {
+        let library = Library.sample([.song("A", artist: "One", album: "X"), .song("B", artist: "Two", album: "Y")])
+        let selection = ArtistSelectionCache()
+        let shown = try XCTUnwrap(selection.group(library, selected: ["One"]))
+        let photo = URL(fileURLWithPath: "/photo.jpg")
+        let next = try XCTUnwrap(selection.group(library.withArtistPhotos { _ in photo }, selected: ["One"]))
+        XCTAssertEqual(next.artist.photo, photo)
+        XCTAssertTrue(next.albums.sameStorage(as: shown.albums))
+        let other = Library.sample([.song("C", artist: "One", album: "Z")])
+        XCTAssertEqual(selection.group(other, selected: ["One"])?.albums.map(\.title), ["Z"])
     }
 
     func testTrackInfoEditsEachFileOnce() {

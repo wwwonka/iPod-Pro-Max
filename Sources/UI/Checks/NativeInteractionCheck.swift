@@ -17,7 +17,7 @@ func checkNativeMusicInteractions() async {
     checkPlaybackController()
     await checkMacVolumeIcon()
     let rows = (0..<3).map {
-        TrackRow(id: UUID().uuidString, title: "Track \($0)", artist: "Artist", album: "Album", number: "\($0)", year: "", duration: "")
+        TrackRow(id: UUID().uuidString, title: "Track \($0)", artist: "Artist", album: "Album", number: "\($0)", year: "", duration: "", path: "/track-\($0)")
     }
     let table = NSTableView()
     table.addTableColumn(NSTableColumn(identifier: .init("track")))
