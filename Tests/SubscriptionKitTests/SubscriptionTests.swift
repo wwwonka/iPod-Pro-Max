@@ -737,6 +737,24 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertEqual(videoHost.requestedResolvers(), ["yt-dlp"], "Quality upgrade pass must not re-search Soulseek for video tracks")
     }
 
+    func testDownloadKeepsTheExtensionItWasReceivedWith() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ippm-ext-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let video = TrackRef(source: "youtube-music", sourceID: "vid", title: "Cover", artists: ["Someone"], durationMs: 3_000, isVideo: true)
+        // The search announces WebM, the download delivers MP3.
+        let found = Candidate(resolver: "yt-dlp", token: "https://www.youtube.com/watch?v=vid", displayName: "Cover",
+                              title: "Cover", artist: "Someone", durationMs: 3_000, container: "webm", codec: "opus", bitrateKbps: 150)
+        let result = await SubscriptionEngine(host: VideoOnlyMockHost(videoRef: video, candidate: found)).sync(
+            subscription: SubscriptionEntry(playlistID: UUID(), sourcePluginID: "youtube-music", sourceName: "YouTube Music",
+                                            sourceURL: "https://music.youtube.com/playlist?list=PLvid", sourcePlaylistID: "PLvid",
+                                            title: "Videos", revision: "", tracks: []),
+            existingTracks: [], downloadFolder: root, artworkDir: root.appendingPathComponent("Artwork"),
+            qualityPolicy: QualityPolicy()
+        )
+        XCTAssertNil(result.updatedEntry.tracks.first?.lastFailureReason)
+        XCTAssertEqual(result.newlyImportedTracks.first?.fileExtension, "mp3")
+    }
+
     // MARK: - Helpers
 
     private func makeID3Frame(id: String, payload: Data) -> Data {

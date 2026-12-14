@@ -674,11 +674,10 @@ public actor SubscriptionEngine {
                         try? FileManager.default.moveItem(at: sourceFile, to: partFile)
                     }
 
-                    let suggestedExt = !candidate.container.isEmpty
-                        ? candidate.container
-                        : (sourceFile.pathExtension.lowercased() == "part"
-                            ? sourceFile.deletingPathExtension().pathExtension
-                            : sourceFile.pathExtension)
+                    // The file says what was received. The search only says what the service has: yt-dlp
+                    // finds WebM and delivers M4A, which can't be read under the wrong extension.
+                    let receivedExt = partFile.deletingPathExtension().pathExtension
+                    let suggestedExt = receivedExt.isEmpty ? candidate.container : receivedExt
 
                     let newTrack = try await DownloadPlacement.finalizeTrack(
                         partURL: partFile,
