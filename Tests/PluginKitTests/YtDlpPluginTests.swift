@@ -140,4 +140,45 @@ final class YtDlpPluginTests: XCTestCase {
         try registry.accountStore().clear(accountID: "google")
         XCTAssertFalse(YouTubeAccess(settings: registry.settings(for: manifest)).usesAccount)
     }
+
+    // MARK: Updating by itself
+
+    #if !os(Windows)
+    func testAnUpdateReplacesYtDlpOnlyWhenItWorks() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for name in ["vendor", "data"] { try FileManager.default.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true) }
+        let binary = root.appendingPathComponent("vendor/yt-dlp")
+        let paths = PluginPaths(data: root.appendingPathComponent("data").path, cache: root.path, temp: root.appendingPathComponent("temp").path, ffmpeg: nil)
+        /// A yt-dlp that becomes `next` when it updates.
+        func install(_ version: String, next: String) throws {
+            try Data("#!/bin/sh\nif [ \"$1\" = -U ]; then \(next); else echo \(version); fi\n".utf8).write(to: binary)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+        }
+        func installed() throws -> String { try String(contentsOf: binary, encoding: .utf8) }
+
+        try install("2026.10.26", next: "exit 1")
+        let before = try installed()
+        let failing = YtDlpUpdater(binary: binary, paths: paths) { "2026.12.12" }
+        do { try await failing.update(ifOlderThan: 3600); XCTFail("The update should fail") } catch {}
+        XCTAssertEqual(try installed(), before)
+        let again = try await failing.update(ifOlderThan: 3600)
+        XCTAssertNil(again, "A failure isn't tried again at once")
+
+        try install("2026.10.26", next: "printf '#!/bin/sh\\necho 2026.12.12\\n' > \"$0.new\"; chmod +x \"$0.new\"; mv \"$0.new\" \"$0\"")
+        let updater = YtDlpUpdater(binary: binary, paths: paths) { "2026.12.12" }
+        async let first = updater.update(ifOlderThan: 3600)
+        async let second = updater.update(ifOlderThan: 3600)
+        let outcomes = try await [first, second]
+        XCTAssertTrue(outcomes.contains(.updated("2026.12.12")))
+        XCTAssertEqual(try installed(), "#!/bin/sh\necho 2026.12.12\n")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("vendor").path), ["yt-dlp"])
+
+        // The next launch remembers it, and a check asked for is always done.
+        let next = YtDlpUpdater(binary: binary, paths: paths) { "2026.12.12" }
+        let notDue = try await next.update(ifOlderThan: 24 * 3600), asked = try await next.update(ifOlderThan: 0)
+        XCTAssertNil(notDue)
+        XCTAssertEqual(asked, .current("2026.12.12"))
+    }
+    #endif
 }

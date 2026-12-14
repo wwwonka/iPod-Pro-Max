@@ -19,6 +19,7 @@ public actor YtDlpHandler: Resolver, Downloader, PluginConfigurable, PluginActio
     private var denoURL: URL?
     private var lastKnownVersion: String?
     private var access = YouTubeAccess()
+    private var updater: YtDlpUpdater?
 
     public init() {}
 
@@ -42,6 +43,8 @@ public actor YtDlpHandler: Resolver, Downloader, PluginConfigurable, PluginActio
             await context.log(.error, "yt-dlp binary not found in vendor/ directory")
             return
         }
+
+        updater = YtDlpUpdater(binary: ytDlpURL, paths: params.paths)
 
         if let denoURL {
             await context.log(.debug, "Resolved yt-dlp=\(ytDlpURL.path), deno=\(denoURL.path), ffmpeg=\(params.paths.ffmpeg ?? "none")")
@@ -273,29 +276,17 @@ public actor YtDlpHandler: Resolver, Downloader, PluginConfigurable, PluginActio
         let wait = access.nextTurn()
         if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
 
-        do {
-            try await runDownloadAttempt(
-                ytDlp: ytDlp,
-                formatSelector: "bestaudio[ext=m4a]/bestaudio",
-                candidateURL: candidate.token,
-                outputTemplate: outputTemplate,
-                destinationDir: destinationDir,
-                videoID: videoID,
-                onProgress: onProgress
-            )
-        } catch let pErr as PluginError where pErr.code == .network || pErr.code == .unsupported {
-            // Retry with generic bestaudio (e.g. Opus/WebM -> AAC 256 kbps via ffmpeg) if m4a stream HTTP 403s.
-            Self.cleanupPartialFiles(in: destinationDir, prefix: videoID)
-            try await runDownloadAttempt(
-                ytDlp: ytDlp,
-                formatSelector: "bestaudio",
-                candidateURL: candidate.token,
-                outputTemplate: outputTemplate,
-                destinationDir: destinationDir,
-                videoID: videoID,
-                onProgress: onProgress
-            )
+        let fetch = {
+            try await self.fetch(candidate.token, ytDlp: ytDlp, outputTemplate: outputTemplate, destinationDir: destinationDir, videoID: videoID, onProgress: onProgress)
         }
+        // Once a day, yt-dlp is updated while a song downloads. The plug-in stops when the song is
+        // done, so the update is waited for.
+        async let upToDate: Void = keepCurrent()
+        do { try await fetch() } catch let error as PluginError where error.code == .apiChanged {
+            guard await repair() else { throw error }
+            try await fetch()
+        }
+        await upToDate
 
         if fm.fileExists(atPath: finalM4A.path) {
             await onProgress(PluginProgress(done: 100, total: 100, message: "Complete"))
@@ -310,6 +301,40 @@ public actor YtDlpHandler: Resolver, Downloader, PluginConfigurable, PluginActio
         }
 
         throw PluginError(code: .network, message: "yt-dlp finished without writing an audio file.")
+    }
+
+    /// Downloads in the best format YouTube gives.
+    private func fetch(
+        _ candidateURL: String,
+        ytDlp: URL,
+        outputTemplate: String,
+        destinationDir: URL,
+        videoID: String,
+        onProgress: @escaping @Sendable (PluginProgress) async -> Void
+    ) async throws {
+        do {
+            try await runDownloadAttempt(
+                ytDlp: ytDlp,
+                formatSelector: "bestaudio[ext=m4a]/bestaudio",
+                candidateURL: candidateURL,
+                outputTemplate: outputTemplate,
+                destinationDir: destinationDir,
+                videoID: videoID,
+                onProgress: onProgress
+            )
+        } catch let pErr as PluginError where pErr.code == .network || pErr.code == .unsupported {
+            // Retry with generic bestaudio (e.g. Opus/WebM -> AAC 256 kbps via ffmpeg) if m4a stream HTTP 403s.
+            Self.cleanupPartialFiles(in: destinationDir, prefix: videoID)
+            try await runDownloadAttempt(
+                ytDlp: ytDlp,
+                formatSelector: "bestaudio",
+                candidateURL: candidateURL,
+                outputTemplate: outputTemplate,
+                destinationDir: destinationDir,
+                videoID: videoID,
+                onProgress: onProgress
+            )
+        }
     }
 
     private func runDownloadAttempt(
@@ -369,55 +394,35 @@ public actor YtDlpHandler: Resolver, Downloader, PluginConfigurable, PluginActio
         guard key == "update" else {
             throw PluginError(code: .unsupported, message: "Unknown action '\(key)'")
         }
-        let ytDlp = try requireExecutableYtDlp()
-
-        // Verify writeability before running -U so read-only media reports clearly.
-        let parentDir = ytDlp.deletingLastPathComponent()
-        if !FileManager.default.isWritableFile(atPath: ytDlp.path) || !FileManager.default.isWritableFile(atPath: parentDir.path) {
-            throw PluginError(code: .unsupported, message: "Update failed: the iPod is read-only")
-        }
-
-        let beforeVersion = await readBinaryVersion(ytDlp: ytDlp)
-        let updateRes = try await ProcessRunner.run(executable: ytDlp, arguments: ["-U"])
-        let combined = (updateRes.stdout + "\n" + updateRes.stderr).lowercased()
-
-        if combined.contains("read-only") || combined.contains("permission denied") {
-            throw PluginError(code: .unsupported, message: "Update failed: the iPod is read-only")
-        }
-
-        if updateRes.exitCode != 0 {
-            let reason = Self.extractConciseError(from: updateRes.stderr, fallback: updateRes.stdout)
-            throw PluginError(code: .network, message: "Update failed: \(reason)")
-        }
-
-        Self.resignMacOSIfNeeded(binaryURL: ytDlp)
-        let afterVersion = await readBinaryVersion(ytDlp: ytDlp) ?? beforeVersion
-
-        if let afterVersion, let dataDir = paths?.data {
-            Self.saveCachedVersion(afterVersion, dataDir: dataDir)
-            self.lastKnownVersion = afterVersion
-            await context?.reportStatus(.ready, message: "yt-dlp \(afterVersion)")
-        }
-
-        if let beforeVersion, let afterVersion, beforeVersion != afterVersion {
-            return PluginActionResult(message: "Updated to \(afterVersion)")
-        }
-        if combined.contains("up to date") || combined.contains("up-to-date") {
+        _ = try requireExecutableYtDlp()
+        switch try await updater?.update(ifOlderThan: 0) {
+        case .updated(let version):
+            await use(version)
+            return PluginActionResult(message: "Updated to \(version)")
+        case .current(let version):
+            await use(version)
+            return PluginActionResult(message: "Already up to date (\(version))")
+        case nil:
             return PluginActionResult(message: "Already up to date")
         }
-        if let afterVersion {
-            return PluginActionResult(message: "Already up to date (\(afterVersion))")
-        }
-        return PluginActionResult(message: "Already up to date")
     }
 
-    private func readBinaryVersion(ytDlp: URL) async -> String? {
-        guard let res = try? await ProcessRunner.run(executable: ytDlp, arguments: ["--version"]),
-              res.exitCode == 0 else {
-            return nil
-        }
-        let trimmed = res.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+    /// Looks for a newer yt-dlp once a day. A failure can wait for the next time.
+    private func keepCurrent() async {
+        if case .updated(let version) = try? await updater?.update(ifOlderThan: 24 * 3600) { await use(version) }
+    }
+
+    /// YouTube changed and yt-dlp can't read it any more: true when a newer one is there to try again.
+    private func repair() async -> Bool {
+        guard case .updated(let version) = try? await updater?.update(ifOlderThan: 3600) else { return false }
+        await use(version)
+        return true
+    }
+
+    private func use(_ version: String) async {
+        if let dataDir = paths?.data { Self.saveCachedVersion(version, dataDir: dataDir) }
+        lastKnownVersion = version
+        await context?.reportStatus(.ready, message: "yt-dlp \(version)")
     }
 
     // MARK: - Error Classification
@@ -445,7 +450,7 @@ public actor YtDlpHandler: Resolver, Downloader, PluginConfigurable, PluginActio
         // What an old yt-dlp says once YouTube changed its player.
         if lower.contains("requested format is not available") || lower.contains("unable to extract") || lower.contains("signature extraction failed") || lower.contains("nsig extraction failed") {
             Task { await context?.reportStatus(.error, message: "yt-dlp needs an update") }
-            throw PluginError(code: .apiChanged, message: "YouTube changed. Choose Update yt-dlp in Settings, then try again.")
+            throw PluginError(code: .apiChanged, message: "YouTube changed and yt-dlp can't read it yet. It updates by itself; try again later.")
         }
 
         if lower.contains("http error 403") {
@@ -655,7 +660,7 @@ public actor YtDlpHandler: Resolver, Downloader, PluginConfigurable, PluginActio
         return String(cleaned)
     }
 
-    private static func extractConciseError(from primary: String, fallback: String) -> String {
+    static func extractConciseError(from primary: String, fallback: String) -> String {
         let lines = (primary + "\n" + fallback)
             .split(whereSeparator: \.isNewline)
             .map { String($0).trimmingCharacters(in: .whitespaces) }
@@ -751,18 +756,6 @@ public actor YtDlpHandler: Resolver, Downloader, PluginConfigurable, PluginActio
     private static func saveCachedVersion(_ version: String, dataDir: String) {
         let file = URL(fileURLWithPath: dataDir, isDirectory: true).appendingPathComponent("ytdlp_version.txt")
         try? version.write(to: file, atomically: true, encoding: .utf8)
-    }
-
-    private static func resignMacOSIfNeeded(binaryURL: URL) {
-        #if os(macOS)
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
-        proc.arguments = ["--force", "--sign", "-", binaryURL.path]
-        proc.standardOutput = FileHandle.nullDevice
-        proc.standardError = FileHandle.nullDevice
-        try? proc.run()
-        proc.waitUntilExit()
-        #endif
     }
 
     private static func loadOfflineResolverCandidates() -> [Candidate]? {

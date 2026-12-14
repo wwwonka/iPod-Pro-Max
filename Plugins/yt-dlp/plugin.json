@@ -31,7 +31,7 @@
       "key": "update",
       "type": "action",
       "label": "Update yt-dlp",
-      "help": "Updates the embedded yt-dlp binary in place using yt-dlp -U."
+      "help": "yt-dlp updates by itself once a day. This looks for a newer version now."
     }
   ],
   "config": {}
