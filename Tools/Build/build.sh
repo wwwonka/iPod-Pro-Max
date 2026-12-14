@@ -42,9 +42,8 @@ if [ -x Tools/Vendor/fetch-ytdlp-vendor.sh ]; then
     for t in "${TARGETS[@]}"; do
         case "$t" in
             mac)
-                if [ ! -x "Plugins/yt-dlp/vendor/macos/yt-dlp" ] || [ ! -x "Plugins/yt-dlp/vendor/macos-arm64/deno" ] || [ ! -x "Plugins/yt-dlp/vendor/macos-x64/deno" ]; then
-                    Tools/Vendor/fetch-ytdlp-vendor.sh macos || { echo "error: bundled yt-dlp and Deno are required for macOS" >&2; exit 1; }
-                fi ;;
+                # Does nothing when the pinned versions are already there.
+                Tools/Vendor/fetch-ytdlp-vendor.sh macos || { echo "error: bundled yt-dlp and Deno are required for macOS" >&2; exit 1; } ;;
             linux)
                 if [ ! -x "Plugins/yt-dlp/vendor/linux-x86_64/yt-dlp" ] || [ ! -x "Plugins/yt-dlp/vendor/linux-aarch64/yt-dlp" ]; then
                     Tools/Vendor/fetch-ytdlp-vendor.sh linux || echo "warning: yt-dlp vendor fetch failed for linux" >&2

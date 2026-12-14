@@ -13,7 +13,7 @@ VENDOR="$ROOT/Plugins/yt-dlp/vendor"
 CACHE="${IPPM_YTDLP_CACHE:-$ROOT/.build-work/ytdlp-cache}"
 mkdir -p "$CACHE" "$VENDOR"
 
-YTDLP_VERSION="2026.10.26"
+YTDLP_VERSION="2026.12.12"
 DENO_VERSION="2.9.8"
 
 sha256_file() {
@@ -70,9 +70,11 @@ install_deno_zip() { # <target_triple> <sha256> <dest_dir> <bin_name>
 }
 
 fetch_macos() {
+    local stamp="$VENDOR/macos/.version" version="$YTDLP_VERSION $DENO_VERSION"
+    if [ "$(cat "$stamp" 2>/dev/null)" = "$version" ]; then return; fi
     local base="https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}"
     install_bin "$base/yt-dlp_macos" "yt-dlp_${YTDLP_VERSION}_macos" \
-        "0f922c15ccc0b83eefa1c8bc9104e434318c4bf16e408e1ee93b7745a6efe0aa" \
+        "1f5896e8d8f6a29c97ce1b9831923284cbe852d086a52b9d7286065e5bbed619" \
         "$VENDOR/macos/yt-dlp"
     install_deno_zip "aarch64-apple-darwin" \
         "9f0bf660393da2eaff044cdc7444cb08c73f235849b61d224d825a194ce7c98e" \
@@ -83,13 +85,14 @@ fetch_macos() {
     if [ "$(uname -s)" = "Darwin" ]; then
         codesign --force --sign - "$VENDOR/macos/yt-dlp" "$VENDOR/macos-arm64/deno" "$VENDOR/macos-x64/deno"
     fi
+    echo "$version" > "$stamp"
     echo "OK: yt-dlp + deno for macOS"
 }
 
 fetch_windows() {
     local base="https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}"
     install_bin "$base/yt-dlp.exe" "yt-dlp_${YTDLP_VERSION}.exe" \
-        "f5389d3698ecde4ef06f4e6b1ce0294fe9ac1396228c8990b8d3416d6d177a7d" \
+        "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6" \
         "$VENDOR/windows-x64/yt-dlp.exe"
     install_deno_zip "x86_64-pc-windows-msvc" \
         "cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf" \
@@ -103,10 +106,10 @@ fetch_windows() {
 fetch_linux() {
     local base="https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}"
     install_bin "$base/yt-dlp_linux" "yt-dlp_${YTDLP_VERSION}_linux" \
-        "767ba9dce7052aa196f8b12652f433d76de128ba168966fa84b6394d5e6c6795" \
+        "57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a" \
         "$VENDOR/linux-x86_64/yt-dlp"
     install_bin "$base/yt-dlp_linux_aarch64" "yt-dlp_${YTDLP_VERSION}_linux_aarch64" \
-        "e87e9533e89fe5889abaa21f5114dfe7756d6aa6219b83551add04d48b18e483" \
+        "13bfe554bc33a4c476a57f95484ddc3003a67d57381002ce2193005b84cbb81a" \
         "$VENDOR/linux-aarch64/yt-dlp"
     install_deno_zip "x86_64-unknown-linux-gnu" \
         "e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609" \
