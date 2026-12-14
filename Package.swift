@@ -66,7 +66,7 @@ let package = Package(
             ],
             path: "Sources",
             exclude: [
-                "Kits", "CLibraries", "Helpers", "CLI", "Launcher",
+                "Kits", "CLI", "Launcher",
                 "Platforms/Mac/CMacAuth", "Platforms/Windows/CWinDevices",
                 "Platforms/Linux/CGStreamerPlayback", "Platforms/Linux/GStreamer",
             ] + appLogic.map { "Logic/" + $0 },
@@ -118,6 +118,7 @@ let package = Package(
                 .target(name: "CMacAuth", condition: .when(platforms: [.macOS])),
             ],
             path: "Sources/Kits/DeviceKit",
+            exclude: ["FAT32LabelHelper"],
             linkerSettings: [
                 .linkedFramework("DiskArbitration", .when(platforms: [.macOS])),
                 .linkedFramework("IOKit", .when(platforms: [.macOS])),
@@ -131,11 +132,11 @@ let package = Package(
             ]
         ),
         .executableTarget(name: "ipodpromax", dependencies: ["iPodKit", "PluginKit", "MediaKit", "DeviceKit"], path: "Sources/CLI"),
-        .executableTarget(name: "FAT32LabelHelper", dependencies: ["DeviceKit"], path: "Sources/Helpers/FAT32LabelHelper"),
-        .target(name: "CSockets", path: "Sources/CLibraries/CSockets", linkerSettings: [
+        .executableTarget(name: "FAT32LabelHelper", dependencies: ["DeviceKit"], path: "Sources/Kits/DeviceKit/FAT32LabelHelper"),
+        .target(name: "CSockets", path: "Plugins/Soulseek/Sources/CSockets", linkerSettings: [
             .linkedLibrary("ws2_32", .when(platforms: [.windows])),
         ]),
-        .target(name: "CZlib", path: "Sources/CLibraries/CZlib"),
+        .target(name: "CZlib", path: "Plugins/Soulseek/Sources/CZlib"),
         .executableTarget(
             name: "SpotifyPlugin",
             dependencies: ["PluginKit"],
@@ -158,6 +159,7 @@ let package = Package(
         ),
         .testTarget(name: "AppLogicTests", dependencies: ["AppLogic"], path: "Tests/LogicTests"),
         .testTarget(name: "iPodKitTests", dependencies: ["iPodKit"]),
+        .testTarget(name: "DeviceKitTests", dependencies: ["DeviceKit"]),
         .testTarget(name: "PluginKitTests", dependencies: ["PluginKit", "SpotifyPlugin", "YouTubeMusicPlugin", "SoulseekPlugin", "YtDlpPlugin"]),
         .testTarget(name: "MediaKitTests", dependencies: ["MediaKit", "PluginKit", "iPodKit"]),
     ],
