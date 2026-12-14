@@ -36,6 +36,7 @@ let macTheme = [
     "SidebarSwipeStyle.swift",
     "TransportSymbolStyle.swift",
     "ViewTransitionTiming.swift",
+    "WindowChromeMetrics.swift",
 ]
 
 let package = Package(
