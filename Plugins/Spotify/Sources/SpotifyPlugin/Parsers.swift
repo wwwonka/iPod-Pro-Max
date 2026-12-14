@@ -461,6 +461,41 @@ public enum SpotifyParsers {
         return ParsedTracksPage(tracks: tracks, totalCount: max(totalCount, tracks.count), nextOffset: nextOffset, warnings: warnings)
     }
 
+    public static func trackRefFromWebAPISearchItem(_ item: [String: Any]) -> TrackRef? {
+        guard let title = item["name"] as? String, !title.isEmpty else { return nil }
+        let uri = (item["uri"] as? String) ?? ""
+        let rawID = (item["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? SpotifyURL.idFromURI(uri)
+        guard !rawID.isEmpty else { return nil }
+        let artists = (item["artists"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+        let albumObj = item["album"] as? [String: Any]
+        let albumName = albumObj?["name"] as? String
+        let releaseDate = albumObj?["release_date"] as? String
+        let durationMs = (item["duration_ms"] as? NSNumber)?.intValue
+        let trackNum = (item["track_number"] as? NSNumber)?.intValue
+        let discNum = (item["disc_number"] as? NSNumber)?.intValue
+        let isrc = (item["external_ids"] as? [String: Any])?["isrc"] as? String
+        let explicit = (item["explicit"] as? Bool) ?? false
+        let artworkURL = ((albumObj?["images"] as? [[String: Any]])?
+            .max { (($0["width"] as? NSNumber)?.intValue ?? 0) < (($1["width"] as? NSNumber)?.intValue ?? 0) }?["url"] as? String)
+            .flatMap(URL.init(string:))
+
+        return TrackRef(
+            source: "spotify",
+            sourceID: rawID,
+            title: title,
+            artists: artists,
+            album: albumName,
+            albumArtist: artists.first,
+            trackNumber: trackNum,
+            discNumber: discNum,
+            durationMs: durationMs,
+            isrc: isrc,
+            releaseDate: releaseDate,
+            artworkURL: artworkURL,
+            explicit: explicit
+        )
+    }
+
     public static func parseSearchDesktopTracks(data: [String: Any]) -> [TrackRef] {
         let searchRoot = (data["searchV2"] as? [String: Any]) ?? (data["search"] as? [String: Any])
         guard let tracksSection = searchRoot?["tracksV2"] as? [String: Any],

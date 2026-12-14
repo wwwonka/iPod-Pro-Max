@@ -545,51 +545,6 @@ public enum Pathfinder {
         return try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
     }
 
-    public static func extractQueryHashes(fromJS source: String) -> [String: String] {
-        guard let regex = try? NSRegularExpression(pattern: #""([^"]+)"\s*,\s*"(?:query|mutation)"\s*,\s*"([0-9a-f]{64})""#) else {
-            return [:]
-        }
-        let nsRange = NSRange(source.startIndex..<source.endIndex, in: source)
-        var out: [String: String] = [:]
-        for match in regex.matches(in: source, range: nsRange) {
-            guard match.numberOfRanges == 3,
-                  let nameRange = Range(match.range(at: 1), in: source),
-                  let hashRange = Range(match.range(at: 2), in: source) else { continue }
-            out[String(source[nameRange])] = String(source[hashRange])
-        }
-        return out
-    }
-
-    /// Extracts `<script src="…">` JS bundle URLs from Spotify Web Player HTML (`https://…` or root-relative `/…`).
-    public static func extractJSBundleURLs(fromHTML html: String) -> [String] {
-        guard let regex = try? NSRegularExpression(
-            pattern: #"(?:https?:)?//[^"'\s<>]*spotify[^"'\s<>]*\.js(?:\?[^"'\s<>]*)?|["'](/assets/[^"'\s<>]+\.js(?:\?[^"'\s<>]*)?)["']"#,
-            options: [.caseInsensitive]
-        ) else {
-            return []
-        }
-        let nsRange = NSRange(html.startIndex..<html.endIndex, in: html)
-        var seen = Set<String>()
-        var urls: [String] = []
-        for match in regex.matches(in: html, range: nsRange) {
-            let raw: String
-            if match.numberOfRanges > 1,
-               match.range(at: 1).location != NSNotFound,
-               let relRange = Range(match.range(at: 1), in: html) {
-                raw = "https://open.spotify.com" + String(html[relRange])
-            } else if let range = Range(match.range, in: html) {
-                let matched = String(html[range])
-                raw = matched.hasPrefix("//") ? "https:" + matched : matched
-            } else {
-                continue
-            }
-            if seen.insert(raw).inserted {
-                urls.append(raw)
-            }
-        }
-        return urls
-    }
-
     public static func makeSearchTracksRequest(
         query: String,
         limit: Int = 10,
@@ -638,6 +593,12 @@ public enum Pathfinder {
             ],
         ]
         return try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
+    }
+
+    public static func isPersistedQueryNotFound(_ body: Data) -> Bool {
+        guard let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+              let errors = json["errors"] as? [[String: Any]] else { return false }
+        return errors.contains { ($0["message"] as? String) == "PersistedQueryNotFound" }
     }
 
     public enum ResponseClassification {

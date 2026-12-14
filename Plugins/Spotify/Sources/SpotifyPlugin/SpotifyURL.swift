@@ -7,8 +7,6 @@ public struct SpotifyTarget: Equatable, Sendable {
         case playlist
         case album
         case collection
-
-        var uriPrefix: String { "spotify:\(rawValue):" }
     }
 
     public var kind: Kind
@@ -18,18 +16,6 @@ public struct SpotifyTarget: Equatable, Sendable {
         self.kind = kind
         self.id = id
     }
-
-    public var uri: String {
-        kind == .collection ? "spotify:collection:tracks" : "\(kind.uriPrefix)\(id)"
-    }
-
-    public var webURLString: String {
-        kind == .collection
-            ? "https://open.spotify.com/collection/tracks"
-            : "https://open.spotify.com/\(kind.rawValue)/\(id)"
-    }
-
-    public var embedPlaylistURLString: String { "https://open.spotify.com/embed/playlist/\(id)" }
 }
 
 /// Pure, I/O-free parser for Spotify playlist and album URLs/URIs (`SPO-2`).

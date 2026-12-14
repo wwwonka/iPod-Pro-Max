@@ -6,40 +6,32 @@ import PluginKit
 
 /// PlaylistSource (+ optional authenticated reordering / editing / browsing) implementation for Spotify over Pathfinder.
 public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrowsable, PluginConfigurable, PluginAccountHandling {
-    private let transport: any HTTPTransport
+    private let client: SpotifyClient
     private let tokenManager: TokenManager
+    private let hashes: PathfinderHashes
     private var config = Pathfinder.Config()
-    private var runtimeContext: (any PluginRuntimeContext)?
-    private var apiChangedReported = false
-    private var discoveredHashes: [String: String] = [:]
-    private var scannedBundleURLs: Set<String> = []
-    private var lastBundleDiscoveryAt: Date?
-    private var inFlightHashDiscovery: Task<Void, Never>?
-    private var hashesFileURL: URL?
 
     public init(transport: any HTTPTransport = URLSessionTransport()) {
-        self.transport = transport
-        self.tokenManager = TokenManager(transport: transport)
+        let tm = TokenManager(transport: transport)
+        self.tokenManager = tm
+        self.client = SpotifyClient(transport: transport, tokenManager: tm)
+        self.hashes = PathfinderHashes(transport: transport)
     }
 
     // MARK: - PluginConfigurable
 
     public func initialize(params: PluginInitializeParams, context: any PluginRuntimeContext) async throws {
-        self.runtimeContext = context
         self.config = Pathfinder.Config.from(initializeConfig: params.config)
-        if !params.paths.data.isEmpty {
-            let dataDir = URL(fileURLWithPath: params.paths.data, isDirectory: true)
-            self.hashesFileURL = dataDir.appendingPathComponent(".spotify-hashes.json")
-            loadPersistedHashes()
-        }
+        await client.configure(userAgent: config.userAgent, context: context)
+        await hashes.configure(dataDirectory: params.paths.data, userAgent: config.userAgent)
         await tokenManager.configureStorage(dataDirectory: params.paths.data)
         await tokenManager.configure(
             userAgent: config.userAgent,
             log: { level, msg in
                 await context.log(level, msg)
             },
-            onAPIChanged: { [weak self] msg in
-                await self?.markAPIChanged(msg)
+            onAPIChanged: { [client] msg in
+                await client.markAPIChanged(msg)
             }
         )
         let acc = await tokenManager.currentAccountStatus()
@@ -59,19 +51,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
         let expiresAtMs = fields["expiresAtMs"].flatMap { Int64($0) } ?? 0
         var displayName = fields["displayName"]?.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if let rawHashes = fields["pathfinderHashesJSON"]?.data(using: .utf8),
-           let decodedHashes = try? JSONDecoder().decode([String: String].self, from: rawHashes) {
-            var updated = false
-            for (op, hash) in decodedHashes where !op.isEmpty && !hash.isEmpty {
-                if discoveredHashes[op] != hash {
-                    discoveredHashes[op] = hash
-                    updated = true
-                }
-            }
-            if updated {
-                persistDiscoveredHashes()
-            }
-        }
+        await hashes.merge(jsonString: fields["pathfinderHashesJSON"])
 
         // When invoked via Sign In button without fields, request the interactive browser/WebView login flow.
         if accessToken.isEmpty && (spDC?.isEmpty ?? true) {
@@ -109,14 +89,14 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
         )
         await tokenManager.setUserSession(webSession)
         let st = await tokenManager.currentAccountStatus()
-        await runtimeContext?.reportAccountStatus(st)
+        await client.reportAccountStatus(st)
         return st
     }
 
     public func logout() async throws -> PluginAccountStatus {
         await tokenManager.clearUserSession()
         let st = PluginAccountStatus(status: "signedOut")
-        await runtimeContext?.reportAccountStatus(st)
+        await client.reportAccountStatus(st)
         return st
     }
 
@@ -173,9 +153,9 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                 }(),
             ]
             for req in attempts {
-                guard let res = try? await transport.send(req) else { continue }
+                guard let res = try? await client.send(req) else { continue }
                 guard res.statusCode == 200 else {
-                    await runtimeContext?.log(.warning, "Spotify /v1/me returned HTTP \(res.statusCode).")
+                    await client.log(.warning, "Spotify /v1/me returned HTTP \(res.statusCode).")
                     continue
                 }
                 guard let json = (try? JSONSerialization.jsonObject(with: res.body)) as? [String: Any] else {
@@ -193,7 +173,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
         }
 
         // Fallback via Pathfinder profileAttributes if already known and /v1/me is rate-limited (never block on JS bundle scans here).
-        if let hash = await resolvePersistedHash(operationName: "profileAttributes", defaultHash: "", allowBundleDiscovery: false),
+        if let hash = await hashes.resolve(operationName: "profileAttributes", defaultHash: "", allowBundleDiscovery: false),
            !hash.isEmpty,
            let body = Pathfinder.buildPersistedMutationBody(operationName: "profileAttributes", variables: [:], sha256Hash: hash),
            let pfURL = URL(string: Pathfinder.mutationEndpointV2) {
@@ -204,7 +184,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                 userAgent: config.userAgent,
                 body: body
             )
-            if let res = try? await transport.send(req),
+            if let res = try? await client.send(req),
                res.statusCode == 200,
                let json = (try? JSONSerialization.jsonObject(with: res.body)) as? [String: Any],
                let data = json["data"] as? [String: Any],
@@ -248,7 +228,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
         if !request.movedItemUIDs.isEmpty,
            let v2URL = URL(string: Pathfinder.mutationEndpointV2),
            let v1URL = URL(string: Pathfinder.endpoint) {
-            let initialHash = await resolvePersistedHash(
+            let initialHash = await hashes.resolve(
                 operationName: "moveItemsInPlaylist",
                 defaultHash: config.moveItemsInPlaylistHash,
                 allowBundleDiscovery: true
@@ -270,13 +250,13 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                         userAgent: config.userAgent,
                         body: body
                     )
-                    let resp = try await transport.send(req)
-                    try await handleCommonWriteErrors(response: resp, operation: "reordering playlist")
+                    let resp = try await client.send(req)
+                    try await client.handleWriteErrors(response: resp, operation: "reordering playlist")
                     if (200..<300).contains(resp.statusCode),
                        let json = (try? JSONSerialization.jsonObject(with: resp.body)) as? [String: Any] {
                         if let errors = json["errors"] as? [[String: Any]], !errors.isEmpty {
                             let msg = errors.compactMap { $0["message"] as? String }.joined(separator: "; ")
-                            await runtimeContext?.log(.warning, "Pathfinder moveItemsInPlaylist warning (\(endpointURL.path)): \(msg)")
+                            await client.log(.warning, "Pathfinder moveItemsInPlaylist warning (\(endpointURL.path)): \(msg)")
                             if msg.contains("PersistedQueryNotFound") {
                                 sawNotFoundHash = true
                                 continue
@@ -287,19 +267,19 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                         } else if let moveObj = (json["data"] as? [String: Any])?["moveItemsInPlaylist"] as? [String: Any],
                                   let typename = moveObj["__typename"] as? String,
                                   typename.contains("Error") {
-                            await runtimeContext?.log(.warning, "Pathfinder moveItemsInPlaylist union error (\(endpointURL.path)): \(typename)")
+                            await client.log(.warning, "Pathfinder moveItemsInPlaylist union error (\(endpointURL.path)): \(typename)")
                             continue
                         } else {
                             return
                         }
                     } else {
                         let snippet = String(data: resp.body.prefix(200), encoding: .utf8) ?? ""
-                        await runtimeContext?.log(.warning, "Pathfinder moveItemsInPlaylist HTTP \(resp.statusCode) (\(endpointURL.path)): \(snippet)")
+                        await client.log(.warning, "Pathfinder moveItemsInPlaylist HTTP \(resp.statusCode) (\(endpointURL.path)): \(snippet)")
                     }
                 }
 
                 if sawNotFoundHash && attemptedHashes.count == 1,
-                   let freshHash = await resolvePersistedHash(
+                   let freshHash = await hashes.resolve(
                     operationName: "moveItemsInPlaylist",
                     defaultHash: "",
                     allowBundleDiscovery: true,
@@ -321,19 +301,19 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
             clientToken: creds.clientToken,
             userAgent: config.userAgent
            ) {
-            let movResp = try await transport.send(movReq)
-            try await handleCommonWriteErrors(response: movResp, operation: "reordering playlist")
+            let movResp = try await client.send(movReq)
+            try await client.handleWriteErrors(response: movResp, operation: "reordering playlist")
             if (200..<300).contains(movResp.statusCode) {
                 if let json = (try? JSONSerialization.jsonObject(with: movResp.body)) as? [String: Any],
                    let errors = json["errors"] as? [[String: Any]], !errors.isEmpty {
                     let msg = errors.compactMap { $0["message"] as? String }.joined(separator: "; ")
-                    await runtimeContext?.log(.warning, "spclient MOV warning: \(msg)")
+                    await client.log(.warning, "spclient MOV warning: \(msg)")
                 } else {
                     return
                 }
             } else {
                 let snippet = String(data: movResp.body.prefix(200), encoding: .utf8) ?? ""
-                await runtimeContext?.log(.warning, "spclient MOV returned HTTP \(movResp.statusCode): \(snippet)")
+                await client.log(.warning, "spclient MOV returned HTTP \(movResp.statusCode): \(snippet)")
             }
         }
 
@@ -352,14 +332,14 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
             ) else {
                 throw PluginError(code: .internal, message: "Failed to construct Spotify reorder request.")
             }
-            let resp = try await transport.send(putReq)
-            try await handleCommonWriteErrors(response: resp, operation: "reordering playlist")
+            let resp = try await client.send(putReq)
+            try await client.handleWriteErrors(response: resp, operation: "reordering playlist")
             if (200..<300).contains(resp.statusCode) {
                 return
             }
             lastStatus = resp.statusCode
             let snippet = String(data: resp.body.prefix(200), encoding: .utf8) ?? ""
-            await runtimeContext?.log(.warning, "Spotify PUT /v1/playlists/\(request.playlistID)/\(suffix) returned HTTP \(resp.statusCode): \(snippet)")
+            await client.log(.warning, "Spotify PUT /v1/playlists/\(request.playlistID)/\(suffix) returned HTTP \(resp.statusCode): \(snippet)")
             if !(resp.statusCode == 404 || resp.statusCode == 405) {
                 break
             }
@@ -380,7 +360,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
         }
 
         let creds = try await tokenManager.getUserWriteCredentials()
-        let searchHash = await resolvePersistedHash(
+        let searchHash = await hashes.resolve(
             operationName: "searchDesktop",
             defaultHash: config.searchDesktopHash,
             allowBundleDiscovery: true
@@ -478,7 +458,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
         // Prefer Pathfinder `removeItemsFromPlaylist` with exact occurrence UIDs when a hash is configured or cached.
         // Avoid blocking deletes on live HTML/bundle scraping when uncached; spclient `REM` completes in one request.
         if !request.itemUIDs.isEmpty && request.itemUIDs.count == uris.count,
-           let hash = await resolvePersistedHash(
+           let hash = await hashes.resolve(
                operationName: "removeItemsFromPlaylist",
                defaultHash: config.removeItemsFromPlaylistHash,
                allowBundleDiscovery: false
@@ -493,11 +473,11 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                 userAgent: config.userAgent,
                 body: body
             )
-            let resp = try await transport.send(req)
-            try await handleCommonWriteErrors(response: resp, operation: "removing tracks")
+            let resp = try await client.send(req)
+            try await client.handleWriteErrors(response: resp, operation: "removing tracks")
             if (200..<300).contains(resp.statusCode) {
-                if isPersistedQueryNotFound(resp.body) {
-                    invalidateDiscoveredHash("removeItemsFromPlaylist")
+                if Pathfinder.isPersistedQueryNotFound(resp.body) {
+                    await hashes.invalidate("removeItemsFromPlaylist")
                 } else if let json = (try? JSONSerialization.jsonObject(with: resp.body)) as? [String: Any],
                           let data = json["data"] as? [String: Any],
                           let payload = data["removeItemsFromPlaylist"] as? [String: Any],
@@ -533,8 +513,8 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                     ) else {
                         throw PluginError(code: .internal, message: "Failed to construct Spotify remove-tracks request.")
                     }
-                    let resp = try await self.transport.send(fallbackReq)
-                    try await self.handleCommonWriteErrors(response: resp, operation: "removing tracks")
+                    let resp = try await self.client.send(fallbackReq)
+                    try await self.client.handleWriteErrors(response: resp, operation: "removing tracks")
                     guard (200..<300).contains(resp.statusCode) else {
                         throw PluginError(code: .network, message: "Spotify remove tracks returned HTTP \(resp.statusCode).")
                     }
@@ -573,8 +553,8 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                 ) else {
                     throw PluginError(code: .internal, message: "Failed to construct Spotify rename fallback request.")
                 }
-                let resp = try await self.transport.send(req)
-                try await self.handleCommonWriteErrors(response: resp, operation: "renaming playlists")
+                let resp = try await self.client.send(req)
+                try await self.client.handleWriteErrors(response: resp, operation: "renaming playlists")
                 guard (200..<300).contains(resp.statusCode) else {
                     throw PluginError(code: .network, message: "Spotify rename playlist returned HTTP \(resp.statusCode).")
                 }
@@ -610,8 +590,8 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                 ) else {
                     throw PluginError(code: .internal, message: "Failed to construct Spotify description request.")
                 }
-                let resp = try await self.transport.send(req)
-                try await self.handleCommonWriteErrors(response: resp, operation: "editing playlist descriptions")
+                let resp = try await self.client.send(req)
+                try await self.client.handleWriteErrors(response: resp, operation: "editing playlist descriptions")
                 guard (200..<300).contains(resp.statusCode) else {
                     throw PluginError(code: .network, message: "Spotify playlist description returned HTTP \(resp.statusCode).")
                 }
@@ -641,8 +621,8 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
             throw PluginError(code: .internal, message: "Failed to construct Spotify create-playlist request.")
         }
 
-        let createResp = try await transport.send(createReq)
-        try await handleCommonWriteErrors(response: createResp, operation: "creating playlists")
+        let createResp = try await client.send(createReq)
+        try await client.handleWriteErrors(response: createResp, operation: "creating playlists")
         guard (200..<300).contains(createResp.statusCode),
               let createJSON = (try? JSONSerialization.jsonObject(with: createResp.body)) as? [String: Any],
               let uri = createJSON["uri"] as? String, !uri.isEmpty else {
@@ -665,11 +645,11 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                clientToken: creds.clientToken,
                userAgent: config.userAgent
            ) {
-            if let rootResp = try? await transport.send(rootReq), !(200..<300).contains(rootResp.statusCode) {
-                await runtimeContext?.log(.warning, "Spotify rootlist add returned HTTP \(rootResp.statusCode) for \(uri).")
+            if let rootResp = try? await client.send(rootReq), !(200..<300).contains(rootResp.statusCode) {
+                await client.log(.warning, "Spotify rootlist add returned HTTP \(rootResp.statusCode) for \(uri).")
             }
         } else {
-            await runtimeContext?.log(.warning, "Could not resolve Spotify canonical username; playlist \(uri) created without rootlist link.")
+            await client.log(.warning, "Could not resolve Spotify canonical username; playlist \(uri) created without rootlist link.")
         }
 
         let session = await tokenManager.currentUserSession()
@@ -703,8 +683,8 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
             ) else {
                 throw PluginError(code: .internal, message: "Failed to construct Spotify image upload request.")
             }
-            let uploadResp = try await transport.send(uploadReq)
-            try await handleCommonWriteErrors(response: uploadResp, operation: "uploading playlist cover")
+            let uploadResp = try await client.send(uploadReq)
+            try await client.handleWriteErrors(response: uploadResp, operation: "uploading playlist cover")
             guard (200..<300).contains(uploadResp.statusCode),
                   let uploadJSON = (try? JSONSerialization.jsonObject(with: uploadResp.body)) as? [String: Any],
                   let uploadToken = uploadJSON["uploadToken"] as? String, !uploadToken.isEmpty else {
@@ -720,8 +700,8 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
             ) else {
                 throw PluginError(code: .internal, message: "Failed to construct Spotify register-image request.")
             }
-            let regResp = try await transport.send(regReq)
-            try await handleCommonWriteErrors(response: regResp, operation: "registering playlist cover")
+            let regResp = try await client.send(regReq)
+            try await client.handleWriteErrors(response: regResp, operation: "registering playlist cover")
             guard (200..<300).contains(regResp.statusCode),
                   let regJSON = (try? JSONSerialization.jsonObject(with: regResp.body)) as? [String: Any],
                   let picture = regJSON["picture"] as? String, !picture.isEmpty else {
@@ -775,7 +755,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
             currentDisplayName: currentDisplayName
         ), !pfItems.isEmpty {
             appendUnique(pfItems)
-            await runtimeContext?.log(.info, "Spotify libraryV3 returned \(collected.count) sidebar playlist(s).")
+            await client.log(.info, "Spotify libraryV3 returned \(collected.count) sidebar playlist(s).")
         }
 
         // 2. Fallback or fast track-count/ownership enrichment: Web API `/v1/me/playlists` (+ `/v1/me/tracks?limit=1`).
@@ -806,7 +786,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
             } catch let pErr as PluginError {
                 if pErr.code == .unauthorized && needsWebAPIForList { throw pErr }
                 webAPIError = pErr
-                await runtimeContext?.log(.warning, "Spotify /v1/me/playlists failed: \(pErr.message)")
+                await client.log(.warning, "Spotify /v1/me/playlists failed: \(pErr.message)")
             }
         }
 
@@ -839,7 +819,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
             )
             appendUnique(rootlistItems)
             if !collected.isEmpty {
-                await runtimeContext?.log(.info, "Spotify spclient rootlist returned \(collected.count) playlist(s).")
+                await client.log(.info, "Spotify spclient rootlist returned \(collected.count) playlist(s).")
             } else if let webAPIError {
                 throw webAPIError
             }
@@ -854,7 +834,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
         currentUsername: String?,
         currentDisplayName: String?
     ) async throws -> [RemotePlaylistSummary]? {
-        guard var hash = await resolvePersistedHash(
+        guard var hash = await hashes.resolve(
             operationName: "libraryV3",
             defaultHash: "",
             allowBundleDiscovery: true
@@ -887,7 +867,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                     clientToken: clientToken,
                     userAgent: config.userAgent
                 )
-                let resp = try await transport.send(req)
+                let resp = try await client.send(req)
                 if resp.statusCode == 401 {
                     await tokenManager.invalidate(isUserToken: true)
                     throw PluginError(code: .unauthorized, message: "Spotify session expired.")
@@ -905,7 +885,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                     if msg.contains("PersistedQueryNotFound") {
                         sawNotFoundHash = true
                     }
-                    await runtimeContext?.log(.warning, "Spotify libraryV3 (\(base)) error: \(msg)")
+                    await client.log(.warning, "Spotify libraryV3 (\(base)) error: \(msg)")
                     continue
                 }
                 if let data = json["data"] as? [String: Any],
@@ -921,7 +901,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
 
             if pageResponse == nil && sawNotFoundHash && !didRefreshHash {
                 didRefreshHash = true
-                if let freshHash = await resolvePersistedHash(
+                if let freshHash = await hashes.resolve(
                     operationName: "libraryV3",
                     defaultHash: "",
                     allowBundleDiscovery: true,
@@ -969,7 +949,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                     clientToken: clientToken,
                     userAgent: config.userAgent
                 )
-                let resp = try await transport.send(req)
+                let resp = try await client.send(req)
                 if resp.statusCode == 401 {
                     await tokenManager.invalidate(isUserToken: true)
                     throw PluginError(code: .unauthorized, message: "Spotify session expired.")
@@ -1017,7 +997,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
             clientToken: clientToken,
             userAgent: config.userAgent
         )
-        guard let resp = try? await transport.send(req),
+        guard let resp = try? await client.send(req),
               (200..<300).contains(resp.statusCode),
               let json = (try? JSONSerialization.jsonObject(with: resp.body)) as? [String: Any],
               let total = (json["total"] as? NSNumber)?.intValue,
@@ -1055,7 +1035,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
             clientToken: clientToken,
             userAgent: config.userAgent
         )
-        guard let resp = try? await transport.send(req),
+        guard let resp = try? await client.send(req),
               (200..<300).contains(resp.statusCode),
               let json = (try? JSONSerialization.jsonObject(with: resp.body)) as? [String: Any],
               let contents = json["contents"] as? [String: Any],
@@ -1136,8 +1116,8 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
         guard let spReq = requestBuilder() else {
             throw PluginError(code: .internal, message: "Failed to construct Spotify request for \(operation).")
         }
-        let spResp = try await transport.send(spReq)
-        try await handleCommonWriteErrors(response: spResp, operation: operation)
+        let spResp = try await client.send(spReq)
+        try await client.handleWriteErrors(response: spResp, operation: operation)
         if (200..<300).contains(spResp.statusCode) {
             if let json = (try? JSONSerialization.jsonObject(with: spResp.body)) as? [String: Any],
                let errors = json["errors"] as? [[String: Any]], !errors.isEmpty {
@@ -1181,7 +1161,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
         if let preResolvedSearchHash {
             hash = preResolvedSearchHash
         } else {
-            hash = await resolvePersistedHash(
+            hash = await hashes.resolve(
                 operationName: "searchDesktop",
                 defaultHash: config.searchDesktopHash,
                 allowBundleDiscovery: true
@@ -1199,21 +1179,21 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                     userAgent: config.userAgent,
                     body: body
                 )
-                let res = try await transport.send(req)
+                let res = try await client.send(req)
                 if res.statusCode == 401 {
                     await tokenManager.invalidate(isUserToken: true)
                     throw PluginError(code: .unauthorized, message: "Spotify session expired.")
                 }
                 if res.statusCode == 429 {
-                    lastRateLimitError = Self.rateLimitError(from: res, operation: "searching Spotify")
-                    await runtimeContext?.log(.warning, "Spotify searchDesktop returned HTTP 429 for query: \(query)")
+                    lastRateLimitError = SpotifyClient.rateLimitError(from: res, operation: "searching Spotify")
+                    await client.log(.warning, "Spotify searchDesktop returned HTTP 429 for query: \(query)")
                     continue
                 }
                 if res.statusCode == 200,
-                   isPersistedQueryNotFound(res.body),
+                   Pathfinder.isPersistedQueryNotFound(res.body),
                    !didRefreshHash {
                     didRefreshHash = true
-                    if let updatedHash = await resolvePersistedHash(
+                    if let updatedHash = await hashes.resolve(
                         operationName: "searchDesktop",
                         defaultHash: "",
                         allowBundleDiscovery: true,
@@ -1228,9 +1208,9 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                                 userAgent: config.userAgent,
                                 body: retryBody
                             )
-                            let retryRes = try await transport.send(retryReq)
+                            let retryRes = try await client.send(retryReq)
                             if retryRes.statusCode == 429 {
-                                lastRateLimitError = Self.rateLimitError(from: retryRes, operation: "searching Spotify")
+                                lastRateLimitError = SpotifyClient.rateLimitError(from: retryRes, operation: "searching Spotify")
                                 continue
                             }
                             if retryRes.statusCode == 200,
@@ -1269,18 +1249,18 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                 clientToken: clientToken,
                 userAgent: config.userAgent
             ) else { continue }
-            let res = try await transport.send(req)
+            let res = try await client.send(req)
             if res.statusCode == 401 {
                 await tokenManager.invalidate(isUserToken: true)
                 throw PluginError(code: .unauthorized, message: "Spotify session expired.")
             }
             if res.statusCode == 429 {
-                lastRateLimitError = Self.rateLimitError(from: res, operation: "searching Spotify")
-                await runtimeContext?.log(.warning, "Spotify /v1/search returned HTTP 429 for query: \(query)")
+                lastRateLimitError = SpotifyClient.rateLimitError(from: res, operation: "searching Spotify")
+                await client.log(.warning, "Spotify /v1/search returned HTTP 429 for query: \(query)")
                 continue
             }
             if res.statusCode == 403 {
-                await runtimeContext?.log(.warning, "Spotify /v1/search returned HTTP 403 for query: \(query)")
+                await client.log(.warning, "Spotify /v1/search returned HTTP 403 for query: \(query)")
                 continue
             }
             guard res.statusCode == 200,
@@ -1289,7 +1269,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                   let items = tracksObj["items"] as? [[String: Any]], !items.isEmpty else {
                 continue
             }
-            let candidates = items.compactMap(Self.trackRefFromWebAPISearchItem)
+            let candidates = items.compactMap(SpotifyParsers.trackRefFromWebAPISearchItem)
             if let best = pickBestTrackMatch(candidates: candidates, input: input) {
                 return best
             }
@@ -1298,41 +1278,6 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
             throw lastRateLimitError
         }
         return nil
-    }
-
-    private static func trackRefFromWebAPISearchItem(_ item: [String: Any]) -> TrackRef? {
-        guard let title = item["name"] as? String, !title.isEmpty else { return nil }
-        let uri = (item["uri"] as? String) ?? ""
-        let rawID = (item["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? SpotifyURL.idFromURI(uri)
-        guard !rawID.isEmpty else { return nil }
-        let artists = (item["artists"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
-        let albumObj = item["album"] as? [String: Any]
-        let albumName = albumObj?["name"] as? String
-        let releaseDate = albumObj?["release_date"] as? String
-        let durationMs = (item["duration_ms"] as? NSNumber)?.intValue
-        let trackNum = (item["track_number"] as? NSNumber)?.intValue
-        let discNum = (item["disc_number"] as? NSNumber)?.intValue
-        let isrc = (item["external_ids"] as? [String: Any])?["isrc"] as? String
-        let explicit = (item["explicit"] as? Bool) ?? false
-        let artworkURL = ((albumObj?["images"] as? [[String: Any]])?
-            .max { (($0["width"] as? NSNumber)?.intValue ?? 0) < (($1["width"] as? NSNumber)?.intValue ?? 0) }?["url"] as? String)
-            .flatMap(URL.init(string:))
-
-        return TrackRef(
-            source: "spotify",
-            sourceID: rawID,
-            title: title,
-            artists: artists,
-            album: albumName,
-            albumArtist: artists.first,
-            trackNumber: trackNum,
-            discNumber: discNum,
-            durationMs: durationMs,
-            isrc: isrc,
-            releaseDate: releaseDate,
-            artworkURL: artworkURL,
-            explicit: explicit
-        )
     }
 
     private func pickBestTrackMatch(candidates: [TrackRef], input: PlaylistAddTrackInput) -> TrackRef? {
@@ -1415,8 +1360,8 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                     ) else {
                         throw PluginError(code: .internal, message: "Failed to construct Spotify add-tracks request.")
                     }
-                    let resp = try await self.transport.send(req)
-                    try await self.handleCommonWriteErrors(response: resp, operation: "adding tracks")
+                    let resp = try await self.client.send(req)
+                    try await self.client.handleWriteErrors(response: resp, operation: "adding tracks")
                     if (resp.statusCode == 404 || resp.statusCode == 405) && suffix == "items" {
                         continue
                     }
@@ -1426,182 +1371,6 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                     return
                 }
             }
-        )
-    }
-
-    private func isPersistedQueryNotFound(_ body: Data) -> Bool {
-        guard let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
-              let errors = json["errors"] as? [[String: Any]] else { return false }
-        return errors.contains { ($0["message"] as? String) == "PersistedQueryNotFound" }
-    }
-
-    /// Resolves a persisted GraphQL SHA-256 hash by checking cache, config defaults, then Spotify's live JS bundles.
-    /// Concurrent callers share one in-flight discovery task so bundles are never downloaded redundantly.
-    private func resolvePersistedHash(
-        operationName: String,
-        defaultHash: String,
-        allowBundleDiscovery: Bool,
-        forceRefresh: Bool = false
-    ) async -> String? {
-        if !forceRefresh, let cached = discoveredHashes[operationName], !cached.isEmpty {
-            return cached
-        }
-        if !forceRefresh, !defaultHash.isEmpty {
-            return defaultHash
-        }
-        guard allowBundleDiscovery else {
-            return defaultHash.isEmpty ? nil : defaultHash
-        }
-
-        if let existing = inFlightHashDiscovery {
-            await existing.value
-            if let hit = discoveredHashes[operationName], !hit.isEmpty {
-                return hit
-            }
-            if !forceRefresh {
-                return defaultHash.isEmpty ? nil : defaultHash
-            }
-        }
-
-        let targetOp = operationName
-        let discovery = Task<Void, Never> {
-            await self.fetchBundleHashes(stoppingOnceFound: targetOp, rescanAll: forceRefresh)
-        }
-        inFlightHashDiscovery = discovery
-        await discovery.value
-        inFlightHashDiscovery = nil
-
-        if let hit = discoveredHashes[operationName], !hit.isEmpty {
-            return hit
-        }
-        return defaultHash.isEmpty ? nil : defaultHash
-    }
-
-    private func loadPersistedHashes() {
-        guard let url = hashesFileURL,
-              let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode([String: String].self, from: data) else {
-            return
-        }
-        for (op, hash) in decoded where !op.isEmpty && !hash.isEmpty {
-            discoveredHashes[op] = hash
-        }
-    }
-
-    private func persistDiscoveredHashes() {
-        guard let url = hashesFileURL else { return }
-        if discoveredHashes.isEmpty {
-            try? FileManager.default.removeItem(at: url)
-            return
-        }
-        let dir = url.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(discoveredHashes) {
-            try? data.write(to: url, options: .atomic)
-        }
-    }
-
-    private func invalidateDiscoveredHash(_ operationName: String) {
-        if discoveredHashes.removeValue(forKey: operationName) != nil {
-            persistDiscoveredHashes()
-        }
-    }
-
-    private static func bundlePriority(_ urlString: String) -> Int {
-        if urlString.contains("your-library") || urlString.contains("library") { return 0 }
-        if urlString.contains("web-player") { return 1 }
-        if urlString.contains("xpui") { return 2 }
-        return 3
-    }
-
-    private func fetchBundleHashes(stoppingOnceFound targetOp: String, rescanAll: Bool) async {
-        if !rescanAll,
-           let lastScan = lastBundleDiscoveryAt,
-           Date().timeIntervalSince(lastScan) < 600 {
-            return
-        }
-        guard let homeURL = URL(string: "https://open.spotify.com/") else { return }
-        var homeReq = URLRequest(url: homeURL, timeoutInterval: 15)
-        homeReq.setValue(config.userAgent, forHTTPHeaderField: "User-Agent")
-        guard let homeResp = try? await transport.send(homeReq),
-              homeResp.statusCode == 200,
-              let html = String(data: homeResp.body, encoding: .utf8) else { return }
-
-        lastBundleDiscoveryAt = Date()
-        let jsURLs = Array(
-            Pathfinder.extractJSBundleURLs(fromHTML: html)
-                .filter { rescanAll || !scannedBundleURLs.contains($0) }
-                .sorted { Self.bundlePriority($0) < Self.bundlePriority($1) }
-                .prefix(24)
-        )
-        guard !jsURLs.isEmpty else { return }
-
-        let maxWorkers = min(min(6, max(1, ProcessInfo.processInfo.activeProcessorCount)), jsURLs.count)
-        let ua = config.userAgent
-        var addedAnyHash = false
-
-        await withTaskGroup(of: (String, [String: String]).self) { group in
-            var cursor = 0
-            func submit(_ jsURLString: String) {
-                scannedBundleURLs.insert(jsURLString)
-                group.addTask { [transport] in
-                    guard let jsURL = URL(string: jsURLString) else { return (jsURLString, [:]) }
-                    var jsReq = URLRequest(url: jsURL, timeoutInterval: 12)
-                    jsReq.setValue(ua, forHTTPHeaderField: "User-Agent")
-                    guard let jsResp = try? await transport.send(jsReq),
-                          jsResp.statusCode == 200,
-                          let jsSource = String(data: jsResp.body, encoding: .utf8) else {
-                        return (jsURLString, [:])
-                    }
-                    return (jsURLString, Pathfinder.extractQueryHashes(fromJS: jsSource))
-                }
-            }
-            for _ in 0..<maxWorkers {
-                submit(jsURLs[cursor])
-                cursor += 1
-            }
-            for await (_, hashes) in group {
-                for (k, v) in hashes where !k.isEmpty && !v.isEmpty {
-                    if discoveredHashes[k] != v {
-                        discoveredHashes[k] = v
-                        addedAnyHash = true
-                    }
-                }
-                if let hit = discoveredHashes[targetOp], !hit.isEmpty {
-                    group.cancelAll()
-                    break
-                }
-                if cursor < jsURLs.count {
-                    submit(jsURLs[cursor])
-                    cursor += 1
-                }
-            }
-        }
-        if addedAnyHash {
-            persistDiscoveredHashes()
-        }
-    }
-
-    private func handleCommonWriteErrors(response: HTTPResponseData, operation: String) async throws {
-        if response.statusCode == 401 {
-            await tokenManager.invalidate(isUserToken: true)
-            throw PluginError(code: .unauthorized, message: "Spotify session expired.")
-        }
-        if response.statusCode == 403 {
-            throw PluginError(code: .unsupported, message: "Only playlists that you own can be modified on Spotify.")
-        }
-        if response.statusCode == 429 {
-            throw Self.rateLimitError(from: response, operation: operation)
-        }
-    }
-
-    private static func rateLimitError(from response: HTTPResponseData, operation: String) -> PluginError {
-        let raw = response.headerValue("Retry-After").flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? 5
-        let clamped = min(max(raw, 1), 30)
-        return PluginError(
-            code: .rateLimited,
-            message: "Spotify rate-limited \(operation) (HTTP 429). Please wait a moment and try again.",
-            retryAfterSeconds: clamped
         )
     }
 
@@ -1640,7 +1409,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
         var allTracks: [TrackRef] = []
 
         // 1. Try Pathfinder `fetchLibraryTracks` when hash is available.
-        if var hash = await resolvePersistedHash(operationName: "fetchLibraryTracks", defaultHash: "", allowBundleDiscovery: true),
+        if var hash = await hashes.resolve(operationName: "fetchLibraryTracks", defaultHash: "", allowBundleDiscovery: true),
            !hash.isEmpty {
             var offset = 0
             var pageCount = 0
@@ -1663,7 +1432,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                         clientToken: creds.clientToken,
                         userAgent: config.userAgent
                     )
-                    let resp = try await transport.send(req)
+                    let resp = try await client.send(req)
                     if resp.statusCode == 401 {
                         await tokenManager.invalidate(isUserToken: true)
                         throw PluginError(code: .unauthorized, message: "Spotify session expired.")
@@ -1684,7 +1453,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                 }
                 if parsedPage == nil && sawNotFound && !didRefresh {
                     didRefresh = true
-                    if let fresh = await resolvePersistedHash(operationName: "fetchLibraryTracks", defaultHash: "", allowBundleDiscovery: true, forceRefresh: true), !fresh.isEmpty {
+                    if let fresh = await hashes.resolve(operationName: "fetchLibraryTracks", defaultHash: "", allowBundleDiscovery: true, forceRefresh: true), !fresh.isEmpty {
                         hash = fresh
                         pageCount -= 1
                         continue
@@ -1710,7 +1479,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                     clientToken: creds.clientToken,
                     userAgent: config.userAgent
                 )
-                let resp = try await transport.send(req)
+                let resp = try await client.send(req)
                 if resp.statusCode == 401 {
                     await tokenManager.invalidate(isUserToken: true)
                     throw PluginError(code: .unauthorized, message: "Spotify session expired.")
@@ -1725,7 +1494,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                 }
                 for entry in rawItems {
                     if let trackObj = entry["track"] as? [String: Any],
-                       let ref = Self.trackRefFromWebAPISearchItem(trackObj) {
+                       let ref = SpotifyParsers.trackRefFromWebAPISearchItem(trackObj) {
                         allTracks.append(ref)
                     }
                 }
@@ -1757,18 +1526,18 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
             throw PluginError(code: .internal, message: "Could not build Pathfinder URL.")
         }
 
-        let initialData = try await pathfinderGet(url: initialURL, preferredBootstrapID: id)
+        let initialData = try await client.pathfinderGet(url: initialURL, preferredBootstrapID: id)
         let parsedInitial: SpotifyParsers.ParsedPlaylistPage
         do {
             parsedInitial = try SpotifyParsers.parsePlaylistInitial(data: initialData, requestedID: id)
         } catch let pErr as PluginError {
             if pErr.code == .apiChanged {
-                await markAPIChanged(pErr.message)
+                await client.markAPIChanged(pErr.message)
             }
             throw pErr
         }
 
-        await logWarnings(parsedInitial.warnings)
+        await client.logWarnings(parsedInitial.warnings)
 
         var allTracks = parsedInitial.tracks
         var nextOffset = parsedInitial.nextOffset
@@ -1786,14 +1555,14 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                 sha256Hash: config.fetchPlaylistHash
             ) else { break }
 
-            let pageData = try await pathfinderGet(url: pageURL, preferredBootstrapID: id)
+            let pageData = try await client.pathfinderGet(url: pageURL, preferredBootstrapID: id)
             let page = try SpotifyParsers.parsePlaylistContinuation(data: pageData)
-            await logWarnings(page.warnings)
+            await client.logWarnings(page.warnings)
 
             let remaining = 10_000 - allTracks.count
             if page.tracks.count > remaining {
                 allTracks.append(contentsOf: page.tracks.prefix(remaining))
-                await runtimeContext?.log(.warning, "Spotify playlist exceeded 10,000 tracks; truncated to 10,000.")
+                await client.log(.warning, "Spotify playlist exceeded 10,000 tracks; truncated to 10,000.")
                 nextOffset = nil
                 break
             }
@@ -1802,7 +1571,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
         }
 
         if nextOffset != nil && allTracks.count >= 10_000 {
-            await runtimeContext?.log(.warning, "Spotify playlist exceeded 10,000 tracks; truncated to 10,000.")
+            await client.log(.warning, "Spotify playlist exceeded 10,000 tracks; truncated to 10,000.")
         }
 
         let revision = SpotifyParsers.computeRevision(title: parsedInitial.title, trackIDs: allTracks.map(\.sourceID))
@@ -1829,18 +1598,18 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
             throw PluginError(code: .internal, message: "Could not build Pathfinder album URL.")
         }
 
-        let initialData = try await pathfinderGet(url: initialURL, preferredBootstrapID: nil)
+        let initialData = try await client.pathfinderGet(url: initialURL, preferredBootstrapID: nil)
         let parsedInitial: SpotifyParsers.ParsedPlaylistPage
         do {
             parsedInitial = try SpotifyParsers.parseAlbumInitial(data: initialData, requestedID: id)
         } catch let pErr as PluginError {
             if pErr.code == .apiChanged {
-                await markAPIChanged(pErr.message)
+                await client.markAPIChanged(pErr.message)
             }
             throw pErr
         }
 
-        await logWarnings(parsedInitial.warnings)
+        await client.logWarnings(parsedInitial.warnings)
 
         var allTracks = parsedInitial.tracks
         var nextOffset = parsedInitial.nextOffset
@@ -1858,7 +1627,7 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                 sha256Hash: config.getAlbumHash
             ) else { break }
 
-            let pageData = try await pathfinderGet(url: pageURL, preferredBootstrapID: nil)
+            let pageData = try await client.pathfinderGet(url: pageURL, preferredBootstrapID: nil)
             let page = try SpotifyParsers.parseAlbumContinuation(
                 data: pageData,
                 albumName: parsedInitial.title,
@@ -1866,12 +1635,12 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
                 artworkURL: parsedInitial.artworkURL,
                 releaseDate: albumReleaseDate
             )
-            await logWarnings(page.warnings)
+            await client.logWarnings(page.warnings)
 
             let remaining = 10_000 - allTracks.count
             if page.tracks.count > remaining {
                 allTracks.append(contentsOf: page.tracks.prefix(remaining))
-                await runtimeContext?.log(.warning, "Spotify album exceeded 10,000 tracks; truncated to 10,000.")
+                await client.log(.warning, "Spotify album exceeded 10,000 tracks; truncated to 10,000.")
                 nextOffset = nil
                 break
             }
@@ -1891,71 +1660,6 @@ public actor SpotifySource: PlaylistReorderable, PlaylistEditable, PlaylistBrows
             ownerURL: parsedInitial.ownerURL
         )
         return PlaylistFetchResult(playlist: playlist, tracks: allTracks)
-    }
-
-    private func pathfinderGet(url: URL, preferredBootstrapID: String?) async throws -> [String: Any] {
-        var didRefresh401 = false
-        var rateLimitAttempts = 0
-
-        while true {
-            try Task.checkCancellation()
-            let auth = try await tokenManager.getPreferredAuth(preferredPlaylistID: preferredBootstrapID)
-            let request = Pathfinder.makeAuthorizedRequest(
-                url: url,
-                token: auth.accessToken,
-                clientToken: auth.clientToken,
-                userAgent: config.userAgent
-            )
-            let response = try await transport.send(request)
-
-            switch Pathfinder.classifyResponse(response) {
-            case .success(let data):
-                if apiChangedReported {
-                    apiChangedReported = false
-                    await runtimeContext?.reportStatus(.ready, message: nil)
-                }
-                return data
-
-            case .unauthorized:
-                guard !didRefresh401 else {
-                    throw PluginError(code: .unauthorized, message: "Spotify rejected the refreshed anonymous token (HTTP 401).")
-                }
-                didRefresh401 = true
-                await tokenManager.invalidate(isUserToken: auth.isUserToken)
-                continue
-
-            case .rateLimited(let retryAfter):
-                rateLimitAttempts += 1
-                if rateLimitAttempts > 3 {
-                    throw PluginError(
-                        code: .rateLimited,
-                        message: "Spotify rate-limited requests (HTTP 429).",
-                        retryAfterSeconds: retryAfter
-                    )
-                }
-                await runtimeContext?.log(.warning, "Spotify rate-limited (HTTP 429); retrying in \(retryAfter)s.")
-                try await Task.sleep(nanoseconds: UInt64(retryAfter) * 1_000_000_000)
-                continue
-
-            case .error(let err, let isAPIChanged, let detail):
-                await runtimeContext?.log(.error, detail)
-                if isAPIChanged {
-                    await markAPIChanged(err.message)
-                }
-                throw err
-            }
-        }
-    }
-
-    private func markAPIChanged(_ message: String) async {
-        apiChangedReported = true
-        await runtimeContext?.reportStatus(.error, message: message)
-    }
-
-    private func logWarnings(_ warnings: [String]) async {
-        for msg in warnings {
-            await runtimeContext?.log(.warning, msg)
-        }
     }
 
     // MARK: - Conformance Offline / Cancellation Support (`SPO-10`, `PLG-15`)

@@ -486,10 +486,6 @@ public actor TokenManager {
         }
     }
 
-    public func invalidate() {
-        session = nil
-    }
-
     // MARK: - Pure HTML/__NEXT_DATA__ Extraction
 
     public struct EmbedParsingFailure: Error {
