@@ -61,7 +61,8 @@ extension ContentView {
         _ = await PhotoInventory.shared.load(loaded.store)
         log("[bench] photos inventory first load: \(Int(Date().timeIntervalSince(photoStart) * 1000)) ms")
         let scans = PhotoInventory.shared.scanCount
-        var steps: [SidebarItem] = [.music, .podcasts, .audiobooks, .photos, .videos]
+        var steps: [SidebarItem] = [.music, .recentMusic, .artists, .albums, .favorites, .soundtracks, .classical,
+                                    .allPlaylists, .podcasts, .audiobooks, .photos, .videos]
         steps += library.playlists.prefix(3).map { .playlist($0.id) }
         steps += ipods.map { .device($0.id) }
         for round in 1...3 {
