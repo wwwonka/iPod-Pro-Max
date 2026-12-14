@@ -269,6 +269,33 @@ public struct PluginAccountManifest: Codable, Sendable, Equatable {
     }
 }
 
+/// A service-specific recovery instruction supplied by its plug-in, with unchanged display text.
+public struct PluginServiceNotice: Codable, Sendable, Equatable {
+    public var matchingErrorKeywords: [String]
+    public var message: String
+    public var alertMessage: String
+    public var actionLabel: String
+    public var url: String
+
+    public func matches(errorMessage: String) -> Bool {
+        matchingErrorKeywords.contains { errorMessage.localizedCaseInsensitiveContains($0) }
+    }
+}
+
+/// Playlist operations cannot be inferred from the read-only `playlistSource` role.
+/// Missing flags mean unsupported, so older manifests still decode without claiming new abilities.
+public struct PluginPlaylistFeatures: Codable, Sendable, Equatable {
+    public var canCreate: Bool?
+    public var canEditDescription: Bool?
+    public var artworkVerificationNotice: PluginServiceNotice?
+
+    public init(canCreate: Bool? = nil, canEditDescription: Bool? = nil, artworkVerificationNotice: PluginServiceNotice? = nil) {
+        self.canCreate = canCreate
+        self.canEditDescription = canEditDescription
+        self.artworkVerificationNotice = artworkVerificationNotice
+    }
+}
+
 public struct PluginManifest: Codable, Sendable, Equatable {
     public static let builtInIDs: Set<String> = ["spotify", "youtube-music", "soulseek", "yt-dlp"]
 
@@ -294,6 +321,7 @@ public struct PluginManifest: Codable, Sendable, Equatable {
     public var hosts: [String]?
     public var settings: [PluginSettingDefinition]?
     public var config: [String: JSONValue]?
+    public var playlistFeatures: PluginPlaylistFeatures?
 
     public init(
         id: String,
@@ -313,7 +341,8 @@ public struct PluginManifest: Codable, Sendable, Equatable {
         provides: [String]? = nil,
         hosts: [String]? = nil,
         settings: [PluginSettingDefinition]? = nil,
-        config: [String: JSONValue]? = nil
+        config: [String: JSONValue]? = nil,
+        playlistFeatures: PluginPlaylistFeatures? = nil
     ) {
         self.id = id
         self.name = name
@@ -333,6 +362,17 @@ public struct PluginManifest: Codable, Sendable, Equatable {
         self.hosts = hosts
         self.settings = settings
         self.config = config
+        self.playlistFeatures = playlistFeatures
+    }
+
+    public var serviceDisplayName: String { serviceName ?? name }
+
+    public var canCreatePlaylists: Bool {
+        knownRoles.contains(.playlistSource) && playlistFeatures?.canCreate == true
+    }
+
+    public var canEditPlaylistDescriptions: Bool {
+        knownRoles.contains(.playlistSource) && playlistFeatures?.canEditDescription == true
     }
 
     public var accountSettingDefinition: PluginSettingDefinition? {

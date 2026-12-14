@@ -48,10 +48,12 @@ final class SubscriptionController {
 
     var pendingCoverVerificationMessage: String?
     var pendingCoverVerificationURL: URL?
+    var pendingCoverVerificationActionLabel: String?
 
     func dismissCoverVerificationAlert() {
         pendingCoverVerificationMessage = nil
         pendingCoverVerificationURL = nil
+        pendingCoverVerificationActionLabel = nil
         notify()
     }
 
@@ -339,7 +341,7 @@ final class SubscriptionController {
         }
         guard let plugin = PluginController.shared.plugins.first(where: { $0.id == pluginID && !$0.overriddenByUnpacked }),
               plugin.isEnabledEligible else {
-            let serviceLabel = pluginID == "youtube-music" ? "YouTube Music" : pluginID.capitalized
+            let serviceLabel = PluginController.shared.serviceName(for: pluginID)
             throw SubscribeError.pluginUnavailable(serviceLabel)
         }
         guard PluginController.shared.isEnabled(plugin.id) else {
@@ -402,7 +404,7 @@ final class SubscriptionController {
         }
         guard let plugin = PluginController.shared.plugins.first(where: { $0.id == pluginID && !$0.overriddenByUnpacked }),
               plugin.isEnabledEligible else {
-            let serviceLabel = pluginID == "youtube-music" ? "YouTube Music" : pluginID.capitalized
+            let serviceLabel = PluginController.shared.serviceName(for: pluginID)
             throw SubscribeError.pluginUnavailable(serviceLabel)
         }
         guard PluginController.shared.isEnabled(plugin.id) else {
@@ -1234,20 +1236,21 @@ final class SubscriptionController {
                 },
                 onFailure: { error in
                     let msg = error.localizedDescription
-                    let needsPhoneVerification = pluginID == "youtube-music"
-                        && (msg.localizedCaseInsensitiveContains("phone")
-                            || msg.localizedCaseInsensitiveContains("verify"))
-                    guard needsPhoneVerification else { return }
+                    let notice = await MainActor.run {
+                        PluginController.shared.plugins.first { $0.id == pluginID && !$0.overriddenByUnpacked }?.manifest?.playlistFeatures?.artworkVerificationNotice
+                    }
+                    guard let notice, notice.matches(errorMessage: msg) else { return }
                     await MainActor.run {
                         if let idx = self.subscriptions.firstIndex(where: { $0.id == subID }) {
                             self.subscriptions[idx].artworkKey = previousArtworkKey
-                            self.subscriptions[idx].lastError = "YouTube requires verifying your phone number before custom playlist covers can be set."
+                            self.subscriptions[idx].lastError = notice.message
                         }
                         self.verifiedArtworkKeys.remove(prepared.key)
                         self.recentCoverOverrides.removeValue(forKey: subID)
                         try? FileManager.default.removeItem(at: store.artwork.appendingPathComponent("\(prepared.key).jpg"))
-                        self.pendingCoverVerificationMessage = "YouTube Phone Verification Required\n\nYouTube requires verifying your phone number before adding custom playlist thumbnails.\n\nConfirm your number on YouTube first (youtube.com/verify or directly inside YouTube Music), then try changing the cover again."
-                        self.pendingCoverVerificationURL = URL(string: "https://www.youtube.com/verify")
+                        self.pendingCoverVerificationMessage = notice.alertMessage
+                        self.pendingCoverVerificationURL = URL(string: notice.url)
+                        self.pendingCoverVerificationActionLabel = notice.actionLabel
                         self.saveSubscriptionsAsync()
                         self.notify()
                     }
@@ -1367,7 +1370,7 @@ final class SubscriptionController {
             if let owner = fetched.playlist.owner, !owner.isEmpty {
                 subscriptions[freshIdx].owner = owner
             }
-            if subscriptions[freshIdx].hasDescription { subscriptions[freshIdx].description = fetched.playlist.description }
+            if PluginController.shared.supportsPlaylistDescription(pluginID: subscriptions[freshIdx].sourcePluginID) { subscriptions[freshIdx].description = fetched.playlist.description }
             if let ownerURL = fetched.playlist.ownerURL { subscriptions[freshIdx].ownerURL = ownerURL }
             if let expectedTitle, !expectedTitle.isEmpty {
                 subscriptions[freshIdx].title = expectedTitle

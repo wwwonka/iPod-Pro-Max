@@ -1,6 +1,7 @@
 #if canImport(AppKit)
 import AppKit
 import AppLogic
+import PluginKit
 
 /// Adds "Settings…" ⌘, to the application menu, under "About". The backend rebuilds the whole menu bar
 /// whenever the scene refreshes, so the item is put back each time the main menu is replaced.
@@ -9,11 +10,19 @@ final class AppMenuMac: NSObject, NSMenuItemValidation {
     static let shared = AppMenuMac()
     private var observation: NSKeyValueObservation?
     private var windowObserver: NSObjectProtocol?
+    private var playlistCommands: [PluginPlaylistCommand] = []
 
     func install() {
         guard observation == nil else { return }
         observation = NSApplication.shared.observe(\.mainMenu, options: [.initial, .new]) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.updateMenus() }
+        }
+        PluginController.shared.observe("AppMenuMac.playlists") { [weak self] in
+            guard let self else { return }
+            let commands = PluginController.shared.playlistCommands
+            guard self.playlistCommands != commands else { return }
+            self.playlistCommands = commands
+            self.addFileMenuItems()
         }
         windowObserver = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeMainNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -54,31 +63,35 @@ final class AppMenuMac: NSObject, NSMenuItemValidation {
 
     private func addFileMenuItems() {
         guard let mainMenu = NSApp.mainMenu,
-              let fileMenu = mainMenu.items.first(where: { $0.title == "File" || $0.submenu?.title == "File" })?.submenu,
-              !fileMenu.items.contains(where: { $0.action == #selector(newPlaylist(_:)) }) else { return }
-        let playlistItem = NSMenuItem(title: "New Playlist", action: #selector(newPlaylist(_:)), keyEquivalent: "n")
-        playlistItem.keyEquivalentModifierMask = [.command]
-        playlistItem.target = self
-        let folderItem = NSMenuItem(title: "New Folder", action: #selector(newPlaylistFolder(_:)), keyEquivalent: "N")
-        folderItem.keyEquivalentModifierMask = [.command, .shift]
-        folderItem.target = self
-        let subscriptionItem = NSMenuItem(title: "New Subscription…", action: #selector(newSubscription(_:)), keyEquivalent: "n")
-        subscriptionItem.keyEquivalentModifierMask = [.command, .option]
-        subscriptionItem.target = self
-        let importPlaylistsItem = NSMenuItem(title: "Import Playlists from Account…", action: #selector(importRemotePlaylists(_:)), keyEquivalent: "")
-        importPlaylistsItem.target = self
-        let spotifyPlaylistItem = NSMenuItem(title: "New Spotify Playlist…", action: #selector(newSpotifyPlaylist(_:)), keyEquivalent: "")
-        spotifyPlaylistItem.target = self
-        let ytMusicPlaylistItem = NSMenuItem(title: "New YouTube Music Playlist…", action: #selector(newYouTubeMusicPlaylist(_:)), keyEquivalent: "")
-        ytMusicPlaylistItem.target = self
-        fileMenu.insertItem(playlistItem, at: 0)
-        fileMenu.insertItem(folderItem, at: 1)
-        fileMenu.insertItem(subscriptionItem, at: 2)
-        fileMenu.insertItem(importPlaylistsItem, at: 3)
-        fileMenu.insertItem(spotifyPlaylistItem, at: 4)
-        fileMenu.insertItem(ytMusicPlaylistItem, at: 5)
-        if fileMenu.items.count > 6 {
-            fileMenu.insertItem(.separator(), at: 6)
+              let fileMenu = mainMenu.items.first(where: { $0.title == "File" || $0.submenu?.title == "File" })?.submenu else { return }
+        if !fileMenu.items.contains(where: { $0.action == #selector(newPlaylist(_:)) }) {
+            let playlistItem = NSMenuItem(title: "New Playlist", action: #selector(newPlaylist(_:)), keyEquivalent: "n")
+            playlistItem.keyEquivalentModifierMask = [.command]
+            playlistItem.target = self
+            let folderItem = NSMenuItem(title: "New Folder", action: #selector(newPlaylistFolder(_:)), keyEquivalent: "N")
+            folderItem.keyEquivalentModifierMask = [.command, .shift]
+            folderItem.target = self
+            let subscriptionItem = NSMenuItem(title: "New Subscription…", action: #selector(newSubscription(_:)), keyEquivalent: "n")
+            subscriptionItem.keyEquivalentModifierMask = [.command, .option]
+            subscriptionItem.target = self
+            let importPlaylistsItem = NSMenuItem(title: "Import Playlists from Account…", action: #selector(importRemotePlaylists(_:)), keyEquivalent: "")
+            importPlaylistsItem.target = self
+            fileMenu.insertItem(playlistItem, at: 0)
+            fileMenu.insertItem(folderItem, at: 1)
+            fileMenu.insertItem(subscriptionItem, at: 2)
+            fileMenu.insertItem(importPlaylistsItem, at: 3)
+            if fileMenu.items.count > 4 {
+                fileMenu.insertItem(.separator(), at: 4)
+            }
+        }
+        for item in fileMenu.items where item.action == #selector(newRemotePlaylist(_:)) {
+            fileMenu.removeItem(item)
+        }
+        for (offset, command) in PluginController.shared.playlistCommands.enumerated() {
+            let item = NSMenuItem(title: command.title, action: #selector(newRemotePlaylist(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = command.pluginID
+            fileMenu.insertItem(item, at: 4 + offset)
         }
     }
 
@@ -180,8 +193,10 @@ final class AppMenuMac: NSObject, NSMenuItemValidation {
     @objc private func newPlaylistFolder(_ sender: Any?) { AppCommands.createPlaylist?(true) }
     @objc private func newSubscription(_ sender: Any?) { AppCommands.newSubscription?() }
     @objc private func importRemotePlaylists(_ sender: Any?) { AppCommands.importRemotePlaylists?() }
-    @objc private func newSpotifyPlaylist(_ sender: Any?) { AppCommands.newSpotifyPlaylist?() }
-    @objc private func newYouTubeMusicPlaylist(_ sender: Any?) { AppCommands.newYouTubeMusicPlaylist?() }
+    @objc private func newRemotePlaylist(_ sender: NSMenuItem) {
+        guard let pluginID = sender.representedObject as? String else { return }
+        AppCommands.newRemotePlaylist?(pluginID)
+    }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let playback = PlaybackController.shared
@@ -218,11 +233,8 @@ final class AppMenuMac: NSObject, NSMenuItemValidation {
         if item.action == #selector(importRemotePlaylists(_:)) {
             return AppCommands.importRemotePlaylists != nil
         }
-        if item.action == #selector(newSpotifyPlaylist(_:)) {
-            return AppCommands.newSpotifyPlaylist != nil
-        }
-        if item.action == #selector(newYouTubeMusicPlaylist(_:)) {
-            return AppCommands.newYouTubeMusicPlaylist != nil
+        if item.action == #selector(newRemotePlaylist(_:)) {
+            return AppCommands.newRemotePlaylist != nil
         }
         if item.action == #selector(toggleSidebar(_:)) {
             item.title = MacChrome.shared.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar"

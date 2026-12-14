@@ -41,6 +41,7 @@
     ]
   },
   "provides": ["music.playlists"],
+  "playlistFeatures": { "canCreate": true, "canEditDescription": true },
   "hosts": [
     "open.spotify.com",
     "accounts.spotify.com",

@@ -41,6 +41,20 @@
     ]
   },
   "provides": ["music.playlists"],
+  "playlistFeatures": {
+    "canCreate": true,
+    "canEditDescription": true,
+    "artworkVerificationNotice": {
+      "matchingErrorKeywords": [
+        "phone",
+        "verify"
+      ],
+      "message": "YouTube requires verifying your phone number before custom playlist covers can be set.",
+      "alertMessage": "YouTube Phone Verification Required\n\nYouTube requires verifying your phone number before adding custom playlist thumbnails.\n\nConfirm your number on YouTube first (youtube.com/verify or directly inside YouTube Music), then try changing the cover again.",
+      "actionLabel": "Verify on YouTube…",
+      "url": "https://www.youtube.com/verify"
+    }
+  },
   "hosts": [
     "music.youtube.com",
     "accounts.google.com",

@@ -46,6 +46,7 @@ final class PluginController {
     private(set) var store: PortableLibraryStore?
     private(set) var registry: PluginRegistry?
     private(set) var plugins: [DiscoveredPlugin] = []
+    private(set) var playlistCommands: [PluginPlaylistCommand] = []
     private(set) var accounts: [DiscoveredAccount] = []
     private(set) var enabledIDs: Set<String> = []
     private(set) var resolverOrder: [String] = ["soulseek", "yt-dlp"]
@@ -129,6 +130,7 @@ final class PluginController {
         guard let store else {
             registry = nil
             plugins = []
+            playlistCommands = []
             accounts = []
             enabledIDs = []
             runtimeStates = [:]
@@ -420,6 +422,7 @@ final class PluginController {
         snapshot: SettingsSnapshot
     ) {
         self.plugins = discovered
+        self.playlistCommands = PluginPlaylistCommand.commands(manifests: discovered.filter { !$0.overriddenByUnpacked }.compactMap(\.manifest))
         self.accounts = DiscoveredAccount.group(from: discovered)
         self.enabledIDs = Set(regState.enabledIDs)
         self.resolverOrder = regState.resolverOrder
@@ -480,6 +483,14 @@ final class PluginController {
                 }
             }
         }
+    }
+
+    func serviceName(for pluginID: String) -> String {
+        plugins.first { $0.id == pluginID && !$0.overriddenByUnpacked }?.manifest?.serviceDisplayName ?? pluginID.capitalized
+    }
+
+    func supportsPlaylistDescription(pluginID: String) -> Bool {
+        plugins.first { $0.id == pluginID && !$0.overriddenByUnpacked }?.manifest?.canEditPlaylistDescriptions == true
     }
 
     // MARK: - Preferences Tab Open

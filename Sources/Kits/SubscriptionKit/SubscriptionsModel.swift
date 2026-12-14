@@ -98,7 +98,9 @@ public struct SubscriptionEntry: Identifiable, Codable, Hashable, Sendable {
     /// The owner's profile page on the service.
     public var ownerURL: URL?
     /// Services whose playlists have a description that can be edited.
-    public var hasDescription: Bool { ["spotify", "youtube-music"].contains(sourcePluginID) }
+    public func hasDescription(manifest: PluginManifest?) -> Bool {
+        manifest?.id == sourcePluginID && manifest?.canEditPlaylistDescriptions == true
+    }
     public var artworkURL: URL?
     public var artworkKey: String?
     public var revision: String?

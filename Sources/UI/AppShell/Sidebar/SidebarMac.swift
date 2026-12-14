@@ -33,8 +33,7 @@ struct Sidebar: NSViewRepresentable {
     var onCreatePlaylist: (Bool) -> Void = { _ in }
     var onNewSubscription: () -> Void = {}
     var onImportRemotePlaylists: () -> Void = {}
-    var onNewSpotifyPlaylist: () -> Void = {}
-    var onNewYouTubeMusicPlaylist: () -> Void = {}
+    var onNewRemotePlaylist: (String) -> Void = { _ in }
     var onRenamePlaylist: (String, String) -> Void = { _, _ in }
     var onDeletePlaylist: (String) -> Void = { _ in }
     var onRefreshSubscription: (String) -> Void = { _ in }
@@ -118,8 +117,7 @@ struct Sidebar: NSViewRepresentable {
         coordinator.onCreatePlaylist = onCreatePlaylist
         coordinator.onNewSubscription = onNewSubscription
         coordinator.onImportRemotePlaylists = onImportRemotePlaylists
-        coordinator.onNewSpotifyPlaylist = onNewSpotifyPlaylist
-        coordinator.onNewYouTubeMusicPlaylist = onNewYouTubeMusicPlaylist
+        coordinator.onNewRemotePlaylist = onNewRemotePlaylist
         coordinator.onRenamePlaylist = onRenamePlaylist
         coordinator.onDeletePlaylist = onDeletePlaylist
         coordinator.onRefreshSubscription = onRefreshSubscription
