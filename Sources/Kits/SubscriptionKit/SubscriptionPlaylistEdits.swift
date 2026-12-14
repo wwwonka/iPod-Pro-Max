@@ -121,4 +121,65 @@ public enum SubscriptionPlaylistEdits {
             afterKey: afterKey
         )
     }
+
+    // MARK: - Remove
+
+    /// Result of removing tracks from a subscribed playlist, including whether an upstream
+    /// refetch is needed to re-sync remaining duplicates.
+    public struct RemovePlan: Sendable, Equatable {
+        public private(set) var entry: SubscriptionEntry
+        public private(set) var request: PlaylistRemoveTracksRequest?
+        public private(set) var hasRemainingDuplicate: Bool
+    }
+
+    /// Removes entries matching `rowIDs` (exact occurrence `key` first, `libraryTrackID` only
+    /// when no exact key matches), renumbers remaining entries, and builds `PlaylistRemoveTracksRequest`.
+    public static func remove(
+        _ rowIDs: [String],
+        from entry: SubscriptionEntry
+    ) -> RemovePlan? {
+        let removeSet = Set(rowIDs)
+        guard !removeSet.isEmpty else { return nil }
+
+        var removedEntries: [SubscribedTrackEntry] = []
+        var remaining: [SubscribedTrackEntry] = []
+        remaining.reserveCapacity(entry.tracks.count)
+
+        // Match exact occurrence keys first; fall back to `libraryTrackID` only for callers passing UUIDs.
+        let matchedAnyExactKey = entry.tracks.contains { removeSet.contains($0.key) }
+        for item in entry.tracks {
+            let matches = removeSet.contains(item.key)
+                || (!matchedAnyExactKey && (item.libraryTrackID.map { removeSet.contains($0.uuidString) } ?? false))
+            if matches {
+                removedEntries.append(item)
+            } else {
+                var updated = item
+                updated.position = remaining.count
+                remaining.append(updated)
+            }
+        }
+        guard !removedEntries.isEmpty else { return nil }
+
+        var updatedEntry = entry
+        updatedEntry.tracks = remaining
+
+        let trackIDs = removedEntries.map(\.trackRef.sourceID).filter { !$0.isEmpty }
+        let removedSourceIDSet = Set(trackIDs)
+        let hasRemainingDuplicate = remaining.contains { removedSourceIDSet.contains($0.trackRef.sourceID) }
+        let uids = removedEntries.compactMap(\.trackRef.remoteItemUID)
+
+        let request: PlaylistRemoveTracksRequest? = (!trackIDs.isEmpty || !uids.isEmpty)
+            ? PlaylistRemoveTracksRequest(
+                playlistID: entry.sourcePlaylistID,
+                trackIDs: trackIDs,
+                itemUIDs: uids
+            )
+            : nil
+
+        return RemovePlan(
+            entry: updatedEntry,
+            request: request,
+            hasRemainingDuplicate: hasRemainingDuplicate
+        )
+    }
 }

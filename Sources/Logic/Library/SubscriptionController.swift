@@ -970,37 +970,18 @@ final class SubscriptionController {
     // MARK: - Remove Tracks Upstream
 
     func removeTracks(_ rowIDs: [String], fromPlaylistID playlistID: String) {
-        let removeSet = Set(rowIDs)
-        guard !removeSet.isEmpty,
-              let subIdx = subscriptions.firstIndex(where: { $0.playlistID.uuidString == playlistID }) else { return }
-
-        var sub = subscriptions[subIdx]
-        var removedEntries: [SubscribedTrackEntry] = []
-        var remaining: [SubscribedTrackEntry] = []
-        remaining.reserveCapacity(sub.tracks.count)
-
-        // Match exact occurrence keys first; fall back to `libraryTrackID` only for callers passing UUIDs.
-        let matchedAnyExactKey = sub.tracks.contains { removeSet.contains($0.key) }
-        for entry in sub.tracks {
-            let matches = removeSet.contains(entry.key)
-                || (!matchedAnyExactKey && (entry.libraryTrackID.map { removeSet.contains($0.uuidString) } ?? false))
-            if matches {
-                removedEntries.append(entry)
-            } else {
-                var updated = entry
-                updated.position = remaining.count
-                remaining.append(updated)
-            }
+        guard let subIdx = subscriptions.firstIndex(where: { $0.playlistID.uuidString == playlistID }),
+              let plan = SubscriptionPlaylistEdits.remove(rowIDs, from: subscriptions[subIdx]) else {
+            return
         }
-        guard !removedEntries.isEmpty else { return }
 
-        sub.tracks = remaining
+        let sub = plan.entry
         subscriptions[subIdx] = sub
         liveStatesBySubID[sub.id] = Self.initialStates(for: sub)
         saveSubscriptionsAsync()
 
         let playlistUUID = sub.playlistID
-        let updatedTrackIDs = remaining.compactMap(\.libraryTrackID)
+        let updatedTrackIDs = sub.tracks.compactMap(\.libraryTrackID)
         applyLibraryMutation { cache in
             if let pIdx = cache.playlists.firstIndex(where: { $0.id == playlistUUID }) {
                 cache.playlists[pIdx].trackIDs = updatedTrackIDs
@@ -1008,33 +989,21 @@ final class SubscriptionController {
         }
         notify()
 
+        guard let request = plan.request else { return }
         let subID = sub.id
         let pluginID = sub.sourcePluginID
         let sourcePlaylistID = sub.sourcePlaylistID
-        let trackIDs = removedEntries.map(\.trackRef.sourceID).filter { !$0.isEmpty }
-        let removedSourceIDSet = Set(trackIDs)
-        let hasRemainingDuplicate = remaining.contains { removedSourceIDSet.contains($0.trackRef.sourceID) }
-        let uids = removedEntries.compactMap(\.trackRef.remoteItemUID)
         beginActivity(subID)
 
         Task(priority: .utility) { [weak self] in
             guard let self else { return }
-            guard !trackIDs.isEmpty || !uids.isEmpty else {
-                self.endActivity(subID)
-                return
-            }
-            let request = PlaylistRemoveTracksRequest(
-                playlistID: sourcePlaylistID,
-                trackIDs: trackIDs,
-                itemUIDs: uids
-            )
             await self.runSubscriptionMutation(
                 subscriptionID: subID,
                 pluginID: pluginID,
                 preferredPlaylistID: sourcePlaylistID,
                 failurePrefix: "Removed locally",
                 unauthAction: "remove tracks",
-                skipPlaylistRefetch: !hasRemainingDuplicate,
+                skipPlaylistRefetch: !plan.hasRemainingDuplicate,
                 operation: { runtime in
                     try await runtime.removeTracksFromPlaylist(request: request)
                 }

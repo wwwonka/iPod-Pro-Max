@@ -148,6 +148,75 @@ final class SubscriptionPlaylistEditsTests: XCTestCase {
         XCTAssertTrue(plan.request.atStart)
     }
 
+    // MARK: - Remove
+
+    func testRemovePrefersExactKeyOverLibraryFallbackAndDetectsRemainingDuplicate() throws {
+        let sharedLibraryID = UUID()
+        let ref1 = TrackRef(source: "spotify", sourceID: "dup", title: "Dup", artists: ["A"], remoteItemUID: "uid-1")
+        let ref2 = TrackRef(source: "spotify", sourceID: "dup", title: "Dup", artists: ["A"], remoteItemUID: "uid-2")
+        let ref3 = TrackRef(source: "spotify", sourceID: "other", title: "Other", artists: ["B"], remoteItemUID: "uid-3")
+
+        let sub = SubscriptionEntry(
+            sourcePluginID: "spotify",
+            sourceName: "Spotify",
+            sourceURL: "https://open.spotify.com/playlist/pl-remote",
+            sourcePlaylistID: "pl-remote",
+            title: "Duplicates",
+            tracks: [
+                SubscribedTrackEntry(key: "spotify:dup", trackRef: ref1, position: 0, libraryTrackID: sharedLibraryID),
+                SubscribedTrackEntry(key: "spotify:other", trackRef: ref3, position: 1),
+                SubscribedTrackEntry(key: "spotify:dup#2", trackRef: ref2, position: 2, libraryTrackID: sharedLibraryID),
+            ]
+        )
+
+        // Exact key removes only the targeted duplicate and marks hasRemainingDuplicate = true
+        let plan = try XCTUnwrap(SubscriptionPlaylistEdits.remove(["spotify:dup#2", sharedLibraryID.uuidString], from: sub))
+        XCTAssertEqual(plan.entry.tracks.map(\.key), ["spotify:dup", "spotify:other"])
+        XCTAssertEqual(plan.entry.tracks.map(\.position), [0, 1])
+        XCTAssertTrue(plan.hasRemainingDuplicate)
+        XCTAssertEqual(plan.request?.playlistID, "pl-remote")
+        XCTAssertEqual(plan.request?.trackIDs, ["dup"])
+        XCTAssertEqual(plan.request?.itemUIDs, ["uid-2"])
+    }
+
+    func testRemoveFallsBackToLibraryTrackIDWhenNoExactKeyMatches() throws {
+        let id1 = UUID()
+        var sub = makeSubscription(trackIDs: ["t0", "t1", "t2"], uids: ["u0", "u1", "u2"])
+        sub.tracks[1].libraryTrackID = id1
+
+        let plan = try XCTUnwrap(SubscriptionPlaylistEdits.remove([id1.uuidString], from: sub))
+        XCTAssertEqual(plan.entry.tracks.map(\.trackRef.sourceID), ["t0", "t2"])
+        XCTAssertEqual(plan.entry.tracks.map(\.position), [0, 1])
+        XCTAssertFalse(plan.hasRemainingDuplicate)
+        XCTAssertEqual(plan.request?.trackIDs, ["t1"])
+        XCTAssertEqual(plan.request?.itemUIDs, ["u1"])
+    }
+
+    func testRemoveWithoutSourceIDOrUIDReturnsNilRequest() throws {
+        let ref = TrackRef(source: "local", sourceID: "", title: "Local Only", artists: ["Artist"], remoteItemUID: nil)
+        let sub = SubscriptionEntry(
+            sourcePluginID: "spotify",
+            sourceName: "Spotify",
+            sourceURL: "https://open.spotify.com/playlist/pl-remote",
+            sourcePlaylistID: "pl-remote",
+            title: "Local",
+            tracks: [
+                SubscribedTrackEntry(key: SubscribedTrackEntry.makeKey(for: ref, position: 0), trackRef: ref, position: 0)
+            ]
+        )
+
+        let plan = try XCTUnwrap(SubscriptionPlaylistEdits.remove([sub.tracks[0].key], from: sub))
+        XCTAssertTrue(plan.entry.tracks.isEmpty)
+        XCTAssertNil(plan.request)
+        XCTAssertFalse(plan.hasRemainingDuplicate)
+    }
+
+    func testRemoveReturnsNilWhenNothingMatches() {
+        let sub = makeSubscription(trackIDs: ["t0"], uids: ["u0"])
+        XCTAssertNil(SubscriptionPlaylistEdits.remove([], from: sub))
+        XCTAssertNil(SubscriptionPlaylistEdits.remove(["nonexistent"], from: sub))
+    }
+
     // MARK: - Helpers
 
     private func makeSubscription(trackIDs: [String], uids: [String?]) -> SubscriptionEntry {
