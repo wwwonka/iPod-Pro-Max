@@ -3,15 +3,15 @@ import iPodKit
 import PluginKit
 
 /// Async counting semaphore for bounding plugin search and download concurrency (`SUB-12`).
-public actor AsyncSemaphore {
+actor AsyncSemaphore {
     private var permits: Int
     private var waiters: [CheckedContinuation<Void, Error>] = []
 
-    public init(permits: Int) {
+    init(permits: Int) {
         self.permits = max(1, permits)
     }
 
-    public func acquire() async throws {
+    func acquire() async throws {
         try Task.checkCancellation()
         if permits > 0 {
             permits -= 1
@@ -26,7 +26,7 @@ public actor AsyncSemaphore {
         }
     }
 
-    public func release() {
+    func release() {
         while !waiters.isEmpty {
             let next = waiters.removeFirst()
             next.resume()
@@ -131,30 +131,30 @@ public final class RegistryPluginHost: SubscriptionPluginHost, @unchecked Sendab
 
 /// Progress snapshot batched roughly every 500 ms toward the UI (`SUB-9`, `AGENTS.md`).
 public struct SubscriptionSyncProgress: Sendable {
-    public var subscriptionID: UUID
-    public var title: String
-    public var sourceURL: String
-    public var sourcePluginID: String
-    public var sourceName: String
-    public var revision: String?
-    public var artworkURL: URL?
-    public var artworkKey: String?
-    public var entries: [SubscribedTrackEntry]
-    public var liveStates: [String: SubscribedTrackState]
-    public var addedTracks: [LibraryTrack]
-    public var isSyncing: Bool
-    public var errorBanner: String?
-    public var downloadStats: (active: Int, totalToDownload: Int)
+    public private(set) var subscriptionID: UUID
+    var title: String
+    var sourceURL: String
+    var sourcePluginID: String
+    var sourceName: String
+    var revision: String?
+    public private(set) var artworkURL: URL?
+    public private(set) var artworkKey: String?
+    public private(set) var entries: [SubscribedTrackEntry]
+    public private(set) var liveStates: [String: SubscribedTrackState]
+    var addedTracks: [LibraryTrack]
+    var isSyncing: Bool
+    public private(set) var errorBanner: String?
+    public private(set) var downloadStats: (active: Int, totalToDownload: Int)
 }
 
 public struct SubscriptionSyncResult: Sendable {
-    public var updatedEntry: SubscriptionEntry
-    public var playlistTrackIDs: [UUID]
-    public var newlyImportedTracks: [LibraryTrack]
-    public var replacedTrackIDs: [UUID] = []
-    public var liveStates: [String: SubscribedTrackState]
-    public var errorBanner: String?
-    public var skippedDueToUnchangedRevision: Bool
+    public private(set) var updatedEntry: SubscriptionEntry
+    public private(set) var playlistTrackIDs: [UUID]
+    public private(set) var newlyImportedTracks: [LibraryTrack]
+    public private(set) var replacedTrackIDs: [UUID] = []
+    public private(set) var liveStates: [String: SubscribedTrackState]
+    var errorBanner: String?
+    var skippedDueToUnchangedRevision: Bool
 }
 
 /// Runs a complete or incremental playlist subscription sync cleanly off the main actor (`SUB-9`, `SUB-12`, `SUB-14`, `SUB-15`).

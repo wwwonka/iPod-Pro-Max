@@ -3,26 +3,27 @@ import Foundation
 import FoundationNetworking
 #endif
 import iPodKit
+import MediaKit
 import PluginKit
 
 /// File placement, path sanitization, verification, tagging, artwork deduplication and lyrics embedding (`SUB-14`, `SUB-15`).
-public enum DownloadPlacement {
-    public static let maxComponentLength = 120
-    public static let maxFileSizeBytes: Int64 = 4 * 1024 * 1024 * 1024
+enum DownloadPlacement {
+    static let maxComponentLength = 120
+    static let maxFileSizeBytes: Int64 = 4 * 1024 * 1024 * 1024
 
-    public enum PlacementError: LocalizedError {
+    enum PlacementError: LocalizedError {
         case emptyOrMissingFile
         case fileTooLarge(Int64)
         case unplayableAudio(String)
         case durationMismatch(expectedMs: Int, actualMs: Int)
         case diskFull(String)
 
-        public var isDiskFull: Bool {
+        var isDiskFull: Bool {
             if case .diskFull = self { return true }
             return false
         }
 
-        public var errorDescription: String? {
+        var errorDescription: String? {
             switch self {
             case .emptyOrMissingFile: "Downloaded file was empty or missing"
             case .fileTooLarge: "Downloaded file exceeds 4 GB limit"
@@ -36,7 +37,7 @@ public enum DownloadPlacement {
 
     /// Strips characters forbidden on macOS, Windows, or Linux filesystems, clamps each segment to 120 characters,
     /// and prevents empty or reserved `.` / `..` names.
-    public static func sanitizeComponent(_ raw: String?, fallback: String = "Unknown") -> String {
+    static func sanitizeComponent(_ raw: String?, fallback: String = "Unknown") -> String {
         let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return fallback }
         let forbidden: Set<Character> = ["/", "\\", ":", "*", "?", "\"", "<", ">", "|"]
@@ -62,7 +63,7 @@ public enum DownloadPlacement {
 
     /// Computes destination path `<folder>/<AlbumArtist or Artist>/<Album or "Singles">/<NN> <Title>.<ext>`
     /// (with `<D>-<NN>` for multi-disc releases) and resolves collisions with ` (2)`, ` (3)`, … (`SUB-14`).
-    public static func uniqueDestinationURL(for ref: TrackRef, fileExtension ext: String, in rootFolder: URL) -> URL {
+    static func uniqueDestinationURL(for ref: TrackRef, fileExtension ext: String, in rootFolder: URL) -> URL {
         let artistDir = sanitizeComponent(ref.albumArtist ?? ref.artists.first, fallback: "Unknown Artist")
         let albumDir = sanitizeComponent(ref.album, fallback: "Singles")
         let safeExt = ext.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
@@ -96,7 +97,7 @@ public enum DownloadPlacement {
 
     /// Verifies size, decodability, and duration tolerance (±3s or ±5s for yt-dlp) on a `.part` file before
     /// promoting it (`SUB-14`).
-    public static func verifyDownloadedPart(
+    static func verifyDownloadedPart(
         at partURL: URL,
         fileExtension: String,
         expectedDurationMs: Int,
@@ -156,7 +157,7 @@ public enum DownloadPlacement {
 
     /// Tags, embeds album artwork & optional LRCLIB lyrics, moves the verified audio file to its final library path,
     /// and builds the `LibraryTrack` ready for `PortableLibraryCache` (`SUB-14`, `SUB-15`).
-    public static func finalizeTrack(
+    static func finalizeTrack(
         partURL: URL,
         suggestedExtension: String?,
         ref: TrackRef,
@@ -293,7 +294,7 @@ public enum DownloadPlacement {
         return Int(raw.prefix(4))
     }
 
-    public static func isOutOfSpaceError(_ error: Error) -> Bool {
+    static func isOutOfSpaceError(_ error: Error) -> Bool {
         let ns = error as NSError
         if ns.domain == NSCocoaErrorDomain && ns.code == NSFileWriteOutOfSpaceError { return true }
         if ns.domain == NSPOSIXErrorDomain && ns.code == Int(ENOSPC) { return true }
@@ -314,8 +315,8 @@ private extension String {
 /// Fetches and JPEG-encodes (max 600 px) album covers at most once per unique artwork URL / album (`SUB-15`).
 public actor AlbumArtworkCache {
     public struct CachedArtwork: Sendable {
-        public var key: String
-        public var jpegBytes: Data
+        public private(set) var key: String
+        var jpegBytes: Data
     }
 
     private var entries: [String: CachedArtwork] = [:]
@@ -326,7 +327,7 @@ public actor AlbumArtworkCache {
         self.artworkDirURL = artworkDir
     }
 
-    public func jpegData(for ref: TrackRef, artworkDir: URL) async -> CachedArtwork? {
+    func jpegData(for ref: TrackRef, artworkDir: URL) async -> CachedArtwork? {
         await jpegData(for: ref.artworkURL, artworkDir: artworkDir)
     }
 

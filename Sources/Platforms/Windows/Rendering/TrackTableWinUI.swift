@@ -3,6 +3,7 @@ import AppLogic
 import Foundation
 import iPodKit
 import MediaKit
+import SubscriptionKit
 import SwiftCrossUI
 import UWP
 import WindowsFoundation

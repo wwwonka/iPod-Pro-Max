@@ -2,11 +2,11 @@ import Foundation
 import PluginKit
 
 /// Pure candidate validation and ranking (`SUB-11`).
-public enum CandidateScorer {
-    public struct Decision: Equatable, Sendable {
-        public var accepted: Bool
-        public var rejectionReason: String?
-        public var formatBucket: String
+enum CandidateScorer {
+    struct Decision: Equatable, Sendable {
+        var accepted: Bool
+        var rejectionReason: String?
+        var formatBucket: String
     }
 
     /// Forbidden upload/derivative qualifiers rejected unless already present in the reference track's title/album.
@@ -31,7 +31,7 @@ public enum CandidateScorer {
     /// Ranks acceptable candidates best-first according to `policy` and `resolverOrder`.
     /// Candidates that violate rejection rules (`unavailable`, duration mismatch, forbidden noise words,
     /// missing significant title words, lossy bitrate below minimum, excluded format) are omitted.
-    public static func rank(
+    static func rank(
         candidates: [Candidate],
         for ref: TrackRef,
         policy: QualityPolicy,
@@ -106,7 +106,7 @@ public enum CandidateScorer {
         return scored.sorted { $0.tuple < $1.tuple }.map(\.candidate)
     }
 
-    public static func isExactYouTubeVideoCandidate(_ candidate: Candidate, for ref: TrackRef) -> Bool {
+    static func isExactYouTubeVideoCandidate(_ candidate: Candidate, for ref: TrackRef) -> Bool {
         guard ref.source == "youtube-music",
               ref.isVideo == true,
               !ref.sourceID.isEmpty,
@@ -119,7 +119,7 @@ public enum CandidateScorer {
             || token.contains("/\(ref.sourceID)")
     }
 
-    public static func evaluate(
+    static func evaluate(
         _ candidate: Candidate,
         against ref: TrackRef,
         policy: QualityPolicy
@@ -202,7 +202,7 @@ public enum CandidateScorer {
         return Decision(accepted: true, rejectionReason: nil, formatBucket: bucket)
     }
 
-    public static func formatBucket(for candidate: Candidate) -> String {
+    static func formatBucket(for candidate: Candidate) -> String {
         formatBucket(
             container: candidate.container,
             codec: candidate.codec,
@@ -213,7 +213,7 @@ public enum CandidateScorer {
     }
 
     /// Classifies an existing local track's format into the same buckets as `QualityPolicy.preferredFormats`.
-    public static func formatBucket(
+    static func formatBucket(
         container rawContainer: String,
         codec rawCodec: String? = nil,
         bitrateKbps: Int?,
@@ -243,7 +243,7 @@ public enum CandidateScorer {
         return "other"
     }
 
-    public static func tierRank(for bucket: String, policy: QualityPolicy) -> Int {
+    static func tierRank(for bucket: String, policy: QualityPolicy) -> Int {
         policy.preferredFormats.firstIndex(of: bucket)
             ?? policy.preferredFormats.firstIndex(of: "other")
             ?? (policy.preferredFormats.count + 1)
@@ -251,7 +251,7 @@ public enum CandidateScorer {
 
     /// True if an already-downloaded local file is below the policy's top achievable tier
     /// (for instance a YouTube fallback or lossy file when lossless is preferred).
-    public static func canSeekUpgrade(
+    static func canSeekUpgrade(
         localExtension: String,
         localBitrateKbps: Int,
         localIsLossless: Bool,
@@ -272,7 +272,7 @@ public enum CandidateScorer {
     }
 
     /// Returns `true` only when `candidate` offers a strictly better format/source than the existing local track.
-    public static func isStrictlyBetterUpgrade(
+    static func isStrictlyBetterUpgrade(
         candidate: Candidate,
         thanLocalExtension localExtension: String,
         localBitrateKbps: Int,

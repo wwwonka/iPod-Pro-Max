@@ -1,6 +1,7 @@
 import AppLogic
 import Foundation
 import MediaKit
+import SubscriptionKit
 
 extension SubscriptionController {
     /// What the sidebar shows of a subscribed playlist. The plug-in is remembered between launches,

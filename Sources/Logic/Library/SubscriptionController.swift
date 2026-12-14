@@ -3,6 +3,7 @@ import Foundation
 import iPodKit
 import MediaKit
 import PluginKit
+import SubscriptionKit
 
 #if canImport(AppKit)
 import AppKit

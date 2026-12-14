@@ -2,6 +2,7 @@ import AppLogic
 import Foundation
 import MediaKit
 import PluginKit
+import SubscriptionKit
 import SwiftCrossUI
 
 /// Header bar above the track list for a subscribed playlist (`SUB-5`).

@@ -51,6 +51,7 @@ let package = Package(
         .library(name: "iPodKit", targets: ["iPodKit"]),
         .library(name: "PluginKit", targets: ["PluginKit"]),
         .library(name: "MediaKit", targets: ["MediaKit"]),
+        .library(name: "SubscriptionKit", targets: ["SubscriptionKit"]),
         .library(name: "DeviceKit", targets: ["DeviceKit"]),
         .executable(name: "ipodpromax", targets: ["ipodpromax"]),
         .executable(name: "FAT32LabelHelper", targets: ["FAT32LabelHelper"]),
@@ -68,7 +69,7 @@ let package = Package(
         .executableTarget(
             name: "iPodProMaxApp",
             dependencies: [
-                "AppLogic", "MacTheme", "iPodKit", "PluginKit", "DeviceKit", "MediaKit",
+                "AppLogic", "MacTheme", "iPodKit", "PluginKit", "SubscriptionKit", "DeviceKit", "MediaKit",
                 .target(name: "CGStreamerPlayback", condition: .when(platforms: [.linux])),
                 .product(name: "SwiftCrossUI", package: "swift-cross-ui"),
                 .product(name: "DefaultBackend", package: "swift-cross-ui"),
@@ -115,6 +116,11 @@ let package = Package(
                          condition: .when(platforms: [.linux, .windows])),
             ],
             path: "Sources/Kits/MediaKit"
+        ),
+        .target(
+            name: "SubscriptionKit",
+            dependencies: ["iPodKit", "MediaKit", "PluginKit"],
+            path: "Sources/Kits/SubscriptionKit"
         ),
         // Plug and Play (cfgmgr32) helpers in C for DeviceKit on Windows. Empty elsewhere.
         .target(name: "CWinDevices", path: "Sources/Platforms/Windows/CWinDevices"),
@@ -175,6 +181,7 @@ let package = Package(
         .testTarget(name: "DeviceKitTests", dependencies: ["DeviceKit"]),
         .testTarget(name: "PluginKitTests", dependencies: ["PluginKit", "SpotifyPlugin", "YouTubeMusicPlugin", "SoulseekPlugin", "YtDlpPlugin"]),
         .testTarget(name: "MediaKitTests", dependencies: ["MediaKit", "PluginKit", "iPodKit"]),
+        .testTarget(name: "SubscriptionKitTests", dependencies: ["SubscriptionKit", "MediaKit", "PluginKit", "iPodKit"]),
     ],
     // Same language mode as the Xcode app; strict concurrency comes with the AppModel work (phase 3).
     swiftLanguageModes: [.v5]
