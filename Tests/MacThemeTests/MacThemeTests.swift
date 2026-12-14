@@ -9,15 +9,16 @@ import Testing
         #expect(ViewTransitionTiming.flightDuration(distance: 100_000, opening: true) <= 0.8)
         #expect(ViewTransitionTiming.flightDuration(distance: 1000, opening: false) < far)
     }
-    @Test func songsPrecedeTransportControls() {
+    @Test func transportControlsArriveWithTheFirstSongs() {
         #expect(ViewTransitionTiming.rowTextLead > 0)
         #expect(ViewTransitionTiming.rowTextLead < ViewTransitionTiming.rowFade)
         let duration = ViewTransitionTiming.flightDuration(distance: 1000, opening: true)
         #expect(ViewTransitionTiming.rowDelay(0, flightDuration: duration) < duration)
         for distance in [0.0, 500, 2000] {
             let flight = ViewTransitionTiming.flightDuration(distance: distance, opening: true)
-            let songsEnd = ViewTransitionTiming.rowDelay(0, flightDuration: flight) + ViewTransitionTiming.rowFade
-            #expect(ViewTransitionTiming.transportDelay(flightDuration: flight) >= songsEnd)
+            let firstSong = ViewTransitionTiming.rowDelay(0, flightDuration: flight)
+            let transport = ViewTransitionTiming.transportDelay(flightDuration: flight)
+            #expect(transport >= firstSong && transport < firstSong + ViewTransitionTiming.rowFade)
             #expect(ViewTransitionTiming.overflowDelay(flightDuration: flight) > ViewTransitionTiming.transportDelay(flightDuration: flight))
         }
     }

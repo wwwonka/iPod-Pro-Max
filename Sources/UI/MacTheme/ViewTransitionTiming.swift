@@ -60,7 +60,6 @@ public enum ViewTransitionTiming {
     public static func rowDelay(_ index: Int, flightDuration: Double) -> Double {
         rowDelay(index) * max(0, flightDuration) / open
     }
-    /// The visible songs finish their quiet entrance before transport controls begin.
     /// Play and Shuffle arrive a beat after the heading, with the first songs rather than after them.
     public static func transportDelay(flightDuration: Double) -> Double {
         max(flightDuration * 0.5, rowDelay(0, flightDuration: flightDuration))
