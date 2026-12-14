@@ -74,10 +74,4 @@ import Testing
         #expect(list.favoriteChange(at: 3, selected: selection) { _ in false }?.ids == ["3"])
         #expect(list.favoriteChange(at: 0, selected: selection) { _ in false } == nil)
     }
-
-    @Test func menuOffersPlayOnlyForOneAvailableSong() {
-        #expect(ArtistSongs.menu(for: [song("1")], playlists: []).map(\.title) == ["Play", "Play Next", "Add to Queue", "Reveal in Finder"])
-        #expect(ArtistSongs.menu(for: [song("1"), song("2")], playlists: []).map(\.title) == ["Play Next", "Add to Queue", "Reveal in Finder"])
-        #expect(ArtistSongs.menu(for: [song("1", available: false)], playlists: []).map(\.title) == ["Play Next", "Add to Queue"])
-    }
 }

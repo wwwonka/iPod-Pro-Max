@@ -93,29 +93,4 @@ public struct ArtistSongs {
         let available = rows.compactMap { $0.path != nil ? $0.id : nil }
         return available.isEmpty ? rows.map(\.id) : available
     }
-
-    public enum MenuItem {
-        case play, next, append, playlists([PlaylistInfo]), reveal
-
-        public var title: String {
-            switch self {
-            case .play: "Play"
-            case .next: "Play Next"
-            case .append: "Add to Queue"
-            case .playlists: "Add to Playlist"
-            case .reveal: "Reveal in Finder"
-            }
-        }
-    }
-    public static let moreHelp = "More"
-
-    public static func menu(for songs: [TrackRow], playlists: [PlaylistInfo]) -> [MenuItem] {
-        var items: [MenuItem] = []
-        if songs.count == 1, songs[0].path != nil { items.append(.play) }
-        items += [.next, .append]
-        let choices = playlists.filter { !$0.isFolder }
-        if !choices.isEmpty { items.append(.playlists(choices)) }
-        if songs.contains(where: { $0.path != nil }) { items.append(.reveal) }
-        return items
-    }
 }
