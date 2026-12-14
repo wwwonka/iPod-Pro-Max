@@ -14,7 +14,6 @@ public final class AppModel {
     public let devices: ConnectedDevices
     public let organization: MusicFolderOrganization
     public let metadata: MetadataEdits
-    public let deviceImport: DeviceSongImport
     /// The last thing said to the user: what is being done, what it gave, or why it can't be.
     public private(set) var status = "" { didSet { didChange.send() } }
     /// Something the window shows changed in one of them.
@@ -36,21 +35,20 @@ public final class AppModel {
         let settings = SettingsController.shared, activity = PlayerActivityController.shared
         navigation = AppNavigation(session: session, preferences: .shared)
         sources = LibrarySources(session: session, settings: settings)
-        devices = ConnectedDevices(session: session, navigation: navigation, transfer: transfer, activity: activity)
         organization = MusicFolderOrganization(session: session, settings: settings, activity: activity)
         metadata = MetadataEdits(session: session, organization: organization, activity: activity)
-        deviceImport = DeviceSongImport(session: session, settings: settings, activity: activity)
+        devices = ConnectedDevices(session: session, navigation: navigation, transfer: transfer,
+                                   imports: DeviceSongImport(session: session, settings: settings, activity: activity), activity: activity)
 
         settings.onSetKeepMusicFoldersOrganized = { [organization] enabled in Task { await organization.setEnabled(enabled) } }
         settings.onUndoOrganization = { [organization] in Task { await organization.undoLastMoves() } }
         metadata.lyricsProviders = { PluginController.shared.activeLyricsProviders() }
         metadata.onSaved = { [playback] in playback.refreshMetadata($0) }
-        deviceImport.onImported = { [devices] in devices.songsImported(from: $0, into: $1) }
         connectLibrary()
         connectDevices()
         connectPlayback()
         connectExit()
-        observations = [session.didChange, navigation.didChange, sources.didChange, devices.didChange, deviceImport.didChange]
+        observations = [session.didChange, navigation.didChange, sources.didChange, devices.didChange]
             .map { $0.observe { [didChange] in didChange.send() } }
     }
 

@@ -65,6 +65,7 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | Quels fichiers déplacer, et avec quel accord ? | `MusicFolderOrganization` |
 | Quels dossiers font la bibliothèque, et quand les relire ? | `LibrarySources` |
 | Que se passe-t-il quand un iPod arrive, part, se synchronise ou s'éjecte ? | `ConnectedDevices` |
+| Que montre la page d'un iPod, et que fait chacun de ses boutons ? | `DevicePage`, décrite par une `PageSpec` |
 | Comment une chanson passe-t-elle de l'iPod à la bibliothèque ? | `DeviceSongImport` |
 
 **Comment les morceaux se parlent.** Les vues appellent Logic ; Logic ne connaît pas les vues. Quand un contrôleur change, il le dit par son `didChange` (`ChangeSignal`), et qui l'affiche se redessine. `AppModel` est le seul endroit qui dit qui parle à qui. Une question à l'utilisateur est une `Question` : Logic écrit les mots, l'OS montre la fenêtre. Ce que seul l'OS sait faire (fenêtre de connexion, accord pour renommer un iPod) est branché au lancement, à un seul endroit : `connectPlatform()` dans `App/App.swift`.

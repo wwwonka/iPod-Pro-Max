@@ -15,11 +15,7 @@ final class DeviceSongImportTests: XCTestCase {
 
     private var message: String? { activity.list.items.last?.title }
 
-    private func device() throws -> IPodDevice {
-        let volume = library.base.appendingPathComponent("Jukebox")
-        try IPodDevice.createSimulatedIPod(at: volume, modelNumber: "xA002", name: "Jukebox")
-        return try XCTUnwrap(IPodDevice.detect(volume: volume, simulated: true))
-    }
+    private func device() throws -> IPodDevice { try library.iPod("Jukebox") }
 
     private func song(_ title: String, file: URL) -> DeviceSongImport.Song {
         .init(id: title, dbid: 1, title: title, artist: "Björk", album: "Album", albumArtist: "", genre: "", composer: "",

@@ -1,5 +1,7 @@
 import Foundation
+import iPodKit
 import LibraryKit
+import XCTest
 @testable import AppLogic
 
 /// A throwaway library saved on a folder that looks like an iPod, with real files in its Music folder.
@@ -47,6 +49,13 @@ final class TestLibrary {
         var data = Data("RIFF".utf8) + bytes(UInt32(36 + samples.count)) + Data("WAVEfmt ".utf8)
         data += bytes(UInt32(16)) + bytes(UInt16(1)) + bytes(UInt16(1)) + bytes(UInt32(8000)) + bytes(UInt32(16000)) + bytes(UInt16(2)) + bytes(UInt16(16))
         try (data + Data("data".utf8) + bytes(UInt32(samples.count)) + samples).write(to: url)
+    }
+
+    /// An empty iPod video, as a folder beside the library.
+    func iPod(_ name: String) throws -> IPodDevice {
+        let volume = base.appendingPathComponent(name)
+        try IPodDevice.createSimulatedIPod(at: volume, modelNumber: "xA002", name: name)
+        return try XCTUnwrap(IPodDevice.detect(volume: volume, simulated: true))
     }
 
     func remove() { try? FileManager.default.removeItem(at: base) }

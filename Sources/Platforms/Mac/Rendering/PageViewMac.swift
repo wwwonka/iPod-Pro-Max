@@ -1,6 +1,7 @@
 #if canImport(AppKitBackend)
     import AppKit
     import AppKitBackend
+    import AppLogic
     import SwiftCrossUI
 
     /// Draws a `PageSpec` with AppKit controls in a native scroll view.

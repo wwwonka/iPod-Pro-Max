@@ -51,7 +51,7 @@ AppShell comprend Rail, Toolbar (LCD, Transport, Search) et Sidebar. Pages compr
 Les étapes 1 à 3 sont faites pour tous les dossiers. Placements retenus pendant le déménagement, là où l'arborescence ne tranchait pas :
 
 - `Sources/App/Checks/` : contrôles intégrés à l'app (`IPPM_CHECK_*`), compilés seulement dans les builds de développement (`APP_CHECKS`). `IPPM_SNAPSHOT` et les mesures en font partie.
-- `Sources/UI/Rendering/PageSpec.swift` : description de page dessinée par chaque OS ; son rendu Mac est dans `Platforms/Mac/Rendering/`.
+- `Sources/Logic/Pages/PageSpec.swift` : description de page dessinée par chaque OS ; son rendu Mac est dans `Platforms/Mac/Rendering/`.
 - `Sources/Logic/Plugins/` et `Sources/Logic/Settings/` : choix du propriétaire.
 - `Tools/Vendor/import-device-icons.swift` : import ponctuel des icônes d'iPod ; choix du propriétaire.
 - `Resources/` : tous les assets de l'app (choix du propriétaire). Les badges restent avec leur plug-in et les images du site avec le site. La petite cible `AppAssets` y rend les icônes d'iPod lisibles en développement et dans les tests.

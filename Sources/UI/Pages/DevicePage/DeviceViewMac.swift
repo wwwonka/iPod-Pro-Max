@@ -1,6 +1,7 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppKitBackend
+import AppLogic
 import iPodKit
 import SwiftCrossUI
 
@@ -205,7 +206,7 @@ struct DevicePhotoGrid: NSViewRepresentable {
                 layer?.addSublayer(tile)
                 return tile
             }
-            caption.stringValue = images.isEmpty ? "No photos on this iPod" : DeviceView.Tab.photos.count(images.count)
+            caption.stringValue = images.isEmpty ? "No photos on this iPod" : DevicePage.Tab.photos.count(images.count)
             needsLayout = true
             relayout()
             scroll(NSPoint(x: 0, y: 0))

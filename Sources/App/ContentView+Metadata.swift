@@ -19,6 +19,7 @@ extension ContentView {
     func connectSongCommands() {
         MetadataEditorController.shared.edits = model.metadata
         model.organization.prompts.confirm = { $0.ask() }
+        devices.confirm = { $0.ask() }
         model.organization.prompts.review = { await OrganizePreviewController.shared.choice(for: $0) }
         BatchLookupCommand.onLookup = { [self] rows in model.metadata.fillMissing(rows) }
         AppCommands.fetchTrackMetadata = { [self] in

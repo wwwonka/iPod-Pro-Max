@@ -11,8 +11,6 @@ public final class ConnectedDevices {
     public private(set) var all: [IPodDevice] = []
     /// The iPods a transfer or an edit is using.
     public private(set) var busy: Set<String> = [] { didSet { didChange.send() } }
-    /// Goes up when something changed on an iPod: its page reads it again.
-    public private(set) var contentRevision = 0 { didSet { didChange.send() } }
     /// False until the iPods found at launch are shown; those that come later slide in.
     public private(set) var settled = false { didSet { didChange.send() } }
     /// The app was opened with an iPod, whose page is shown first.
@@ -23,23 +21,32 @@ public final class ConnectedDevices {
     /// What an action answers, for the player; and what went wrong, for a dialog.
     var say: (String) -> Void = { _ in }
     public var onProblem: (String) -> Void = { _ in }
+    /// Asks before what can't be undone; nothing is done until the app can ask.
+    public var confirm: (Question) -> Bool = { _ in false }
     /// Everything waiting to be written, before an iPod goes.
     var flush: () async throws -> Void = {}
     var ejector: (IPodDevice) async throws -> Void = Ejector.eject
 
     private let session: LibrarySession, navigation: AppNavigation, transfer: MusicTransfer
-    private let activity: PlayerActivityController
+    private let imports: DeviceSongImport, activity: PlayerActivityController
     private let launchRoot: URL?
     /// `IPPM_SELECT_MUSIC=1`: stays on Music, to look at its page and sidebar.
     private let staysOnMusic = ProcessInfo.processInfo.environment["IPPM_SELECT_MUSIC"] != nil
     private var looked = false
+    private var pages: [String: DevicePage] = [:]
 
-    init(session: LibrarySession, navigation: AppNavigation, transfer: MusicTransfer, activity: PlayerActivityController, launchRoot: URL? = PortableRoot.url) {
+    init(session: LibrarySession, navigation: AppNavigation, transfer: MusicTransfer, imports: DeviceSongImport, activity: PlayerActivityController, launchRoot: URL? = PortableRoot.url) {
         self.session = session
         self.navigation = navigation
         self.transfer = transfer
+        self.imports = imports
         self.activity = activity
         self.launchRoot = launchRoot
+        // Only which songs the library has too is read again.
+        imports.onImported = { [weak self] device, tracks in
+            _ = DevicePageCache.shared.refreshMusicMembership(for: device, libraryTracks: tracks)
+            self?.pages[device.id]?.reread()
+        }
     }
 
     public var ids: [String] { all.map(\.id) }
@@ -48,6 +55,14 @@ public final class ConnectedDevices {
     public var shown: IPodDevice? { navigation.page.deviceID.flatMap { self[$0] } }
     /// The first one a transfer is running on.
     public var transferring: IPodDevice? { all.first(where: transfer.isRunning) }
+
+    /// What this iPod's page shows, kept as long as it is connected.
+    public func page(for device: IPodDevice) -> DevicePage {
+        if let page = pages[device.id] { return page }
+        let page = DevicePage(device: device, devices: self, session: session, transfer: transfer, imports: imports, activity: activity)
+        pages[device.id] = page
+        return page
+    }
 
     // MARK: Coming and going
 
@@ -69,6 +84,8 @@ public final class ConnectedDevices {
             DevicePageCache.shared.forget(left)
         }
         all = found
+        pages = pages.filter { names.contains($0.key) }
+        for device in found { pages[device.id]?.show(device) }
         didChange.send()
         let shownID = navigation.page.deviceID
         SyncSelectionController.shared.setConnectedDevices(found, preferredDeviceID: shownID)
@@ -97,18 +114,13 @@ public final class ConnectedDevices {
 
     public func contentsChanged(_ device: IPodDevice) {
         DevicePageCache.shared.invalidate(device)
-        contentRevision += 1
+        pages[device.id]?.reread()
     }
 
-    /// Songs of this iPod joined the library: only which ones it has too is read again.
-    func songsImported(from device: IPodDevice, into tracks: [LibraryTrack]) {
-        _ = DevicePageCache.shared.refreshMusicMembership(for: device, libraryTracks: tracks)
-        contentRevision += 1
-    }
-
-    public func renamed(_ device: IPodDevice, to name: String) {
+    func renamed(_ device: IPodDevice, to name: String) {
         ConnectedDeviceTitles.names[device.id] = name
-        contentRevision += 1
+        pages[device.id]?.reread()
+        didChange.send()
     }
 
     func setBusy(_ ids: Set<String>) { busy = ids }

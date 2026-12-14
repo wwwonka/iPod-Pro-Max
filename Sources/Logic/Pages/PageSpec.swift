@@ -10,16 +10,16 @@ import iPodKit
 /// place: a change of state touches the controls that changed and nothing is rebuilt.
 ///
 /// See Docs/Décisions/0014-Pages décrites une fois, rendues en natif.md.
-struct PageSpec: Equatable {
-    var blocks: [PageBlock]
+public struct PageSpec: Equatable {
+    public var blocks: [PageBlock]
 }
 
 /// The colours a page may use, mapped by each renderer to its system palette.
-enum PageTone: Equatable {
+public enum PageTone: Equatable {
     case accent, purple, orange, pink, green, gray, red, free
 }
 
-enum PageBlock: Equatable {
+public enum PageBlock: Equatable {
     /// The page's title area: an icon, an optionally renamable name, a subtitle and small details.
     case header(PageHeader)
     /// A tinted notice across the page.
@@ -33,7 +33,7 @@ enum PageBlock: Equatable {
     /// A row of buttons, some at the start and some at the end.
     case buttons(id: String, leading: [PageButton], trailing: [PageButton])
 
-    var id: String {
+    public var id: String {
         switch self {
         case .header: return "header"
         case .storage: return "storage"
@@ -43,57 +43,66 @@ enum PageBlock: Equatable {
     }
 }
 
-struct PageHeader: Equatable {
+public struct PageHeader: Equatable {
     /// Where the icon comes from: a volume whose own icon is shown (a symbol stands in meanwhile).
-    var volumePath: String
-    var name: String
+    public var volumePath: String
+    public var name: String
     /// Whether the name can be edited in place; the new name arrives as `PageEvent.renamed`.
-    var renamable: Bool
-    var subtitle: String
-    var details: [PageDetail]
+    public var renamable: Bool
+    public var subtitle: String
+    public var details: [PageDetail]
     /// The iPod shown, for its model's own picture when the volume has no custom icon.
-    var device: IPodDevice? = nil
+    public var device: IPodDevice? = nil
     /// What the name accepts (a FAT32 volume label is stricter than an iTunes name).
-    var nameRules: DeviceNameInputRules = .general
+    public var nameRules: DeviceNameInputRules = .general
 }
 
-struct PageDetail: Equatable {
-    var icon: String?
-    var text: String
+public struct PageDetail: Equatable {
+    public var icon: String?
+    public var text: String
 }
 
-struct PageStorage: Equatable {
-    struct Segment: Equatable { var tone: PageTone; var bytes: Int64 }
-    struct Legend: Equatable { var tone: PageTone; var name: String; var value: String; var detail: String? }
-    var total: Int64
-    var segments: [Segment]
-    var legend: [Legend]
+public struct PageStorage: Equatable {
+    public struct Segment: Equatable { public var tone: PageTone; public var bytes: Int64 }
+    public struct Legend: Equatable { public var tone: PageTone; public var name: String; public var value: String; public var detail: String? }
+    public var total: Int64
+    public var segments: [Segment]
+    public var legend: [Legend]
     /// Shown after the legend, e.g. "2 TB total".
-    var totalLabel: String?
+    public var totalLabel: String?
     /// A warning under the legend, e.g. why some contents couldn't be read.
-    var warning: String?
+    public var warning: String?
 }
 
-struct PageButton: Equatable {
-    var id: String
-    var title: String
-    var icon: String? = nil
-    var enabled = true
+public struct PageButton: Equatable {
+    public var id: String
+    public var title: String
+    public var icon: String? = nil
+    public var enabled = true
     /// The page's main action, drawn with the accent colour.
-    var prominent = false
-    var help: String? = nil
+    public var prominent = false
+    public var help: String? = nil
+
+    public init(id: String, title: String, icon: String? = nil, enabled: Bool = true, prominent: Bool = false, help: String? = nil) {
+        self.id = id
+        self.title = title
+        self.icon = icon
+        self.enabled = enabled
+        self.prominent = prominent
+        self.help = help
+    }
 }
 
-enum PageRow: Equatable {
+public enum PageRow: Equatable {
     case toggle(id: String, title: String, isOn: Bool, enabled: Bool = true, indent: Bool = false)
     /// One choice among options, shown as radio buttons or as a pop-up menu.
     case choice(id: String, label: String, options: [String], selected: Int, style: ChoiceStyle)
     case caption(id: String, text: String, indent: Bool = false)
     case divider(id: String)
 
-    enum ChoiceStyle: Equatable { case radio, menu }
+    public enum ChoiceStyle: Equatable { case radio, menu }
 
-    var id: String {
+    public var id: String {
         switch self {
         case let .toggle(id, _, _, _, _), let .choice(id, _, _, _, _), let .caption(id, _, _), let .divider(id):
             return id
@@ -102,7 +111,7 @@ enum PageRow: Equatable {
 }
 
 /// What the user did on a page, by element id.
-enum PageEvent: Equatable {
+public enum PageEvent: Equatable {
     case toggled(String, Bool)
     case chose(String, Int)
     case pressed(String)

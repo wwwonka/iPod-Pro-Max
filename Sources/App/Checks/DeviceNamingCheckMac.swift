@@ -92,17 +92,17 @@ import iPodKit
     let coordinator = MacInlineNameEditor.Coordinator()
     let view: InlineNameEditorView
     let window: NSWindow
-    var page: DeviceView.PageState
-    var text: String { get { page.newName } set { page.newName = newValue } }
-    var title: String { page.displayName }
-    var editing: Bool { get { page.isRenaming } set { page.isRenaming = newValue } }
+    var name = DeviceNameEdit(name: "iPod")
+    var inputRules: DeviceNameInputRules
+    var text: String { get { name.draft } set { name.draft = newValue } }
+    var title: String { name.shown }
+    var editing: Bool { get { name.isEditing } set { name.isEditing = newValue } }
     var bindingWrites = 0
     var submitted: [String] = []
     var cancelled = 0
 
     init(device: IPodDevice) {
-        page = DeviceView.PageState(device: device, snapshot: nil)
-        page.renamed = "iPod"
+        inputRules = device.isSimulated ? .general : .fat
         view = coordinator.makeView()
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 100),
                           styleMask: [.titled], backing: .buffered, defer: false)
@@ -117,8 +117,8 @@ import iPodKit
         coordinator.update(view, text: text, displayText: title, textWidth: width, editing: editing,
             setText: { [weak self] in self?.text = $0; self?.bindingWrites += 1 },
             onEdit: { [weak self] in guard let self else { return }; text = title; editing = true; render() },
-            onSubmit: { [weak self] in guard let self else { return }; submitted.append($0); page.beginRename(to: $0); render() },
-            onCancel: { [weak self] in guard let self else { return }; cancelled += 1; editing = false; render() }, inputRules: page.nameInputRules)
+            onSubmit: { [weak self] in guard let self else { return }; submitted.append($0); name.save($0); render() },
+            onCancel: { [weak self] in guard let self else { return }; cancelled += 1; editing = false; render() }, inputRules: inputRules)
         view.layoutSubtreeIfNeeded()
         view.controls.layoutSubtreeIfNeeded()
     }
@@ -200,15 +200,15 @@ import iPodKit
                  "Keystrokes must remain native until submission")
     fixture.click("Confirm rename")
     precondition(fixture.submitted == ["iPod MiXeD"] && !fixture.editing && !fixture.view.field.isEditable)
-    precondition(fixture.page.renameInProgress && fixture.title == "iPod MiXeD")
+    precondition(fixture.name.isSaving && fixture.title == "iPod MiXeD")
     for _ in 0..<3 {
         try? await Task.sleep(nanoseconds: 30_000_000)
         fixture.render() // Simulate an asynchronous write that has not updated the saved title yet.
         precondition(fixture.view.field.stringValue == "iPod MiXeD", "Old title flashed while saving")
     }
-    fixture.page.completeRename(to: "iPod MiXeD")
+    fixture.name.saved()
     fixture.render()
-    precondition(fixture.view.field.stringValue == "iPod MiXeD" && !fixture.page.renameInProgress)
+    precondition(fixture.view.field.stringValue == "iPod MiXeD" && !fixture.name.isSaving)
     try? await Task.sleep(nanoseconds: 450_000_000)
     fixture.click("Rename")
     try? await Task.sleep(nanoseconds: 450_000_000)
@@ -229,7 +229,7 @@ import iPodKit
     precondition(fixture.coordinator.control(fixture.view.field, textView: finalEditor,
                   doCommandBy: #selector(NSResponder.insertNewline(_:))))
     precondition(!fixture.editing && fixture.submitted == ["iPod MiXeD", "iPod Enter"])
-    fixture.page.restoreRenameDraft("iPod Enter")
+    fixture.name.failed()
     fixture.render()
     precondition(fixture.editing && fixture.view.field.stringValue == "iPod Enter",
                  "A failed rename must restore the draft without showing the old title first")
@@ -251,7 +251,7 @@ import iPodKit
 @MainActor private func checkFATNameTyping(device: IPodDevice) async {
     let fixture = RenameEditorFixture(device: device)
     defer { fixture.window.close() }
-    fixture.page.nameInputRules = .fat
+    fixture.inputRules = .fat
     fixture.render()
     var alerts = 0
     (fixture.view.field.formatter as! DeviceNameFormatter).rejected = { alerts += 1 }

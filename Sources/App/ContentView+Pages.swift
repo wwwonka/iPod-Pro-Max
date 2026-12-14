@@ -139,14 +139,9 @@ extension ContentView {
                         }
                         ForEach(devices.all, id: \.id) { device in
                             RetainedPage(active: page == .device(device.id)) {
-                            DeviceView(device: device, library: library, libraryTracks: session.loaded?.cache.tracks ?? [], revision: devices.contentRevision, isBusy: devices.busy.contains(device.id),
-                                isImporting: model.deviceImport.running.contains(device.id),
-                                onEject: { devices.eject(device.id) },
-                                onSync: { devices.sync(device) },
-                                onRename: { devices.renamed(device, to: $0) },
-                                onImportSongs: { model.deviceImport.start($0, from: device) },
-                                onPlayTrack: { model.play($0, in: $1, artworkFolder: $2, from: device) },
-                                onContentsChanged: { devices.contentsChanged(device) })
+                            DeviceView(page: devices.page(for: device)) {
+                                model.play($0, in: $1, artworkFolder: $2, from: device)
+                            }
                                 #if canImport(AppKitBackend)
                                 .background(DevicePageBackground())
                                 #else

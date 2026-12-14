@@ -4,16 +4,6 @@ import LibraryKit
     import AppKit
 #endif
 
-var fileManagerName: String {
-    #if os(macOS)
-        "Finder"
-    #elseif os(Windows)
-        "Explorer"
-    #else
-        "Files"
-    #endif
-}
-
 /// Opens the iPod in the system's file manager.
 func showInFileManager(_ url: URL) {
     #if os(macOS)

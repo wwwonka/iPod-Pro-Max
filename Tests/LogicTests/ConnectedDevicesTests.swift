@@ -16,14 +16,11 @@ final class ConnectedDevicesTests: XCTestCase {
     }
 
     private func following(launchRoot: URL?) -> ConnectedDevices {
-        ConnectedDevices(session: library.session, navigation: navigation, transfer: MusicTransfer(), activity: activity, launchRoot: launchRoot)
+        ConnectedDevices(session: library.session, navigation: navigation, transfer: MusicTransfer(),
+                         imports: DeviceSongImport(session: library.session, settings: SettingsController(), activity: activity), activity: activity, launchRoot: launchRoot)
     }
 
-    private func device(_ name: String) throws -> IPodDevice {
-        let volume = library.base.appendingPathComponent(name)
-        try IPodDevice.createSimulatedIPod(at: volume, modelNumber: "xA002", name: name)
-        return try XCTUnwrap(IPodDevice.detect(volume: volume, simulated: true))
-    }
+    private func device(_ name: String) throws -> IPodDevice { try library.iPod(name) }
 
     func testAnIPodOpensItsPageAndLeavesMusicBehind() throws {
         let jukebox = try device("Jukebox")
