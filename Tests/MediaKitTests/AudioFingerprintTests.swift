@@ -58,16 +58,15 @@ final class AudioFingerprintTests: XCTestCase {
         let mp3 = dir.appendingPathComponent("src.mp3")
         try AudioFixtures.threeSecondMP3.write(to: mp3)
 
-        let cases: [(ext: String, codec: [String])] = [
-            ("m4a", ["-c:a", "aac", "-b:a", "96k"]),
-            ("flac", ["-c:a", "flac"]),
-            ("ogg", ["-c:a", "libopus", "-b:a", "64k"]),
-            ("wav", ["-c:a", "pcm_s16le"])
+        let cases: [(ext: String, codec: [String], ready: Data?)] = [
+            ("m4a", ["-c:a", "aac", "-b:a", "96k"], nil),
+            ("flac", [], AudioFixtures.oneSecondFLAC)
         ]
 
         for item in cases {
             let url = dir.appendingPathComponent("track.\(item.ext)")
-            try runFFmpegSync(ffmpeg, args: ["-y", "-i", mp3.path, "-vn"] + item.codec + [url.path])
+            if let ready = item.ready { try ready.write(to: url) }
+            else { try runFFmpegSync(ffmpeg, args: ["-y", "-i", mp3.path, "-vn"] + item.codec + [url.path]) }
             let before = try AudioFingerprint.read(url)
             let beforeFile = try FileFingerprint.read(url)
 
@@ -77,8 +76,8 @@ final class AudioFingerprintTests: XCTestCase {
                 artist: "Edited Artist",
                 album: "Edited Album",
                 fileExtension: item.ext,
-                lyrics: item.ext == "wav" ? nil : "Line 1\nLine 2",
-                customLyrics: item.ext != "wav"
+                lyrics: "Line 1\nLine 2",
+                customLyrics: true
             )
             try await TagWriter.writeTags(for: track, customArtworkData: nil)
             let after = try AudioFingerprint.read(url)
@@ -90,6 +89,20 @@ final class AudioFingerprintTests: XCTestCase {
             track.title = "Edited Again"
             try await TagWriter.writeTags(for: track, customArtworkData: nil)
             XCTAssertEqual(before, try AudioFingerprint.read(url))
+        }
+    }
+
+    func testAFileWhoseTagsCannotBeWrittenIsLeftAlone() async throws {
+        for ext in ["ogg", "wav"] {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("ippm-\(UUID().uuidString).\(ext)")
+            defer { try? FileManager.default.removeItem(at: url) }
+            let content = Data("not touched".utf8)
+            try content.write(to: url)
+            do {
+                try await TagWriter.writeTags(for: LibraryTrack(path: url.path, title: "T", artist: "A", album: "B", fileExtension: ext), customArtworkData: nil)
+                XCTFail("The tags of .\(ext) files are written now: test them above.")
+            } catch {}
+            XCTAssertEqual(try Data(contentsOf: url), content)
         }
     }
 

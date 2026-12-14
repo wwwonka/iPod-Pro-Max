@@ -76,6 +76,7 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | Quels plug-ins sont là, lesquels marchent, et que faut-il accepter avant ? | `PluginController` |
 | Suis-je connecté à ce service, et comment le rester ? | `ServiceAccounts` |
 | Que valent les réglages d'un plug-in ? | `PluginSettings` |
+| Que montrent les réglages d'un plug-in et de ses comptes ? | `PluginCard`, `PluginSettingValue`, `AccountTexts` |
 | Comment ajouter ou retirer un plug-in ? | `PluginInstaller` |
 | Quels fichiers télécharger, et où les ranger ? | `DownloadPreferences` |
 | Quelles chansons partage-t-on avec les autres ? | `LibrarySharing` |

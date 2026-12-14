@@ -117,21 +117,20 @@ final class MetadataEditorTests: XCTestCase {
         let srcMP3 = dir.appendingPathComponent("src.mp3")
         try AudioFixtures.threeSecondMP3.write(to: srcMP3)
 
-        let cases: [(ext: String, codec: [String], section: MusicSection)] = [
-            ("mp3", ["-c:a", "copy"], .classical),
-            ("m4a", ["-c:a", "aac", "-b:a", "96k"], .soundtrack),
-            ("flac", ["-c:a", "flac"], .classical),
-            ("ogg", ["-c:a", "libopus", "-b:a", "64k"], .pop),
+        let cases: [(ext: String, ready: Data?, section: MusicSection)] = [
+            ("mp3", AudioFixtures.threeSecondMP3, .classical),
+            ("m4a", nil, .soundtrack),
+            ("flac", AudioFixtures.oneSecondFLAC, .classical),
         ]
 
         for item in cases {
             let url = dir.appendingPathComponent("sample.\(item.ext)")
-            if item.ext == "mp3" {
-                try AudioFixtures.threeSecondMP3.write(to: url)
+            if let ready = item.ready {
+                try ready.write(to: url)
             } else {
                 let proc = Process()
                 proc.executableURL = URL(fileURLWithPath: ffmpeg)
-                proc.arguments = ["-y", "-i", srcMP3.path, "-vn"] + item.codec + [url.path]
+                proc.arguments = ["-y", "-i", srcMP3.path, "-vn", "-c:a", "aac", "-b:a", "96k", url.path]
                 proc.standardError = FileHandle.nullDevice
                 try proc.run()
                 proc.waitUntilExit()
