@@ -108,17 +108,17 @@ private struct LRCLIBEntry: Decodable {
 
 // MARK: - Musixmatch (Optional, requires user API key)
 
-public struct MusixmatchProvider: LyricsLookupProvider {
-    public let name = "Musixmatch"
+struct MusixmatchProvider: LyricsLookupProvider {
+    let name = "Musixmatch"
     private let apiKey: String?
     private let session: URLSession
 
-    public init(apiKey: String? = ProcessInfo.processInfo.environment["IPODPROMAX_MUSIXMATCH_KEY"], session: URLSession = .shared) {
+    init(apiKey: String? = ProcessInfo.processInfo.environment["IPODPROMAX_MUSIXMATCH_KEY"], session: URLSession = .shared) {
         self.apiKey = apiKey
         self.session = session
     }
 
-    public func fetchLyrics(query: LyricsQuery) async throws -> LyricsMatch? {
+    func fetchLyrics(query: LyricsQuery) async throws -> LyricsMatch? {
         guard let apiKey, !apiKey.isEmpty else { return nil }
         let title = query.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return nil }
@@ -173,19 +173,19 @@ private struct MusixmatchLyrics: Decodable {
 
 // MARK: - Orchestrator
 
-public final class LyricsService: Sendable {
-    public static let shared = LyricsService()
+final class LyricsService: Sendable {
+    static let shared = LyricsService()
 
     private let providers: [any LyricsLookupProvider]
 
-    public init(providers: [any LyricsLookupProvider] = [
+    init(providers: [any LyricsLookupProvider] = [
         MusixmatchProvider(),
         LRCLIBProvider(),
     ]) {
         self.providers = providers
     }
 
-    public func fetchLyrics(query: LyricsQuery) async -> LyricsMatch? {
+    func fetchLyrics(query: LyricsQuery) async -> LyricsMatch? {
         for provider in providers {
             if let match = try? await provider.fetchLyrics(query: query),
                match.instrumental || match.bestText != nil {

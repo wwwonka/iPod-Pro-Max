@@ -13,15 +13,15 @@ import PluginKit
 
 // MARK: - MusicBrainz + Cover Art Archive
 
-public struct MusicBrainzProvider: MetadataLookupProvider {
-    public let name = "MusicBrainz"
+struct MusicBrainzProvider: MetadataLookupProvider {
+    let name = "MusicBrainz"
     private let session: URLSession
 
-    public init(session: URLSession = .shared) {
+    init(session: URLSession = .shared) {
         self.session = session
     }
 
-    public func search(query: MetadataQuery) async throws -> [MetadataMatch] {
+    func search(query: MetadataQuery) async throws -> [MetadataMatch] {
         var terms: [String] = []
         let cleanTitle = query.title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cleanTitle.isEmpty {
@@ -194,17 +194,17 @@ private struct MBTag: Decodable {
 
 // MARK: - AcoustID (Audio Fingerprint)
 
-public struct AcoustIDProvider: MetadataLookupProvider {
-    public let name = "AcoustID"
+struct AcoustIDProvider: MetadataLookupProvider {
+    let name = "AcoustID"
     private let apiKey: String?
     private let session: URLSession
 
-    public init(apiKey: String? = ProcessInfo.processInfo.environment["IPODPROMAX_ACOUSTID_KEY"], session: URLSession = .shared) {
+    init(apiKey: String? = ProcessInfo.processInfo.environment["IPODPROMAX_ACOUSTID_KEY"], session: URLSession = .shared) {
         self.apiKey = apiKey
         self.session = session
     }
 
-    public func search(query: MetadataQuery) async throws -> [MetadataMatch] {
+    func search(query: MetadataQuery) async throws -> [MetadataMatch] {
         guard let apiKey, !apiKey.isEmpty,
               let filePath = query.filePath,
               FileManager.default.fileExists(atPath: filePath),
@@ -290,15 +290,15 @@ private struct AcoustIDRecording: Decodable {
 
 // MARK: - iTunes Search API
 
-public struct ITunesLookupProvider: MetadataLookupProvider {
-    public let name = "iTunes"
+struct ITunesLookupProvider: MetadataLookupProvider {
+    let name = "iTunes"
     private let session: URLSession
 
-    public init(session: URLSession = .shared) {
+    init(session: URLSession = .shared) {
         self.session = session
     }
 
-    public func search(query: MetadataQuery) async throws -> [MetadataMatch] {
+    func search(query: MetadataQuery) async throws -> [MetadataMatch] {
         let artistTitle = [query.artist, query.title]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
@@ -438,7 +438,7 @@ public final class MetadataFinderService: Sendable {
     private let session: URLSession
     private let prioritizeFirstProvider: Bool
 
-    public init(
+    init(
         providers: [any MetadataLookupProvider]? = nil,
         session: URLSession = .shared
     ) {
@@ -492,7 +492,7 @@ public final class MetadataFinderService: Sendable {
         }
     }
 
-    public func fetchArtworkData(from url: URL) async -> Data? {
+    func fetchArtworkData(from url: URL) async -> Data? {
         var request = URLRequest(url: url, timeoutInterval: 10)
         request.setValue("iPodProMax/1.0 (https://github.com/wwwonka/iPod-Pro-Max)", forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await session.portableData(for: request),
