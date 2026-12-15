@@ -6,7 +6,7 @@ import Foundation
 @MainActor public struct DetailPane {
     private let page: SidebarItem
     private let library: Library
-    private let selectedAlbumID: String?
+    private let openAlbum: AlbumInfo?
     /// The albums of the current cover-grid page (all of them, or one shelf's).
     private let albums: [AlbumInfo]
     private let addingPodcast: Bool
@@ -23,7 +23,7 @@ import Foundation
     private let subscriptionIsEmpty: (String) -> Bool
 
     public init(page: SidebarItem, library: Library, selectedAlbumID: String? = nil,
-                albums: [AlbumInfo], addingPodcast: Bool = false, noPodcasts: Bool = true,
+                openAlbum: AlbumInfo? = nil, albums: [AlbumInfo], addingPodcast: Bool = false, noPodcasts: Bool = true,
                 podcastRows: @escaping () -> [TrackRow] = { [] },
                 recentPodcastRows: @escaping () -> [TrackRow] = { [] }, audiobookRows: [TrackRow] = [],
                 scanning: Bool = false, artistSelected: Bool = false, favoriteIcon: String = "heart",
@@ -32,7 +32,7 @@ import Foundation
                 subscriptionIsEmpty: @escaping (String) -> Bool = { _ in false }) {
         self.page = page
         self.library = library
-        self.selectedAlbumID = selectedAlbumID
+        self.openAlbum = openAlbum ?? (page == .albums ? selectedAlbumID.flatMap { id in albums.first { $0.id == id } } : nil)
         self.albums = albums
         self.addingPodcast = addingPodcast
         self.noPodcasts = noPodcasts
@@ -73,7 +73,7 @@ import Foundation
         case .podcasts, .recentPodcasts: return !addingPodcast && !noPodcasts
         case .audiobooks: return !audiobookRows.isEmpty
         case .recentMusic: return !library.recentRows.isEmpty
-        case .albums: return selectedAlbumID != nil
+        case .albums: return openAlbum != nil
         case .playlist: return cover == nil
         case .videos, .movies, .tvShows, .webVideos, .musicVideos, .videoPlaylist: return cover == nil
         default: return false
@@ -94,7 +94,7 @@ import Foundation
         case .artists, .soundtracks, .classical:
             return nil
         case .albums:
-            return selectedAlbumID.flatMap { id in albums.first { $0.id == id } }.map { $0.rows }
+            return openAlbum?.rows
         case .playlist(let id):
             if let playlist = library.playlists.first(where: { $0.id == id }) {
                 if playlist.isFolder {
