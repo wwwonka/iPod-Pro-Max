@@ -198,14 +198,16 @@ import Foundation
         case .classical where albums.isEmpty:
             return EmptyStateContent(icon: "music.quarternote.3", title: "No Classical Music",
                                      message: "Albums whose genre is Classical appear here.")
-        case .recentMusic, .albums, .soundtracks, .classical, .favorites, .allPlaylists:
+        // Every page is named, with no `default`: a forgotten one must not compile, rather than
+        // cover its content with "Coming Soon".
+        case .recentMusic, .artists, .albums, .soundtracks, .classical, .favorites, .allPlaylists:
             return nil
         case .music, .playlist, .podcasts, .recentPodcasts, .audiobooks, .photos, .games, .videos, .movies, .tvShows, .webVideos, .musicVideos, .videoPlaylist:
             return nil
         case .device:
             // The iPod is gone (its page is drawn before the cover).
             return EmptyStateContent(icon: "ipod", title: "No iPod", message: "This iPod is no longer connected.")
-        default:
+        case .contacts, .calendars, .notes, .files, .firmware:
             return EmptyStateContent(icon: page.icon, title: "Coming Soon",
                                      message: "\(page.title) isn't available yet.")
         }

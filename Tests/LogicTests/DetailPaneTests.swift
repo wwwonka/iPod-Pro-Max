@@ -37,6 +37,11 @@ import XCTest
         XCTAssertEqual(byArtist.cover?.title, "Select an Artist")
     }
 
+    func testNothingCoversThePickedArtist() {
+        let library = Library.sample([.song("A")])
+        XCTAssertNil(DetailPane(page: .artists, library: library, albums: [], artistSelected: true).cover)
+    }
+
     func testOnlyFavoritesShowInFavorites() {
         let favorites = pane(.favorites, .sample([.song("Liked", favorite: true), .song("Other")]))
         XCTAssertEqual(favorites.rows?.map(\.title), ["Liked"])
