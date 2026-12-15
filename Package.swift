@@ -163,7 +163,7 @@ let package = Package(
                 .unsafeFlags(["-Xlinker", "/STACK:8388608"], .when(platforms: [.windows])),
             ]
         ),
-        .executableTarget(name: "ipodpromax", dependencies: ["LibraryKit", "iPodKit", "PluginKit", "MediaKit", "DeviceKit"], path: "Sources/CLI"),
+        .executableTarget(name: "ipodpromax", dependencies: ["AppLogic", "LibraryKit", "iPodKit", "PluginKit", "MediaKit", "DeviceKit"], path: "Sources/CLI"),
         // Times the import of a music folder. Never ships.
         .executableTarget(name: "ImportBench", dependencies: ["AppLogic", "iPodKit"], path: "Tools/Benchmarks/ImportBench"),
         .executableTarget(name: "FAT32LabelHelper", dependencies: ["DeviceKit"], path: "Sources/Kits/DeviceKit/FAT32LabelHelper"),

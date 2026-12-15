@@ -6,73 +6,13 @@
 //  Same engine as the app (iPodKit), same media code (MediaKit), same device code (DeviceKit).
 //
 
+import AppLogic
 import Foundation
 import iPodKit
 import LibraryKit
 import PluginKit
 import MediaKit
 import DeviceKit
-
-let usage = """
-ipodpromax — sync a click-wheel iPod from any computer
-
-USAGE
-  ipodpromax list                         iPods currently mounted
-  ipodpromax info   [--ipod <path>]       model, capacity, database contents
-  ipodpromax sync   <folder> [--ipod <path>] [--remove-unknown] [--no-artwork] [--eject] [--verbose]
-                                          puts the music, videos and audiobooks of <folder> on the iPod;
-                                          later runs only copy what changed
-  ipodpromax eject  [--ipod <path>]       unmounts the iPod so it can be unplugged
-  ipodpromax watch                        prints iPods as they are plugged in and removed (Ctrl-C to stop)
-  ipodpromax tags   <file>…               tags as iPod Pro Max reads them
-  ipodpromax init-sim <folder> [--model <number>] [--name <iPod name>]
-                                          makes <folder> look like an iPod, for trying things out
-  ipodpromax plugin new <Name> --role <role> [--id <id>]
-                                          creates a plug-in skeleton in Plugins/<Name>/
-  ipodpromax plugin test <folder> [--offline]
-                                          runs conformance checks on a plug-in
-  ipodpromax plugin pack <folder> [--output <path>]
-                                          packages a plug-in into <Name>-<version>.ippmplugin
-  ipodpromax plugin install <file.ippmplugin> [--ipod <path>]
-                                          installs a plug-in onto the iPod (or Build/ if none mounted)
-
-  --ipod <path>   the iPod's mount point (/Volumes/IPOD, /run/media/me/IPOD, E:\\) or a folder made by
-                  init-sim. Optional when exactly one iPod is mounted.
-"""
-
-struct Arguments {
-    var positional: [String] = []
-    var options: [String: String] = [:]
-    var multiOptions: [String: [String]] = [:]
-    var flags: Set<String> = []
-
-    init(_ raw: [String]) {
-        var i = 0
-        let valued: Set<String> = ["--ipod", "--model", "--name", "--role", "--id", "--output"]
-        while i < raw.count {
-            let a = raw[i]
-            if valued.contains(a), i + 1 < raw.count {
-                options[a] = raw[i + 1]
-                multiOptions[a, default: []].append(raw[i + 1])
-                i += 2
-            } else if a.hasPrefix("--") {
-                flags.insert(a)
-                i += 1
-            } else {
-                positional.append(a)
-                i += 1
-            }
-        }
-    }
-}
-
-enum CLIError: LocalizedError {
-    case message(String)
-    var errorDescription: String? {
-        if case .message(let s) = self { return s }
-        return nil
-    }
-}
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data("error: \(message)\n".utf8))
@@ -135,7 +75,7 @@ func knownIPods() -> [IPodDevice] {
     return devices
 }
 
-func resolveDevice(_ args: Arguments) -> IPodDevice {
+func resolveDevice(_ args: CLIArguments) -> IPodDevice {
     if let path = args.options["--ipod"] {
         guard let device = DeviceScanner.device(at: URL(fileURLWithPath: path, isDirectory: true)) else {
             fail("no iPod at \(path) (no iPod_Control folder there).")
@@ -170,7 +110,7 @@ func list() {
     for d in devices { print(describe(d)) }
 }
 
-func info(_ args: Arguments) {
+func info(_ args: CLIArguments) {
     let d = resolveDevice(args)
     print(describe(d))
     print("    generation: \(d.generation.displayName)")
@@ -195,7 +135,7 @@ func cacheRoot(for device: IPodDevice) -> URL {
     return DeviceDataFolder(mountPoint: device.mountPoint).url.appendingPathComponent("Hosts/\(hostID)/CLI Cache", isDirectory: true)
 }
 
-func sync(_ args: Arguments) async {
+func sync(_ args: CLIArguments) async {
     guard let folderPath = args.positional.dropFirst().first else { fail("sync needs a folder: ipodpromax sync <folder>") }
     let folder = URL(fileURLWithPath: folderPath, isDirectory: true)
     var isDir: ObjCBool = false
@@ -282,7 +222,7 @@ func watch() async {
     for await _ in VolumeWatcher.changes() { refresh() }
 }
 
-func tags(_ args: Arguments) async {
+func tags(_ args: CLIArguments) async {
     let files = args.positional.dropFirst()
     guard !files.isEmpty else { fail("tags needs at least one file.") }
     if args.flags.contains("--bench") {
@@ -386,7 +326,7 @@ func bench(folder: URL) async {
     #endif
 }
 
-func initSimulated(_ args: Arguments) {
+func initSimulated(_ args: CLIArguments) {
     guard let path = args.positional.dropFirst().first else { fail("init-sim needs a folder.") }
     let folder = URL(fileURLWithPath: path, isDirectory: true)
     do {
@@ -401,7 +341,7 @@ func initSimulated(_ args: Arguments) {
 
 // MARK: - Plug-in Commands (PLG-15)
 
-func pluginCommand(_ args: Arguments) async {
+func pluginCommand(_ args: CLIArguments) async {
     let subcommand = args.positional.dropFirst().first
     switch subcommand {
     case "new":
@@ -501,7 +441,7 @@ func pluginCommand(_ args: Arguments) async {
     }
 }
 
-func resolvePluginInstallRoot(_ args: Arguments) -> URL {
+func resolvePluginInstallRoot(_ args: CLIArguments) -> URL {
     if let explicit = args.options["--ipod"] {
         guard let device = DeviceScanner.device(at: URL(fileURLWithPath: explicit, isDirectory: true)) else {
             fail("no iPod at \(explicit) (no iPod_Control folder there).")
@@ -526,7 +466,7 @@ func resolvePluginInstallRoot(_ args: Arguments) -> URL {
 
 // MARK: - Entry point
 
-let args = Arguments(Array(CommandLine.arguments.dropFirst()))
+let args = CLIArguments(Array(CommandLine.arguments.dropFirst()))
 switch args.positional.first {
 case "list": list()
 case "info": info(args)
@@ -536,9 +476,9 @@ case "watch": await watch()
 case "tags": await tags(args)
 case "init-sim": initSimulated(args)
 case "plugin": await pluginCommand(args)
-case nil where args.flags.contains("--help") || args.flags.isEmpty: print(usage)
+case nil where args.shouldShowHelp: print(CLIArguments.usage)
 default:
     FileHandle.standardError.write(Data("Unknown command \(args.positional.first ?? "").\n\n".utf8))
-    print(usage)
+    print(CLIArguments.usage)
     exit(2)
 }
