@@ -3,6 +3,19 @@ import PluginKit
 @testable import MetadataKit
 
 final class MetadataFinderTests: XCTestCase {
+    func testProviderScoresPreferOriginalToRemix() {
+        let query = MetadataQuery(title: "Café", artist: "Björk", album: "Album", durationMs: 180_000)
+        let iTunes = MetadataScoring.ITunesQuery(query: query, isAlbumSearch: false)
+        XCTAssertEqual(iTunes.score(title: "Cafe", artist: "Bjork", album: "Album", durationMs: 180_000),
+                       0.99, accuracy: 0.001)
+        XCTAssertEqual(iTunes.score(title: "Café (Remix)", artist: "Björk", album: "Album", durationMs: 180_000),
+                       0.72, accuracy: 0.001)
+        XCTAssertEqual(MetadataScoring.musicBrainz(providerScore: 100, title: "Café", query: query),
+                       0.84, accuracy: 0.001)
+        XCTAssertEqual(MetadataScoring.musicBrainz(providerScore: 100, title: "Café (Remix)", query: query),
+                       0.59, accuracy: 0.001)
+    }
+
     func testMetadataFinderOrchestratesAndRanksByScore() async {
         struct MockProvider: MetadataLookupProvider {
             let name: String

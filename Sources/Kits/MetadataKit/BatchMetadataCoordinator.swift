@@ -135,54 +135,6 @@ public enum BatchMetadataCoordinator: Sendable {
         }
     }
 
-    /// Builds `FieldChange` items comparing existing `LibraryTrack` fields against `MetadataMatch`.
-    /// Empty fields default to accepted; non-empty differing fields are flagged as conflicts (unchecked).
-    /// `MusicSection` is intentionally NEVER guessed or modified.
-    static func diffFields(track: LibraryTrack, match: MetadataMatch) -> [FieldChange] {
-        var out: [FieldChange] = []
-
-        func compareString(_ field: TrackField, current: String?, proposed: String?, treatPlaceholderTitle: Bool = false) {
-            guard let prop = proposed?.trimmingCharacters(in: .whitespacesAndNewlines), !prop.isEmpty else { return }
-            let curTrim = current?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let isEmpty: Bool
-            if treatPlaceholderTitle {
-                let stem = URL(fileURLWithPath: track.path).deletingPathExtension().lastPathComponent
-                isEmpty = curTrim.isEmpty || (curTrim == stem && track.artist == nil && track.album == nil)
-            } else {
-                isEmpty = curTrim.isEmpty
-            }
-            if isEmpty {
-                out.append(FieldChange(trackID: track.id, field: field, currentValue: nil, proposedValue: prop, isAccepted: true))
-            } else if curTrim.caseInsensitiveCompare("Unknown Album") == .orderedSame
-                        || curTrim.caseInsensitiveCompare("Unknown Artist") == .orderedSame {
-                out.append(FieldChange(trackID: track.id, field: field, currentValue: nil, proposedValue: prop, isAccepted: true))
-            } else if curTrim.caseInsensitiveCompare(prop) != .orderedSame {
-                out.append(FieldChange(trackID: track.id, field: field, currentValue: curTrim, proposedValue: prop, isAccepted: false))
-            }
-        }
-
-        func compareInt(_ field: TrackField, current: Int, proposed: Int?) {
-            guard let prop = proposed, prop > 0 else { return }
-            if current <= 0 {
-                out.append(FieldChange(trackID: track.id, field: field, currentValue: nil, proposedValue: "\(prop)", isAccepted: true))
-            } else if current != prop {
-                out.append(FieldChange(trackID: track.id, field: field, currentValue: "\(current)", proposedValue: "\(prop)", isAccepted: false))
-            }
-        }
-
-        compareString(.title, current: track.title, proposed: match.title, treatPlaceholderTitle: true)
-        compareString(.artist, current: track.artist, proposed: match.artist)
-        compareString(.album, current: track.album, proposed: match.album)
-        compareString(.albumArtist, current: track.albumArtist, proposed: match.albumArtist)
-        compareString(.genre, current: track.genre, proposed: match.genre)
-        compareInt(.year, current: track.year, proposed: match.year)
-        compareInt(.trackNumber, current: track.trackNumber, proposed: match.trackNumber)
-        compareInt(.trackCount, current: track.trackCount, proposed: match.trackCount)
-        compareInt(.discNumber, current: track.discNumber, proposed: match.discNumber)
-        compareInt(.discCount, current: track.discCount, proposed: match.discCount)
-        return out
-    }
-
     public static func fetchProposals(
         for tracks: [LibraryTrack],
         includeMetadata: Bool = true,
@@ -334,28 +286,10 @@ public enum BatchMetadataCoordinator: Sendable {
             )
             let matches = await metadataService.search(query: trackQuery)
             allMatches = matches
-            chosenMatch = matches.first ?? albumMatch.map { base in
-                MetadataMatch(
-                    id: base.id,
-                    source: base.source,
-                    score: base.score,
-                    title: track.title,
-                    artist: base.artist,
-                    album: base.album,
-                    albumArtist: base.albumArtist,
-                    year: base.year,
-                    trackNumber: track.trackNumber > 0 ? track.trackNumber : nil,
-                    trackCount: base.trackCount,
-                    discNumber: base.discNumber,
-                    discCount: base.discCount,
-                    genre: base.genre,
-                    musicBrainzReleaseID: base.musicBrainzReleaseID,
-                    artworkURL: base.artworkURL
-                )
-            }
+            chosenMatch = MetadataMatching.choose(track: track, matches: matches, albumMatch: albumMatch)
         }
 
-        let changes = chosenMatch.map { diffFields(track: track, match: $0) } ?? []
+        let changes = chosenMatch.map { MetadataMatching.diffFields(track: track, match: $0) } ?? []
         let artworkURL = await pickVerifiedArtworkURL(
             track: track,
             matches: allMatches,
@@ -454,70 +388,13 @@ public enum BatchMetadataCoordinator: Sendable {
         let artSnapshot = artworkCache
         let workers = max(1, ProcessInfo.processInfo.activeProcessorCount / 2)
 
-        await withTaskGroup(of: (LibraryTrack?, String?, Bool, Bool).self) { group in
+        await withTaskGroup(of: MetadataFileApplier.Outcome.self) { group in
             var iter = items.makeIterator()
             func enqueueNext() {
                 guard let prop = iter.next(), !Task.isCancelled else { return }
                 group.addTask(priority: .utility) {
-                    var updated = prop.track
-                    for change in prop.changes where change.isAccepted {
-                        switch change.field {
-                        case .title: updated.title = change.proposedValue
-                        case .artist: updated.artist = change.proposedValue
-                        case .album: updated.album = change.proposedValue
-                        case .albumArtist: updated.albumArtist = change.proposedValue
-                        case .genre: updated.genre = change.proposedValue
-                        case .composer: updated.composer = change.proposedValue
-                        case .year: if let v = Int(change.proposedValue) { updated.year = v }
-                        case .trackNumber: if let v = Int(change.proposedValue) { updated.trackNumber = v }
-                        case .trackCount: if let v = Int(change.proposedValue) { updated.trackCount = v }
-                        case .discNumber: if let v = Int(change.proposedValue) { updated.discNumber = v }
-                        case .discCount: if let v = Int(change.proposedValue) { updated.discCount = v }
-                        }
-                    }
-
-                    var lyricsWritten = false
-                    var lrcWritten = false
-                    if prop.applyLyrics {
-                        switch prop.lyricsOutcome {
-                        case .matched(let plainText, let syncedLRC, _):
-                            updated.lyrics = plainText
-                            updated.customLyrics = true
-                            updated.hasLyrics = LyricsText.isReal(plainText)
-                            lyricsWritten = updated.hasLyrics
-                            if let syncedLRC, let hostFolder {
-                                let fp = updated.audioFingerprint ?? updated.fileFingerprint ?? updated.id.uuidString
-                                try? LyricsStorage.writeLRC(syncedLRC, fingerprint: fp, hostFolder: hostFolder)
-                                lrcWritten = true
-                            }
-                        case .instrumental:
-                            updated.lyrics = nil
-                            updated.customLyrics = true
-                            updated.hasLyrics = false
-                        default:
-                            break
-                        }
-                    }
-
                     let artData = prop.applyArtwork ? prop.artworkURL.flatMap { artSnapshot[$0] } : nil
-                    if let artData, let artworkStore, let key = artworkStore.key(for: artData) {
-                        updated.artworkKey = key
-                    }
-
-                    do {
-                        try await TagWriter.writeTags(for: updated, customArtworkData: artData)
-                        let fileURL = URL(fileURLWithPath: updated.path)
-                        let attrs = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-                        if let size = attrs?.fileSize { updated.fileSize = Int64(size) }
-                        updated.dateModified = attrs?.contentModificationDate ?? Date()
-                        if updated.audioFingerprint == nil {
-                            updated.audioFingerprint = try? AudioFingerprint.read(fileURL)
-                        }
-                        updated.fileFingerprint = try? FileFingerprint.read(fileURL)
-                        return (updated, nil, lyricsWritten, lrcWritten)
-                    } catch {
-                        return (nil, "\(prop.track.title): \(error.localizedDescription)", false, false)
-                    }
+                    return await MetadataFileApplier.apply(prop, artwork: artData, artworkStore: artworkStore, hostFolder: hostFolder)
                 }
             }
 
