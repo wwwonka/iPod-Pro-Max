@@ -328,8 +328,14 @@ private actor SessionActor {
     private var lastStatusUpdate: PluginStatusUpdate?
     private var process: Process?
     private var stdinHandle: FileHandle?
+    private var stdoutReadHandle: FileHandle?
+    private var stderrReadHandle: FileHandle?
+    private var stdoutContinuation: AsyncStream<Data>.Continuation?
+    private var stderrContinuation: AsyncStream<Data>.Continuation?
     private var stdoutBuffer = Data()
+    private var stdoutScanOffset = 0
     private var stderrBuffer = Data()
+    private var stderrScanOffset = 0
     private var pending: [String: PendingRequest] = [:]
     private var nextRequestID = 1
     private var activeLeases = 0
@@ -460,7 +466,9 @@ private actor SessionActor {
         updateState(.starting, status: nil)
         intentionalShutdown = false
         stdoutBuffer.removeAll(keepingCapacity: false)
+        stdoutScanOffset = 0
         stderrBuffer.removeAll(keepingCapacity: false)
+        stderrScanOffset = 0
 
         let proc = Process()
         proc.executableURL = executableURL
@@ -481,21 +489,47 @@ private actor SessionActor {
         proc.standardOutput = outPipe
         proc.standardError = errPipe
 
-        outPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            if data.isEmpty { handle.readabilityHandler = nil; return }
-            guard let self else { return }
-            Task { await self.handleStdoutData(data) }
+        let (outStream, outCont) = AsyncStream<Data>.makeStream()
+        let (errStream, errCont) = AsyncStream<Data>.makeStream()
+        self.stdoutReadHandle = outPipe.fileHandleForReading
+        self.stderrReadHandle = errPipe.fileHandleForReading
+        self.stdoutContinuation = outCont
+        self.stderrContinuation = errCont
+
+        Task { [weak self] in
+            for await chunk in outStream {
+                await self?.handleStdoutData(chunk)
+            }
         }
-        errPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+        Task { [weak self] in
+            for await chunk in errStream {
+                await self?.handleStderrData(chunk)
+            }
+        }
+
+        outPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            if data.isEmpty { handle.readabilityHandler = nil; return }
-            guard let self else { return }
-            Task { await self.handleStderrData(data) }
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                outCont.finish()
+                return
+            }
+            outCont.yield(data)
+        }
+        errPipe.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                errCont.finish()
+                return
+            }
+            errCont.yield(data)
         }
         proc.terminationHandler = { [weak self] p in
             outPipe.fileHandleForReading.readabilityHandler = nil
             errPipe.fileHandleForReading.readabilityHandler = nil
+            outCont.finish()
+            errCont.finish()
             let status = p.terminationStatus
             guard let self else { return }
             Task { await self.handleTermination(of: p, status: status) }
@@ -506,6 +540,12 @@ private actor SessionActor {
         } catch {
             outPipe.fileHandleForReading.readabilityHandler = nil
             errPipe.fileHandleForReading.readabilityHandler = nil
+            outCont.finish()
+            errCont.finish()
+            stdoutContinuation = nil
+            stderrContinuation = nil
+            stdoutReadHandle = nil
+            stderrReadHandle = nil
             let msg = "Couldn't start \(name): \(error.localizedDescription)"
             updateState(.error(msg), status: nil)
             throw PluginError(code: .launchFailed, message: msg)
@@ -669,6 +709,12 @@ private actor SessionActor {
     }
 
     private func forceKillProcess() async {
+        stdoutReadHandle?.readabilityHandler = nil
+        stderrReadHandle?.readabilityHandler = nil
+        stdoutContinuation?.finish()
+        stderrContinuation?.finish()
+        stdoutContinuation = nil
+        stderrContinuation = nil
         if let proc = process, proc.isRunning {
             proc.terminate()
             let deadline = Date().addingTimeInterval(0.5)
@@ -677,7 +723,11 @@ private actor SessionActor {
             }
         }
         try? stdinHandle?.close()
+        try? stdoutReadHandle?.close()
+        try? stderrReadHandle?.close()
         stdinHandle = nil
+        stdoutReadHandle = nil
+        stderrReadHandle = nil
         process = nil
         initializeResult = nil
     }
@@ -712,32 +762,34 @@ private actor SessionActor {
         guard !data.isEmpty else { return }
         stdoutBuffer.append(data)
 
-        if stdoutBuffer.count > pluginMaxLineBytes && stdoutBuffer.firstIndex(of: 0x0A) == nil {
-            await abortMessageTooLarge()
-            return
-        }
-
-        while let nl = stdoutBuffer.firstIndex(of: 0x0A) {
+        // Scan only newly appended bytes so partial large frames stay O(N).
+        while let nl = Self.findNewline(in: stdoutBuffer, from: &stdoutScanOffset) {
             if nl > pluginMaxLineBytes {
                 await abortMessageTooLarge()
                 return
             }
             var lineData = Data(stdoutBuffer[stdoutBuffer.startIndex..<nl])
             stdoutBuffer.removeSubrange(stdoutBuffer.startIndex...nl)
+            stdoutScanOffset = 0
             if lineData.last == 0x0D { lineData.removeLast() }
             guard !lineData.isEmpty else { continue }
             await processStdoutLine(lineData)
+        }
+
+        if stdoutBuffer.count > pluginMaxLineBytes {
+            await abortMessageTooLarge()
         }
     }
 
     private func abortMessageTooLarge() async {
         stdoutBuffer.removeAll(keepingCapacity: false)
+        stdoutScanOffset = 0
         let err = PluginError(code: .messageTooLarge, message: "Plug-in sent a JSON-RPC message exceeding 16 MiB.")
         emitLog(.error, err.message)
-        failAllPending(with: err)
         intentionalShutdown = true
-        await forceKillProcess()
         updateState(.error(err.message), status: nil)
+        failAllPending(with: err)
+        await forceKillProcess()
     }
 
     private func processStdoutLine(_ lineData: Data) async {
@@ -821,9 +873,10 @@ private actor SessionActor {
     private func handleStderrData(_ data: Data) {
         guard !data.isEmpty else { return }
         stderrBuffer.append(data)
-        while let nl = stderrBuffer.firstIndex(of: 0x0A) {
+        while let nl = Self.findNewline(in: stderrBuffer, from: &stderrScanOffset) {
             var line = Data(stderrBuffer[stderrBuffer.startIndex..<nl])
             stderrBuffer.removeSubrange(stderrBuffer.startIndex...nl)
+            stderrScanOffset = 0
             if line.last == 0x0D { line.removeLast() }
             let text = String(decoding: line, as: UTF8.self)
             if !text.isEmpty {
@@ -832,16 +885,40 @@ private actor SessionActor {
         }
     }
 
+    private static func findNewline(in data: Data, from offset: inout Int) -> Int? {
+        let count = data.count
+        guard offset < count else { return nil }
+        let found: Int? = data.withUnsafeBytes { raw in
+            guard let bytes = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return nil }
+            for i in offset..<count where bytes[i] == 0x0A {
+                return i
+            }
+            return nil
+        }
+        if let found { return found }
+        offset = count
+        return nil
+    }
+
     private func handleTermination(of ended: Process, status: Int32) async {
         // Already replaced or cleared by a stop: not the plug-in in use.
         guard ended === process else { return }
         if !stderrBuffer.isEmpty {
             let text = String(decoding: stderrBuffer, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             stderrBuffer.removeAll()
+            stderrScanOffset = 0
             if !text.isEmpty { emitLog(.stderr, text) }
         }
+        stdoutContinuation?.finish()
+        stderrContinuation?.finish()
+        stdoutContinuation = nil
+        stderrContinuation = nil
         try? stdinHandle?.close()
+        try? stdoutReadHandle?.close()
+        try? stderrReadHandle?.close()
         stdinHandle = nil
+        stdoutReadHandle = nil
+        stderrReadHandle = nil
         process = nil
         initializeResult = nil
 

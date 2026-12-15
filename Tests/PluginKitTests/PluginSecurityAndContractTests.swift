@@ -323,6 +323,55 @@ final class PluginSecurityAndContractTests: XCTestCase {
         XCTAssertFalse(allText.contains("LOGIN-SECRET-888"))
         XCTAssertFalse(allText.contains("CHANGED-SECRET-777"))
     }
+
+    func testExternalPluginRejectsMessagesExceeding16MiB() async throws {
+        let python = "/usr/bin/python3"
+        guard FileManager.default.isExecutableFile(atPath: python) else {
+            throw XCTSkip("python3 not available")
+        }
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let scriptURL = dir.appendingPathComponent("huge-plugin.py")
+        let script = """
+        #!/usr/bin/env python3
+        import json, sys, time
+        for line in sys.stdin:
+            msg = json.loads(line.strip())
+            if msg.get("method") == "initialize":
+                print(json.dumps({"jsonrpc":"2.0","id":msg["id"],"result":{"roles":["playlistSource"],"version":"1.0.0"}}), flush=True)
+            elif msg.get("method") == "source/fetch":
+                sys.stdout.buffer.write(b"x" * (16 * 1024 * 1024 + 1024))
+                sys.stdout.buffer.flush()
+                time.sleep(5)
+        """
+        try Data(script.utf8).write(to: scriptURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+
+        let execKey = PluginPlatform.current.executableKeys[0]
+        let manifest = PluginManifest(
+            id: "huge", name: "Huge", version: "1.0.0", description: "Huge",
+            roles: ["playlistSource"], executable: [execKey: "huge-plugin.py"]
+        )
+        let ext = ExternalPlugin(
+            manifest: manifest, rootURL: dir, executableURL: scriptURL,
+            paths: PluginPaths(data: dir.path, cache: dir.path, temp: dir.path), settingsProvider: { [:] }
+        )
+
+        do {
+            _ = try await ext.fetch(url: URL(string: "https://example.com/huge")!)
+            XCTFail("Expected .messageTooLarge")
+        } catch let err as PluginError {
+            XCTAssertEqual(err.code, .messageTooLarge)
+        }
+        let state = await ext.currentState()
+        if case .error = state {
+            // expected
+        } else {
+            XCTFail("Expected .error state after >16 MiB message, got \(state)")
+        }
+        await ext.shutdown(timeoutSeconds: 1.0)
+    }
     #endif
 }
 
