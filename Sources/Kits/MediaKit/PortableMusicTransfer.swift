@@ -12,7 +12,7 @@ public enum PortableMusicTransfer {
         public var isMirrorSync = false
     }
 
-    public static func prepare(tracks allTracks: [LibraryTrack], device: IPodDevice, store: PortableLibraryStore, albumArtistGrouping: Bool = true) async throws -> Prepared {
+    public static func prepare(tracks allTracks: [LibraryTrack], device: IPodDevice, store: PortableLibraryStore, catalog preparedCatalog: SyncSelectionCatalog? = nil, albumArtistGrouping: Bool = true) async throws -> Prepared {
         // A multi-file audiobook reaches the iPod as one merged file under its first chapter: that chapter
         // stands for the book here, and the others only follow it (they are not fingerprinted, which
         // would read gigabytes for nothing).
@@ -28,8 +28,9 @@ public enum PortableMusicTransfer {
         var manifest = try folder.readChecked(TransferManifest.self, from: "manifest.json") ?? TransferManifest()
         guard manifest.version == 1 else { throw IPodDBError.unsupported("Unsupported manifest.json version") }
         let originalManifest = manifest
-        let sources = store.data.read(KnownHosts.self, from: "known_hosts.json")?.hosts.first(where: { $0.id == store.hostID })?.sources
-            .filter { $0.kind == .music }.sorted { $0.path.count > $1.path.count } ?? []
+        let catalog: SyncSelectionCatalog
+        if let preparedCatalog { catalog = preparedCatalog }
+        else { catalog = await SyncSelectionCatalog.prepare(tracks: tracks, store: store) }
         var indexByFingerprint = Dictionary(manifest.tracks.enumerated().map { ($0.element.fingerprint, $0.offset) }, uniquingKeysWith: { a, _ in a })
         let db = try device.readDatabase()
         let present = Set(db.tracks.filter { $0.fileURL(mountPoint: device.mountPoint).map { FileManager.default.fileExists(atPath: $0.path) } ?? false }.map(\.dbid))
@@ -51,9 +52,8 @@ public enum PortableMusicTransfer {
             } else {
                 let dbid = IPodTrack.randomDBID()
                 indexByFingerprint[hash.file] = manifest.tracks.count
-                let source = sources.first { track.path.hasPrefix($0.path + "/") }
-                let relative = source.map { String(track.path.dropFirst($0.path.count + 1)) }
-                manifest.tracks.append(.init(dbid: dbid, owner: store.hostID, sourceID: track.id, fingerprint: hash.file, audioFingerprint: hash.audio, references: [reference], relativePath: relative, sourceRootID: source?.id))
+                let (relative, rootID) = catalog.location(for: track.id)
+                manifest.tracks.append(.init(dbid: dbid, owner: store.hostID, sourceID: track.id, fingerprint: hash.file, audioFingerprint: hash.audio, references: [reference], relativePath: relative, sourceRootID: rootID))
                 record.trackDBIDs[track.id] = dbid
             }
             if let dbid = record.trackDBIDs[track.id], scheduled.insert(dbid).inserted { additions.append(track); additions.append(contentsOf: followers[track.id] ?? []) }
@@ -72,9 +72,7 @@ public enum PortableMusicTransfer {
         return Prepared(request: request, manifest: manifest, reused: reused)
     }
 
-    /// Full mirror sync for an iPod (ADR 0010): syncs the device's Sync selection, playlists,
-    /// podcasts, videos, audiobooks and photos while preserving tracks owned by other hosts unless
-    /// `removeUnknownTracks` is enabled.
+    /// Standalone callers without an open library prepare the same indexes once for this run.
     public static func prepareMirror(
         allTracks: [LibraryTrack],
         playlists: [LibraryPlaylist],
@@ -95,19 +93,45 @@ public enum PortableMusicTransfer {
         albumArtistGrouping: Bool = true,
         writeArtwork: Bool? = nil
     ) async throws -> Prepared {
+        let catalog = await SyncSelectionCatalog.prepare(tracks: allTracks, store: store)
+        let index = SyncSelectionRules.Index(document: syncSelection, manual: manualSyncSelection)
+        return try await prepareMirror(allTracks: allTracks, playlists: playlists, shows: shows,
+            photoSelection: photoSelection, photoLibrary: photoLibrary, device: device, store: store,
+            preparedSelection: (catalog, index), syncAllMusic: syncAllMusic, selectedPlaylistIDs: selectedPlaylistIDs,
+            syncPodcasts: syncPodcasts, syncVideos: syncVideos, syncAudiobooks: syncAudiobooks,
+            syncPhotos: syncPhotos, removeUnknownTracks: removeUnknownTracks,
+            albumArtistGrouping: albumArtistGrouping, writeArtwork: writeArtwork)
+    }
+
+    /// Full mirror sync for an iPod (ADR 0010): syncs the device's Sync selection, playlists,
+    /// podcasts, videos, audiobooks and photos while preserving tracks owned by other hosts unless
+    /// `removeUnknownTracks` is enabled.
+    public static func prepareMirror(
+        allTracks: [LibraryTrack],
+        playlists: [LibraryPlaylist],
+        shows: [PodcastShow] = [],
+        photoSelection: PhotoSelection = PhotoSelection(),
+        photoLibrary: (any PhotoLibrarySource)? = nil,
+        device: IPodDevice,
+        store: PortableLibraryStore,
+        preparedSelection: (SyncSelectionCatalog, SyncSelectionRules.Index),
+        syncAllMusic: Bool = true,
+        selectedPlaylistIDs: Set<String> = [],
+        syncPodcasts: Bool = true,
+        syncVideos: Bool = true,
+        syncAudiobooks: Bool = true,
+        syncPhotos: Bool = true,
+        removeUnknownTracks: Bool = false,
+        albumArtistGrouping: Bool = true,
+        writeArtwork: Bool? = nil
+    ) async throws -> Prepared {
         let folder = DeviceDataFolder(mountPoint: device.mountPoint)
         try folder.requireAvailableStorage()
         var manifest = try folder.readChecked(TransferManifest.self, from: "manifest.json") ?? TransferManifest()
         guard manifest.version == 1 else { throw IPodDBError.unsupported("Unsupported manifest.json version") }
         let originalManifest = manifest
 
-        let sources = store.data.read(KnownHosts.self, from: "known_hosts.json")?.hosts.first(where: { $0.id == store.hostID })?.sources
-            .filter { $0.kind == .music }.sorted { $0.path.count > $1.path.count } ?? []
-        func relativePath(for track: LibraryTrack) -> String? {
-            sources.first { track.path.hasPrefix($0.path + "/") }.map { String(track.path.dropFirst($0.path.count + 1)) }
-        }
-
-        let selectionIndex = SyncSelectionRules.makeIndex(document: syncSelection, manual: manualSyncSelection)
+        let (catalog, selectionIndex) = preparedSelection
         let allowedPlaylistTrackIDs: Set<UUID>? = syncAllMusic ? nil : Set(
             playlists.filter { !$0.isFolder && selectedPlaylistIDs.contains($0.id.uuidString) }.flatMap(\.trackIDs)
         )
@@ -116,15 +140,7 @@ public enum PortableMusicTransfer {
         for track in allTracks {
             switch track.mediaKind {
             case .song:
-                let target = SyncSelectionTarget(
-                    trackID: track.id,
-                    audioFingerprint: track.audioFingerprint,
-                    fileFingerprint: track.fileFingerprint,
-                    title: track.title,
-                    artist: track.artist,
-                    relativePath: relativePath(for: track)
-                )
-                guard selectionIndex.isIncluded(target) else { continue }
+                guard catalog.isIncluded(track.id, in: selectionIndex) else { continue }
                 if let allowed = allowedPlaylistTrackIDs, !allowed.contains(track.id) { continue }
                 desiredTracks.append(track)
             case .audiobook:
@@ -215,8 +231,7 @@ public enum PortableMusicTransfer {
                 if present.contains(dbid) { reused += 1 }
             } else {
                 let dbid = IPodTrack.randomDBID()
-                let source = sources.first { track.path.hasPrefix($0.path + "/") }
-                let relative = source.map { String(track.path.dropFirst($0.path.count + 1)) }
+                let (relative, rootID) = catalog.location(for: track.id)
                 let newEntry = TransferManifest.Entry(
                     dbid: dbid,
                     owner: store.hostID,
@@ -225,7 +240,7 @@ public enum PortableMusicTransfer {
                     audioFingerprint: hash.audio,
                     references: [reference],
                     relativePath: relative,
-                    sourceRootID: source?.id
+                    sourceRootID: rootID
                 )
                 let newIdx = manifest.tracks.count
                 manifest.tracks.append(newEntry)

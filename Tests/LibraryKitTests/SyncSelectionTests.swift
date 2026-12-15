@@ -98,3 +98,59 @@ final class SyncSelectionTests: XCTestCase {
         XCTAssertTrue(index.isIncluded(t2))
     }
 }
+
+extension SyncSelectionTests {
+    func testUnfingerprintedNamesakesUseDistinctPathsAndRejectAmbiguousLegacyMetadata() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("iPod_Control"), withIntermediateDirectories: true)
+        let store = PortableLibraryStore(root: root, hostID: "host")
+        let folder = root.appendingPathComponent("Music")
+        _ = try store.register(name: "Mac", musicFolder: root)
+        try store.updateCurrentHost { $0.sources.append(KnownSource(path: folder.path)) }
+        let a = LibraryTrack(path: folder.path + "/a/song.mp3", title: "Song", artist: "Artist", fileSize: 1, fileExtension: "mp3")
+        var b = a
+        b.id = UUID()
+        b.path = folder.path + "/b/song.mp3"
+        let catalog = await SyncSelectionCatalog.prepare(tracks: [a, b], store: store)
+        var doc = SyncSelectionDocument(), manual = true
+        catalog.setIncluded(true, ids: [a.id], document: &doc, manual: &manual)
+        XCTAssertEqual(doc.entries.map(\.audioFingerprint), ["rel:a/song.mp3"])
+        let index = SyncSelectionRules.Index(document: doc, manual: manual)
+        XCTAssertTrue(catalog.isIncluded(a.id, in: index))
+        XCTAssertFalse(catalog.isIncluded(b.id, in: index))
+
+        let legacy = SyncSelectionDocument(entries: [.init(audioFingerprint: "meta:song|artist",
+            title: "Song", artist: "Artist", included: true)])
+        let old = SyncSelectionRules.Index(document: legacy, manual: true)
+        XCTAssertFalse(catalog.isIncluded(a.id, in: old))
+        XCTAssertFalse(catalog.isIncluded(b.id, in: old))
+        let unique = await SyncSelectionCatalog.prepare(tracks: [a], store: store)
+        XCTAssertTrue(unique.isIncluded(a.id, in: old))
+    }
+
+    func testNoKnownRootOrFingerprintKeepsNamesakesSeparateByLocalID() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = PortableLibraryStore(root: root, hostID: "unknown")
+        let a = LibraryTrack(path: "/a/song.mp3", title: "Song", fileSize: 1, fileExtension: "mp3")
+        var b = a
+        b.id = UUID()
+        b.path = "/b/song.mp3"
+        let catalog = await SyncSelectionCatalog.prepare(tracks: [a, b], store: store)
+        var doc = SyncSelectionDocument(), manual = true
+        catalog.setIncluded(true, ids: [a.id], document: &doc, manual: &manual)
+        let index = SyncSelectionRules.Index(document: doc, manual: manual)
+        XCTAssertTrue(catalog.isIncluded(a.id, in: index))
+        XCTAssertFalse(catalog.isIncluded(b.id, in: index))
+        XCTAssertNil(doc.entries.first?.relativePath)
+    }
+
+    func testFingerprintMismatchNeverInheritsSelectionFromReusedPath() {
+        let original = target("Song", fp: "audio:original")
+        var replacement = original
+        replacement.audioFingerprint = "audio:replacement"
+        let doc = SyncSelectionDocument(entries: [.init(audioFingerprint: "audio:original",
+            title: original.title, artist: original.artist, relativePath: original.relativePath, included: true)])
+        XCTAssertFalse(SyncSelectionRules.Index(document: doc, manual: true).isIncluded(replacement))
+    }
+}

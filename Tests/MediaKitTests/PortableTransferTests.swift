@@ -151,3 +151,38 @@ final class PortableTransferTests: XCTestCase {
         XCTAssertTrue(missingFolder.tracks.isEmpty)
     }
 }
+
+extension PortableTransferTests {
+    func testDropAndMirrorUseSameRevisionForUnfingerprintedNamesakes() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = root.appendingPathComponent("A"), b = root.appendingPathComponent("B")
+        try IPodDevice.createSimulatedIPod(at: a)
+        try IPodDevice.createSimulatedIPod(at: b)
+        let device = try XCTUnwrap(IPodDevice.detect(volume: b, simulated: true))
+        let store = PortableLibraryStore(root: a, hostID: "host")
+        let music = root.appendingPathComponent("Music")
+        let host = try store.register(name: "Mac", musicFolder: music)
+        let tracks = try ["first.mp3", "second.mp3"].enumerated().map { i, name in
+            let url = music.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: music, withIntermediateDirectories: true)
+            try Data([UInt8(i), 2, 3]).write(to: url)
+            return LibraryTrack(path: url.path, title: "Song", artist: "Artist", fileSize: 3, fileExtension: "mp3")
+        }
+        let catalog = await SyncSelectionCatalog.prepare(tracks: tracks, store: store)
+        var doc = SyncSelectionDocument(), manual = true
+        catalog.setIncluded(true, ids: [tracks[1].id], document: &doc, manual: &manual)
+        try SyncSelectionStore.write(doc, to: b)
+        // A later registry change must not change the revision already queued for B.
+        _ = try store.register(name: "Mac", musicFolder: root)
+        let drop = try await PortableMusicTransfer.prepare(tracks: [tracks[1]], device: device, store: store, catalog: catalog)
+        XCTAssertEqual(drop.manifest.tracks.first?.relativePath, "second.mp3")
+        XCTAssertEqual(drop.manifest.tracks.first?.sourceRootID, host.sources.first?.id)
+        let reconnected = try XCTUnwrap(IPodDevice.detect(volume: b, simulated: true))
+        let index = SyncSelectionRules.Index(document: try SyncSelectionStore.read(from: b), manual: true)
+        let mirror = try await PortableMusicTransfer.prepareMirror(allTracks: tracks, playlists: [],
+            device: reconnected, store: store, preparedSelection: (catalog, index))
+        XCTAssertEqual(mirror.request.tracks.map(\.id), [tracks[1].id])
+        XCTAssertTrue(try SyncSelectionStore.read(from: a).entries.isEmpty)
+    }
+}

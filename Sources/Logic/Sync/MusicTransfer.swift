@@ -42,10 +42,10 @@ public final class MusicTransfer {
         var loaded: LoadedPortableLibrary
         var options: DeviceOptions
         var shows: [PodcastShow]
-        var syncSelection: SyncSelectionDocument
-        var manualSyncSelection: Bool
+        var selection: (SyncSelectionCatalog, SyncSelectionRules.Index)
         var photoSelection: PhotoSelection
     }
+    private var catalogs: [String: Task<SyncSelectionCatalog, Never>] = [:]
     private var queues: [String: [UUID: LibraryTrack]] = [:]
     private var loadedByDevice: [String: LoadedPortableLibrary] = [:]
     private var photoJobs: [String: (PhotoSelection, LoadedPortableLibrary)] = [:]
@@ -80,7 +80,8 @@ public final class MusicTransfer {
         guard !ejecting.contains(device.id) else { onStatus("This iPod is being ejected."); return }
         let selected = Set(ids)
         loadedByDevice[device.id] = loaded
-        selection.markIncludedFromDrop(trackIDs: ids, for: device, loaded: loaded)
+        catalogs[device.id] = selection.preparation
+        selection.markIncludedFromDrop(trackIDs: ids, for: device)
         // A chapter stands for its whole book: the iPod gets one merged file, so a partial selection
         // would be a partial book.
         let books = Set(loaded.cache.tracks.filter { selected.contains($0.id) && $0.isAudiobook }.map { "\($0.album ?? "")\u{1}\($0.artist ?? "")" })
@@ -130,8 +131,7 @@ public final class MusicTransfer {
         loaded: LoadedPortableLibrary,
         options: DeviceOptions,
         shows: [PodcastShow],
-        syncSelection: SyncSelectionDocument,
-        manualSyncSelection: Bool,
+        selection: (SyncSelectionCatalog, SyncSelectionRules.Index),
         photoSelection: PhotoSelection
     ) {
         guard acceptingDrops else { onStatus("Finishing current operations before closing…"); return }
@@ -145,8 +145,7 @@ public final class MusicTransfer {
             loaded: loaded,
             options: options,
             shows: shows,
-            syncSelection: syncSelection,
-            manualSyncSelection: manualSyncSelection,
+            selection: selection,
             photoSelection: photoSelection
         )
         start(device)
@@ -169,7 +168,7 @@ public final class MusicTransfer {
             var changed = false
             var failures: [String] = []
             var completionDetail: String?
-            defer { copiedBefore[device.id] = nil; runningBatch[device.id] = nil; lastProgress[device.id] = nil; tasks[device.id] = nil; engines[device.id] = nil; queues[device.id] = nil; podcastJobs[device.id] = nil; photoJobs[device.id] = nil; fullSyncJobs[device.id] = nil; onActivityChanged(runningDeviceIDs); if changed { onDeviceFinished(device) }; onFinished() }
+            defer { catalogs[device.id] = nil; copiedBefore[device.id] = nil; runningBatch[device.id] = nil; lastProgress[device.id] = nil; tasks[device.id] = nil; engines[device.id] = nil; queues[device.id] = nil; podcastJobs[device.id] = nil; photoJobs[device.id] = nil; fullSyncJobs[device.id] = nil; onActivityChanged(runningDeviceIDs); if changed { onDeviceFinished(device) }; onFinished() }
             while !Task.isCancelled {
                 var job = "Songs"
                 do {
@@ -190,8 +189,7 @@ public final class MusicTransfer {
                                 photoLibrary: photoLibrary,
                                 device: device,
                                 store: full.loaded.store,
-                                syncSelection: full.syncSelection,
-                                manualSyncSelection: full.manualSyncSelection,
+                                preparedSelection: full.selection,
                                 syncAllMusic: full.options.syncAllMusic,
                                 selectedPlaylistIDs: selectedPlaylistIDs,
                                 syncPodcasts: full.options.syncPodcasts,
@@ -210,13 +208,14 @@ public final class MusicTransfer {
                     } else if let pending = queues.removeValue(forKey: device.id), !pending.isEmpty {
                         let loaded = loadedByDevice[device.id]
                         guard let loaded else { break }
+                        let preparation = catalogs.removeValue(forKey: device.id)
                         let tracks = Array(pending.values).sorted { $0.id.uuidString < $1.id.uuidString }
                         runningBatch[device.id] = Set(pending.keys)
                         defer { runningBatch[device.id] = nil }
                         onStatus("Preparing \(tracks.count) songs…")
                         let grouping = DeviceDataFolder(mountPoint: device.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName)?.useAlbumArtistForGrouping ?? true
                         if let result = try await transfer(device, hostID: loaded.store.hostID, prepare: {
-                            try await PortableMusicTransfer.prepare(tracks: tracks, device: device, store: loaded.store, albumArtistGrouping: grouping)
+                            try await PortableMusicTransfer.prepare(tracks: tracks, device: device, store: loaded.store, catalog: await preparation?.value, albumArtistGrouping: grouping)
                         }) {
                             changed = changed || result.added > 0; failures.append(contentsOf: result.failed)
                             // What this run handled, so the next run keeps counting from there.

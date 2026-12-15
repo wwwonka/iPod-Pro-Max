@@ -26,7 +26,7 @@ public final class ConnectedDevices {
     /// Asks before what can't be undone; nothing is done until the app can ask.
     public var confirm: (Question) -> Bool = { _ in false }
     /// Everything waiting to be written, before an iPod goes.
-    var flush: () async throws -> Void = {}
+    var flush: (IPodDevice) async throws -> Void = { _ in }
     var ejector: (IPodDevice) async throws -> Void = Ejector.eject
 
     /// What was read of each iPod, and its options.
@@ -62,7 +62,7 @@ public final class ConnectedDevices {
             _ = cache.refreshMusicMembership(for: device, libraryTracks: tracks)
             self?.pages[device.id]?.reread()
         }
-        transfer.beforeTransfer = { [weak self] _ in try await self?.flush() }
+        transfer.beforeTransfer = { [weak self] device in try await self?.flush(device) }
         transfer.onStatus = { [weak self] in self?.say($0) }
         transfer.onActivityChanged = { [weak self] in self?.busy = $0 }
         transfer.onDeviceFinished = { [weak self] in self?.contentsChanged($0) }
@@ -155,14 +155,18 @@ public final class ConnectedDevices {
     public func sync(_ device: IPodDevice) {
         guard let loaded = session.loaded else { return activity.notice("Open a music library before syncing.") }
         guard device.supportLevel != .unsupported else { return activity.notice("This iPod's database signature is not supported yet.") }
+        guard let preparation = selection.preparation else { return activity.notice("Open a music library before syncing.") }
         Task {
-            try? await selection.flush()
-            // The choices just made on its page may still wait to be written.
-            try? await cache.flush(device)
-            let options = await cache.load(device)?.options ?? DeviceOptions()
-            let (document, manual) = (try? await selection.selectionState(for: device)) ?? (SyncSelectionDocument(), options.isManualSyncSelection)
-            transfer.enqueueFullSync(device: device, loaded: loaded, options: options, shows: podcasts.shows,
-                                     syncSelection: document, manualSyncSelection: manual, photoSelection: loaded.store.loadPhotoSelection())
+            do {
+                try await selection.flush(for: device)
+                try await cache.flush(device)
+                let options = await cache.load(device)?.options ?? DeviceOptions()
+                let snapshot = try await selection.selectionState(for: device, preparation: preparation)
+                transfer.enqueueFullSync(device: device, loaded: loaded, options: options, shows: podcasts.shows,
+                                         selection: snapshot, photoSelection: loaded.store.loadPhotoSelection())
+            } catch {
+                activity.notice(error.localizedDescription)
+            }
         }
     }
 
@@ -202,7 +206,7 @@ public final class ConnectedDevices {
         Task {
             defer { transfer.endEject(device) }
             do {
-                try await flush()
+                try await flush(device)
                 try await ejector(device)
             } catch {
                 onProblem("Couldn't eject \(id): \(error.localizedDescription)")

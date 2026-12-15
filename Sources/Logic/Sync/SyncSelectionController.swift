@@ -2,278 +2,229 @@ import Foundation
 import iPodKit
 import LibraryKit
 
-/// Holds the active iPod's Sync selection (ADR 0010) in memory for O(1) UI queries and batches
-/// disk writes to `Persistent Data/sync-selection.json` off the main actor.
-///
-/// Checkboxes are shown in Music views only when `isConnected` is true (an iPod is connected).
+/// The library revision and each iPod's selection change independently. Row queries join
+/// their immutable indexes without touching the disk or walking the library.
 @MainActor
 public final class SyncSelectionController {
     public let didChange = ChangeSignal()
-
     public private(set) var activeDevice: IPodDevice?
-    private(set) var document = SyncSelectionDocument()
-    public private(set) var isManual = false
-    private(set) var revision = 0
-
     public var isConnected: Bool { activeDevice != nil }
+    public var isManual: Bool { active?.index.manual ?? false }
 
-    /// The iPods' options, which say whether the selection is manual.
+    private struct State: Sendable {
+        var document: SyncSelectionDocument
+        var options: DeviceOptions
+        var index: SyncSelectionRules.Index
+
+        init(_ document: SyncSelectionDocument, _ options: DeviceOptions) {
+            self.document = document
+            self.options = options
+            index = .init(document: document, manual: options.isManualSyncSelection)
+        }
+    }
+
     private let options: DevicePageCache
-    private var store: PortableLibraryStore?
-    private var allTargets: [SyncSelectionTarget] = []
-    private var targetByID: [String: SyncSelectionTarget] = [:]
-    private var includedByID: [String: Bool] = [:]
-
-    private var pendingWrite: (device: IPodDevice, document: SyncSelectionDocument)?
+    private var states: [IPodDevice: State] = [:]
+    private var active: State? { activeDevice.flatMap { states[$0] } }
+    private var libraryFolder: URL?
+    private var catalog: SyncSelectionCatalog?
+    private(set) var preparation: Task<SyncSelectionCatalog, Never>?
+    private var revision = 0
+    private var operations: Task<Void, Never>?
+    private var pending: [IPodDevice: UUID] = [:]
     private var saveTask: Task<Void, Never>?
-    private var loadToken = 0
     private let writer = SelectionWriter()
 
     init(options: DevicePageCache) { self.options = options }
 
-    private func notify() {
-        revision &+= 1
-        didChange.send()
-    }
-
-    // MARK: - Library & Device lifecycle
-
     public func updateLibrary(_ loaded: LoadedPortableLibrary?) {
-        self.store = loaded?.store
+        revision &+= 1
+        // Keep the last published checks while reindexing this host's library only.
+        let folder = loaded?.store.hostFolder.url
+        if libraryFolder != folder { catalog = nil }
+        libraryFolder = folder
         guard let loaded else {
-            allTargets = []
-            targetByID = [:]
-            includedByID = [:]
-            notify()
+            preparation = nil
+            didChange.send()
             return
         }
-        let tracks = loaded.cache.tracks.filter { $0.mediaKind == .song }
-        let sources = loaded.store.data.read(KnownHosts.self, from: "known_hosts.json")?
-            .hosts.first(where: { $0.id == loaded.store.hostID })?.sources
-            .filter { $0.kind == .music }
-            .sorted { $0.path.count > $1.path.count } ?? []
-
-        var targets: [SyncSelectionTarget] = []
-        targets.reserveCapacity(tracks.count)
-        var map: [String: SyncSelectionTarget] = [:]
-        map.reserveCapacity(tracks.count)
-
-        for t in tracks {
-            let rel = sources.first { t.path.hasPrefix($0.path + "/") }.map { String(t.path.dropFirst($0.path.count + 1)) }
-            let target = SyncSelectionTarget(
-                trackID: t.id,
-                audioFingerprint: t.audioFingerprint,
-                fileFingerprint: t.fileFingerprint,
-                title: t.title,
-                artist: t.artist,
-                relativePath: rel
-            )
-            targets.append(target)
-            map[t.id.uuidString] = target
+        let token = revision
+        preparation = Task { [weak self] in
+            let result = await SyncSelectionCatalog.prepare(tracks: loaded.cache.tracks, store: loaded.store)
+            if let self, self.revision == token {
+                self.catalog = result
+                self.didChange.send()
+            }
+            return result
         }
-        allTargets = targets
-        targetByID = map
-        rebuildLookup()
-        notify()
     }
 
     public func setConnectedDevices(_ devices: [IPodDevice], preferredDeviceID: String? = nil) {
-        let next: IPodDevice?
-        if let preferredDeviceID, let match = devices.first(where: { $0.id == preferredDeviceID }) {
-            next = match
-        } else if let current = activeDevice, let same = devices.first(where: { $0.id == current.id && $0.mountPoint == current.mountPoint }) {
-            next = same
-        } else {
-            next = devices.first
-        }
-
-        if let current = activeDevice, current == next { return }
-        if let current = activeDevice, !devices.contains(where: { $0 == current }) {
-            // Disconnected device: drop pending write without blocking.
-            if pendingWrite?.device == current {
-                saveTask?.cancel()
-                pendingWrite = nil
+        let next = devices.first { $0.id == preferredDeviceID }
+            ?? devices.first { $0 == activeDevice } ?? devices.first
+        let previous = activeDevice
+        activeDevice = next
+        // Keep edits ordered with disconnect/reconnect, even if a drop is still preparing.
+        enqueue {
+            for device in self.states.keys where !devices.contains(device) {
+                self.states[device] = nil
+                self.pending[device] = nil
+            }
+            if let next, self.states[next] == nil {
+                _ = try await self.load(next)
+                if self.activeDevice == next { self.didChange.send() }
             }
         }
-
-        activeDevice = next
-        guard let next else {
-            document = SyncSelectionDocument()
-            isManual = false
-            includedByID = [:]
-            notify()
-            return
-        }
-
-        loadToken &+= 1
-        let token = loadToken
-        Task {
-            let loaded = await Task.detached(priority: .userInitiated) { () -> (SyncSelectionDocument, Bool) in
-                let doc = (try? SyncSelectionStore.read(from: next.mountPoint)) ?? SyncSelectionDocument()
-                let opts = DeviceDataFolder(mountPoint: next.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName)
-                return (doc, opts?.isManualSyncSelection ?? false)
-            }.value
-            guard self.loadToken == token, self.activeDevice == next else { return }
-            self.document = loaded.0
-            self.isManual = loaded.1
-            self.rebuildLookup()
-            self.notify()
-        }
+        if previous != next { didChange.send() }
     }
 
     func optionsChanged(_ options: DeviceOptions, of device: IPodDevice) {
-        guard activeDevice == device else { return }
-        let nextManual = options.isManualSyncSelection
-        if isManual != nextManual {
-            isManual = nextManual
-            rebuildLookup()
-            notify()
+        guard states[device]?.options != options else { return }
+        enqueue {
+            guard var state = self.states[device] else { return }
+            if state.index.manual == options.isManualSyncSelection {
+                state.options = options
+                self.states[device] = state
+                return
+            }
+            let document = state.document
+            let updated = await Task.detached { State(document, options) }.value
+            self.states[device] = updated
+            if self.activeDevice == device { self.didChange.send() }
         }
     }
 
-    // MARK: - Queries (O(1) per row)
-
     public func isIncluded(trackID: String) -> Bool {
-        guard activeDevice != nil else { return true }
-        return includedByID[trackID] ?? !isManual
+        guard let active, let catalog, let id = UUID(uuidString: trackID) else { return !isManual }
+        return catalog.isIncluded(id, in: active.index)
     }
 
     public func state(forTrackIDs ids: [String]) -> SyncSelectionState {
-        guard activeDevice != nil else { return .all }
-        guard !ids.isEmpty else { return isManual ? .none : .all }
-        var anyOn = false
-        var anyOff = false
-        for id in ids {
-            if isIncluded(trackID: id) { anyOn = true } else { anyOff = true }
-            if anyOn && anyOff { return .partial }
-        }
-        return anyOn ? .all : .none
+        guard let first = ids.first else { return isManual ? .none : .all }
+        let included = isIncluded(trackID: first)
+        if ids.dropFirst().contains(where: { isIncluded(trackID: $0) != included }) { return .partial }
+        return included ? .all : .none
     }
 
-    // MARK: - Mutations
-
     public func setIncluded(_ included: Bool, trackIDs: [String]) {
-        guard let device = activeDevice, !trackIDs.isEmpty else { return }
-        let targets = trackIDs.compactMap { targetByID[$0] }
-        guard !targets.isEmpty else { return }
-
-        let wasManual = isManual
-        SyncSelectionRules.setIncluded(
-            included,
-            for: targets,
-            allLibraryTracks: allTargets,
-            document: &document,
-            manual: &isManual
-        )
-        if isManual != wasManual {
-            setManual(isManual, on: device)
-        }
-        rebuildLookup()
-        stageSave(for: device)
-        notify()
+        guard let device = activeDevice else { return }
+        edit(included, ids: trackIDs.compactMap(UUID.init(uuidString:)), device: device)
     }
 
     func toggle(trackIDs: [String]) {
-        let current = state(forTrackIDs: trackIDs)
-        setIncluded(current != .all, trackIDs: trackIDs)
+        setIncluded(state(forTrackIDs: trackIDs) != .all, trackIDs: trackIDs)
     }
 
-    /// Drag-and-drop stays additive and checks what was dropped in Sync selection.
-    func markIncludedFromDrop(trackIDs: [UUID], for device: IPodDevice, loaded: LoadedPortableLibrary) {
-        let ids = Set(trackIDs)
-        let songTracks = loaded.cache.tracks.filter { ids.contains($0.id) && $0.mediaKind == .song }
-        guard !songTracks.isEmpty else { return }
+    func markIncludedFromDrop(trackIDs: [UUID], for device: IPodDevice) {
+        edit(true, ids: trackIDs, device: device)
+    }
 
-        if activeDevice == device {
-            setIncluded(true, trackIDs: songTracks.map { $0.id.uuidString })
-            return
-        }
-
-        // Another connected iPod: update its selection on disk cleanly off the main actor.
-        Task.detached(priority: .utility) {
-            var doc = (try? SyncSelectionStore.read(from: device.mountPoint)) ?? SyncSelectionDocument()
-            let opts = DeviceDataFolder(mountPoint: device.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName) ?? DeviceOptions()
-            var manual = opts.isManualSyncSelection
-            guard manual else { return }
-            let targets = songTracks.map {
-                SyncSelectionTarget(trackID: $0.id, audioFingerprint: $0.audioFingerprint, fileFingerprint: $0.fileFingerprint, title: $0.title, artist: $0.artist)
-            }
-            SyncSelectionRules.setIncluded(true, for: targets, allLibraryTracks: [], document: &doc, manual: &manual)
-            try? SyncSelectionStore.write(doc, to: device.mountPoint)
+    private func edit(_ included: Bool, ids: [UUID], device: IPodDevice) {
+        guard let preparation, !ids.isEmpty else { return }
+        enqueue {
+            let state = try await self.load(device)
+            let catalog = await preparation.value
+            let updated = await Task.detached(priority: .userInitiated) { () -> State? in
+                var document = state.document, options = state.options
+                var manual = state.index.manual
+                catalog.setIncluded(included, ids: ids, document: &document, manual: &manual)
+                guard document != state.document || manual != state.index.manual else { return nil }
+                options.manualSyncSelection = manual
+                return State(document, options)
+            }.value
+            if let updated { self.stage(updated, for: device) }
         }
     }
 
     public func resetToAutomatic(for device: IPodDevice) {
-        if activeDevice == device {
-            SyncSelectionRules.resetToAutomatic(document: &document, manual: &isManual)
-            setManual(false, on: device)
-            rebuildLookup()
-            stageSave(for: device)
-            notify()
-        } else {
-            setManual(false, on: device)
-            Task.detached(priority: .utility) {
-                try? SyncSelectionStore.write(SyncSelectionDocument(), to: device.mountPoint)
-            }
+        enqueue {
+            var options = try await self.load(device).options
+            options.manualSyncSelection = false
+            self.stage(State(SyncSelectionDocument(), options), for: device)
         }
     }
 
-    /// Reads the latest selection for `device` (including any unstaged in-memory edits).
-    public func selectionState(for device: IPodDevice) async throws -> (document: SyncSelectionDocument, manual: Bool) {
-        if activeDevice == device {
-            return (document, isManual)
+    /// Snapshot the same library revision that the caller captured with its track list.
+    func selectionState(for device: IPodDevice, preparation: Task<SyncSelectionCatalog, Never>) async throws
+        -> (SyncSelectionCatalog, SyncSelectionRules.Index) {
+        let catalog = await preparation.value
+        await drain()
+        let state = try await load(device)
+        return (catalog, state.index)
+    }
+
+    // MARK: Ordered edits and coalesced writes
+
+    private func enqueue(_ action: @escaping @MainActor () async throws -> Void) {
+        let previous = operations
+        operations = Task {
+            await previous?.value
+            do { try await action() }
+            catch { log("[sync-selection] \(error.localizedDescription)") }
         }
-        if let pending = pendingWrite, pending.device == device {
-            let opts = DeviceDataFolder(mountPoint: device.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName) ?? DeviceOptions()
-            return (pending.document, opts.isManualSyncSelection)
+    }
+
+    /// An edit may enqueue another edit through a change observer while we wait.
+    private func drain() async {
+        while let tail = operations {
+            await tail.value
+            if operations == tail { operations = nil }
         }
-        return await Task.detached(priority: .userInitiated) {
-            let doc = (try? SyncSelectionStore.read(from: device.mountPoint)) ?? SyncSelectionDocument()
-            let opts = DeviceDataFolder(mountPoint: device.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName) ?? DeviceOptions()
-            return (doc, opts.isManualSyncSelection)
+    }
+
+    private func load(_ device: IPodDevice) async throws -> State {
+        if let state = states[device] { return state }
+        let cached = options.cached(for: device)?.options
+        let state = try await Task.detached(priority: .userInitiated) {
+            let document = try SyncSelectionStore.read(from: device.mountPoint)
+            let options = cached ?? DeviceDataFolder(mountPoint: device.mountPoint)
+                .read(DeviceOptions.self, from: DeviceOptions.fileName) ?? DeviceOptions()
+            return State(document, options)
         }.value
+        if let newer = states[device] { return newer }
+        states[device] = state
+        return state
     }
 
-    public func flush() async throws {
-        saveTask?.cancel()
-        saveTask = nil
-        guard let pending = pendingWrite else { return }
-        try await writer.write(pending.document, to: pending.device.mountPoint)
-        if pendingWrite?.device == pending.device && pendingWrite?.document == pending.document {
-            pendingWrite = nil
+    private func stage(_ state: State, for device: IPodDevice) {
+        let changed = states[device]?.index.manual != state.index.manual
+        states[device] = state
+        pending[device] = UUID()
+        if changed {
+            var latest = options.cached(for: device)?.options ?? state.options
+            latest.manualSyncSelection = state.index.manual
+            options.stage(latest, for: device)
         }
-    }
-
-    // MARK: - Helpers
-
-    private func setManual(_ manual: Bool, on device: IPodDevice) {
-        var changed = options.cached(for: device)?.options
-            ?? DeviceDataFolder(mountPoint: device.mountPoint).read(DeviceOptions.self, from: DeviceOptions.fileName)
-            ?? DeviceOptions()
-        changed.manualSyncSelection = manual
-        options.stage(changed, for: device)
-    }
-
-    private func rebuildLookup() {
-        let index = SyncSelectionRules.makeIndex(document: document, manual: isManual)
-        var next: [String: Bool] = [:]
-        next.reserveCapacity(allTargets.count)
-        for target in allTargets {
-            next[target.trackID.uuidString] = index.isIncluded(target)
-        }
-        includedByID = next
-    }
-
-    private func stageSave(for device: IPodDevice) {
-        let doc = document
-        pendingWrite = (device, doc)
+        if activeDevice == device { didChange.send() }
         saveTask?.cancel()
         saveTask = Task {
             try? await Task.sleep(nanoseconds: 500_000_000)
             guard !Task.isCancelled else { return }
-            do { try await flush() }
-            catch { log("[sync-selection] Couldn't save sync selection: \(error.localizedDescription)") }
+            // Each failure is logged by flush and stays pending for the next save.
+            try? await flush()
         }
+    }
+
+    /// Transfers and ejection only depend on their destination. A global save attempts
+    /// every pending write before reporting the first error to the caller.
+    public func flush(for target: IPodDevice? = nil) async throws {
+        await drain()
+        if target == nil {
+            saveTask?.cancel()
+            saveTask = nil
+        }
+        var firstError: Error?
+        for (device, token) in pending where target == nil || target == device {
+            guard pending[device] == token, let state = states[device] else { continue }
+            do {
+                try await writer.write(state.document, to: device.mountPoint)
+                if pending[device] == token { pending[device] = nil }
+            } catch {
+                log("[sync-selection] Couldn't save selection for \(device.id): \(error.localizedDescription)")
+                if firstError == nil { firstError = error }
+            }
+        }
+        if let firstError { throw firstError }
     }
 
     private actor SelectionWriter {
