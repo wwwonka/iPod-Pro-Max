@@ -200,28 +200,48 @@ final class SubscriptionSync {
         let entry = playlists.finishSync(of: id, with: result)
         playlists.endActivity(id)
 
-        // A song replaced by a better version goes away, unless another playlist has it.
-        let kept = Set((session.loaded?.cache.playlists ?? []).filter { $0.id != entry.playlistID }.flatMap(\.trackIDs))
-        let replaced = Set(result.replacedTrackIDs).subtracting(kept)
-        let files = tracksBefore.filter { replaced.contains($0.id) }.map { URL(fileURLWithPath: $0.path) }.filter(folder.contains)
-        write(result.newlyImportedTracks, to: entry, order: result.playlistTrackIDs, removing: replaced)
-        if !files.isEmpty { Task.detached(priority: .utility) { folder.trash(files) } }
+        let candidateIDs = Set(result.replacedTrackIDs)
+        let linked = result.playlistTrackIDs
+        let songs = result.newlyImportedTracks
+        SubscriptionFinalization.writeAndTrashUnreferenced(
+            session: session,
+            folder: folder,
+            candidateIDs: candidateIDs,
+            candidateTracks: tracksBefore
+        ) { cache in
+            Self.applySync(songs, to: entry, order: linked, replacing: candidateIDs, in: &cache)
+        }
     }
 
     /// Adds songs to the library and gives the playlist its order there. With `order`, the end of a
     /// sync: the title follows the service, and every song of the playlist becomes a favorite if asked.
-    private func write(_ songs: [LibraryTrack], to entry: SubscriptionEntry, order: [UUID]? = nil, removing removed: Set<UUID> = []) {
-        let linked = order ?? entry.tracks.compactMap(\.libraryTrackID)
+    private func write(_ songs: [LibraryTrack], to entry: SubscriptionEntry) {
+        let linked = entry.tracks.compactMap(\.libraryTrackID)
         session.write("subscription") { cache in
-            let known = Set(cache.tracks.map(\.id))
-            cache.tracks += songs.filter { !known.contains($0.id) }
-            if !removed.isEmpty { cache.tracks.removeAll { removed.contains($0.id) } }
-            if let index = cache.playlists.firstIndex(where: { $0.id == entry.playlistID }) {
-                if order != nil { cache.playlists[index].name = entry.title }
-                cache.playlists[index].trackIDs = linked
-            }
-            if entry.syncFavorites == true { cache.favorite(order ?? songs.map(\.id)) }
+            Self.applySync(songs, to: entry, order: linked, replacing: [], updateTitle: false, in: &cache)
         }
+    }
+
+    private nonisolated static func applySync(
+        _ songs: [LibraryTrack],
+        to entry: SubscriptionEntry,
+        order linked: [UUID],
+        replacing candidateIDs: Set<UUID>,
+        updateTitle: Bool = true,
+        in cache: inout PortableLibraryCache
+    ) {
+        let known = Set(cache.tracks.map(\.id))
+        cache.tracks += songs.filter { !known.contains($0.id) }
+        if let index = cache.playlists.firstIndex(where: { $0.id == entry.playlistID }) {
+            if updateTitle { cache.playlists[index].name = entry.title }
+            cache.playlists[index].trackIDs = linked
+        }
+        if !candidateIDs.isEmpty {
+            let referenced = Set(cache.playlists.flatMap(\.trackIDs))
+            let unreferenced = candidateIDs.subtracting(referenced)
+            if !unreferenced.isEmpty { cache.tracks.removeAll { unreferenced.contains($0.id) } }
+        }
+        if entry.syncFavorites == true { cache.favorite(updateTitle ? linked : songs.map(\.id)) }
     }
 }
 

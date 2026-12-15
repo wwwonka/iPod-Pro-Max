@@ -212,14 +212,22 @@ public final class SubscriptionController {
     public func unsubscribeRemovingMusic(_ playlistID: String) {
         guard let entry = leave(playlistID) else { return }
         let folder = playlists.store.map(DownloadFolder.init(for:))
-        let plan = SubscriptionLifecycle.planRemoveEverything(
+        let initialPlan = SubscriptionLifecycle.planRemoveEverything(
             for: entry, allPlaylists: session.loaded?.cache.playlists ?? [], allTracks: session.loaded?.cache.tracks ?? [], downloadFolder: folder?.url)
-        onSongsRemoved(Set(plan.playbackTrackIDs.map(\.uuidString)))
-        session.write("subscription") { cache in
+        onSongsRemoved(Set(initialPlan.playbackTrackIDs.map(\.uuidString)))
+        let candidateIDs = Set(entry.tracks.compactMap(\.libraryTrackID))
+        let candidateTracks = session.loaded?.cache.tracks ?? []
+        SubscriptionFinalization.writeAndTrashUnreferenced(
+            session: session,
+            folder: folder,
+            candidateIDs: candidateIDs,
+            candidateTracks: candidateTracks
+        ) { cache in
+            let plan = SubscriptionLifecycle.planRemoveEverything(
+                for: entry, allPlaylists: cache.playlists, allTracks: cache.tracks, downloadFolder: folder?.url)
             cache.playlists.removeAll { $0.id == entry.playlistID }
             cache.tracks.removeAll { plan.libraryTrackIDsToRemove.contains($0.id) }
         }
-        if let folder, !plan.fileURLsToTrash.isEmpty { Task.detached(priority: .utility) { folder.trash(plan.fileURLsToTrash) } }
     }
 
     private func leave(_ playlistID: String) -> SubscriptionEntry? {

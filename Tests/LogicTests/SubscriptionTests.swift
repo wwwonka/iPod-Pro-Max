@@ -321,6 +321,127 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertEqual(saved.tracks.count, 2)
     }
 
+    // MARK: Replacement & safe trashing
+
+    private func prepareUpgradeTrack() async throws -> (playlistID: String, oldTrack: LibraryTrack, oldFile: URL) {
+        let downloads = test.base.appendingPathComponent("Downloads")
+        let oldFile = downloads.appendingPathComponent("old-hyperballad.wav")
+        try TestLibrary.wav(at: oldFile, level: 1)
+        let oldTrack = LibraryTrack(
+            path: oldFile.path, title: "Hyperballad", artist: "Björk",
+            album: "Album", genre: "Pop", durationMs: 1_000, fileExtension: "wav"
+        )
+        let cache = PortableLibraryCache(tracks: [oldTrack])
+        try test.store.save(cache)
+        test.session.install(
+            LoadedPortableLibrary(store: test.store, cache: cache, configured: true),
+            indexed: Library.portable(cache, source: "", artworkFolder: test.store.artwork)
+        )
+        await service.configureUpgradeOnly(for: oldTrack.title)
+        let id = try await subscribe()
+        let entry = try XCTUnwrap(subscriptions.playlists[id])
+        subscriptions.playlists.update(entry.id) {
+            let first = $0.tracks[0]
+            $0.tracks[0] = SubscribedTrackEntry(
+                key: first.key, trackRef: first.trackRef, position: first.position,
+                libraryTrackID: oldTrack.id, status: .available, isYouTubeFallback: true
+            )
+        }
+        return (id, oldTrack, oldFile)
+    }
+
+    func testReplacementKeepsOldFileWhenSaveIsDelayedThenRefused() async throws {
+        let (id, oldTrack, oldFile) = try await prepareUpgradeTrack()
+        var saveErrors: [String] = []
+        test.session.onError = { saveErrors.append($0) }
+
+        var releaseGate: CheckedContinuation<Void, Never>?
+        let gateEntered = expectation(description: "exclusive gate entered")
+        let gateTask = Task {
+            try await test.session.exclusive {
+                gateEntered.fulfill()
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    releaseGate = continuation
+                }
+            }
+        }
+        await fulfillment(of: [gateEntered], timeout: 2)
+
+        subscriptions.refresh(id)
+        try await settle(id)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: oldFile.path), "Old file must stay while save is delayed")
+
+        let hostDir = test.store.hostFolder.url
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: hostDir.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hostDir.path) }
+
+        releaseGate?.resume()
+        _ = try? await gateTask.value
+        try await until("save attempt finished") { !self.test.session.saving && !saveErrors.isEmpty }
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: oldFile.path), "Old file must stay when save is refused")
+        XCTAssertEqual(test.session.loaded?.cache.tracks.map(\.id), [oldTrack.id])
+    }
+
+    func testReplacementKeepsOldFileWhenReferencedBySecondPlaylist() async throws {
+        let (id, oldTrack, oldFile) = try await prepareUpgradeTrack()
+        let secondID = test.session.createPlaylist(base: "Keep")
+        test.session.addTracks([oldTrack.id.uuidString], toPlaylist: secondID)
+        try await test.session.flush()
+
+        subscriptions.refresh(id)
+        try await settle(id)
+        try await test.session.flush()
+
+        let saved = try await test.saved()
+        let second = try XCTUnwrap(saved.playlists.first { $0.id.uuidString == secondID })
+        XCTAssertEqual(second.trackIDs, [oldTrack.id])
+        XCTAssertTrue(saved.tracks.contains { $0.id == oldTrack.id })
+        XCTAssertTrue(FileManager.default.fileExists(atPath: oldFile.path), "Old file must stay when referenced by another playlist")
+    }
+
+    func testReplacementKeepsOldFileWhenSecondPlaylistReferencesItDuringDelayedSave() async throws {
+        let (id, oldTrack, oldFile) = try await prepareUpgradeTrack()
+        let secondID = test.session.createPlaylist(base: "Keep")
+        try await test.session.flush()
+
+        var releaseGate: CheckedContinuation<Void, Never>?
+        let gateEntered = expectation(description: "exclusive gate entered")
+        let gateTask = Task {
+            try await test.session.exclusive {
+                gateEntered.fulfill()
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    releaseGate = continuation
+                }
+            }
+        }
+        await fulfillment(of: [gateEntered], timeout: 2)
+
+        subscriptions.refresh(id)
+        try await settle(id)
+        test.session.addTracks([oldTrack.id.uuidString], toPlaylist: secondID)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: oldFile.path))
+
+        releaseGate?.resume()
+        try await gateTask.value
+        let saved = try await test.saved()
+        let second = try XCTUnwrap(saved.playlists.first { $0.id.uuidString == secondID })
+        XCTAssertEqual(second.trackIDs, [oldTrack.id])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: oldFile.path), "Old file must stay when referenced in the actually saved library")
+    }
+
+    func testReplacementTrashesOldFileAfterConfirmedSaveWhenUnreferenced() async throws {
+        let (id, oldTrack, oldFile) = try await prepareUpgradeTrack()
+
+        subscriptions.refresh(id)
+        try await settle(id)
+        try await test.session.flush()
+
+        let saved = try await test.saved()
+        XCTAssertFalse(saved.tracks.contains { $0.id == oldTrack.id })
+        try await until("old file moved to trash") { !FileManager.default.fileExists(atPath: oldFile.path) }
+    }
+
     private static let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")!
 }
 
@@ -398,21 +519,44 @@ private actor FakeService: OnlinePlaylistService, SubscriptionPluginHost {
 
     /// With a source, downloads reach half and stay there until they are stopped or refused.
     private var hasSource = false
+    private var upgradeTargets: Set<String> = []
     private(set) var downloading: [String] = []
     func addSource(songs: Int) {
         hasSource = true
         tracks += (0..<songs).map { Self.song("more-\($0)", "More \($0)") }
     }
+    func configureUpgradeOnly(for title: String) {
+        hasSource = true
+        tracks = [Self.song("hb", title)]
+        upgradeTargets = [title]
+    }
     func orderedResolvers(includeYouTubeFallback: Bool) -> [String] { hasSource ? ["source"] : [] }
     func searchCandidates(resolverID: String, track: TrackRef, policy: QualityPolicy, onPartial: @escaping @Sendable ([Candidate]) -> Void) -> [Candidate] {
+        if upgradeTargets.contains(track.title) {
+            return [Candidate(resolver: "source", token: track.title, displayName: track.title, title: track.title, artist: "Björk", durationMs: 1_000, container: "wav", codec: "pcm", bitrateKbps: 1411)]
+        }
         // Nothing better than the song that is here.
-        track.title == "Hyperballad" ? [] : [Candidate(resolver: "source", token: track.title, displayName: track.title, title: track.title, artist: "Björk", container: "mp3", codec: "mp3", bitrateKbps: 320)]
+        return track.title == "Hyperballad" ? [] : [Candidate(resolver: "source", token: track.title, displayName: track.title, title: track.title, artist: "Björk", container: "mp3", codec: "mp3", bitrateKbps: 320)]
     }
     func downloadCandidate(resolverID: String, candidate: Candidate, destinationDir: URL, onProgress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        if upgradeTargets.contains(candidate.token) {
+            try FileManager.default.createDirectory(at: destinationDir, withIntermediateDirectories: true)
+            let url = destinationDir.appendingPathComponent("upgraded-\(UUID().uuidString).wav")
+            try Self.wav(at: url, level: 7)
+            return url
+        }
         downloading.append(candidate.token)
         onProgress(0.5)
         defer { downloading.removeAll { $0 == candidate.token } }
         try await Task.sleep(nanoseconds: 60_000_000_000)
         throw PluginError(code: .unsupported, message: "")
+    }
+
+    private static func wav(at url: URL, level: UInt8) throws {
+        func bytes<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+        let samples = Data(repeating: level, count: 8000 * 2)
+        var data = Data("RIFF".utf8) + bytes(UInt32(36 + samples.count)) + Data("WAVEfmt ".utf8)
+        data += bytes(UInt32(16)) + bytes(UInt16(1)) + bytes(UInt16(1)) + bytes(UInt32(8000)) + bytes(UInt32(16000)) + bytes(UInt16(2)) + bytes(UInt16(16))
+        try (data + Data("data".utf8) + bytes(UInt32(samples.count)) + samples).write(to: url)
     }
 }
