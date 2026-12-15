@@ -48,7 +48,7 @@ actor SubscriptionDownloadScheduler {
         let pace = ProgressPace(send: sendProgress)
         await sendProgress()
 
-        let partRootDir = downloadFolder.appendingPathComponent(".ippm-parts", isDirectory: true)
+        let partRootDir = downloadFolder.appendingPathComponent(".ippm-parts-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: partRootDir, withIntermediateDirectories: true)
         let run = Run(qualityPolicy: qualityPolicy, serviceName: serviceName, downloadFolder: downloadFolder,
                       partRootDir: partRootDir, artworkDir: artworkDir, artworkCache: artworkCache,

@@ -137,6 +137,49 @@ final class SubscriptionEnginePinningTests: XCTestCase {
         XCTAssertEqual(result.liveStates[first.key], .noDownloadSource)
     }
 
+    func testFinishingOneSyncKeepsAnotherSyncsInFlightFile() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("sub-concurrent-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let downloadFolder = root.appendingPathComponent("Downloads", isDirectory: true)
+        let artworkDir = root.appendingPathComponent("Artwork", isDirectory: true)
+
+        let (resume, release) = AsyncStream<Void>.makeStream()
+        defer { release.finish() }
+        let downloadStarted = expectation(description: "first download staged its file")
+        let host = PinningPluginHost(
+            fetchResult: .failure(PluginError(code: .unsupported, message: "unused for manual retries")),
+            resolvers: ["soulseek"], tempDir: root,
+            beforeDownloadReturns: {
+                downloadStarted.fulfill()
+                for await _ in resume {}
+            }
+        )
+        let engine = SubscriptionEngine(host: host)
+        let ref = TrackRef(source: "spotify", sourceID: "held", title: "Held Track", artists: [], durationMs: 3_000)
+        let item = SubscribedTrackEntry(key: "spotify:held", trackRef: ref, position: 0)
+        let active = SubscriptionEntry(sourcePluginID: "spotify", sourceName: "Spotify",
+                                        sourceURL: "https://example.com/active", title: "Active", tracks: [item])
+        let empty = SubscriptionEntry(sourcePluginID: "spotify", sourceName: "Spotify",
+                                       sourceURL: "https://example.com/empty", title: "Empty", tracks: [])
+
+        let first = Task {
+            await engine.sync(subscription: active, existingTracks: [], downloadFolder: downloadFolder, artworkDir: artworkDir,
+                              qualityPolicy: QualityPolicy(), singleTrackKey: item.key)
+        }
+        await fulfillment(of: [downloadStarted], timeout: 5)
+        _ = await engine.sync(subscription: empty, existingTracks: [], downloadFolder: downloadFolder, artworkDir: artworkDir,
+                              qualityPolicy: QualityPolicy(), singleTrackKey: "unused")
+        release.finish()
+        let result = await first.value
+
+        XCTAssertEqual(result.updatedEntry.tracks.first?.status, .available)
+        let track = try XCTUnwrap(result.newlyImportedTracks.first)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: track.path))
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: downloadFolder.path).contains {
+            $0.hasPrefix(".ippm-parts")
+        })
+    }
+
     func testSubscriptionDownloadsPrepareOpenUrgentAndStopAll() async {
         let downloads = SubscriptionDownloads()
         XCTAssertFalse(downloads.stopAll(), "stopAll must return false while preparing")
@@ -162,13 +205,16 @@ private final class PinningPluginHost: SubscriptionPluginHost, @unchecked Sendab
     let fetchResult: Result<PlaylistFetchResult, Error>
     let resolvers: [String]
     let tempDir: URL
+    private let beforeDownloadReturns: @Sendable () async -> Void
     private(set) var fetchCount = 0
     private(set) var searchedTrackIDs: [String] = []
 
-    init(fetchResult: Result<PlaylistFetchResult, Error>, resolvers: [String], tempDir: URL) {
+    init(fetchResult: Result<PlaylistFetchResult, Error>, resolvers: [String], tempDir: URL,
+         beforeDownloadReturns: @escaping @Sendable () async -> Void = {}) {
         self.fetchResult = fetchResult
         self.resolvers = resolvers
         self.tempDir = tempDir
+        self.beforeDownloadReturns = beforeDownloadReturns
     }
 
     func fetchPlaylist(pluginID: String, url: String) async throws -> PlaylistFetchResult {
@@ -188,6 +234,7 @@ private final class PinningPluginHost: SubscriptionPluginHost, @unchecked Sendab
         let dest = destinationDir.appendingPathComponent("\(candidate.token).mp3")
         try AudioFixtures.threeSecondMP3.write(to: dest)
         onProgress(1.0)
+        await beforeDownloadReturns()
         return dest
     }
 }
