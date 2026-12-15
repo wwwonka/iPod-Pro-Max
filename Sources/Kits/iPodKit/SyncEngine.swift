@@ -153,7 +153,7 @@ public final class SyncEngine: @unchecked Sendable {
         var record = request.record
         var result = SyncResult(record: record)
         var recovery = SyncDeviceWriter.MediaRecovery()
-        defer { recovery.cleanUp() }
+        defer { recovery.cleanUp(device: device) }
 
         if device.supportLevel == .unsupported {
             throw SyncError.unsupportedDevice("\(device.displayModelName) isn't supported by iPod Pro Max 1.0. iPod Video, iPod nano (1st/2nd gen), iPod photo, iPod mini and older click-wheel iPods work today.")
@@ -163,7 +163,7 @@ public final class SyncEngine: @unchecked Sendable {
         report("Reading iPod", "Opening the iPod database…")
         var db = try device.readDatabase()
         note("Read \(db.tracks.count) tracks and \(db.playlists.count) playlists from the iPod.")
-        importPlayCounts(device: device, db: &db, record: record, result: &result)
+        var pendingPlayCountsHash = importPlayCounts(device: device, db: &db, record: record, result: &result)
 
         report("Planning", "Comparing library and iPod…")
         let resolvedTracks = await SyncTransfer.resolveAudiobookTracks(request.tracks, transcodeDir: request.transcodeDir, media: request.media, note: note)
@@ -172,7 +172,20 @@ public final class SyncEngine: @unchecked Sendable {
         result.kept += plan.keptCount
         for line in plan.notes { note(line) }
 
-        try SyncTransfer.removeTracks(plan.removals, device: device, db: &db, record: &record, result: &result, checkCancelled: checkCancelled, report: report)
+        try SyncTransfer.removeTracks(
+            plan.removals,
+            request: request,
+            rules: rules,
+            db: &db,
+            record: &record,
+            result: &result,
+            recovery: &recovery,
+            pendingPlayCountsHash: &pendingPlayCountsHash,
+            checkCancelled: checkCancelled,
+            report: report,
+            note: note
+        )
+        recovery.seedProtectedPaths(from: db, mountPoint: device.mountPoint)
 
         let transfer = SyncTransfer(
             request: request,
@@ -195,6 +208,7 @@ public final class SyncEngine: @unchecked Sendable {
             recovery: &recovery
         )
 
+        try checkCancelled()
         let libraryByID = Dictionary(resolvedTracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var episodeByID: [UUID: (PodcastShow, PodcastEpisode)] = [:]
         for s in request.shows { for e in s.episodes { episodeByID[e.id] = (s, e) } }
@@ -209,6 +223,7 @@ public final class SyncEngine: @unchecked Sendable {
             episodeByID: episodeByID
         )
 
+        try checkCancelled()
         report("Playlists", "Rebuilding playlists…")
         if !request.options.additiveOnly {
             SyncDeviceWriter.rebuildPlaylists(request: request, db: &db, record: &record, trackIDByDBID: trackIDByDBID)
@@ -218,6 +233,7 @@ public final class SyncEngine: @unchecked Sendable {
         }
 
         if request.options.additiveOnly { try DeviceDataFolder(mountPoint: device.mountPoint).requireAvailableStorage() }
+        try checkCancelled()
         if request.options.writeArtwork && device.supportsArtwork {
             report("Artwork", "Preparing album art…", fraction: 0)
             try await SyncDeviceWriter.writeArtwork(
@@ -236,6 +252,7 @@ public final class SyncEngine: @unchecked Sendable {
         }
 
         if plan.wantPhotos {
+            try checkCancelled()
             let progressHandler = progress
             do {
                 result.photosWritten = try SyncDeviceWriter.writePhotos(
@@ -251,7 +268,16 @@ public final class SyncEngine: @unchecked Sendable {
         }
 
         report("Finishing", "Writing the iPod database…")
-        try SyncDeviceWriter.commitDatabase(request: request, rules: rules, db: &db, recovery: &recovery, note: note)
+        try SyncDeviceWriter.commitDatabase(
+            request: request,
+            rules: rules,
+            db: &db,
+            recovery: &recovery,
+            markRecoveryCommitted: true,
+            playCountsPendingHash: pendingPlayCountsHash,
+            note: note
+        )
+        pendingPlayCountsHash = nil
 
         record.lastSync = Date()
         record.deviceName = db.name
@@ -315,8 +341,27 @@ public final class SyncEngine: @unchecked Sendable {
 
     // MARK: - Play counts
 
-    private func importPlayCounts(device: IPodDevice, db: inout ITunesDatabase, record: DeviceSyncRecord, result: inout SyncResult) {
-        guard let data = try? Data(contentsOf: device.playCountsURL), !data.isEmpty else { return }
+    /// Reads and merges `Play Counts` into `db`, returning its SHA-1 hash so the file is deleted
+    /// only after the database that absorbed it is committed.
+    private func importPlayCounts(device: IPodDevice, db: inout ITunesDatabase, record: DeviceSyncRecord, result: inout SyncResult) -> String? {
+        let fm = FileManager.default
+        if let pendingData = try? Data(contentsOf: device.playCountsPendingURL),
+           let pending = try? JSONDecoder().decode(SyncDeviceWriter.PlayCountsPending.self, from: pendingData) {
+            if let pcData = try? Data(contentsOf: device.playCountsURL),
+               let dbData = try? Data(contentsOf: device.iTunesDBURL),
+               SyncDeviceWriter.sha1Hex(dbData) == pending.expectedDBSHA1,
+               SyncDeviceWriter.sha1Hex(pcData) == pending.playCountsSHA1 {
+                // Previous sync committed the database that already absorbed this Play Counts file
+                // and stopped before deleting it; clean it up without re-applying.
+                try? fm.removeItem(at: device.playCountsURL)
+                try? fm.removeItem(at: device.playCountsPendingURL)
+                note("Cleaned up previously committed Play Counts file.")
+                return nil
+            }
+            try? fm.removeItem(at: device.playCountsPendingURL)
+        }
+
+        guard let data = try? Data(contentsOf: device.playCountsURL), !data.isEmpty else { return nil }
         do {
             let entries = try PlayCountsFile.parse(data, tzOffset: db.tzOffset)
             let trackIDByDBID = Dictionary(record.trackDBIDs.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
@@ -335,9 +380,10 @@ public final class SyncEngine: @unchecked Sendable {
             }
             PlayCountsFile.apply(entries, to: &db.tracks)
             note("Imported play counts for \(entries.count) tracks.")
-            try? FileManager.default.removeItem(at: device.playCountsURL)
+            return SyncDeviceWriter.sha1Hex(data)
         } catch {
             note("Play Counts file could not be read: \(error.localizedDescription)")
+            return nil
         }
     }
 }

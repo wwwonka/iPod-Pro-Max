@@ -111,8 +111,11 @@ final class SyncOrderPinningTests: XCTestCase {
             private let lock = NSLock()
             var phases: [String] = []
             var checks: [String] = []
+            var intermediateDBData: Data?
             func appendPhase(_ p: String) { lock.withLock { phases.append(p) } }
             func appendCheck(_ c: String) { lock.withLock { checks.append(c) } }
+            func setIntermediateDB(_ data: Data?) { lock.withLock { intermediateDBData = data } }
+            func intermediateDB() -> Data? { lock.withLock { intermediateDBData } }
         }
         let trace = Trace()
 
@@ -125,21 +128,27 @@ final class SyncOrderPinningTests: XCTestCase {
                 XCTAssertTrue(fm.fileExists(atPath: device.playCountsURL.path))
                 XCTAssertEqual(try? Data(contentsOf: device.iTunesDBURL), initialDBData)
             case "Planning":
-                // Play Counts already imported and deleted before Planning
-                XCTAssertFalse(fm.fileExists(atPath: device.playCountsURL.path))
+                // Play Counts stays on disk until the first iTunesDB commit absorbs it.
+                XCTAssertTrue(fm.fileExists(atPath: device.playCountsURL.path))
                 XCTAssertTrue(fm.fileExists(atPath: removeFile.path))
                 XCTAssertEqual(try? Data(contentsOf: device.iTunesDBURL), initialDBData)
                 trace.appendCheck("planning-checked")
             case "Removing":
-                // Stays old DB and hasn't copied new files yet
-                XCTAssertEqual(try? Data(contentsOf: device.iTunesDBURL), initialDBData)
-                if prog.fraction == 1.0 {
+                if prog.fraction == 0 {
+                    XCTAssertEqual(try? Data(contentsOf: device.iTunesDBURL), initialDBData)
+                    XCTAssertTrue(fm.fileExists(atPath: removeFile.path))
+                } else if prog.fraction == 1.0 {
+                    // Intermediate iTunesDB committed and Play Counts removed before file deletion completed.
+                    let intermediate = try? Data(contentsOf: device.iTunesDBURL)
+                    trace.setIntermediateDB(intermediate)
+                    XCTAssertNotEqual(intermediate, initialDBData)
+                    XCTAssertFalse(fm.fileExists(atPath: device.playCountsURL.path))
                     XCTAssertFalse(fm.fileExists(atPath: removeFile.path))
                     trace.appendCheck("removed-before-copy")
                 }
             case "Copying":
                 XCTAssertFalse(fm.fileExists(atPath: removeFile.path))
-                XCTAssertEqual(try? Data(contentsOf: device.iTunesDBURL), initialDBData)
+                XCTAssertEqual(try? Data(contentsOf: device.iTunesDBURL), trace.intermediateDB())
                 XCTAssertEqual(try? Data(contentsOf: device.artworkDBURL), oldArtData)
                 if prog.item == 2 {
                     XCTAssertEqual(self.musicFiles(on: device).count, 1)
@@ -147,20 +156,19 @@ final class SyncOrderPinningTests: XCTestCase {
                 }
             case "Playlists":
                 XCTAssertEqual(self.musicFiles(on: device).count, 2)
-                XCTAssertEqual(try? Data(contentsOf: device.iTunesDBURL), initialDBData)
+                XCTAssertEqual(try? Data(contentsOf: device.iTunesDBURL), trace.intermediateDB())
                 XCTAssertEqual(try? Data(contentsOf: device.artworkDBURL), oldArtData)
                 trace.appendCheck("copies-done-before-playlists")
             case "Artwork":
-                XCTAssertEqual(try? Data(contentsOf: device.iTunesDBURL), initialDBData)
+                XCTAssertEqual(try? Data(contentsOf: device.iTunesDBURL), trace.intermediateDB())
                 trace.appendCheck("artwork-before-itdb")
             case "Finishing":
-                // ArtworkDB is already committed before iTunesDB is replaced
+                // ArtworkDB is already committed before final iTunesDB is replaced
                 XCTAssertNotEqual(try? Data(contentsOf: device.artworkDBURL), oldArtData)
-                XCTAssertEqual(try? Data(contentsOf: device.iTunesDBURL), initialDBData)
-                XCTAssertTrue(fm.fileExists(atPath: extURL.path))
+                XCTAssertEqual(try? Data(contentsOf: device.iTunesDBURL), trace.intermediateDB())
                 trace.appendCheck("artwork-committed-before-itdb")
             case "Done":
-                XCTAssertNotEqual(try? Data(contentsOf: device.iTunesDBURL), initialDBData)
+                XCTAssertNotEqual(try? Data(contentsOf: device.iTunesDBURL), trace.intermediateDB())
                 XCTAssertFalse(fm.fileExists(atPath: extURL.path))
                 XCTAssertFalse(fm.fileExists(atPath: cdbURL.path))
                 trace.appendCheck("done-cleaned-stale")
@@ -296,7 +304,7 @@ final class SyncOrderPinningTests: XCTestCase {
         XCTAssertEqual(try device.readDatabase().tracks.map(\.title), ["Committed"])
     }
 
-    func testCancellationDuringRemovalLeavesDatabaseUntouched() async throws {
+    func testCancellationDuringRemovalFinishesDeletingWhatTheDatabaseDropped() async throws {
         let f = try makeFixture()
         defer { try? FileManager.default.removeItem(at: f.base) }
         let fm = FileManager.default
@@ -349,9 +357,10 @@ final class SyncOrderPinningTests: XCTestCase {
         } catch let err as SyncError {
             if case .cancelled = err {} else { XCTFail("Unexpected error: \(err)") }
         }
-        XCTAssertEqual(try Data(contentsOf: device.iTunesDBURL), initialDBData)
+        XCTAssertNotEqual(try Data(contentsOf: device.iTunesDBURL), initialDBData)
+        XCTAssertTrue(try device.readDatabase().tracks.isEmpty)
         XCTAssertFalse(fm.fileExists(atPath: device.musicDir.appendingPathComponent("F00/OLD0.mp3").path))
-        XCTAssertTrue(fm.fileExists(atPath: device.musicDir.appendingPathComponent("F00/OLD1.mp3").path))
+        XCTAssertFalse(fm.fileExists(atPath: device.musicDir.appendingPathComponent("F00/OLD1.mp3").path))
     }
 }
 

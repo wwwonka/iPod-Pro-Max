@@ -241,6 +241,10 @@ public enum PortableMusicTransfer {
             }
         }
 
+        // Keep new reservations durable before copying, but do not strip deselected host references
+        // on disk until `commitManifest` runs after the matching database has committed.
+        let preSyncManifest = manifest
+
         // Owned tracks that were deselected belong to this host's `ourDBIDs` so SyncEngine removes them,
         // unless another host also references the same shared audio file — in that case, hand off
         // ownership instead of deleting the file from under the other host.
@@ -267,9 +271,9 @@ public enum PortableMusicTransfer {
             }
         }
 
-        if manifest != originalManifest {
+        if preSyncManifest != originalManifest {
             try folder.requireAvailableStorage()
-            try folder.write(manifest, to: "manifest.json")
+            try folder.write(preSyncManifest, to: "manifest.json")
         }
 
         let resolvedWriteArtwork = writeArtwork ?? (store.data.read(PortableSettings.self, from: "settings.json")?.syncArtwork ?? true)

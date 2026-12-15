@@ -43,6 +43,7 @@ public struct IPodDevice: Identifiable, Hashable, Sendable {
     public var deviceDir: URL { controlDir.appendingPathComponent("Device", isDirectory: true) }
     public var iTunesDBURL: URL { iTunesDir.appendingPathComponent("iTunesDB") }
     public var playCountsURL: URL { iTunesDir.appendingPathComponent("Play Counts") }
+    var playCountsPendingURL: URL { iTunesDir.appendingPathComponent("Play Counts.ipodpromax.pending") }
     public var artworkDBURL: URL { artworkDir.appendingPathComponent("ArtworkDB") }
 
     // MARK: Capabilities

@@ -170,4 +170,74 @@ final class PortableMirrorSyncTests: XCTestCase {
         XCTAssertNil(db.track(dbid: dbidB))
         XCTAssertEqual(db.tracks.map(\.dbid), [dbidA1])
     }
+
+    func testCancelledMirrorSyncDoesNotStripHostReferencesBeforeDatabaseCommits() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ippm-mirror-cancel-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let ipod = root.appendingPathComponent("ipod")
+        try IPodDevice.createSimulatedIPod(at: ipod)
+        let device = try XCTUnwrap(IPodDevice.detect(volume: ipod, simulated: true))
+
+        let hostAMusic = root.appendingPathComponent("MusicA")
+        let hostBMusic = root.appendingPathComponent("MusicB")
+        try FileManager.default.createDirectory(at: hostAMusic, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: hostBMusic, withIntermediateDirectories: true)
+
+        let songAURL = hostAMusic.appendingPathComponent("shared.mp3")
+        let songBURL = hostBMusic.appendingPathComponent("shared.mp3")
+        try AudioFixtures.twoSecondMP3.write(to: songAURL)
+        try AudioFixtures.twoSecondMP3.write(to: songBURL)
+
+        let storeA = PortableLibraryStore(root: ipod, hostID: "host-a")
+        _ = try storeA.register(name: "Mac A", musicFolder: hostAMusic)
+        let storeB = PortableLibraryStore(root: ipod, hostID: "host-b")
+        _ = try storeB.register(name: "Mac B", musicFolder: hostBMusic)
+
+        let fileFP = try FileFingerprint.read(songAURL)
+        let audioFP = try AudioFingerprint.read(songAURL)
+        let trackA = LibraryTrack(path: songAURL.path, title: "Shared", fileSize: Int64(AudioFixtures.twoSecondMP3.count), fileExtension: "mp3", audioFingerprint: audioFP, fileFingerprint: fileFP)
+        let trackB = LibraryTrack(path: songBURL.path, title: "Shared", fileSize: Int64(AudioFixtures.twoSecondMP3.count), fileExtension: "mp3", audioFingerprint: audioFP, fileFingerprint: fileFP)
+
+        // Host A syncs the shared track first, then Host B references it too.
+        let prepA1 = try await PortableMusicTransfer.prepareMirror(
+            allTracks: [trackA], playlists: [], device: device, store: storeA,
+            syncSelection: SyncSelectionDocument(), manualSyncSelection: false
+        )
+        let resA1 = try await SyncEngine(request: prepA1.request) { _ in }.run()
+        try PortableMusicTransfer.commitManifest(preparedManifest: prepA1.manifest, result: resA1, device: device, hostID: storeA.hostID)
+
+        let prepB1 = try await PortableMusicTransfer.prepareMirror(
+            allTracks: [trackB], playlists: [], device: device, store: storeB,
+            syncSelection: SyncSelectionDocument(), manualSyncSelection: false
+        )
+        let resB1 = try await SyncEngine(request: prepB1.request) { _ in }.run()
+        try PortableMusicTransfer.commitManifest(preparedManifest: prepB1.manifest, result: resB1, device: device, hostID: storeB.hostID)
+
+        // Host A now deselects the shared track, but we only prepare (and cancel before committing).
+        var selectionA = SyncSelectionDocument()
+        var manualA = false
+        let targetA = SyncSelectionTarget(trackID: trackA.id, audioFingerprint: audioFP, fileFingerprint: fileFP, title: trackA.title, artist: trackA.artist, relativePath: "shared.mp3")
+        SyncSelectionRules.setIncluded(false, for: [targetA], allLibraryTracks: [targetA], document: &selectionA, manual: &manualA)
+
+        let prepA2 = try await PortableMusicTransfer.prepareMirror(
+            allTracks: [trackA], playlists: [], device: device, store: storeA,
+            syncSelection: selectionA, manualSyncSelection: manualA
+        )
+
+        // Before commitManifest / SyncEngine commit, manifest.json on disk must STILL belong to host-a and list host-a's reference.
+        let manifestOnDisk = try XCTUnwrap(DeviceDataFolder(mountPoint: ipod).read(TransferManifest.self, from: "manifest.json"))
+        let entry = try XCTUnwrap(manifestOnDisk.tracks.first)
+        XCTAssertEqual(entry.owner, "host-a")
+        XCTAssertTrue(entry.references.contains { $0.hasPrefix("host-a:") })
+
+        // Once SyncEngine + commitManifest actually run, ownership hands off to host-b.
+        let resA2 = try await SyncEngine(request: prepA2.request) { _ in }.run()
+        try PortableMusicTransfer.commitManifest(preparedManifest: prepA2.manifest, result: resA2, device: device, hostID: storeA.hostID)
+        let committedManifest = try XCTUnwrap(DeviceDataFolder(mountPoint: ipod).read(TransferManifest.self, from: "manifest.json"))
+        let committedEntry = try XCTUnwrap(committedManifest.tracks.first)
+        XCTAssertEqual(committedEntry.owner, "host-b")
+        XCTAssertFalse(committedEntry.references.contains { $0.hasPrefix("host-a:") })
+    }
 }

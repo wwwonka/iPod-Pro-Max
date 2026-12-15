@@ -10,21 +10,48 @@ import Foundation
 import LibraryKit
 
 enum SyncDeviceWriter {
-    /// Keeps additive media only once the replacement database references it.
+    /// Keeps copied media only once the final database references it, and never deletes files not copied by this run.
     struct MediaRecovery {
         private var allocated: [URL] = []
         private var referenced = Set<URL>()
+        private var protectedPaths = Set<String>()
         private var databaseCommitted = false
+
+        mutating func seedProtectedPaths(from db: ITunesDatabase, mountPoint: URL) {
+            for track in db.tracks {
+                if let url = track.fileURL(mountPoint: mountPoint) {
+                    protectedPaths.insert(FileOps.canonicalPath(url).lowercased())
+                }
+            }
+        }
 
         mutating func willCopy(to file: URL) { allocated.append(file) }
         mutating func didReference(_ file: URL) { referenced.insert(file) }
         fileprivate mutating func didCommit() { databaseCommitted = true }
 
-        func cleanUp() {
-            for file in allocated where !databaseCommitted || !referenced.contains(file) {
+        func cleanUp(device: IPodDevice) {
+            let candidates = allocated.filter { !databaseCommitted || !referenced.contains($0) }
+            guard !candidates.isEmpty else { return }
+            // Re-read the committed iTunesDB on disk before deleting anything: if unreadable, leave files alone.
+            guard let onDisk = try? device.readDatabase() else { return }
+            let dbPaths = Set(onDisk.tracks.compactMap {
+                $0.fileURL(mountPoint: device.mountPoint).map { FileOps.canonicalPath($0).lowercased() }
+            })
+            for file in candidates {
+                let canonical = FileOps.canonicalPath(file).lowercased()
+                guard !protectedPaths.contains(canonical), !dbPaths.contains(canonical) else { continue }
                 try? FileManager.default.removeItem(at: file)
             }
         }
+    }
+
+    struct PlayCountsPending: Codable, Equatable {
+        let playCountsSHA1: String
+        let expectedDBSHA1: String
+    }
+
+    static func sha1Hex(_ data: Data) -> String {
+        SHA1.hash(Array(data)).map { String(format: "%02x", $0) }.joined()
     }
 
     // MARK: - Playlists
@@ -188,6 +215,7 @@ enum SyncDeviceWriter {
             db.tracks[i].mhiiLink = imageID
         }
         writer.finish()
+        try checkCancelled()
         var data = ArtworkDBWriter.write(entries: entries, formats: formats, tzOffset: db.tzOffset)
         if let oldData { data = try ExistingArtwork.merge(oldData, into: data) }
         try FileManager.default.createDirectory(at: device.artworkDir, withIntermediateDirectories: true)
@@ -230,6 +258,8 @@ enum SyncDeviceWriter {
         rules: DeviceTagRules,
         db: inout ITunesDatabase,
         recovery: inout MediaRecovery,
+        markRecoveryCommitted: Bool = true,
+        playCountsPendingHash: String? = nil,
         note: (String) -> Void
     ) throws {
         let device = request.device
@@ -250,8 +280,22 @@ enum SyncDeviceWriter {
             if fm.fileExists(atPath: backup.path) { try fm.removeItem(at: backup) }
             try fm.copyItem(at: device.iTunesDBURL, to: backup)
         }
+        // Record the Play Counts hash alongside the expected new iTunesDB hash before replacing iTunesDB,
+        // so a crash between iTunesDB replacement and Play Counts deletion never replays stale counts.
+        if let playCountsPendingHash {
+            let pending = PlayCountsPending(playCountsSHA1: playCountsPendingHash, expectedDBSHA1: sha1Hex(output.data))
+            if let encoded = try? JSONEncoder().encode(pending) {
+                try FileOps.writeReplacing(encoded, to: device.playCountsPendingURL)
+            }
+        }
         try FileOps.writeReplacing(output.data, to: device.iTunesDBURL)
-        recovery.didCommit()
+        if markRecoveryCommitted {
+            recovery.didCommit()
+        }
+        if playCountsPendingHash != nil {
+            try? fm.removeItem(at: device.playCountsURL)
+            try? fm.removeItem(at: device.playCountsPendingURL)
+        }
 
         // Old-style extra files that would confuse the firmware if left stale.
         for stale in ["iTunesDB.ext", "iTunesCDB"] {

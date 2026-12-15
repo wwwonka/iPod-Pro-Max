@@ -81,29 +81,55 @@ struct SyncTransfer {
 
     static func removeTracks(
         _ removals: [IPodTrack],
-        device: IPodDevice,
+        request: SyncRequest,
+        rules: DeviceTagRules,
         db: inout ITunesDatabase,
         record: inout DeviceSyncRecord,
         result: inout SyncResult,
+        recovery: inout SyncDeviceWriter.MediaRecovery,
+        pendingPlayCountsHash: inout String?,
         checkCancelled: () throws -> Void,
-        report: (String, String, Double?) -> Void
+        report: (String, String, Double?) -> Void,
+        note: (String) -> Void
     ) throws {
         guard !removals.isEmpty else { return }
         let fm = FileManager.default
+        let device = request.device
         report("Removing", "Removing \(removals.count) item\(removals.count == 1 ? "" : "s")…", 0)
+        try checkCancelled()
+
         let removedIDs = Set(removals.map(\.dbid))
+        db.tracks.removeAll { removedIDs.contains($0.dbid) }
+        for i in db.playlists.indices { db.playlists[i].memberDBIDs.removeAll { removedIDs.contains($0) } }
+        record.trackDBIDs = record.trackDBIDs.filter { !removedIDs.contains($0.value) }
+        record.episodeDBIDs = record.episodeDBIDs.filter { !removedIDs.contains($0.value) }
+
+        // Commit the intermediate iTunesDB before deleting any file on disk, so cancelling or failing
+        // during deletion or copying never leaves iTunesDB pointing at a deleted song.
+        try SyncDeviceWriter.commitDatabase(
+            request: request,
+            rules: rules,
+            db: &db,
+            recovery: &recovery,
+            markRecoveryCommitted: false,
+            playCountsPendingHash: pendingPlayCountsHash,
+            note: note
+        )
+        pendingPlayCountsHash = nil
+
+        // Once started, finishes even if cancelled: a file left here would be listed nowhere, so no
+        // later sync could tell it from a file the user put there.
+        let listed = Set(db.tracks.compactMap {
+            $0.fileURL(mountPoint: device.mountPoint).map { FileOps.canonicalPath($0).lowercased() }
+        })
         for (i, t) in removals.enumerated() {
-            try checkCancelled()
-            if let url = t.fileURL(mountPoint: device.mountPoint), fm.fileExists(atPath: url.path) {
+            if let url = t.fileURL(mountPoint: device.mountPoint), !listed.contains(FileOps.canonicalPath(url).lowercased()) {
                 try? fm.removeItem(at: url)
             }
             report("Removing", t.title ?? "", Double(i + 1) / Double(removals.count))
         }
-        db.tracks.removeAll { removedIDs.contains($0.dbid) }
-        for i in db.playlists.indices { db.playlists[i].memberDBIDs.removeAll { removedIDs.contains($0) } }
         result.removed = removals.count
-        record.trackDBIDs = record.trackDBIDs.filter { !removedIDs.contains($0.value) }
-        record.episodeDBIDs = record.episodeDBIDs.filter { !removedIDs.contains($0.value) }
+        try checkCancelled()
     }
 
     // MARK: - Copying & Transcoding
@@ -124,6 +150,9 @@ struct SyncTransfer {
         let folderCount = device.musicFolderCount()
         let totalCount = additions.count
         var copied: Int64 = 0
+        let existingPaths = Set(db.tracks.compactMap {
+            $0.fileURL(mountPoint: device.mountPoint).map { FileOps.canonicalPath($0).lowercased() }
+        })
 
         for (i, add) in additions.enumerated() {
             try checkCancelled()
@@ -197,9 +226,10 @@ struct SyncTransfer {
                     device: device,
                     folderCount: folderCount,
                     ext: ext,
-                    roundRobin: musicFolderRoundRobin
+                    roundRobin: musicFolderRoundRobin,
+                    excludingPaths: existingPaths
                 )
-                if request.options.additiveOnly { recovery.willCopy(to: destURL) }
+                recovery.willCopy(to: destURL)
                 try fm.copyItem(at: source, to: destURL)
                 let realSize = (try? destURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) } ?? add.estimatedSize
                 copied += add.estimatedSize
@@ -221,7 +251,7 @@ struct SyncTransfer {
 
                 if request.options.additiveOnly { db.tracks.removeAll { $0.dbid == track.dbid } }
                 db.tracks.append(track)
-                if request.options.additiveOnly { recovery.didReference(destURL) }
+                recovery.didReference(destURL)
                 result.added += 1
             } catch let e as SyncError {
                 throw e
@@ -246,7 +276,8 @@ struct SyncTransfer {
         device: IPodDevice,
         folderCount: Int,
         ext: String,
-        roundRobin: RoundRobin
+        roundRobin: RoundRobin,
+        excludingPaths: Set<String>
     ) throws -> (ipodPath: String, url: URL) {
         let count = max(folderCount, 1)
         let letters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
@@ -254,7 +285,8 @@ struct SyncTransfer {
             let folder = String(format: "F%02d", roundRobin.next(modulo: count))
             let name = String((0..<4).map { _ in letters.randomElement()! }) + "." + ext
             let url = device.musicDir.appendingPathComponent(folder).appendingPathComponent(name)
-            if !FileManager.default.fileExists(atPath: url.path) {
+            if !FileManager.default.fileExists(atPath: url.path)
+                && !excludingPaths.contains(FileOps.canonicalPath(url).lowercased()) {
                 return (":iPod_Control:Music:\(folder):\(name)", url)
             }
         }
