@@ -205,7 +205,7 @@ let package = Package(
         .testTarget(name: "HashingTests", dependencies: ["Hashing"]),
         .testTarget(name: "PluginKitTests", dependencies: ["PluginKit", "SpotifyPlugin", "YouTubeMusicPlugin", "SoulseekPlugin", "YtDlpPlugin", "TemplatePlugin"]),
         .testTarget(name: "PlaybackKitTests", dependencies: ["PlaybackKit", "MediaKit", "LibraryKit", "iPodKit"], path: "Tests/PlaybackKitTests"),
-        .testTarget(name: "MediaKitTests", dependencies: ["MediaKit", "LibraryKit", "iPodKit"]),
+        .testTarget(name: "MediaKitTests", dependencies: ["MediaKit", "LibraryKit", "iPodKit", "Hashing"]),
         .testTarget(name: "MetadataKitTests", dependencies: ["MetadataKit", "MediaKit", "PluginKit", "LibraryKit", "iPodKit"], path: "Tests/MetadataKitTests"),
         .testTarget(name: "SubscriptionKitTests", dependencies: ["SubscriptionKit", "MediaKit", "PluginKit", "LibraryKit", "iPodKit"]),
     ],
