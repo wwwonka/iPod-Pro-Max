@@ -102,6 +102,47 @@ public struct ByteWriter: Sendable {
         let target = start + length
         if bytes.count < target { zeros(target - bytes.count) }
     }
+
+    // MARK: Shared iPod database chunks
+
+    /// Writes a 96-byte `mhsd` section header and returns its start offset for `fixTotalLength`.
+    @discardableResult
+    public mutating func beginMHSD(type: UInt32) -> Int {
+        let start = bytes.count
+        header("mhsd")
+        u32(96)
+        u32(0)
+        u32(type)
+        zero32(20)
+        return start
+    }
+
+    /// Writes a 92-byte list header (`mhlt`, `mhlp`, `mhli`, `mhla`, `mhlf`).
+    public mutating func writeListHeader(_ tag: String, count: UInt32) {
+        header(tag)
+        u32(92)
+        u32(count)
+        zero32(20)
+    }
+
+    /// Writes the common 24-byte `mhod` prefix and returns its start offset.
+    @discardableResult
+    public mutating func beginMHOD(type: UInt32, totalLength: UInt32 = 0, padding: UInt8 = 0) -> Int {
+        let start = bytes.count
+        header("mhod")
+        u32(24)
+        u32(totalLength)
+        if padding == 0 {
+            u32(type)
+        } else {
+            u16(UInt16(truncatingIfNeeded: type))
+            u8(0)
+            u8(padding)
+        }
+        u32(0)
+        u32(0)
+        return start
+    }
 }
 
 public struct ByteReader: Sendable {
