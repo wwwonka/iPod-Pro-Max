@@ -64,6 +64,35 @@ public final class LibrarySession {
         }
     }
 
+    /// Applies `apply` under the exclusive gate, saves if `apply` returns `true`, and runs
+    /// `afterSave` while still holding the gate so no queued write can interleave.
+    public func exclusiveSaveIfNeeded(
+        _ label: String,
+        scope: Scope = .full,
+        apply: @escaping @Sendable (inout PortableLibraryCache) -> Bool,
+        afterSave: (PortableLibraryCache) async -> Void = { _ in }
+    ) async throws {
+        try await exclusive {
+            guard let base = loaded else { throw PortableLoading.LoadingError.noRoot }
+            let (saved, changed) = await Task.detached(priority: .utility) {
+                var value = base
+                let changed = apply(&value.cache)
+                if changed { value.cache.reconcileFavoriteReferences() }
+                return (value, changed)
+            }.value
+            guard changed else { return }
+            pendingSave = (saved, scope)
+            do {
+                try await writer.save(saved.cache, to: saved.store)
+                try await retryLocked()
+            } catch {
+                onError?("Couldn't save \(label): \(error.localizedDescription)")
+                throw error
+            }
+            await afterSave(saved.cache)
+        }
+    }
+
     /// A freshly loaded library; call from inside `exclusive`.
     public func install(_ loaded: LoadedPortableLibrary, indexed: Library) {
         self.loaded = loaded
@@ -207,7 +236,12 @@ public final class LibrarySession {
         if let online = onlineEdits(of: playlistID) { return online.add(ids, to: playlistID) }
         guard let uuid = UUID(uuidString: playlistID) else { return }
         let tracks = ids.compactMap(UUID.init(uuidString:))
-        updatePlaylists { PlaylistEdits.addTracks(tracks, toPlaylist: uuid, of: &$0) }
+        write("playlist", scope: .playlists) { cache in
+            let existing = Set(cache.tracks.map(\.id))
+            let valid = tracks.filter { existing.contains($0) }
+            guard !valid.isEmpty else { return }
+            PlaylistEdits.addTracks(valid, toPlaylist: uuid, of: &cache.playlists)
+        }
     }
 
     public func removeTracks(_ ids: [String], fromPlaylist playlistID: String) {

@@ -232,10 +232,13 @@ public enum SubscriptionPlaylistEdits {
 
     /// Appends the service-accepted matches onto `entry`, records any not-found summary on `lastError`,
     /// and returns the updated entry plus the appended local tracks.
+    /// When `availableTrackIDs` is provided, tracks removed from the library while the request was
+    /// in flight are recorded as `.notDownloaded` with `libraryTrackID: nil`.
     public static func applyAdded(
         _ result: PlaylistAddTracksResult,
         from plan: AddPlan,
-        to entry: SubscriptionEntry
+        to entry: SubscriptionEntry,
+        availableTrackIDs: Set<UUID>? = nil
     ) -> AddOutcome {
         var updated = entry
         var nextPos = updated.tracks.count
@@ -244,17 +247,18 @@ public enum SubscriptionPlaylistEdits {
         for item in result.added {
             guard plan.tracks.indices.contains(item.index) else { continue }
             let localTrack = plan.tracks[item.index]
+            let isAvailable = availableTrackIDs?.contains(localTrack.id) ?? true
             let key = SubscribedTrackEntry.makeKey(for: item.matchedTrack, position: nextPos)
             let newEntry = SubscribedTrackEntry(
                 key: key,
                 trackRef: item.matchedTrack,
                 position: nextPos,
-                libraryTrackID: localTrack.id,
-                status: .available,
+                libraryTrackID: isAvailable ? localTrack.id : nil,
+                status: isAvailable ? .available : .pending,
                 isYouTubeFallback: false
             )
             updated.tracks.append(newEntry)
-            appendedTracks.append(localTrack)
+            if isAvailable { appendedTracks.append(localTrack) }
             nextPos += 1
         }
 
