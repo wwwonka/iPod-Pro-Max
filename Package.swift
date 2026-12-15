@@ -35,6 +35,7 @@ let macTheme = [
     "PlayerQueueStyle.swift",
     "SidebarOutlineStyle.swift",
     "SidebarSwipeStyle.swift",
+    "SymbolDrawingStyle.swift",
     "TransportSymbolStyle.swift",
     "ViewTransitionTiming.swift",
     "WindowChromeMetrics.swift",

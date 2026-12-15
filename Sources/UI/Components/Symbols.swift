@@ -147,11 +147,13 @@ func symbolRGB(_ tint: SymbolTint, dark: Bool) -> (r: UInt8, g: UInt8, b: UInt8)
 #if canImport(AppKitBackend)
     import AppKit
     import AppKitBackend
+    import AppLogic
+    import MacTheme
 
     /// An SF Symbol, at `pointSize` when given. Nil on macOS 10.15, which has no SF Symbols: the
     /// app then shows no icon there.
     func systemSymbol(_ name: String, description: String? = nil, pointSize: Double? = nil) -> NSImage? {
-        if let custom = customSymbols[name] { return customSymbolImage(custom, description: description, pointSize: pointSize ?? 13) }
+        if let custom = customSymbols[name] { return customSymbolImage(custom, description: description, pointSize: pointSize ?? SymbolDrawingStyle.customPointSize) }
         guard #available(macOS 11, *) else { return nil }
         // `music.mic` is Apple's earlier name for this same symbol on macOS 15 and older.
         let image = NSImage(systemSymbolName: name, accessibilityDescription: description)
@@ -160,26 +162,31 @@ func symbolRGB(_ tint: SymbolTint, dark: Bool) -> (r: UInt8, g: UInt8, b: UInt8)
         return image?.withSymbolConfiguration(.init(pointSize: pointSize, weight: .regular))
     }
 
+    private func symbolPath(_ symbol: CustomSymbol) -> NSBezierPath {
+        let path = NSBezierPath()
+        for step in symbol.steps {
+            switch step {
+            case .move(let x, let y): path.move(to: NSPoint(x: x, y: y))
+            case .line(let x, let y): path.line(to: NSPoint(x: x, y: y))
+            case .curve(let x1, let y1, let x2, let y2, let x, let y):
+                path.curve(to: NSPoint(x: x, y: y), controlPoint1: NSPoint(x: x1, y: y1), controlPoint2: NSPoint(x: x2, y: y2))
+            case .close: path.close()
+            }
+        }
+        return path
+    }
+
     /// A custom symbol as a template image, so it is tinted like an SF Symbol. Square, centered and
     /// sized by `pointSize` (its height a bit over it: Apple's glyph is narrow and reads small otherwise).
     func customSymbolImage(_ symbol: CustomSymbol, description: String?, pointSize: Double) -> NSImage {
-        let side = CGFloat(pointSize * 1.4)
+        let side = CGFloat(pointSize * SymbolDrawingStyle.customCanvasScale)
         let b = symbol.bounds
         let width = CGFloat(b.maxX - b.minX), height = CGFloat(b.maxY - b.minY)
         let refDim = symbol.fitBounds ? max(width, height, 1) : max(height, 1)
-        let scale = CGFloat(pointSize * 1.15) / refDim
+        let scale = CGFloat(pointSize * SymbolDrawingStyle.customGlyphScale) / refDim
         let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
-            let path = NSBezierPath()
+            let path = symbolPath(symbol)
             path.windingRule = .evenOdd
-            for step in symbol.steps {
-                switch step {
-                case .move(let x, let y): path.move(to: NSPoint(x: x, y: y))
-                case .line(let x, let y): path.line(to: NSPoint(x: x, y: y))
-                case .curve(let x1, let y1, let x2, let y2, let x, let y):
-                    path.curve(to: NSPoint(x: x, y: y), controlPoint1: NSPoint(x: x1, y: y1), controlPoint2: NSPoint(x: x2, y: y2))
-                case .close: path.close()
-                }
-            }
             var transform = AffineTransform(translationByX: side / 2, byY: side / 2)
             transform.scale(scale)
             transform.translate(x: -(CGFloat(b.minX) + width / 2), y: -(CGFloat(b.minY) + height / 2))
@@ -211,12 +218,12 @@ func symbolRGB(_ tint: SymbolTint, dark: Bool) -> (r: UInt8, g: UInt8, b: UInt8)
     private func clockRing(pointSize: Double) -> (side: CGFloat, diameter: CGFloat) {
         guard #available(macOS 11, *), let clock = NSImage(systemSymbolName: "clock", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: pointSize, weight: .regular)) else {
-            return (CGFloat(pointSize) + 2, CGFloat(pointSize))
+            return (CGFloat(pointSize) + SymbolDrawingStyle.clockFallbackCanvasInset, CGFloat(pointSize))
         }
         let side = clock.size.width
         // The clock's ink is 2 pt inside its canvas; its thin ring reads a little smaller than a
         // circle of that size, so the Spotify ring sits 0.75 pt inside it to look the same.
-        return (side, min(clock.size.width, clock.size.height) - 2.75)
+        return (side, min(clock.size.width, clock.size.height) - SymbolDrawingStyle.clockRingInset)
     }
 
     /// The service's own monochrome logo, as a template image `side` points tall, where one is
@@ -248,29 +255,30 @@ func symbolRGB(_ tint: SymbolTint, dark: Bool) -> (r: UInt8, g: UInt8, b: UInt8)
     }
 
     @MainActor
-    func subscriptionSidebarSymbol(pluginID: String?, parsedBadge: ParsedSVGBadge?, description: String?, pointSize: Double = 14) -> NSImage {
+    func subscriptionSidebarSymbol(pluginID: String?, parsedBadge: ParsedSVGBadge?, description: String?, pointSize: Double = SymbolDrawingStyle.subscriptionPointSize) -> NSImage {
         let key = "v7:\(pluginID ?? "generic"):\(parsedBadge?.steps.count ?? 0):\(Int(pointSize))"
         if let cached = compositeSubscriptionSymbolCache[key] {
             return cached
         }
 
-        if pluginID == "spotify" {
+        let style = SubscriptionBadgeStyle(pluginID: pluginID)
+        if style == .spotify {
             // The same canvas and ring diameter as the "clock" symbol of Recently Added at this size.
             let ring = clockRing(pointSize: pointSize)
             let side = ring.side
-            let s = side / 16
+            let s = side / SymbolDrawingStyle.clockReferenceCanvas
             let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
                 // Hollow outer ring matching SF Symbol "clock" ("Recently Added") circumference and stroke weight.
                 let center = side / 2
-                let r = ring.diameter / 2 - 1.15 * s / 2
+                let r = ring.diameter / 2 - SymbolDrawingStyle.clockStroke * s / 2
                 let circle = NSBezierPath(ovalIn: NSRect(x: center - r, y: center - r, width: r * 2, height: r * 2))
-                circle.lineWidth = 1.15 * s
+                circle.lineWidth = SymbolDrawingStyle.clockStroke * s
                 NSColor.black.setStroke()
                 circle.stroke()
 
                 // Three hollow curved Spotify waves centered cleanly inside the ring.
                 let waves = NSBezierPath()
-                waves.lineWidth = 1.05 * s
+                waves.lineWidth = SymbolDrawingStyle.spotifyWaveStroke * s
                 waves.lineCapStyle = .round
 
                 waves.move(to: NSPoint(x: 4.5 * s, y: 5.9 * s))
@@ -292,28 +300,28 @@ func symbolRGB(_ tint: SymbolTint, dark: Bool) -> (r: UInt8, g: UInt8, b: UInt8)
             return image
         }
 
-        if pluginID == "youtube-music" {
+        if style == .youtubeMusic {
             // The same canvas and ring diameter as the "clock" symbol of Recently Added at this size.
             let ring = clockRing(pointSize: pointSize)
             let side = ring.side
-            let s = side / 16
+            let s = side / SymbolDrawingStyle.clockReferenceCanvas
             let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
                 // Hollow outer ring matching SF Symbol "clock" ("Recently Added") circumference and stroke weight.
                 let center = side / 2
-                let r = ring.diameter / 2 - 1.15 * s / 2
+                let r = ring.diameter / 2 - SymbolDrawingStyle.clockStroke * s / 2
                 let outer = NSBezierPath(ovalIn: NSRect(x: center - r, y: center - r, width: r * 2, height: r * 2))
-                outer.lineWidth = 1.15 * s
+                outer.lineWidth = SymbolDrawingStyle.clockStroke * s
                 NSColor.black.setStroke()
                 outer.stroke()
 
                 // Inner YouTube Music concentric ring + hollow play triangle.
-                let rInner = 3.75 * s
+                let rInner = SymbolDrawingStyle.youtubeInnerRadius * s
                 let inner = NSBezierPath(ovalIn: NSRect(x: center - rInner, y: center - rInner, width: rInner * 2, height: rInner * 2))
-                inner.lineWidth = 0.90 * s
+                inner.lineWidth = SymbolDrawingStyle.youtubeInnerStroke * s
                 inner.stroke()
 
                 let play = NSBezierPath()
-                play.lineWidth = 0.95 * s
+                play.lineWidth = SymbolDrawingStyle.youtubePlayStroke * s
                 play.lineJoinStyle = .round
                 play.lineCapStyle = .round
                 play.move(to: NSPoint(x: 6.95 * s, y: 6.15 * s))
@@ -329,33 +337,24 @@ func symbolRGB(_ tint: SymbolTint, dark: Bool) -> (r: UInt8, g: UInt8, b: UInt8)
             return image
         }
 
-        let width = CGFloat(pointSize * 1.50)
-        let height = CGFloat(pointSize * 1.15)
+        let width = CGFloat(pointSize * SymbolDrawingStyle.playlistCanvasWidth)
+        let height = CGFloat(pointSize * SymbolDrawingStyle.playlistCanvasHeight)
         let lines = customSymbols["playlist-lines"]
         let badgeSymbol = parsedBadge.map { CustomSymbol(parsedBadge: $0) }
-        let badgeSize = CGFloat(pointSize * 0.86)
-        let fallbackBadge = badgeSymbol == nil ? systemSymbol("icloud", pointSize: pointSize * 0.72) : nil
+        let badgeSize = CGFloat(pointSize * SymbolDrawingStyle.playlistBadgeSize)
+        let fallbackBadge = badgeSymbol == nil ? systemSymbol("icloud", pointSize: pointSize * SymbolDrawingStyle.playlistFallbackScale) : nil
 
         let image = NSImage(size: NSSize(width: width, height: height), flipped: true) { _ in
             if let lines {
                 let b = lines.bounds
                 let w = CGFloat(b.maxX - b.minX)
                 let h = CGFloat(b.maxY - b.minY)
-                let targetWidth = CGFloat(pointSize * 0.50)
-                let targetHeight = CGFloat(pointSize * 0.45)
+                let targetWidth = CGFloat(pointSize * SymbolDrawingStyle.playlistLinesWidth)
+                let targetHeight = CGFloat(pointSize * SymbolDrawingStyle.playlistLinesHeight)
                 let scale = min(targetWidth / max(w, 1), targetHeight / max(h, 1))
-                let path = NSBezierPath()
-                for step in lines.steps {
-                    switch step {
-                    case .move(let x, let y): path.move(to: NSPoint(x: x, y: y))
-                    case .line(let x, let y): path.line(to: NSPoint(x: x, y: y))
-                    case .curve(let x1, let y1, let x2, let y2, let x, let y):
-                        path.curve(to: NSPoint(x: x, y: y), controlPoint1: NSPoint(x: x1, y: y1), controlPoint2: NSPoint(x: x2, y: y2))
-                    case .close: path.close()
-                    }
-                }
-                let linesLeft = CGFloat(0.8)
-                let linesTop = CGFloat(pointSize * 0.22)
+                let path = symbolPath(lines)
+                let linesLeft = CGFloat(SymbolDrawingStyle.playlistLinesLeft)
+                let linesTop = CGFloat(pointSize * SymbolDrawingStyle.playlistLinesTop)
                 var t = AffineTransform(translationByX: linesLeft, byY: linesTop)
                 t.scale(scale)
                 t.translate(x: -CGFloat(b.minX), y: -CGFloat(b.minY))
@@ -365,15 +364,17 @@ func symbolRGB(_ tint: SymbolTint, dark: Bool) -> (r: UInt8, g: UInt8, b: UInt8)
             }
 
             let badgeRect = NSRect(
-                x: width - badgeSize - 0.3,
-                y: (height - badgeSize) / 2 + 0.3,
+                x: width - badgeSize - SymbolDrawingStyle.playlistBadgeOffset,
+                y: (height - badgeSize) / 2 + SymbolDrawingStyle.playlistBadgeOffset,
                 width: badgeSize,
                 height: badgeSize
             )
             if let ctx = NSGraphicsContext.current?.cgContext {
                 ctx.saveGState()
                 ctx.setBlendMode(.clear)
-                ctx.fillEllipse(in: badgeRect.insetBy(dx: -1.0, dy: -1.0))
+                ctx.fillEllipse(in: badgeRect.insetBy(
+                    dx: -SymbolDrawingStyle.playlistBadgeClearance, dy: -SymbolDrawingStyle.playlistBadgeClearance
+                ))
                 ctx.restoreGState()
             }
 
@@ -382,17 +383,8 @@ func symbolRGB(_ tint: SymbolTint, dark: Bool) -> (r: UInt8, g: UInt8, b: UInt8)
                 let w = CGFloat(b.maxX - b.minX)
                 let h = CGFloat(b.maxY - b.minY)
                 let scale = badgeSize / max(w, h, 1)
-                let path = NSBezierPath()
+                let path = symbolPath(badgeSymbol)
                 path.windingRule = .evenOdd
-                for step in badgeSymbol.steps {
-                    switch step {
-                    case .move(let x, let y): path.move(to: NSPoint(x: x, y: y))
-                    case .line(let x, let y): path.line(to: NSPoint(x: x, y: y))
-                    case .curve(let x1, let y1, let x2, let y2, let x, let y):
-                        path.curve(to: NSPoint(x: x, y: y), controlPoint1: NSPoint(x: x1, y: y1), controlPoint2: NSPoint(x: x2, y: y2))
-                    case .close: path.close()
-                    }
-                }
                 var t = AffineTransform(translationByX: badgeRect.midX, byY: badgeRect.midY)
                 t.scale(scale)
                 t.translate(x: -(CGFloat(b.minX) + w / 2), y: -(CGFloat(b.minY) + h / 2))
