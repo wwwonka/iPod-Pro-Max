@@ -43,12 +43,15 @@ public struct MediaRailModel {
     public private(set) var pendingSection: SidebarItem?
     public let swipesToDevice: Bool
 
+    private var moreSectionsClosedAt = Date.distantPast
+
     private let saveOrder: ([SidebarItem]) -> Void
     private let saveHidden: ([SidebarItem]) -> Void
 
     public init(
         railItems: [SidebarItem] = RailOrder.ordered,
         hiddenItems: [SidebarItem] = RailOrder.hidden,
+        // The iPod page remains available by click while its swipe transition is disabled.
         swipesToDevice: Bool = false,
         saveOrder: @escaping ([SidebarItem]) -> Void = { RailOrder.save($0) },
         saveHidden: @escaping ([SidebarItem]) -> Void = { RailOrder.saveHidden($0) }
@@ -64,6 +67,14 @@ public struct MediaRailModel {
     public var libraryCount: Int { railItems.filter { SidebarItem.library.contains($0) }.count }
     public var canResetOrder: Bool { railItems != RailOrder.defaultOrder(of: railItems) }
     public var hiddenLibraryItems: [SidebarItem] { SidebarItem.library.filter { hiddenItems.contains($0) } }
+
+    public func canOpenMoreSections(at now: Date) -> Bool {
+        now.timeIntervalSince(moreSectionsClosedAt) > 0.3
+    }
+
+    public mutating func moreSectionsDidClose(at time: Date) {
+        moreSectionsClosedAt = time
+    }
 
     /// The pages a swipe turns through: the rail's sections.
     public var sections: [SidebarItem] {

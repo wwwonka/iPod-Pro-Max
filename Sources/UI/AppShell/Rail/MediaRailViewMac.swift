@@ -6,10 +6,6 @@ import Foundation
 import MacTheme
 
 final class MediaRailView: NSView, NSMenuDelegate {
-    /// Off for now: the swipe from the sidebar to the iPod page (frame fill, sink, page picture)
-    /// is kept intact; set to true to bring it back.
-    static let swipesToDevice = false
-
     var animateDeviceChanges = true
     var devices: [String] {
         get { model.devices }
@@ -29,7 +25,7 @@ final class MediaRailView: NSView, NSMenuDelegate {
     var mountPoints: [String: URL] = [:]
     var onEject: (String) -> Void = { _ in }
 
-    private var model = MediaRailModel(swipesToDevice: swipesToDevice)
+    private var model = MediaRailModel()
     private var buttons: [RailButton] = []
     /// Under the libraries: a menu of the sections that aren't shown in the rail.
     private let moreButton = RailButton(title: "", target: nil, action: nil)
@@ -39,7 +35,6 @@ final class MediaRailView: NSView, NSMenuDelegate {
     private var reordering = false
     private var animatingDevicePresence = false
     private var dropActive = false
-    private var menuClosedAt = Date.distantPast
     private var extrasPopover: ExtrasPopover?
     private let swipePlate = RailSwipePlate()
 
@@ -301,7 +296,7 @@ final class MediaRailView: NSView, NSMenuDelegate {
     @objc private func showMoreSections(_ sender: NSButton) {
         // Already open, or a click that closed it (pointer still on the button) must not reopen it.
         guard extrasPopover == nil,
-              Date().timeIntervalSince(menuClosedAt) > MediaRailStyle.popoverReopenCooldown,
+              model.canOpenMoreSections(at: Date()),
               let window else { return }
         let font = NSFont.menuFont(ofSize: MediaRailStyle.menuFontSize)
         let widest = SidebarItem.otherSections
@@ -325,7 +320,7 @@ final class MediaRailView: NSView, NSMenuDelegate {
         popover.onDismiss = { [weak self] in
             railButton?.menuOpen = false
             railButton?.endHover()
-            self?.menuClosedAt = Date()
+            self?.model.moreSectionsDidClose(at: Date())
             self?.extrasPopover = nil
         }
         popover.show()
@@ -420,6 +415,13 @@ final class MediaRailView: NSView, NSMenuDelegate {
 
     // MARK: Layout & Reordering
 
+    private var deviceButtonY: CGFloat {
+        MediaRailLayout.deviceButtonY(
+            containerHeight: bounds.height, titleBarHeight: titleBarHeight,
+            topGap: MediaRailMetrics.topGap, buttonSize: MediaRailMetrics.button
+        )
+    }
+
     private func slotY(_ slot: Int) -> CGFloat {
         typealias M = MediaRailMetrics
         return MediaRailLayout.slotY(
@@ -459,7 +461,7 @@ final class MediaRailView: NSView, NSMenuDelegate {
             return
         }
         let x = (bounds.width - M.button) / 2
-        let top = bounds.height - titleBarHeight - M.topGap - M.button
+        let top = deviceButtonY
         let aboveRail = bounds.height - titleBarHeight
         let deviceFrame = NSRect(x: x, y: top, width: M.button, height: M.button)
         let hiddenDeviceFrame = NSRect(x: x, y: aboveRail, width: M.button, height: M.button)
@@ -538,7 +540,7 @@ final class MediaRailView: NSView, NSMenuDelegate {
         guard !reordering, !animatingDevicePresence else { return }
         typealias M = MediaRailMetrics
         let x = (bounds.width - M.button) / 2
-        let top = bounds.height - titleBarHeight - M.topGap - M.button
+        let top = deviceButtonY
         for (index, button) in buttons.enumerated() {
             let y = index == 0 ? top : slotY(index - 1)
             button.frame = NSRect(x: x, y: y, width: M.button, height: M.button)

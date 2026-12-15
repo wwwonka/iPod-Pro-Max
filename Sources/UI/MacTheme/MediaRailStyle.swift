@@ -12,7 +12,6 @@ public enum MediaRailStyle {
     public static let dividerHorizontalInset = 4.0
     public static let dividerHeight = 1.0
     public static let dropHitOutset = 8.0
-    public static let popoverReopenCooldown = 0.3
     public static let swipePlateOpacity = 0.065
     public static let swipeNudge = 6.0
     public static let swipeSpringDamping = 22.0
@@ -21,6 +20,12 @@ public enum MediaRailStyle {
 }
 
 public enum MediaRailLayout {
+    public static func deviceButtonY(
+        containerHeight: Double, titleBarHeight: Double, topGap: Double, buttonSize: Double
+    ) -> Double {
+        containerHeight - titleBarHeight - topGap - buttonSize
+    }
+
     /// Vertical origin for a section button in `slot` (0 = first main library slot).
     public static func slotY(
         slot: Int,
@@ -35,7 +40,8 @@ public enum MediaRailLayout {
     ) -> Double {
         let gap = slot >= libraryCount ? separatorExtra : 0
         let deviceGap = hasDevices ? pitch + separatorExtra : 0
-        return containerHeight - titleBarHeight - topGap - buttonSize - deviceGap - Double(slot) * pitch - gap
+        return deviceButtonY(containerHeight: containerHeight, titleBarHeight: titleBarHeight, topGap: topGap, buttonSize: buttonSize)
+            - deviceGap - Double(slot) * pitch - gap
     }
 
     public static func extrasDividerY(

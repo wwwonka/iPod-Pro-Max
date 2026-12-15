@@ -1,7 +1,19 @@
+import Foundation
 import Testing
 @testable import AppLogic
 
 @Suite struct MediaRailModelTests {
+    @Test func closingMoreSectionsSuppressesImmediateReopen() {
+        // Use the reference date to pin the exact floating-point boundary.
+        let close = Date(timeIntervalSinceReferenceDate: 0)
+        var model = makeModel().model
+        #expect(model.canOpenMoreSections(at: close))
+        model.moreSectionsDidClose(at: close)
+        #expect(!model.canOpenMoreSections(at: close))
+        #expect(!model.canOpenMoreSections(at: close.addingTimeInterval(0.3)))
+        #expect(model.canOpenMoreSections(at: close.addingTimeInterval(0.31)))
+    }
+
     private func makeModel(
         railItems: [SidebarItem] = [.music, .podcasts, .audiobooks, .photos, .videos, .games],
         hiddenItems: [SidebarItem] = [],
