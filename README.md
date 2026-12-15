@@ -16,15 +16,15 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | Dossier | Rôle |
 |---|---|
 | `Sources/Kits/` | Capacités partagées, un métier par Kit (tableau plus bas) |
-| `Sources/Logic/` | Ce que l'app sait et décide : Library, Playback, Sync, Devices, Install, Navigation, Sections, Subscriptions, Plugins, Settings |
-| `Sources/UI/` | À quoi l'app ressemble : MacTheme, AppShell, Pages, Panels, Components, Rendering (contrat de dessin) |
+| `Sources/Logic/` | Ce que l'app sait et décide : CLI, Devices, Install, Library, Navigation, Pages, Playback, Plugins, Sections, Settings, Subscriptions, Sync |
+| `Sources/UI/` | À quoi l'app ressemble : MacTheme, AppShell, Pages, Panels, Components, Rendering (contrat de dessin), Checks |
 | `Sources/Platforms/` | Mac, Windows, Linux : Rendering (dessin natif), System (lien avec l'OS) et ponts C |
 | `Sources/App/` | Point d'entrée : les fenêtres et le menu de l'app |
 | `Sources/CLI/` | Outil `ipodpromax` |
 | `Plugins/` | Sources des plug-ins livrés, avec les bibliothèques C qu'ils sont seuls à utiliser (sur l'iPod, ils s'installent dans `iPod Pro Max/Plug-ins/`) |
 | `Resources/` | Tous les assets de l'app : icône, symboles, icônes d'iPod ; `iPod Root Template/` : tout ce qui va tel quel à la racine de l'iPod (lanceur, icônes du volume…) ; `Local/` (polices privées) n'est pas dans Git |
-| `Tests/` | `LogicTests/` et un dossier par Kit |
-| `Tools/` | Build, Checks, Benchmarks, Vendor (ffmpeg, yt-dlp), Site |
+| `Tests/` | `LogicTests/`, `MacThemeTests/`, `MacSystemTests/`, `HashingTests/` et un dossier par Kit |
+| `Tools/` | Build (dont `Build.command`), Checks, Benchmarks, Vendor (ffmpeg, yt-dlp), Site |
 | `Docs/` | Documentation de l'app (vault Obsidian) ; le Journal reste hors du dépôt |
 
 **Les Kits.** Un Kit fait un seul métier, marcherait dans une autre app et cache beaucoup de travail derrière quelques commandes. Sinon, le code va dans `Logic` (ce que l'app décide) ou `UI` (ce qu'on voit).
@@ -40,14 +40,14 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 | PluginKit | Faire fonctionner les plug-ins |
 | SubscriptionKit | Suivre une playlist en ligne et récupérer ce qui manque, avec les services apportés par les plug-ins |
 
-`Kits/Hashing` n'est pas un métier mais un outil commun : SHA-256 en Swift pur, identique sur les trois OS.
+`Kits/Hashing` n'est pas un métier mais un outil commun : il fournit SHA-256 en Swift pur, identique sur les trois OS, pour les empreintes de fichiers et les paquets de plug-ins.
 
 **S'y retrouver.** Un fichier = une partie. Les conventions de nom :
 
-- `Pages/<Type de page>/` : ListPage (tables de chansons), GridPage (grilles de pochettes), BrowsePage (artistes), CollectionPage (album, playlist), DevicePage (iPod).
+- `UI/Pages/` rassemble les vues de contenu principal de l’app, réparties par type de page (`ListPage` pour les tables de chansons, `GridPage` pour les grilles, `BrowsePage` pour les artistes, `CollectionPage` pour les albums et playlists, `DevicePage` pour l’iPod, plus `PhotosView` et `PodcastsView`).
 - Suffixe `Mac`, `Gtk` ou `WinUI` : ce fichier dessine pour un seul OS. Sans suffixe, il vaut pour tous.
 - `Type+Sujet.swift` : un gros type réparti par sujet. Exemple : `AppShell/Window/ContentView+Pages.swift`, `AppShell/WindowChrome+SearchMac.swift`, `MetadataEditor/MetadataEditor+UndoMac.swift`.
-- `UI/Checks/` : contrôles (`IPPM_CHECK_*`) et mesures qui pilotent la vraie app ; aucune fonctionnalité. Ils n'existent que dans les builds de développement (`APP_CHECKS`). Pour mesurer un build optimisé : `swift build -c release -Xswiftc -DAPP_CHECKS`.
+- `UI/Checks/` regroupe les contrôles (`IPPM_CHECK_*`, `IPPM_SNAPSHOT`) et mesures qui pilotent la vraie app dans les builds de développement (`APP_CHECKS`) sans aucune fonctionnalité produit (`swift build -c release -Xswiftc -DAPP_CHECKS` pour mesurer un build optimisé).
 
 **Où se prennent les décisions.** Tout `Sources/Logic/` forme le module `AppLogic`, sans interface graphique : le compilateur refuse qu'il touche à une vue. Chaque question y a une seule réponse, la même pour tous les OS :
 
@@ -85,9 +85,9 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 
 **Comment les morceaux se parlent.** Les vues appellent Logic ; Logic ne connaît pas les vues. Quand un contrôleur change, il le dit par son `didChange` (`ChangeSignal`), et qui l'affiche se redessine. `AppModel` est le seul endroit qui crée les contrôleurs et dit qui parle à qui : chacun reçoit ce dont il a besoin, aucun ne va le chercher. Une question à l'utilisateur est une `Question` : Logic écrit les mots, l'OS montre la fenêtre. Ce que seul l'OS sait faire (fenêtre de connexion, accord pour renommer un iPod) est branché au lancement, à un seul endroit : `startInterface()` dans `Platforms/Startup.swift`.
 
-`MacTheme` contient les valeurs visuelles ; les fichiers déjà dans le module testé sont listés en haut de `Package.swift` (`macTheme`).
+`MacTheme` contient les valeurs visuelles ; les 20 fichiers déjà dans le module testé sont listés en haut de `Package.swift` (`macTheme`), tandis que trois fichiers (`MacColor.swift`, `SidebarMetrics.swift`, `SymbolInteractionMac.swift`) restent compilés dans `AppUI`.
 
-**Ce qui reste en transition.** Des vues contiennent encore des décisions et des valeurs visuelles. SwiftCrossUI reste utilisé mais ne fait pas partie de la cible à long terme.
+**Ce qui reste en transition.** SwiftCrossUI reste utilisé pour la coque et certaines vues bien qu'il ne fasse pas partie de la cible à long terme ; `AppUI` réunit encore `UI` et `Platforms` tant que le contrat `UI/Rendering/` (`PlainPage.swift` pour l'instant) n'est pas généralisé et que des vues Mac utilisent AppKit directement ; enfin, des vues conservent encore des valeurs visuelles ou des décisions (dont la refonte en cours dans `UI/Pages/` et `ContentView+Pages.swift`).
 
 Un seul `Package.swift` à la racine décrit l’application, les bibliothèques et la CLI. Les dossiers utilisent une majuscule initiale ; les noms techniques existants comme `iPodKit`, `ipodpromax` et les dossiers cachés des outils gardent leur orthographe. Aucun dossier vide n’est ajouté pour les fonctionnalités futures.
 
@@ -98,7 +98,7 @@ Pour la V1 et cette migration, construire et tester **seulement sur macOS**. Le 
 Depuis la racine du dépôt :
 
 ```sh
-Tools/Build/build.sh mac --run    # seulement macOS, puis lance l’app par Build/LAUNCHER.bat
+Tools/Build/build.sh mac --run    # seulement macOS (ou Tools/Build/Build.command depuis le Finder), puis lance l’app par Build/LAUNCHER.bat
 sh Build/LAUNCHER.bat cli list    # la CLI de cet OS, depuis l’iPod simulé
 Tools/Build/run-mac.sh            # lancement de développement
 IPPM_PORTABLE_ROOT='/Users/julien/Desktop/Coding/iPod-Pro-Max/Build' Tools/Build/run-mac.sh # debug d'un worktree sur la bibliothèque de référence
@@ -114,13 +114,13 @@ swift test
 .build/debug/ipodpromax list
 ```
 
-Détails : [application SwiftCrossUI](Docs/Architecture/Application%20SwiftCrossUI.md). Les étapes intermédiaires (ffmpeg, icônes, logs, build de chaque OS) vont dans `.build-work/`, l’iPod dans `Build/`, les ressources privées restent dans `Resources/Local/`. Ces dossiers sont ignorés par Git.
+Détails : [application SwiftCrossUI](Docs/Architecture/Application%20SwiftCrossUI.md). Les étapes intermédiaires (ffmpeg, icônes, logs, scratch `x86_64` dans `x86_64-scratch/`, build de chaque OS) vont dans `.build-work/`, l’iPod dans `Build/`, les ressources privées restent dans `Resources/Local/`. Ces dossiers sont ignorés par Git.
 
 ## État fonctionnel
 
-L’interface propose une barre de médias, une navigation musicale secondaire (ajouts récents, chansons, artistes, albums et playlists), des tables à pochettes et une grille d’albums virtualisées. Le lecteur flottant conserve une file issue de l’ordre affiché, avec précédent/suivant, aléatoire, répétition, volume et waveform analysée en arrière-plan. La lecture utilise AVPlayer sur Mac, MediaPlayer sur Windows et GStreamer sur Linux. Voir [interface verre et lecture](Docs/Interface/Interface%20verre%20et%20lecture.md) pour les choix techniques et les mesures.
+L’interface propose un rail de médias, une navigation musicale secondaire (ajouts récents, chansons, artistes, albums, soundtracks, musique classique et favoris), des tables à pochettes et une grille d’albums virtualisées, ainsi que les sections Podcasts, Audiobooks, Videos, Photos et Games. Le lecteur flottant conserve une file issue de l’ordre affiché, avec précédent/suivant, aléatoire, répétition, volume et waveform analysée en arrière-plan. La lecture utilise AVPlayer sur Mac, MediaPlayer sur Windows et GStreamer sur Linux. Voir [interface verre et lecture](Docs/Interface/Interface%20verre%20et%20lecture.md) pour les choix techniques et les mesures.
 
-La page appareil lit les informations et permet l’éjection. La sélection multiple de chansons ou d’artistes (Cmd/Ctrl-clic et Shift-clic) et leur dépôt sur un iPod lancent un transfert en ajout uniquement, sans supprimer les autres pistes, playlists ou pochettes. Sync complet (avec crochets par piste), Import et Forget restent à connecter. Les données de l’app restent sur l’iPod : `known_hosts.json`, caches de bibliothèque par hôte, pochettes, conversions et préférences. Seuls les médias accessibles apparaissent ; les dossiers sources restent mémorisés même indisponibles. Le lanceur exécute directement l’app depuis l’iPod. Le noyau portable fournit aussi une CLI.
+La page appareil lit les informations, renomme l’iPod, éjecte l’appareil, affiche ses contenus par onglet (`Summary`, `Music`, `Podcasts`, `Audiobooks`, `Videos`, `Photos`), importe les morceaux sélectionnés (`DeviceSongImport`) et permet la suppression directe sur l’iPod (`DeviceTrackRemoval`). La sélection multiple de chansons ou d’artistes (Cmd/Ctrl-clic et Shift-clic) et leur dépôt sur un iPod lancent un transfert en ajout uniquement, sans supprimer les autres pistes, playlists ou pochettes, tout en cochant les morceaux déposés. Le bouton **Sync** lance la synchronisation complète en miroir (`SyncEngine` et `PortableMusicTransfer.prepareMirror`) avec sélection par piste (`SyncSelectionController`), playlists, podcasts, livres audio, vidéos, pochettes, photos et préservation des autres hôtes (un `commit` intermédiaire d’`iTunesDB` précède la suppression des fichiers retirés pour protéger la cohérence en cas d’annulation ou d’échec) ; seul le bouton **Forget iPod** reste désactivé. Les données de l’app restent sur l’iPod (`known_hosts.json`, `sync-selection.json`, `manifest.json`, `device.json`, `settings.json`, `plugins.json`, caches par hôte) ; les plug-ins externes (`Spotify`, `YouTube Music`, `Soulseek`, `yt-dlp`), les abonnements en ligne et le remplissage automatique des métadonnées sont connectés. Le noyau portable fournit aussi une CLI (`ipodpromax`).
 
 L’ancienne application macOS SwiftUI a été retirée du dépôt ; sa dernière version, projet Xcode compris, reste dans l’historique (commit `9461a18`, dossier `Refs/SwiftUI/`). L’application principale se compile avec `Tools/Build/build.sh`.
 

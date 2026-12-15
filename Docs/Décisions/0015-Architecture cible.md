@@ -46,43 +46,44 @@ AppShell comprend Rail, Toolbar (LCD, Transport, Search) et Sidebar. Pages compr
 
 **Vérification sur la bibliothèque principale :** `build.sh mac --run` ouvre le `Build/` du worktree. Pour vérifier sur la bibliothèque de test du checkout principal, lancer l'app compilée avec `--portable-root`, ou `IPPM_PORTABLE_ROOT=… Tools/Build/run-mac.sh`. `IPPM_SNAPSHOT` permet de comparer l'image de deux versions.
 
-### État au 13 décembre 2026
+### État au 14 décembre 2026
 
-Les étapes 1 à 3 sont faites pour tous les dossiers. Placements retenus pendant le déménagement, là où l'arborescence ne tranchait pas :
+Les déplacements de dossiers et la séparation des cibles sont faits (`Sources/Logic/`, `Sources/UI/`, `Sources/Platforms/`, `Sources/App/`, `Sources/CLI/`, `Plugins/`, `Resources/`, `Tests/`, `Tools/`). Placements retenus là où l'arborescence ne tranchait pas :
 
-- `Sources/UI/Checks/` : contrôles intégrés à l'app (`IPPM_CHECK_*`), compilés seulement dans les builds de développement (`APP_CHECKS`). `IPPM_SNAPSHOT` et les mesures en font partie.
+- `Sources/Kits/Hashing/` : module commun en Swift pur qui fournit SHA-256 à l'identique sur les trois OS pour les empreintes de fichiers et les paquets de plug-ins.
+- `Sources/UI/Checks/` : contrôles intégrés (`IPPM_CHECK_*`, `IPPM_SNAPSHOT`) et mesures qui pilotent la vraie application dans les builds de développement (`APP_CHECKS`) sans aucune fonctionnalité produit.
+- `Sources/UI/Pages/` : vues des pages principales de contenu (`ListPage`, `GridPage`, `BrowsePage`, `CollectionPage`, `DevicePage`, `PhotosView`, `PodcastsView`), dont la refonte en cours se poursuit.
 - `Sources/Logic/Pages/PageSpec.swift` : description de page dessinée par chaque OS ; son rendu Mac est dans `Platforms/Mac/Rendering/`.
 - `Sources/Logic/Plugins/` et `Sources/Logic/Settings/` : choix du propriétaire.
 - `Tools/Vendor/import-device-icons.swift` : import ponctuel des icônes d'iPod ; choix du propriétaire.
-- `Resources/` : tous les assets de l'app (choix du propriétaire). Les badges restent avec leur plug-in et les images du site avec le site. La petite cible `AppAssets` y rend les icônes d'iPod lisibles en développement et dans les tests.
+- `Tools/Build/Build.command` : lanceur Finder macOS déplacé depuis la racine (`build.sh mac`), avec le scratch `x86_64` rangé dans `.build-work/x86_64-scratch/`.
+- `Resources/` : tous les assets de l'app (choix du propriétaire). Les badges restent avec leur plug-in et les images du site avec le site. La cible `AppAssets` y rend les icônes d'iPod lisibles en développement et dans les tests.
 - Sur l'iPod, le dossier installé reste `iPod Pro Max/Plug-ins/` : seul le dossier du dépôt devient `Plugins/`.
 
-Le module `AppUI` réunit `UI` et `Platforms`, parce que chaque vue Mac dessine avec l'OS et que l'OS dessine nos vues ; les séparer demanderait un contrat de dessin complet, prévu avec le portage. `App` ne garde que le point d'entrée.
+Le module `AppUI` réunit encore `UI` et `Platforms`, parce que chaque vue Mac dessine encore avec AppKit et que l'OS dessine nos vues ; les séparer demandera de généraliser le contrat `Sources/UI/Rendering/` (limité aujourd'hui à `PlainPage.swift`). `App` ne garde que le point d'entrée. `SwiftCrossUI` reste présent pour la coque et certaines vues pendant la transition.
 
-Restent : les décisions et les valeurs visuelles encore écrites dans des vues.
+Dans `Sources/UI/MacTheme/`, 20 fichiers composent désormais le module testé `MacTheme`, tandis que 3 fichiers (`MacColor.swift`, `SidebarMetrics.swift`, `SymbolInteractionMac.swift`) restent exclus de ce module et compilés dans `AppUI`. Des vues gardent encore des décisions ou des valeurs visuelles (notamment le chantier en cours sur `UI/Pages/` et `ContentView+Pages.swift`), et **Forget iPod** reste désactivé sur la page appareil.
 
 **Un seul endroit relie les contrôleurs.** `AppModel` crée chaque contrôleur et lui donne ce dont il a besoin. Un essai en crée donc un vrai, avec une bibliothèque jetable. Gardent un `shared` : `PortablePreferences`, `ApplicationLifecycle`, `PhotoInventory`, `GameCatalog` et `TemporaryMediaCache`, uniques par nature pour toute l'app.
 
-**Découpage des fichiers fourre-tout.** Les pages, la coque, les panneaux et `App.swift` sont découpés, sans changer le code, avec une partie par fichier. Le dessin GTK et WinUI est dans `Platforms/`, les contrôles intégrés dans `App/Checks/`. Un contrôleur trop gros n'est pas coupé en morceaux, ce qui rendrait son état modifiable de partout : on lui retire des modules, chacun avec son état et ses tests. `SubscriptionController` et `PluginController` ont été allégés ainsi (dossiers `Subscriptions/` et `Plugins/` de Logic).
+**Découpage des fichiers fourre-tout.** La coque (Rail, Toolbar, Sidebar), les panneaux (Settings, MetadataEditor, Subscriptions) et `App.swift` sont découpés par responsabilité ; les dessins GTK et WinUI restent dans `Platforms/`, les contrôles intégrés dans `Sources/UI/Checks/`, tandis que les pages dans `UI/Pages/` sont en cours de découpage. Un contrôleur trop gros n'est pas coupé en morceaux, ce qui rendrait son état modifiable de partout : on lui retire des modules, chacun avec son état et ses tests (`Subscriptions/`, `Plugins/`, `Playback/`, `Devices/`, `CLI/`, `Library/`).
 
 **Un métier par Kit** (accord du propriétaire, 2026-12-13). Un Kit marcherait dans une autre app et cache beaucoup de travail derrière quelques commandes. En conséquence :
 
 - `PlaybackKit` réunit les moteurs audio natifs, la file, l'horloge et l'analyse du son. L'app demande `Playback.makeEngine()` sans nommer un OS. Le LCD n'y est pas : ses règles sont dans `AppLogic`, son dessin dans UI.
-- `SubscriptionKit` réunit le suivi des playlists en ligne. Les plug-ins apportent les services, l'app compare, choisit et range. Les podcasts restent à part jusqu'à la fin de la section Music.
+- `SubscriptionKit` réunit le suivi des playlists en ligne. Les plug-ins apportent les services, l'app compare, choisit et range.
 - `CSockets` et `CZlib` sont dans `Plugins/Soulseek/Libraries/`, leur seul utilisateur. Le helper FAT32 est dans DeviceKit, derrière `VolumeRenamer`, parce que donner à un disque FAT32 un nom qui garde ses minuscules concerne les trois OS. `Sources/Helpers/` et `Sources/CLibraries/` n'existent plus.
-- `MetadataKit` réunit la recherche en ligne des infos, pochettes et paroles manquantes. `MediaKit` ne fait plus que travailler sur les fichiers et ne dépend plus de PluginKit. SHA-256, utile aux deux, a son propre module `Hashing`.
-- `LibraryKit` tient la bibliothèque : le modèle (`LibraryTrack`, playlists, émissions), les choix de sync, les réglages et leur enregistrement sûr sur l'iPod. iPodKit en dépend, parce que la sync part de la bibliothèque, et ne parle plus que des formats de l'iPod. Les erreurs d'enregistrement ont leur type, `LibraryStorageError`, avec les mêmes textes. Le format des fichiers enregistrés n'a pas changé.
-- Les services en ligne sont décrits par leur plug-in : connexion Web, commandes des playlists et avertissements viennent du manifeste. Seules les fenêtres de connexion propres à Spotify et YouTube Music restent dans `Platforms/Mac/System/`. `Plugins/Template/` est le modèle à copier pour un nouveau plug-in.
+- `MetadataKit` réunit la recherche en ligne des infos, pochettes et paroles manquantes. `MediaKit` travaille sur les fichiers et ne dépend plus de PluginKit. SHA-256, utile aux deux, a son propre module `Hashing` (`Sources/Kits/Hashing/`).
+- `LibraryKit` tient la bibliothèque : le modèle (`LibraryTrack`, playlists, émissions), les choix de sync, les réglages et leur enregistrement sûr sur l'iPod. `iPodKit` en dépend, parce que la sync part de la bibliothèque, et ne parle plus que des formats et de la synchronisation de l'iPod (avec `commit` intermédiaire d'`iTunesDB` avant suppression des fichiers lors d'une sync complète). Les erreurs d'enregistrement ont leur type, `LibraryStorageError`, avec les mêmes textes. Le format des fichiers enregistrés n'a pas changé.
+- Les services en ligne sont décrits par leur plug-in : connexion Web, commandes des playlists et avertissements viennent du manifeste. Seules les fenêtres de connexion propres à Spotify et YouTube Music restent dans `Platforms/Mac/System/`, les règles de session et de capture ayant rejoint `AppLogic/Plugins/`. `Plugins/Template/` est le modèle à copier pour un nouveau plug-in.
 
-**`AppLogic` est tout `Sources/Logic/`.** Le module n'importe ni SwiftCrossUI ni AppKit. Un contrôleur annonce ses changements par `ChangeSignal` ; `Watched` l'adapte aux vues SwiftCrossUI et disparaîtra avec elles. Ce que seul l'OS fait est branché au lancement par `connectPlatform()`. Règles suivies :
+**`AppLogic` est tout `Sources/Logic/`.** Le module réunit 12 dossiers (`CLI`, `Devices`, `Install`, `Library`, `Navigation`, `Pages`, `Playback`, `Plugins`, `Sections`, `Settings`, `Subscriptions`, `Sync`) et n'importe ni SwiftCrossUI ni AppKit. Un contrôleur annonce ses changements par `ChangeSignal` ; `Watched` l'adapte aux vues SwiftCrossUI et disparaîtra avec elles. Ce que seul l'OS fait est branché au lancement par `startInterface()` (`Sources/Platforms/Startup.swift`). Règles suivies :
 
 - l'interface du module est petite : `DetailPane` cache ses ingrédients et ne donne que ses réponses ;
 - un module ne va pas chercher un singleton : on lui passe ce dont il a besoin (`sidebarSections(… subscription:)`), ce qui permet de le tester ;
 - les vérifications qui vivaient dans l'app deviennent des tests de `Tests/LogicTests/`.
 
-Le type `Playlist` de l'app s'appelle `PlaylistInfo`, comme `AlbumInfo` : PluginKit a déjà un `Playlist` (playlist en ligne), et LibraryKit un `LibraryPlaylist` (playlist enregistrée).
-
-Première extraction faite : `PlaylistKind` donne l'état vide d'une playlist, d'un dossier ou d'un abonnement, pour la page Mac et pour `DetailPane`. Une recherche qui masque toutes les chansons affiche « No Results » (demande du propriétaire). Un dossier dont les playlists sont toutes vides affiche encore « Empty Playlist Folder ».
+Le type `Playlist` de l'app s'appelle `PlaylistInfo`, comme `AlbumInfo` : PluginKit a déjà un `Playlist` (playlist en ligne), et LibraryKit un `LibraryPlaylist` (playlist enregistrée). La fenêtre morte `ReviewMatchesMac.swift` et ses restes inutilisés ont été retirés.
 
 La sélection Installed ou Portable est indépendante de la plateforme. Les modalités d'intégration des racines et des données existantes doivent préserver le comportement pendant les déplacements.
 
