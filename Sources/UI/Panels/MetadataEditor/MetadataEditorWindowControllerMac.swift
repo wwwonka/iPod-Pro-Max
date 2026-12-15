@@ -10,20 +10,7 @@ import PluginKit
 
 @MainActor
 final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate {
-    enum Tab: Int, CaseIterable {
-        case details, artwork, lyrics, options, sorting, file
-
-        var title: String {
-            switch self {
-            case .details: return "Details"
-            case .artwork: return "Artwork"
-            case .lyrics: return "Lyrics"
-            case .options: return "Options"
-            case .sorting: return "Sorting"
-            case .file: return "File"
-            }
-        }
-    }
+    typealias Tab = MetadataEditorTab
 
     typealias Draft = MetadataDraft<NSImage>
 
@@ -66,19 +53,18 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
     // Bottom bar
     let prevButton = HoverActionButton()
     let nextButton = HoverActionButton()
-    let lookupControl = SlidingHintActionControl(hoverText: "Auto-Fill Metadata")
+    let lookupControl = SlidingHintActionControl(hoverText: MetadataEditorPresentation.autoFillMetadata)
     var lookupButton: HoverActionButton { lookupControl.button }
-    let searchArtworkControl = SlidingHintActionControl(hoverText: "Find Album Art Online")
+    let searchArtworkControl = SlidingHintActionControl(hoverText: MetadataEditorPresentation.findArtwork)
     var searchArtworkButton: HoverActionButton { searchArtworkControl.button }
-    let addArtworkControl = SlidingHintActionControl(hoverText: "Choose Artwork File…")
-    private var addArtworkButton: HoverActionButton { addArtworkControl.button }
-    let customLyricsCheckbox = NSButton(checkboxWithTitle: "Custom Lyrics", target: nil, action: nil)
+    let addArtworkControl = SlidingHintActionControl(hoverText: MetadataEditorPresentation.chooseArtwork)
+    let customLyricsCheckbox = NSButton(checkboxWithTitle: MetadataEditorPresentation.customLyrics, target: nil, action: nil)
     let leftBottomStack = NSStackView()
     var lyricsVisibilityGeneration = 0
     var isCustomLyricsDisappearing = false
     let errorLabel = NSTextField(labelWithString: "")
-    let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
-    let okButton = NSButton(title: "OK", target: nil, action: nil)
+    let cancelButton = NSButton(title: MetadataEditorPresentation.cancel, target: nil, action: nil)
+    let okButton = NSButton(title: MetadataEditorPresentation.confirm, target: nil, action: nil)
     var isOptionKeyPressed = false
     var lookupTask: Task<Void, Never>?
     var lyricsTask: Task<Void, Never>?
@@ -93,7 +79,7 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
     let albumField = NSTextField()
     let albumArtistField = NSTextField()
     let composerField = NSTextField()
-    let showComposerCheckbox = NSButton(checkboxWithTitle: "Show composer in all views", target: nil, action: nil)
+    let showComposerCheckbox = NSButton(checkboxWithTitle: MetadataEditorPresentation.showComposer, target: nil, action: nil)
     let groupingField = NSTextField()
     let genreCombo = NSComboBox()
     let yearField = NSTextField()
@@ -102,11 +88,11 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
     let discNumField = NSTextField()
     let discTotalField = NSTextField()
     let sectionControl = NSSegmentedControl(labels: MusicSection.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil)
-    let compilationCheckbox = NSButton(checkboxWithTitle: "Album is a compilation of songs by various artists", target: nil, action: nil)
+    let compilationCheckbox = NSButton(checkboxWithTitle: MetadataEditorPresentation.compilation, target: nil, action: nil)
     let ratingControl = StarRatingControl()
     let bpmField = NSTextField()
     let playCountLabel = NSTextField(labelWithString: "")
-    let resetPlayCountButton = NSButton(title: "Reset", target: nil, action: nil)
+    let resetPlayCountButton = NSButton(title: MetadataEditorPresentation.reset, target: nil, action: nil)
     let commentsTextView = NSTextView()
     var commentsScrollView: NSScrollView?
     var commentsHeightConstraint: NSLayoutConstraint?
@@ -128,10 +114,10 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
     let startTimeField = NSTextField()
     let stopCheckbox = NSButton(checkboxWithTitle: "stop", target: nil, action: nil)
     let stopTimeField = NSTextField()
-    let rememberPositionCheckbox = NSButton(checkboxWithTitle: "Remember playback position", target: nil, action: nil)
-    let skipShufflingCheckbox = NSButton(checkboxWithTitle: "Skip when shuffling", target: nil, action: nil)
+    let rememberPositionCheckbox = NSButton(checkboxWithTitle: MetadataEditorPresentation.rememberPosition, target: nil, action: nil)
+    let skipShufflingCheckbox = NSButton(checkboxWithTitle: MetadataEditorPresentation.skipShuffling, target: nil, action: nil)
     let volumeSlider = NSSlider(value: 0, minValue: -100, maxValue: 100, target: nil, action: nil)
-    let volumeValueLabel = NSTextField(labelWithString: "None")
+    let volumeValueLabel = NSTextField(labelWithString: MetadataEditorPresentation.noVolumeAdjustment)
     let eqPopup = NSPopUpButton()
 
     // Sorting controls
@@ -191,11 +177,9 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
     var fileScrollView: NSScrollView?
     private var userResizedWindow = false
 
-    private static let defaultWindowSize = NSSize(width: 560, height: 776)
-
     init() {
         let window = MetadataEditorWindow(
-            contentRect: NSRect(origin: .zero, size: Self.defaultWindowSize),
+            contentRect: NSRect(origin: .zero, size: MetadataEditorStyle.defaultWindowSize),
             styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -214,8 +198,8 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
         window.backgroundColor = .clear
         window.hasShadow = true
         window.animationBehavior = .none
-        window.minSize = NSSize(width: 520, height: 600)
-        window.maxSize = NSSize(width: 1120, height: 980)
+        window.minSize = MetadataEditorStyle.minimumWindowSize
+        window.maxSize = MetadataEditorStyle.maximumWindowSize
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         window.center()
@@ -321,13 +305,14 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
     private func restoreDefaultSizeIfNeeded(_ window: NSWindow) {
         guard !userResizedWindow else { return }
         let frame = screenVisibleFrame(for: window)
-        var target = Self.defaultWindowSize
+        var target = MetadataEditorStyle.defaultWindowSize
         if let frame {
-            target.width = min(target.width, max(window.minSize.width, frame.width - 28))
-            target.height = min(target.height, max(window.minSize.height, frame.height - 28))
+            target.width = min(target.width, max(window.minSize.width, frame.width - MetadataEditorStyle.screenSizeAllowance))
+            target.height = min(target.height, max(window.minSize.height, frame.height - MetadataEditorStyle.screenSizeAllowance))
         }
         let current = window.contentView?.frame.size ?? window.frame.size
-        if abs(current.width - target.width) > 0.5 || abs(current.height - target.height) > 0.5 {
+        if abs(current.width - target.width) > MetadataEditorStyle.resizeTolerance
+            || abs(current.height - target.height) > MetadataEditorStyle.resizeTolerance {
             window.setContentSize(target)
         }
     }
@@ -345,7 +330,7 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
         let size = window.frame.size
         // Slightly above geometric vertical center so the modal feels visually lifted like Apple Music.
         let slackY = max(0, frame.height - size.height)
-        let targetY = min(max(frame.minY, frame.minY + slackY * 0.64), frame.maxY - size.height)
+        let targetY = min(max(frame.minY, frame.minY + slackY * MetadataEditorStyle.verticalPlacement), frame.maxY - size.height)
         window.setFrameOrigin(NSPoint(
             x: (frame.midX - size.width / 2).rounded(),
             y: targetY.rounded()
@@ -363,20 +348,21 @@ final class MetadataEditorWindowController: NSWindowController, NSWindowDelegate
     }
 
     func updateLookupOptionHint(optionPressed: Bool) {
-        let isOption = optionPressed && (window?.isKeyWindow == true) && !isMultiEdit
-        isOptionKeyPressed = isOption
-        if isOption {
+        let hint = MetadataEditorPresentation.lookupHint(
+            tab: selectedTab,
+            optionPressed: optionPressed,
+            isKeyWindow: window?.isKeyWindow == true,
+            editsSeveralTracks: isMultiEdit
+        )
+        isOptionKeyPressed = hint == .extended
+        if isOptionKeyPressed {
             lookupButton.symbolImage = Self.makeExtendedLookupIcon()
-            lookupButton.setAccessibilityLabel("Extended Lookup")
-            lookupControl.setHoverText("Extended Lookup")
-        } else {
-            if #available(macOS 11, *) {
-                let cfg = NSImage.SymbolConfiguration(pointSize: 17, weight: .medium)
-                lookupButton.symbolImage = NSImage(systemSymbolName: "sparkle.magnifyingglass", accessibilityDescription: "Lookup Metadata")?.withSymbolConfiguration(cfg)
-            }
-            lookupButton.setAccessibilityLabel(selectedTab == .lyrics ? "Fetch Lyrics" : "Lookup Metadata")
-            lookupControl.setHoverText(selectedTab == .lyrics ? "Fetch Lyrics" : "Auto-Fill Metadata")
+        } else if #available(macOS 11, *) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: MetadataEditorStyle.lookupSymbolSize, weight: .medium)
+            lookupButton.symbolImage = NSImage(systemSymbolName: "sparkle.magnifyingglass", accessibilityDescription: MetadataEditorPresentation.lookupMetadata)?.withSymbolConfiguration(cfg)
         }
+        lookupButton.setAccessibilityLabel(hint.accessibilityLabel)
+        lookupControl.setHoverText(hint.hoverText)
         lookupButton.toolTip = nil
         lookupButton.glyphTintColor = lookupButton.isHovered ? .labelColor : .secondaryLabelColor
     }
