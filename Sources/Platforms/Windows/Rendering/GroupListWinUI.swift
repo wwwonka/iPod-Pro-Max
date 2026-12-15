@@ -11,7 +11,7 @@ import WinUIBackend
 struct GroupList: WinUIElementRepresentable {
     var groups: [NamedGroup]
     var tracksByGroup: [String: [TrackRow]]
-    var showsAllEntry = false
+    var allEntryTitle: String? = nil
     var showsSyncCheckboxes = false
     var multipleSelection = true
     @SwiftCrossUI.Binding var selection: Set<String>

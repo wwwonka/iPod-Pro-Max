@@ -8,17 +8,19 @@ import SwiftCrossUI
 #endif
 
 extension ContentView {
-    /// The page whose list width applies: Artists, or the shelf's own.
-    var listWidthKey: String { page.albumShelf == nil ? "artists" : page.persistentName ?? "artists" }
-    private func listWidth(_ page: String, default value: Double) -> Double { listWidths[page] ?? value }
+    private func listWidth(_ key: String, default value: Double) -> Double { listWidths[key] ?? value }
 
-    private func setListWidth(_ width: Double, page: String) {
-        listWidths[page] = width
-        if let store = portableLibrary?.store { PortablePreferences.shared.change(in: store) { $0.listWidths[page] = width } }
+    private func setListWidth(_ width: Double, key: String) {
+        listWidths[key] = width
+        if let store = portableLibrary?.store { PortablePreferences.shared.change(in: store) { $0.listWidths[key] = width } }
     }
 
     private var pickedGroups: Binding<Set<String>> {
         Binding(get: { navigation.selectedGroups }, set: { navigation.selectedGroups = $0 })
+    }
+
+    private var toolbarActions: [PageToolbarAction] {
+        page.toolbarActions(albumOpen: navigation.album != nil, playlistFolderOpen: navigation.playlistFolder != nil)
     }
 
     /// The edge of a list column: on the Mac a 1 pt black line that resizes the column when dragged.
@@ -37,12 +39,14 @@ extension ContentView {
     @ViewBuilder
     func detailView(tableRows cachedTableRows: [TrackRow]?) -> some View {
         if let library, let pane = model.shown.pane {
+            let layout = page.layout
+            let actions = toolbarActions
             // Opaque: on Windows the window itself is translucent, for the sidebar.
             VStack(spacing: 0) {
-                // The iPod scroll view reaches behind the unified toolbar. Its native content inset
+                // The device scroll view reaches behind the unified toolbar. Its native content inset
                 // keeps the resting content below it, while rubber-band overscroll can fill it.
-                if !navigation.isDevicePage {
-                    header
+                if layout != .device {
+                    header(actions: actions)
                 } else {
                     #if canImport(AppKitBackend)
                     SearchAnchor(prompt: "Search", text: $search).frame(width: 1, height: 0)
@@ -50,152 +54,85 @@ extension ContentView {
                 }
                 // On macOS the content is a panel floating over the window's glass.
                 VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    if let browse = library.browse(for: page), !browse.groups.isEmpty {
-                        GroupList(groups: browse.groups, tracksByGroup: browse.rowsByGroup,
-                                   showsAllEntry: page == .artists,
-                                   showsSyncCheckboxes: true,
-                                   artworkFolder: library.artworkFolder,
-                                   playlists: library.playlists,
-                                   onAddToPlaylist: { session.addTracks($0, toPlaylist: $1) },
-                                   onChoosePhoto: page == .artists ? { chooseArtistPhoto($0) } : nil,
-                                   onPlay: { model.play($0, in: $1) },
-                                   selection: pickedGroups)
-                            .frame(width: Int(listWidth(listWidthKey, default: 250)))
-                        columnEdge(width: listWidth(listWidthKey, default: 250)) { setListWidth($0, page: listWidthKey) }
-                    }
-                    if page == .podcasts && !model.podcasts.shows.isEmpty {
-                        PodcastShowList(selectedID: Binding(get: { model.shown.podcast?.id }, set: { navigation.open(podcastShow: $0) }))
-                            .frame(width: Int(listWidth("podcasts", default: 260)))
-                        columnEdge(width: listWidth("podcasts", default: 260)) { setListWidth($0, page: "podcasts") }
-                    }
-                    VStack(spacing: 0) {
-                    if page.isAlbumGrid, let album = model.shown.openAlbum {
-                        MusicAlbumHeader(album: album, artworkFolder: library.artworkFolder,
-                            onPlay: { if let first = album.rows.first(where: { $0.path != nil }) {
-                                model.play(first, in: album.rows)
-                            } })
-                        Divider()
-                    }
-                    if page == .podcasts, !navigation.isAddingPodcast, let show = model.shown.podcast {
-                        PodcastShowHeader(show: show, devices: devices.all.filter(\.supportsPodcasts).map(\.id),
-                            isBusy: { devices.busy.contains($0) },
-                            onSync: { devices.sendPodcasts(to: $0) },
-                            onUnsubscribe: { model.podcasts.unsubscribe(showID: show.id); navigation.open(podcastShow: nil) })
-                        Divider()
-                    }
-                    #if !canImport(AppKitBackend)
-                    if let subPlaylistID = navigation.playlistID,
-                       subscriptions.playlists[subPlaylistID] != nil {
-                        SubscriptionHeaderView(
-                            playlistID: subPlaylistID,
-                            revision: subscriptions.playlists.revision,
-                            onChangeCover: { pickCoverImage(forPlaylistID: subPlaylistID) }
-                        )
-                        Divider()
-                    }
-                    #endif
-                    // The cover only hides the table: over the artist list, it would swallow the
-                    // clicks that pick an artist.
-                    ZStack {
-                        #if canImport(AppKitBackend)
-                        if let id = navigation.playlistID, let playlist = library.playlists.first(where: { $0.id == id }) {
-                            PlaylistPage(playlist: playlist, rows: cachedTableRows ?? [],
-                                hidingSearch: pane.search(search, hiding: cachedTableRows), artworkFolder: library.artworkFolder,
-                                playlists: library.playlists, revision: subscriptions.playlists.revision,
-                                onPlay: { model.play($0, in: $1) },
-                                onToggleFavorite: { session.setFavorite($1, ids: $0) },
-                                onAddToPlaylist: { session.addTracks($0, toPlaylist: $1) }, onRemoveFromPlaylist: { session.removeTracks($0, fromPlaylist: $1) },
-                                onReorder: { session.reorderTracks($0, to: $1, inPlaylist: id) },
-                                onSelection: { navigation.select(songs: $0) },
-                                onChangeCover: { pickCoverImage(forPlaylistID: id) },
-                                onRename: { session.renamePlaylist(id, to: $0) })
-                        } else {
-                            standardTrackTable(library, rows: cachedTableRows, pane: pane)
+                    HStack(spacing: 0) {
+                        if case .browse(let browse) = layout {
+                            browseSidebar(library, options: browse)
                         }
-                        #else
-                        standardTrackTable(library, rows: cachedTableRows, pane: pane)
-                        #endif
-
-                        if page.isAlbumGrid && navigation.album == nil {
-                            GridPage(section: .albums, items: model.shown.albums, artworkFolder: library.artworkFolder, query: search,
-                                     artworkSizes: gridArtworkSizes, store: portableLibrary?.store,
-                                     action: .expand(onSelect: { navigation.open(album: $0) },
-                                                     onPlay: { model.play($0, in: $1) }),
-                                     onToggleFavorite: { session.setFavorite($1, ids: $0) },
-                                     onArtworkSizesChange: { gridArtworkSizes = $0 })
-                        }
-                        if page == .allPlaylists {
-                            GridPage(section: .playlists, items: model.shown.playlists, artworkFolder: library.artworkFolder, query: search,
-                                     artworkSizes: gridArtworkSizes, store: portableLibrary?.store,
-                                     action: .expand(onSelect: { navigation.open(gridPlaylist: $0) },
-                                                     onPlay: { model.play($0, in: $1) }),
-                                     onArtworkSizesChange: { gridArtworkSizes = $0 })
-                        }
-                        ForEach(devices.all, id: \.id) { device in
-                            RetainedPage(active: page == .device(device.id)) {
-                            DeviceView(page: devices.page(for: device)) {
-                                model.play($0, in: $1, artworkFolder: $2, from: device)
-                            }
+                        VStack(spacing: 0) {
+                            detailSubheader(library, layout: layout)
+                            // The cover only hides the table: over the group list, it would swallow
+                            // the clicks that pick an entry.
+                            ZStack {
                                 #if canImport(AppKitBackend)
-                                .background(DevicePageBackground())
+                                if case .collection = layout,
+                                   let id = navigation.playlistID,
+                                   let playlist = library.playlists.first(where: { $0.id == id }) {
+                                    PlaylistPage(
+                                        playlist: playlist, rows: cachedTableRows ?? [],
+                                        hidingSearch: pane.search(search, hiding: cachedTableRows),
+                                        artworkFolder: library.artworkFolder,
+                                        playlists: library.playlists, revision: subscriptions.playlists.revision,
+                                        onPlay: { model.play($0, in: $1) },
+                                        onToggleFavorite: { session.setFavorite($1, ids: $0) },
+                                        onAddToPlaylist: { session.addTracks($0, toPlaylist: $1) },
+                                        onRemoveFromPlaylist: { session.removeTracks($0, fromPlaylist: $1) },
+                                        onReorder: { session.reorderTracks($0, to: $1, inPlaylist: id) },
+                                        onSelection: { navigation.select(songs: $0) },
+                                        onChangeCover: { pickCoverImage(forPlaylistID: id) },
+                                        onRename: { session.renamePlaylist(id, to: $0) }
+                                    )
+                                } else {
+                                    standardTrackTable(library, rows: cachedTableRows, pane: pane)
+                                }
                                 #else
-                                .background(WindowBackground())
+                                standardTrackTable(library, rows: cachedTableRows, pane: pane)
                                 #endif
+
+                                ForEach(devices.all, id: \.id) { device in
+                                    RetainedPage(active: page.deviceID == device.id) {
+                                        DeviceView(page: devices.page(for: device)) {
+                                            model.play($0, in: $1, artworkFolder: $2, from: device)
+                                        }
+                                        #if canImport(AppKitBackend)
+                                        .background(DevicePageBackground())
+                                        #else
+                                        .background(WindowBackground())
+                                        #endif
+                                    }
+                                }
+
+                                layoutOverlay(library, layout: layout)
+
+                                if actions.contains(.addPodcast) && navigation.isAddingPodcast {
+                                    PodcastAddPanel(
+                                        onSubscribed: { navigation.open(podcastShow: $0); navigation.isAddingPodcast = false },
+                                        onClose: { navigation.isAddingPodcast = false }
+                                    )
+                                }
+
+                                if layout == .device {
+                                    if devices.shown == nil, let cover = pane.cover {
+                                        EmptyState(cover)
+                                    }
+                                } else if let cover = pane.cover, !Self.layoutDrawsOwnEmptyState(layout) {
+                                    EmptyState(cover)
+                                }
                             }
                         }
-                        if let group = model.shown.artists {
-                            ArtistDetail(artist: group.artist, albums: group.albums, artworkFolder: library.artworkFolder,
-                                playlists: library.playlists,
-                                devices: devices.ids, isBusy: { devices.busy.contains($0) },
-                                onSend: { devices.send($0, to: $1) },
-                                onAddToPlaylist: { session.addTracks($0, toPlaylist: $1) },
-                                onChoosePhoto: {
-                                    if let name = group.photoArtist { chooseArtistPhoto(name) }
-                                }, query: search.trimmingCharacters(in: .whitespaces), allowsPhotoSelection: group.photoArtist != nil,
-                                onPlay: { row, displayed in
-                                    model.play(row, in: displayed)
-                                }, onToggleFavorite: { session.setFavorite($1, ids: $0) })
-                        }
-                        if page == .photos {
-                            PhotosView(store: portableLibrary?.store, devices: devices.all.filter(\.generation.supportsPhotos).map(\.id),
-                                isBusy: { devices.busy.contains($0) },
-                                onSync: { devices.sendPhotos(to: $0) },
-                                onAddFolder: { await model.sources.add(.photos, folder: $0) },
-                                onRemoveFolder: { await model.sources.remove($0) })
-                        }
-                        if page == .games {
-                            GamesView(store: portableLibrary?.store, query: search, artworkSizes: gridArtworkSizes,
-                                onArtworkSizesChange: { gridArtworkSizes = $0 },
-                                onAddFolder: { await model.sources.add(.games, folder: $0) },
-                                onRemoveFolder: { await model.sources.remove($0) })
-                        }
-                        if page.media == .podcasts && navigation.isAddingPodcast {
-                            PodcastAddPanel(onSubscribed: { navigation.open(podcastShow: $0); navigation.isAddingPodcast = false }, onClose: { navigation.isAddingPodcast = false })
-                        }
-                        if case .device = page {
-                            if devices.shown == nil, let cover = pane.cover {
-                                EmptyState(cover)
-                            }
-                        } else if let cover = pane.cover, !Self.pageDrawsOwnEmptyState(page) {
-                            EmptyState(cover)
-                        }
                     }
-                    }
-                }
-                // The Mac's player shows messages and transfers: no status bar.
-                #if !canImport(AppKitBackend)
-                HStack {
-                    Text(model.sources.scanning ? "Checking music folders…" : model.status).font(.system(size: 12))
-                    Spacer()
-                    if let device = devices.transferring {
-                        Button("Cancel Transfer") { devices.transfer.cancel(device) }
-                    }
-                }.padding(8)
-                #endif
+                    // The Mac's player shows messages and transfers: no status bar.
+                    #if !canImport(AppKitBackend)
+                    HStack {
+                        Text(model.sources.scanning ? "Checking music folders…" : model.status).font(.system(size: 12))
+                        Spacer()
+                        if let device = devices.transferring {
+                            Button("Cancel Transfer") { devices.transfer.cancel(device) }
+                        }
+                    }.padding(8)
+                    #endif
                 }
                 #if canImport(AppKitBackend)
-                .background(navigation.isDevicePage ? AnyView(DevicePageBackground()) : AnyView(WindowBackground()))
+                .background(layout == .device ? AnyView(DevicePageBackground()) : AnyView(WindowBackground()))
                 // The split view's container mask rounds the corners.
                 .cornerRadius(0)
                 .padding(.trailing, floatingPanelMargin)
@@ -210,8 +147,134 @@ extension ContentView {
         }
     }
 
+    @ViewBuilder
+    private func browseSidebar(_ library: Library, options: PageLayout.BrowseOptions) -> some View {
+        let width = listWidth(options.widthKey, default: options.defaultWidth)
+        switch options.source {
+        case .libraryGroups:
+            if let browse = library.browse(for: page), !browse.groups.isEmpty {
+                GroupList(
+                    groups: browse.groups, tracksByGroup: browse.rowsByGroup,
+                    allEntryTitle: options.allEntryTitle,
+                    showsSyncCheckboxes: true,
+                    artworkFolder: library.artworkFolder,
+                    playlists: library.playlists,
+                    onAddToPlaylist: { session.addTracks($0, toPlaylist: $1) },
+                    onChoosePhoto: options.allowsGroupPhoto ? { chooseArtistPhoto($0) } : nil,
+                    onPlay: { model.play($0, in: $1) },
+                    selection: pickedGroups
+                )
+                .frame(width: width.rounded())
+                columnEdge(width: width) { setListWidth($0, key: options.widthKey) }
+            }
+        case .podcasts:
+            if !model.podcasts.shows.isEmpty {
+                PodcastShowList(selectedID: Binding(get: { model.shown.podcast?.id }, set: { navigation.open(podcastShow: $0) }))
+                    .frame(width: width.rounded())
+                columnEdge(width: width) { setListWidth($0, key: options.widthKey) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func detailSubheader(_ library: Library, layout: PageLayout) -> some View {
+        switch layout {
+        case .grid(.albums):
+            if let album = model.shown.openAlbum {
+                MusicAlbumHeader(
+                    album: album, artworkFolder: library.artworkFolder,
+                    onPlay: {
+                        if let first = album.rows.first(where: { $0.path != nil }) {
+                            model.play(first, in: album.rows)
+                        }
+                    }
+                )
+                Divider()
+            }
+        case .browse(let options) where options.source == .podcasts:
+            if !navigation.isAddingPodcast, let show = model.shown.podcast {
+                PodcastShowHeader(
+                    show: show, devices: devices.all.filter(\.supportsPodcasts).map(\.id),
+                    isBusy: { devices.busy.contains($0) },
+                    onSync: { devices.sendPodcasts(to: $0) },
+                    onUnsubscribe: { model.podcasts.unsubscribe(showID: show.id); navigation.open(podcastShow: nil) }
+                )
+                Divider()
+            }
+        #if !canImport(AppKitBackend)
+        case .collection:
+            if let subPlaylistID = navigation.playlistID,
+               subscriptions.playlists[subPlaylistID] != nil {
+                SubscriptionHeaderView(
+                    playlistID: subPlaylistID,
+                    revision: subscriptions.playlists.revision,
+                    onChangeCover: { pickCoverImage(forPlaylistID: subPlaylistID) }
+                )
+                Divider()
+            }
+        #endif
+        case .list, .grid, .browse, .collection, .photos, .device:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func layoutOverlay(_ library: Library, layout: PageLayout) -> some View {
+        switch layout {
+        case .grid(.albums):
+            if navigation.album == nil {
+                GridPage(
+                    section: .albums, items: model.shown.albums, artworkFolder: library.artworkFolder, query: search,
+                    artworkSizes: gridArtworkSizes, store: portableLibrary?.store,
+                    action: .expand(onSelect: { navigation.open(album: $0) }, onPlay: { model.play($0, in: $1) }),
+                    onToggleFavorite: { session.setFavorite($1, ids: $0) },
+                    onArtworkSizesChange: { gridArtworkSizes = $0 }
+                )
+            }
+        case .grid(.playlists):
+            GridPage(
+                section: .playlists, items: model.shown.playlists, artworkFolder: library.artworkFolder, query: search,
+                artworkSizes: gridArtworkSizes, store: portableLibrary?.store,
+                action: .expand(onSelect: { navigation.open(gridPlaylist: $0) }, onPlay: { model.play($0, in: $1) }),
+                onArtworkSizesChange: { gridArtworkSizes = $0 }
+            )
+        case .grid(.games):
+            GamesView(
+                store: portableLibrary?.store, query: search, artworkSizes: gridArtworkSizes,
+                onArtworkSizesChange: { gridArtworkSizes = $0 },
+                onAddFolder: { await model.sources.add(.games, folder: $0) },
+                onRemoveFolder: { await model.sources.remove($0) }
+            )
+        case .browse(let options) where options.source == .libraryGroups:
+            if let group = model.shown.artists {
+                ArtistDetail(
+                    artist: group.artist, albums: group.albums, artworkFolder: library.artworkFolder,
+                    playlists: library.playlists,
+                    devices: devices.ids, isBusy: { devices.busy.contains($0) },
+                    onSend: { devices.send($0, to: $1) },
+                    onAddToPlaylist: { session.addTracks($0, toPlaylist: $1) },
+                    onChoosePhoto: { if let name = group.photoArtist { chooseArtistPhoto(name) } },
+                    query: search.trimmingCharacters(in: .whitespaces),
+                    allowsPhotoSelection: group.photoArtist != nil,
+                    onPlay: { model.play($0, in: $1) },
+                    onToggleFavorite: { session.setFavorite($1, ids: $0) }
+                )
+            }
+        case .photos:
+            PhotosView(
+                store: portableLibrary?.store, devices: devices.all.filter(\.generation.supportsPhotos).map(\.id),
+                isBusy: { devices.busy.contains($0) },
+                onSync: { devices.sendPhotos(to: $0) },
+                onAddFolder: { await model.sources.add(.photos, folder: $0) },
+                onRemoveFolder: { await model.sources.remove($0) }
+            )
+        case .list, .browse, .collection, .device:
+            EmptyView()
+        }
+    }
+
     private func standardTrackTable(_ library: Library, rows: [TrackRow]?, pane: DetailPane) -> some View {
-        let videos = page.media == .videos
+        let videos = page.usesVideoPlaylists
         return TrackTable(
             rows: rows, isActive: pane.tableActive,
             onPlay: { model.play($0, in: $1) },
@@ -224,49 +287,55 @@ extension ContentView {
                 if let playlist = navigation.playlistID { session.reorderTracks(ids, to: row, inPlaylist: playlist) }
             },
             onSelectionChange: { if page.remembersPickedSongs { navigation.select(songs: $0) } },
-            // Artists draws over the Songs table, which keeps its rows and place underneath.
-            viewKey: "\(page == .artists ? .music : page)", sortScope: page == .recentMusic ? "recent" : "",
+            viewKey: page.tableViewKey, sortScope: page.tableSortScope,
             listKind: pane.listKind,
             onToggleFavorite: page.listsSongs ? { session.setFavorite($1, ids: $0) } : nil,
-            subscriptionPlaylistID: navigation.playlistID.flatMap { subscriptions.playlists[$0] != nil ? $0 : nil })
+            subscriptionPlaylistID: navigation.playlistID.flatMap { subscriptions.playlists[$0] != nil ? $0 : nil }
+        )
     }
 
     /// Always the same view type, with only its strings and controls changing: swapping the
     /// whole header made SwiftCrossUI re-add every sibling, the table included.
-    private var header: some View {
+    private func header(actions: [PageToolbarAction]) -> some View {
         let title = model.shown.title
         return DetailHeader(title: title?.title ?? "", subtitle: title?.subtitle ?? "") {
-            if page == .music || page == .artists || page == .recentMusic || page.isAlbumGrid || page.albumShelf != nil || page == .favorites {
-                ToolbarButton(icon: "plus") { Task { await configureMusic() } }
-                ToolbarButton(icon: "arrow.clockwise") { Task { await model.sources.open(refresh: true) } }
-                if page.isAlbumGrid && navigation.album != nil {
-                    Button("All \(page.title)") { navigation.open(album: nil) }.titleBarControl()
-                }
-                if page == .allPlaylists && navigation.playlistFolder != nil {
-                    Button("All Playlists") { navigation.open(playlistFolder: nil) }.titleBarControl()
-                }
-            } else if page.media == .podcasts {
-                ToolbarButton(icon: "plus") { navigation.isAddingPodcast.toggle() }
-                ToolbarButton(icon: "arrow.clockwise") { Task { await model.podcasts.refreshAll() } }
-            } else if case .videoPlaylist(let id) = page {
-                #if canImport(AppKitBackend)
-                Button("Rename…") { model.playlists.renameVideoPlaylist(id) }.titleBarControl()
-                Button("Delete…") { model.playlists.deleteVideoPlaylist(id) }.titleBarControl()
-                #endif
-            } else if page == .audiobooks {
-                ToolbarButton(icon: "plus") { Task { await configureAudiobooks() } }
-                ToolbarButton(icon: "arrow.clockwise") { Task { await model.sources.open(refresh: true) } }
-            } else if let device = devices.shown {
-                ToolbarButton(icon: "arrow.clockwise") { devices.contentsChanged(device) }
+            ForEach(actions, id: \.self) { action in
+                toolbarControl(action)
             }
             SearchField(prompt: "Search", text: $search)
         }
     }
 
-    /// On the Mac, a playlist's page draws its empty state itself, under its header.
-    static func pageDrawsOwnEmptyState(_ page: SidebarItem) -> Bool {
+    @ViewBuilder
+    private func toolbarControl(_ action: PageToolbarAction) -> some View {
+        switch action {
+        case .addMusic:
+            ToolbarButton(icon: "plus") { Task { await configureMusic() } }
+        case .refreshLibrary:
+            ToolbarButton(icon: "arrow.clockwise") { Task { await model.sources.open(refresh: true) } }
+        case .addAudiobooks:
+            ToolbarButton(icon: "plus") { Task { await configureAudiobooks() } }
+        case .addPodcast:
+            ToolbarButton(icon: "plus") { navigation.isAddingPodcast.toggle() }
+        case .refreshPodcasts:
+            ToolbarButton(icon: "arrow.clockwise") { Task { await model.podcasts.refreshAll() } }
+        case .backToAll(let title):
+            Button(title) { navigation.closeDetail() }.titleBarControl()
+        case .renameVideoPlaylist(let id):
+            #if canImport(AppKitBackend)
+            Button("Rename…") { model.playlists.renameVideoPlaylist(id) }.titleBarControl()
+            #endif
+        case .deleteVideoPlaylist(let id):
+            #if canImport(AppKitBackend)
+            Button("Delete…") { model.playlists.deleteVideoPlaylist(id) }.titleBarControl()
+            #endif
+        }
+    }
+
+    /// On the Mac, a collection page draws its empty state itself, under its header.
+    static func layoutDrawsOwnEmptyState(_ layout: PageLayout) -> Bool {
         #if canImport(AppKitBackend)
-        if case .playlist = page { return true }
+        if case .collection = layout { return true }
         #endif
         return false
     }

@@ -10,7 +10,7 @@ import SwiftCrossUI
 struct GroupList: GtkWidgetRepresentable {
     var groups: [NamedGroup]
     var tracksByGroup: [String: [TrackRow]]
-    var showsAllEntry = false
+    var allEntryTitle: String? = nil
     var showsSyncCheckboxes = false
     var multipleSelection = true
     @Binding var selection: Set<String>

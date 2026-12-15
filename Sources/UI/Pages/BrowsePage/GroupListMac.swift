@@ -10,13 +10,13 @@ import SwiftCrossUI
 // became the window's minimum height: switching modes resized the window to over 1,200 pt and
 // kept it there.
 
-    private func makeDisplayedGroups(_ groups: [NamedGroup], showsAll: Bool) -> [NamedGroup] {
-        guard showsAll, !groups.isEmpty else { return groups }
+    private func makeDisplayedGroups(_ groups: [NamedGroup], allEntryTitle: String?) -> [NamedGroup] {
+        guard let allEntryTitle, !groups.isEmpty else { return groups }
         let all = NamedGroup(
             id: NamedGroup.allArtistsID,
             count: groups.reduce(0) { $0 + $1.count },
             albumCount: groups.reduce(0) { $0 + $1.albumCount },
-            displayName: "All Artists",
+            displayName: allEntryTitle,
             isAllEntry: true
         )
         return [all] + groups
@@ -25,7 +25,7 @@ import SwiftCrossUI
     struct GroupList: NSViewRepresentable {
         var groups: [NamedGroup]
         var tracksByGroup: [String: [TrackRow]]
-        var showsAllEntry = false
+        var allEntryTitle: String? = nil
         var showsSyncCheckboxes = false
         var multipleSelection = true
         var artworkFolder: URL? = nil
@@ -82,10 +82,10 @@ import SwiftCrossUI
             coordinator.playlists = playlists
             coordinator.onAddToPlaylist = onAddToPlaylist
             coordinator.onChoosePhoto = onChoosePhoto
-            if !coordinator.sourceGroups.sameStorage(as: groups) || coordinator.showsAllEntry != showsAllEntry {
+            if !coordinator.sourceGroups.sameStorage(as: groups) || coordinator.allEntryTitle != allEntryTitle {
                 coordinator.sourceGroups = groups
-                coordinator.showsAllEntry = showsAllEntry
-                coordinator.groups = makeDisplayedGroups(groups, showsAll: showsAllEntry)
+                coordinator.allEntryTitle = allEntryTitle
+                coordinator.groups = makeDisplayedGroups(groups, allEntryTitle: allEntryTitle)
                 // Photos arrive while a group is selected: reloading must not look like the user deselecting it.
                 coordinator.isSyncing = true
                 table.reloadData()
@@ -144,7 +144,7 @@ import SwiftCrossUI
                 if selectedRowIndexes.count == 1, let selected = selectedRowIndexes.first, coordinator.groups.indices.contains(selected) {
                     single = coordinator.groups[selected]
                 }
-                let title = single.map { $0.isAllEntry ? "All Artists" : ($0.displayName ?? $0.id) }
+                let title = single.map { $0.displayName ?? $0.id }
                 let photoGroup = (coordinator.onChoosePhoto != nil && single?.isAllEntry == false) ? single?.id : nil
                 return rowMenu.make(
                     songs: tracks,
@@ -170,7 +170,7 @@ import SwiftCrossUI
 
         final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
             var sourceGroups: [NamedGroup] = []
-            var showsAllEntry = false
+            var allEntryTitle: String?
             var showsSyncCheckboxes = false
             var groups: [NamedGroup] = []
             var tracksByGroup: [String: [TrackRow]] = [:]
@@ -317,8 +317,8 @@ import SwiftCrossUI
         final class GroupAvatarView: ImageDropView {
             private static let allSymbol: NSImage? = {
                 guard #available(macOS 11, *) else { return nil }
-                return (NSImage(systemSymbolName: "microphone.dynamic.on.stand", accessibilityDescription: "All Artists")
-                    ?? NSImage(systemSymbolName: "music.mic", accessibilityDescription: "All Artists"))?
+                return (NSImage(systemSymbolName: "microphone.dynamic.on.stand", accessibilityDescription: nil)
+                    ?? NSImage(systemSymbolName: "music.mic", accessibilityDescription: nil))?
                     .withSymbolConfiguration(.init(pointSize: 20, weight: .regular))
             }()
             private static let fallbackSymbol: NSImage? = {
