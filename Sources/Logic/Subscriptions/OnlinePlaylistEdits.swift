@@ -83,9 +83,7 @@ public final class OnlinePlaylistEdits {
                     try await service.addTracksToPlaylist(request: plan.request)
                 }
                 guard let current = playlists[entry.id] else { return }
-                let availableIDs = Set((session.loaded?.cache.tracks ?? []).filter {
-                    FileManager.default.fileExists(atPath: $0.path)
-                }.map(\.id))
+                let availableIDs = Set((session.loaded?.cache.tracks ?? []).map(\.id))
                 let outcome = SubscriptionPlaylistEdits.applyAdded(found, from: plan, to: current, availableTrackIDs: availableIDs)
                 playlists.addReadySongs(outcome.appendedTracks)
                 playlists.update(entry.id, songs: .reset) { $0 = outcome.entry }
@@ -165,9 +163,11 @@ public final class OnlinePlaylistEdits {
         guard !added.isEmpty else { return }
         session.write("subscription", scope: .full, completion: { [weak self] result in
             guard case .success = result, let self,
-                  let savedTracks = self.session.loaded?.cache.tracks else { return }
-            let liveIDs = Set(savedTracks.map(\.id))
-            let dropped = Set(added).subtracting(liveIDs)
+                  let savedCache = self.session.loaded?.cache else { return }
+            let savedPlaylistTrackIDs = Set(
+                savedCache.playlists.first(where: { $0.id == entry.playlistID })?.trackIDs ?? []
+            )
+            let dropped = Set(added).subtracting(savedPlaylistTrackIDs)
             guard !dropped.isEmpty else { return }
             self.playlists.addReadySongs([], replacing: dropped)
             self.playlists.update(entry.id, songs: .reset) { current in
@@ -181,8 +181,15 @@ public final class OnlinePlaylistEdits {
                 }
             }
         }) { cache, _ in
-            let liveIDs = Set(cache.tracks.map(\.id))
-            let valid = added.filter { liveIDs.contains($0) }
+            let addedSet = Set(added)
+            let liveByID = Dictionary(
+                cache.tracks.filter { addedSet.contains($0.id) }.map { ($0.id, $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            let valid = added.filter { id in
+                guard let track = liveByID[id] else { return false }
+                return FileManager.default.fileExists(atPath: track.path)
+            }
             guard !valid.isEmpty,
                   let index = cache.playlists.firstIndex(where: { $0.id == entry.playlistID }) else { return }
             for id in valid where !cache.playlists[index].trackIDs.contains(id) {

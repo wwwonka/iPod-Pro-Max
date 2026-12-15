@@ -631,6 +631,7 @@ private actor FakeService: OnlinePlaylistService, SubscriptionPluginHost {
     private var tracks = [FakeService.song("hb", "Hyperballad"), FakeService.song("no", "Not here")]
     private var secondTracks: [TrackRef] = []
     private var holdNextAdd = false
+    private var addArrived = false
     private var addInFlight: CheckedContinuation<Void, Never>?
     private var addGate: CheckedContinuation<Void, Never>?
 
@@ -638,13 +639,17 @@ private actor FakeService: OnlinePlaylistService, SubscriptionPluginHost {
         TrackRef(source: "example", sourceID: id, title: title, artists: ["Björk"], album: "Album", remoteItemUID: "uid-" + id)
     }
 
-    func suspendNextAdd() { holdNextAdd = true }
+    func suspendNextAdd() {
+        holdNextAdd = true
+        addArrived = false
+    }
     func waitUntilAddInFlight() async {
-        guard holdNextAdd else { return }
+        guard holdNextAdd, !addArrived else { return }
         await withCheckedContinuation { addInFlight = $0 }
     }
     func resumeAdd() {
         holdNextAdd = false
+        addArrived = false
         addGate?.resume()
         addGate = nil
     }
@@ -674,6 +679,7 @@ private actor FakeService: OnlinePlaylistService, SubscriptionPluginHost {
     }
     func addTracksToPlaylist(request: PlaylistAddTracksRequest) async throws -> PlaylistAddTracksResult {
         if holdNextAdd {
+            addArrived = true
             addInFlight?.resume()
             addInFlight = nil
             await withCheckedContinuation { addGate = $0 }
