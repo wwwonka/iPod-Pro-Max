@@ -68,17 +68,22 @@ extension ContentView {
         steps += devices.all.map { .device($0.id) }
         for round in 1...6 {
             for item in steps {
-                let start = Date()
+                let start = processorTime()
                 navigation.show(item)
-                _ = await mainThreadIdle()
+                // SwiftCrossUI updates views a little later and merges updates that come too fast: without
+                // this pause the next page replaces this one before it is ever drawn.
+                try? await Task.sleep(nanoseconds: 350_000_000)
                 drawVisibleWindows()
-                log("[bench] views round \(round) \(item.title): \(String(format: "%.1f", Date().timeIntervalSince(start) * 1000)) ms")
+                log("[bench] views round \(round) \(item.title): \(String(format: "%.1f", (processorTime() - start) * 1000)) ms")
             }
         }
         log("[bench] repeat navigation: additional device reads \(devices.cache.readCount - reads), photo scans \(PhotoInventory.shared.scanCount - scans)")
         log("[bench] populated library: \(library.allRows.count) songs, \(model.podcasts.shows.count) podcast shows, \(model.sources.audiobookRows.count) audiobook chapters")
         await benchSidebar()
     }
+
+    /// Seconds of processor the app has used, on every core: what a page costs, pauses left out.
+    private func processorTime() -> Double { Double(clock()) / Double(CLOCKS_PER_SEC) }
 
     /// The time to a page the user can see, not only to a view that is laid out.
     private func drawVisibleWindows() {
