@@ -11,33 +11,16 @@ public actor TransferCoordinator {
         case failed
     }
 
-    private struct ActiveDownload {
-        let username: String
-        let filename: String
-        var continuation: AsyncStream<DownloadEvent>.Continuation?
-    }
-
     private struct PendingFileTransfer {
-        let username: String?
         let token: UInt32
         let continuation: CheckedContinuation<(any SocketStream, Data), Error>
     }
 
-    private struct PendingUpload {
-        let username: String
-        let filename: String
-        let entry: SlskSharedFile
-        let token: UInt32
-        let offset: UInt64
-        var continuation: CheckedContinuation<MessageParser.TransferReplyInfo, Error>?
-    }
-
     private weak var client: SoulseekClient?
-    private var myUsername: String = ""
     private var onIPod = false
 
     // Downloads
-    private var activeDownloads: [String: ActiveDownload] = [:] // key = "\(user)\0\(file)"
+    private var activeDownloads: [String: AsyncStream<DownloadEvent>.Continuation] = [:] // key = "\(user)\0\(file)"
     private var pendingIncomingFiles: [String: PendingFileTransfer] = [:] // key = "\(user ?? "*")\0\(token)" or "*\0\(token)"
 
     // Shares & Uploads
@@ -51,7 +34,6 @@ public actor TransferCoordinator {
 
     public func configure(client: SoulseekClient, myUsername: String, onIPod: Bool) {
         self.client = client
-        self.myUsername = myUsername
         self.onIPod = onIPod
         self.sharingStopped = false
     }
@@ -85,7 +67,7 @@ public actor TransferCoordinator {
 
         let dlKey = Self.transferKey(username: decoded.user, filename: decoded.file)
         let (eventStream, eventCont) = AsyncStream<DownloadEvent>.makeStream()
-        activeDownloads[dlKey] = ActiveDownload(username: decoded.user, filename: decoded.file, continuation: eventCont)
+        activeDownloads[dlKey] = eventCont
         defer {
             activeDownloads.removeValue(forKey: dlKey)
             eventCont.finish()
@@ -107,8 +89,6 @@ public actor TransferCoordinator {
         // then up to 180s without queue position improvement if queued.
         let (transferToken, fileSize) = try await waitForTransferStart(
             stream: eventStream,
-            session: session,
-            filename: decoded.file,
             onProgress: onProgress
         )
 
@@ -207,8 +187,6 @@ public actor TransferCoordinator {
 
     private func waitForTransferStart(
         stream: AsyncStream<DownloadEvent>,
-        session: PeerSession,
-        filename: String,
         onProgress: @escaping @Sendable (PluginProgress) async -> Void
     ) async throws -> (token: UInt32, fileSize: UInt64?) {
         var iter = stream.makeAsyncIterator()
@@ -284,7 +262,7 @@ public actor TransferCoordinator {
     }
 
     private func registerFileWaiter(key: String, token: UInt32, cont: CheckedContinuation<(any SocketStream, Data), Error>) {
-        pendingIncomingFiles[key] = PendingFileTransfer(username: nil, token: token, continuation: cont)
+        pendingIncomingFiles[key] = PendingFileTransfer(token: token, continuation: cont)
     }
 
     public func handleIncomingFileStream(stream: any SocketStream, prebuffered: Data, peerUsername: String?) async {
@@ -321,14 +299,14 @@ public actor TransferCoordinator {
 
     public func handlePlaceInQueueResponse(username: String, filename: String, place: UInt32) {
         let key = Self.transferKey(username: username, filename: filename)
-        activeDownloads[key]?.continuation?.yield(.queued(place))
+        activeDownloads[key]?.yield(.queued(place))
     }
 
     public func handleIncomingTransferRequest(username: String, info: MessageParser.TransferRequestInfo, session: PeerSession) async {
         if info.direction == .upload {
             let key = Self.transferKey(username: username, filename: info.filename)
             if let dl = activeDownloads[key] {
-                dl.continuation?.yield(.transferReady(token: info.token, fileSize: info.fileSize))
+                dl.yield(.transferReady(token: info.token, fileSize: info.fileSize))
             } else {
                 try? await session.send(MessageBuilder.transferReplyMessage(token: info.token, allowed: false, reason: "Not requested"))
             }
@@ -343,12 +321,12 @@ public actor TransferCoordinator {
 
     public func handleUploadDenied(username: String, filename: String, reason: String) {
         let key = Self.transferKey(username: username, filename: filename)
-        activeDownloads[key]?.continuation?.yield(.denied(reason))
+        activeDownloads[key]?.yield(.denied(reason))
     }
 
     public func handleUploadFailed(username: String, filename: String) {
         let key = Self.transferKey(username: username, filename: filename)
-        activeDownloads[key]?.continuation?.yield(.failed)
+        activeDownloads[key]?.yield(.failed)
     }
 
     // MARK: - Share Index & Uploads (`SLSK-11`, `SLSK-12`, `SLSK-13`)
