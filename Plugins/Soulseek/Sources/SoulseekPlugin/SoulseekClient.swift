@@ -577,37 +577,22 @@ public actor SoulseekClient {
         if let existing = peerSessions[username], await existing.isOpen {
             return existing
         }
-        let addr = try await getPeerAddress(username: username)
-        guard addr.ip != "0.0.0.0", addr.port > 0 || addr.obfuscatedPort > 0 else {
-            throw PluginError(code: .network, message: "\(username) is offline")
-        }
-        let token = UInt32.random(in: 1...UInt32.max - 1)
-        let myName: String
-        if let activeUsername {
-            myName = activeUsername
-        } else {
-            myName = await identity.currentOrGenerate().username
-        }
-
-        let stream = try await openConnectionToPeer(
-            username: username,
-            ip: addr.ip,
-            port: UInt16(clamping: addr.port),
-            obfuscatedPort: addr.obfuscatedPort,
-            type: "P",
-            token: token,
-            myUsername: myName
-        )
+        let stream = try await dialPeer(username: username, type: "P", token: nil)
         let session = registerOrReplacePeerSession(username: username, stream: stream, initialBuffer: Data())
         await session.startReading(client: self)
         return session
     }
 
     public func openOutboundFileStream(to username: String, token: UInt32) async throws -> any SocketStream {
+        try await dialPeer(username: username, type: "F", token: token)
+    }
+
+    private func dialPeer(username: String, type: String, token: UInt32?) async throws -> any SocketStream {
         let addr = try await getPeerAddress(username: username)
         guard addr.ip != "0.0.0.0", addr.port > 0 || addr.obfuscatedPort > 0 else {
             throw PluginError(code: .network, message: "\(username) is offline")
         }
+        let dialToken = token ?? UInt32.random(in: 1...UInt32.max - 1)
         let myName: String
         if let activeUsername {
             myName = activeUsername
@@ -619,8 +604,8 @@ public actor SoulseekClient {
             ip: addr.ip,
             port: UInt16(clamping: addr.port),
             obfuscatedPort: addr.obfuscatedPort,
-            type: "F",
-            token: token,
+            type: type,
+            token: dialToken,
             myUsername: myName
         )
     }
