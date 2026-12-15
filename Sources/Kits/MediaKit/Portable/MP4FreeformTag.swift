@@ -151,24 +151,24 @@ enum MP4FreeformTag {
                     walk(box.dataRange)
                 } else if box.type == "stco", box.dataRange.count >= 8 {
                     let base = box.dataRange.lowerBound
-                    let count = Int(readBE32(data, at: base + 4))
+                    let count = Int(Bytes.be32(data, base + 4))
                     for i in 0..<count {
                         let off = base + 8 + i * 4
                         guard off + 4 <= box.end else { break }
-                        let val = readBE32(data, at: off)
+                        let val = Bytes.be32(data, off)
                         if UInt64(val) >= threshold {
-                            writeBE32(&data, at: off, value: UInt32(Int64(val) + Int64(delta)))
+                            Bytes.writeBE(UInt32(Int64(val) + Int64(delta)), in: &data, at: off)
                         }
                     }
                 } else if box.type == "co64", box.dataRange.count >= 8 {
                     let base = box.dataRange.lowerBound
-                    let count = Int(readBE32(data, at: base + 4))
+                    let count = Int(Bytes.be32(data, base + 4))
                     for i in 0..<count {
                         let off = base + 8 + i * 8
                         guard off + 8 <= box.end else { break }
-                        let val = readBE64(data, at: off)
+                        let val = Bytes.unsignedBE64(data, off)
                         if val >= threshold {
-                            writeBE64(&data, at: off, value: UInt64(Int64(val) + Int64(delta)))
+                            Bytes.writeBE(UInt64(Int64(val) + Int64(delta)), in: &data, at: off)
                         }
                     }
                 }
@@ -181,14 +181,14 @@ enum MP4FreeformTag {
         var result: [Box] = []
         var offset = range.lowerBound
         while offset + 8 <= range.upperBound {
-            let size32 = Int(readBE32(data, at: offset))
-            let type = String(data[(offset + 4)..<(offset + 8)].map { Character(UnicodeScalar($0)) })
+            let size32 = Int(Bytes.be32(data, offset))
+            let type = Bytes.fourCC(data, offset + 4)
             var headerSize = 8
             var end = offset + size32
             if size32 == 1 {
                 guard offset + 16 <= range.upperBound else { break }
                 headerSize = 16
-                let size64 = readBE64(data, at: offset + 8)
+                let size64 = Bytes.unsignedBE64(data, offset + 8)
                 end = size64 > UInt64(Int.max) ? range.upperBound : offset + Int(size64)
             } else if size32 == 0 {
                 end = range.upperBound
@@ -202,33 +202,9 @@ enum MP4FreeformTag {
 
     private static func makeBox(type: String, payload: Data) -> Data {
         var out = Data(capacity: 8 + payload.count)
-        let size = UInt32(8 + payload.count)
-        out.append(UInt8((size >> 24) & 0xFF))
-        out.append(UInt8((size >> 16) & 0xFF))
-        out.append(UInt8((size >> 8) & 0xFF))
-        out.append(UInt8(size & 0xFF))
+        Bytes.appendBE32(UInt32(8 + payload.count), to: &out)
         out.append(contentsOf: type.utf8.prefix(4))
         out.append(payload)
         return out
-    }
-
-    private static func readBE32(_ data: Data, at o: Int) -> UInt32 {
-        (UInt32(data[o]) << 24) | (UInt32(data[o + 1]) << 16) | (UInt32(data[o + 2]) << 8) | UInt32(data[o + 3])
-    }
-
-    private static func writeBE32(_ data: inout Data, at o: Int, value: UInt32) {
-        data[o] = UInt8((value >> 24) & 0xFF)
-        data[o + 1] = UInt8((value >> 16) & 0xFF)
-        data[o + 2] = UInt8((value >> 8) & 0xFF)
-        data[o + 3] = UInt8(value & 0xFF)
-    }
-
-    private static func readBE64(_ data: Data, at o: Int) -> UInt64 {
-        (UInt64(readBE32(data, at: o)) << 32) | UInt64(readBE32(data, at: o + 4))
-    }
-
-    private static func writeBE64(_ data: inout Data, at o: Int, value: UInt64) {
-        writeBE32(&data, at: o, value: UInt32(value >> 32))
-        writeBE32(&data, at: o + 4, value: UInt32(value & 0xFFFF_FFFF))
     }
 }

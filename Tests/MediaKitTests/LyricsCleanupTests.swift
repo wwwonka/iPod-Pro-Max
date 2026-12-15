@@ -66,11 +66,11 @@ final class LyricsCleanupTests: XCTestCase {
     func testTypedEmptyLyricsRemoveTheTag() {
         var track = LibraryTrack(path: "/x.m4a", title: "T", fileExtension: "m4a")
         track.customLyrics = true; track.lyrics = "   "
-        XCTAssertEqual(TagWriter.metadataPairs(for: track, fileExtension: "m4a").first { $0.0 == "lyrics" }?.1, "")
+        XCTAssertEqual(MP4Writer.metadataPairs(for: track, fileExtension: "m4a").first { $0.0 == "lyrics" }?.1, "")
         // Not typed: the file decides, whatever the (possibly stale) library flag says.
         track.customLyrics = nil; track.hasLyrics = false
-        XCTAssertEqual(TagWriter.metadataPairs(for: track, fileExtension: "m4a", fileHasLyrics: false).first { $0.0 == "lyrics" }?.1, "")
-        XCTAssertNil(TagWriter.metadataPairs(for: track, fileExtension: "m4a", fileHasLyrics: true).first { $0.0 == "lyrics" })
+        XCTAssertEqual(MP4Writer.metadataPairs(for: track, fileExtension: "m4a", fileHasLyrics: false).first { $0.0 == "lyrics" }?.1, "")
+        XCTAssertNil(MP4Writer.metadataPairs(for: track, fileExtension: "m4a", fileHasLyrics: true).first { $0.0 == "lyrics" })
     }
 
     func testSyncConvertsTimestampedUSLTToPlainID3v23() throws {
