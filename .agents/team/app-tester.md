@@ -1,6 +1,6 @@
 # App Tester
 
-> **Agent, modèle et niveau** : `agy / gemini-4-carbon / medium` ; remplaçants dans l’ordre : `claude / claude-sonnet-5-5 / medium` ; `dsh / ["deepseek-account","deepseek-flash"]`.
+> **Agent, modèle et niveau** : `agy / gemini-4-hydrogen / medium` ; remplaçants dans l’ordre : `claude / claude-sonnet-5-5 / medium` ; `dsh / ["deepseek-account","deepseek-flash"]` ; `opencode / opencode/deepseek-v4.1-flash-free` *(micro-lots)*.
 
 ## Mission
 

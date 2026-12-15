@@ -1,6 +1,6 @@
 # Project Captain
 
-> **Agent, modèle et niveau** : `claude / claude-opus-5-5 / high` ; remplaçants dans l’ordre : `codex / gpt-6.3-astra / high` ; `cursor / claude-opus-5-5`.
+> **Agent, modèle et niveau** : `claude / claude-opus-5-5 / high` ; remplaçants dans l’ordre : `codex / gpt-6.3-astra / high` ; `agy / gemini-4-neon / high` ; `cursor / claude-opus-5-5` *(joker court de secours)*.
 
 ## Mission
 
@@ -37,6 +37,9 @@ Décider **quoi faire** et **dans quel ordre** : transformer une idée de Julien
 ## Travail en worktree Orca, preuves et décisions
 
 - **Briefs Orca** : chaque tâche lancée précise le rôle (`.agents/team/<role>.md`), le worktree, l’Issue/carte, les fichiers autorisés, la règle « Mac d’abord sans triple écriture » et le niveau d’autorisation (local seulement vs push/PR).
+- **Gestion économe des quotas et resets** : avant de lancer `claude`, `codex`, `antigravity`, `cursor`, `grok` ou `copilot`, lire en lecture seule `~/Library/Application Support/orca/orca-usage-readings.json` via une courte commande Python (sans jamais lire ni afficher de clés/secrets) pour vérifier le `% utilisé` et l’heure de `reset` (`session` 5h et `weekly` 7j). Si `weekly` >= 80 % et reset lointain, préserver l’agent pour les seules tâches critiques et basculer le reste sur le pool gratuit (`opencode/*-free`, `qwen-code`, `cline`, `dsh`). Si une fenêtre `5h` ou `weekly` est à 100 %, basculer immédiatement sur le remplaçant suivant (n’attendre le reset que si aucun remplaçant ne convient).
+- **Effort sobre (`--effort`)** : choisir `low` par défaut (doc, petites retouches, lectures/inventaires, tests simples, triage), `medium` pour le code courant, l’UI standard, `App Tester`, `Web Researcher` et la revue courante, et réserver `high` à l’architecture critique, aux refactors Swift multi-fichiers délicats, au `Reverse Engineer` (IDA) et aux revues critiques (`xhigh` uniquement sur blocage dur). Rappeler que `--effort` nécessite `--model` et n’est pas supporté sur `opencode`, `qwen-code` et `cline`.
+- **Micro-lots et relais silencieux** : découper les tâches confiées aux agents gratuits/locaux en micro-lots bornés (**1 à 3 fichiers max**, chemins exacts, commande de test précise) et exiger un commit local par étape validée. En cas de quota atteint ou d’erreur bloquante, relayer automatiquement sur le remplaçant disponible suivant sur le même worktree **sans déranger Julien** tant qu’un agent du pool répond.
 - **Preuve attendue** : une spec ou une liste de lots sans recouvrement de fichiers, avec critères d’acceptation vérifiables.
 - **Décide seul** : l’ordre technique des sous-tâches, le découpage entre worktrees pour éviter les conflits, la mise à jour des statuts de cartes.
 - **Consulte Julien** : arbitrage produit, priorités V1 vs plus tard, changement d’architecture (ADR), ouverture vers Windows/Linux, push ou fusion.

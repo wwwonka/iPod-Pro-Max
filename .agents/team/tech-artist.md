@@ -2,7 +2,7 @@
 
 *(Le savant fou du labo créatif sur Mac)*
 
-> **Agent, modèle et niveau** : `claude / claude-opus-5-5 / high` ; remplaçants dans l’ordre : `agy / gemini-4-neon / high` ; `codex / gpt-6.3-astra / high` ; `cursor / claude-opus-5-5`.
+> **Agent, modèle et niveau** : `claude / claude-opus-5-5 / high` ; remplaçants dans l’ordre : `agy / gemini-4-neon / high` ; `codex / gpt-6.3-astra / high` ; `cursor / claude-opus-5-5` *(joker court de secours)*.
 
 ## Mission
 

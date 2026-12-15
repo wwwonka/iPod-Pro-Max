@@ -1,6 +1,6 @@
 # UI Designer
 
-> **Agent, modèle et niveau** : `claude / claude-opus-5-5 / high` ; remplaçants dans l’ordre : `codex / gpt-6.3-astra / high` ; `cursor / claude-opus-5-5`.
+> **Agent, modèle et niveau** : `claude / claude-opus-5-5 / high` ; remplaçants dans l’ordre : `codex / gpt-6.3-astra / high` ; `agy / gemini-4-neon / high` ; `cursor / claude-opus-5-5` *(joker court de secours)*.
 
 ## Mission
 

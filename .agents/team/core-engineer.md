@@ -1,6 +1,6 @@
 # Core Engineer
 
-> **Agent, modèle et niveau** : `claude / claude-sonnet-5-5 / high` (`claude-opus-5-5` pour données et sync) ; remplaçants dans l’ordre : `codex / gpt-6.1-sol / medium` ; `agy / gemini-4-neon / high` ; `dsh / ["deepseek-account","deepseek-v4-pro"]` ; `cursor / composer-2.5` ; `qwen-code` *(petites retouches)*.
+> **Agent, modèle et niveau** : `claude / claude-sonnet-5-5 / medium` (`claude-opus-5-5 / high` pour données, sync et refactors critiques) ; remplaçants dans l’ordre : `codex / gpt-6.1-sol / medium` ; `agy / gemini-4-neon / medium` ; `dsh / ["deepseek-account","deepseek-v4-pro"]` ; `opencode / opencode/deepseek-v4.1-flash-free` *(micro-lots 1–3 fichiers)* ; `qwen-code` *(micro-lots)* ; `cline` *(micro-lots)* ; `cursor / composer-2.5` *(joker court de secours)*.
 
 ## Mission
 

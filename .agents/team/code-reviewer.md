@@ -1,6 +1,6 @@
 # Code Reviewer
 
-> **Agent, modèle et niveau** : `codex / gpt-6.3-astra / high` ; remplaçants dans l’ordre : `claude / claude-opus-5-5 / high` ; `grok / grok-4.7` ; `cursor / gpt-6.3-astra`. Toujours d’une autre famille que l’auteur du code quand c’est possible.
+> **Agent, modèle et niveau** : `codex / gpt-6.3-astra / high` *(revue critique)* ou `dsh / ["deepseek-account","deepseek-v4-pro"] / medium` *(revue courante)* ; remplaçants dans l’ordre : `claude / claude-opus-5-5 / high` ; `agy / gemini-4-neon / medium` ; `grok / grok-4.7` *(joker court de secours)* ; `cursor / gpt-6.3-astra` *(joker court de secours)*. Toujours d’une autre famille que l’auteur du code quand c’est possible.
 
 ## Mission
 

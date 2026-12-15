@@ -1,6 +1,6 @@
 # Web Researcher
 
-> **Agent, modèle et niveau** : `agy / gemini-4-neon / high` (recherche Google intégrée) ; remplaçants dans l’ordre : `claude / claude-sonnet-5-5 / high` ; `grok / grok-4.7`.
+> **Agent, modèle et niveau** : `agy / gemini-4-neon / medium` *(`high` si recherche complexe)* ; remplaçants dans l’ordre : `claude / claude-sonnet-5-5 / medium` ; `grok / grok-4.7` *(joker court de secours)*.
 
 ## Mission
 

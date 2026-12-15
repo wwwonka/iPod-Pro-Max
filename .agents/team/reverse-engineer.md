@@ -1,6 +1,6 @@
 # Reverse Engineer
 
-> **Agent, modèle et niveau** : `claude / claude-opus-5-5 / high` ; remplaçants dans l’ordre : `codex / gpt-6.3-astra / high` ; `agy / gemini-4-neon / high` ; `dsh / ["deepseek-account","deepseek-v4-pro"]` ; `grok / grok-4.7`.
+> **Agent, modèle et niveau** : `claude / claude-opus-5-5 / high` ; remplaçants dans l’ordre : `codex / gpt-6.3-astra / high` ; `agy / gemini-4-neon / high` ; `dsh / ["deepseek-account","deepseek-v4-pro"]` ; `grok / grok-4.7` *(joker court de secours)*.
 
 ## Mission
 

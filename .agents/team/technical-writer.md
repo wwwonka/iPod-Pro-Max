@@ -1,6 +1,6 @@
 # Technical Writer
 
-> **Agent, modèle et niveau** : `agy / gemini-4-carbon / low` ; remplaçants dans l’ordre : `dsh / ["deepseek-account","deepseek-flash"]` ; `opencode / meta/muse-glimmer` *(LM Studio, à l’essai, petites tâches)* ; `qwen-code`.
+> **Agent, modèle et niveau** : `agy / gemini-4-hydrogen / low` ; remplaçants dans l’ordre : `opencode / opencode/deepseek-v4.1-flash-free` ; `qwen-code` ; `cline` ; `dsh / ["deepseek-account","deepseek-flash"]` ; `opencode / lmstudio/meta/muse-glimmer` *(fallback local illimité, micro-tâches isolées)*.
 
 ## Mission
 

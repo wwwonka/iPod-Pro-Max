@@ -63,29 +63,58 @@ Tableau de référence (`agent / modèle / niveau`, puis remplaçants dans l’o
 
 | Rôle | Défaut | Remplaçants dans l’ordre |
 |---|---|---|
-| **Project Captain** | `claude / claude-opus-5-5 / high` | `codex / gpt-6.3-astra / high` ; `cursor / claude-opus-5-5` |
-| **UI Designer** | `claude / claude-opus-5-5 / high` | `codex / gpt-6.3-astra / high` ; `cursor / claude-opus-5-5` |
-| **Tech Artist** | `claude / claude-opus-5-5 / high` | `agy / gemini-4-neon / high` ; `codex / gpt-6.3-astra / high` ; `cursor / claude-opus-5-5` |
-| **Reverse Engineer** | `claude / claude-opus-5-5 / high` | `codex / gpt-6.3-astra / high` ; `agy / gemini-4-neon / high` ; `dsh / ["deepseek-account","deepseek-v4-pro"]` ; `grok / grok-4.7` |
-| **Core Engineer** | `claude / claude-sonnet-5-5 / high` *(`claude-opus-5-5` pour données et sync)* | `codex / gpt-6.1-sol / medium` ; `agy / gemini-4-neon / high` ; `dsh / ["deepseek-account","deepseek-v4-pro"]` ; `cursor / composer-2.5` ; `qwen-code` *(petites retouches)* |
-| **Rendering Engineer** | `claude / claude-sonnet-5-5 / high` *(`claude-opus-5-5` pour le moteur de rendu)* | `codex / gpt-6.1-sol / medium` ; `agy / gemini-4-neon / high` ; `dsh / ["deepseek-account","deepseek-v4-pro"]` ; `cursor / composer-2.5` |
-| **Code Reviewer** | `codex / gpt-6.3-astra / high` *(autre famille que l’auteur si possible)* | `claude / claude-opus-5-5 / high` ; `grok / grok-4.7` ; `cursor / gpt-6.3-astra` |
-| **App Tester** | `agy / gemini-4-carbon / medium` | `claude / claude-sonnet-5-5 / medium` ; `dsh / ["deepseek-account","deepseek-flash"]` |
-| **Technical Writer** | `agy / gemini-4-carbon / low` | `dsh / ["deepseek-account","deepseek-flash"]` ; `opencode / meta/muse-glimmer` *(LM Studio, à l’essai, petites tâches)* ; `qwen-code` |
-| **Web Researcher** | `agy / gemini-4-neon / high` | `claude / claude-sonnet-5-5 / high` ; `grok / grok-4.7` |
-| **Assistant GitHub** | `copilot` *(modèle `auto`, cantonné à GitHub)* | — |
+| **Project Captain** | `claude / claude-opus-5-5 / high` | `codex / gpt-6.3-astra / high` ; `agy / gemini-4-neon / high` ; `cursor / claude-opus-5-5` *(joker court de secours)* |
+| **UI Designer** | `claude / claude-opus-5-5 / high` | `codex / gpt-6.3-astra / high` ; `agy / gemini-4-neon / high` ; `cursor / claude-opus-5-5` *(joker court de secours)* |
+| **Tech Artist** | `claude / claude-opus-5-5 / high` | `agy / gemini-4-neon / high` ; `codex / gpt-6.3-astra / high` ; `cursor / claude-opus-5-5` *(joker court de secours)* |
+| **Reverse Engineer** | `claude / claude-opus-5-5 / high` | `codex / gpt-6.3-astra / high` ; `agy / gemini-4-neon / high` ; `dsh / ["deepseek-account","deepseek-v4-pro"]` ; `grok / grok-4.7` *(joker court de secours)* |
+| **Core Engineer** | `claude / claude-sonnet-5-5 / medium` *(`claude-opus-5-5 / high` pour données, sync et refactors critiques)* | `codex / gpt-6.1-sol / medium` ; `agy / gemini-4-neon / medium` ; `dsh / ["deepseek-account","deepseek-v4-pro"]` ; `opencode / opencode/deepseek-v4.1-flash-free` *(micro-lots 1–3 fichiers)* ; `qwen-code` *(micro-lots)* ; `cline` *(micro-lots)* ; `cursor / composer-2.5` *(joker court de secours)* |
+| **Rendering Engineer** | `claude / claude-sonnet-5-5 / medium` *(`claude-opus-5-5 / high` pour le moteur de rendu)* | `codex / gpt-6.1-sol / medium` ; `agy / gemini-4-neon / medium` ; `dsh / ["deepseek-account","deepseek-v4-pro"]` ; `opencode / opencode/deepseek-v4.1-flash-free` *(micro-lots 1–3 fichiers)* ; `cline` *(micro-lots)* ; `cursor / composer-2.5` *(joker court de secours)* |
+| **Code Reviewer** | `codex / gpt-6.3-astra / high` *(revue critique)* ou `dsh / ["deepseek-account","deepseek-v4-pro"] / medium` *(revue courante ; autre famille que l’auteur si possible)* | `claude / claude-opus-5-5 / high` ; `agy / gemini-4-neon / medium` ; `grok / grok-4.7` *(joker court de secours)* ; `cursor / gpt-6.3-astra` *(joker court de secours)* |
+| **App Tester** | `agy / gemini-4-hydrogen / medium` | `claude / claude-sonnet-5-5 / medium` ; `dsh / ["deepseek-account","deepseek-flash"]` ; `opencode / opencode/deepseek-v4.1-flash-free` *(micro-lots)* |
+| **Technical Writer** | `agy / gemini-4-hydrogen / low` | `opencode / opencode/deepseek-v4.1-flash-free` ; `qwen-code` ; `cline` ; `dsh / ["deepseek-account","deepseek-flash"]` ; `opencode / lmstudio/meta/muse-glimmer` *(fallback local illimité, micro-tâches isolées)* |
+| **Web Researcher** | `agy / gemini-4-neon / medium` *(`high` si recherche complexe)* | `claude / claude-sonnet-5-5 / medium` ; `grok / grok-4.7` *(joker court de secours)* |
+| **Assistant GitHub** | `copilot` *(modèle `auto`, cantonné exclusivement à GitHub)* | — |
 
-### Règles de longues phases et lancement Orca
+### Les 10 agents installés dans Orca (par palier)
 
-- **Lancement Orca.** Passer `--agent`, `--model` et `--effort` quand supportés (`agy` correspond à `--agent antigravity` ; `qwen-code` et `opencode` n’acceptent pas `--effort`).
+1. **Pool gratuit / bas coût en première ligne (micro-lots 1 à 3 fichiers)** :
+   - `opencode` : `opencode/deepseek-v4.1-flash-free`, `opencode/hy4-flash-free`, `opencode/mimo-v2.6-flash-free`, `opencode/nemotron-3.5-super-vl-free`, `opencode/nemotron-3.5-lightning-free`, `opencode/big-pickle`, etc. (`--effort` non supporté par OpenCode ; **ne pas envoyer de code privé** sur les modèles gratuits `opencode/*`).
+   - `qwen-code` : pas de `--model` au lancement Orca.
+   - `cline` : nouvellement installé ; pas de `--model` au lancement Orca (utilise sa config interne).
+   - `dsh` : `["deepseek-account","deepseek-flash"]` / `["deepseek-account","deepseek-v4-pro"]` (`--effort` optionnel en mode Chat ; excellent pour `Code Reviewer`).
+2. **Quotas gérés / intermédiaires** :
+   - `antigravity` (`agy`) : `gemini-4-hydrogen` pour courant/tests/recherches, `gemini-4-neon` si complexe.
+   - `copilot` : `auto`, cantonné exclusivement à `Assistant GitHub`.
+   - `cursor` et `grok` : **rétrogradés en jokers courts de secours** (versions gratuites dont le quota tombe vite — jamais pour de longues phases).
+3. **Armes lourdes (protégées)** :
+   - `claude` : `claude-sonnet-5-5` / `claude-haiku-5-5` en routine si besoin, `claude-opus-5-5` uniquement en chirurgie / architecture / IDA.
+   - `codex` : `gpt-6.1-sol` / `gpt-6.3-astra`.
+4. **Fallback local illimité (`lmstudio` via OpenCode)** :
+   - `lmstudio/meta/muse-glimmer` déjà présent (lent, contexte vite saturé depuis Orca → micro-tâches isolées seulement).
+   - `qwen3.8` en cours d’arrivée (à brancher ensuite avec 1 seul slot parallèle dans LM Studio).
+
+### Règle d’effort sobre (`--effort`)
+
+- **`low`** par défaut : doc, petites retouches, lectures/inventaires, écriture de tests simples, triage.
+- **`medium`** par défaut : code courant d’un module, UI standard, `App Tester`, `Web Researcher`, revue courante.
+- **`high`** réservé *strictement* : architecture critique, refactors Swift multi-fichiers délicats, `Reverse Engineer` (IDA) et revues critiques (`xhigh` exceptionnellement sur blocage dur).
+- **Rappel CLI Orca** : `--effort` nécessite `--model` (supporté sur `claude`, `codex`, `antigravity`, `cursor`, `grok`, `copilot`, `dsh` en mode Chat ; non supporté sur `opencode`, `qwen-code`, `cline`).
+
+### Visibilité des quotas et heures de renouvellement
+
+Avant de choisir entre `claude`, `codex`, `antigravity`, `cursor`, `grok`, `copilot` ou d’attendre un reset, le **Project Captain** (ou coordinateur Orca) peut lire en lecture seule `~/Library/Application Support/orca/orca-usage-readings.json` avec une courte commande Python (sans jamais lire ni afficher de clés/secrets) pour connaître le **`% utilisé`** et l’heure exacte de **`reset`** de chaque fenêtre (`session` 5h et `weekly` 7j).
+
+- **Si `weekly` >= 80 % et reset lointain** → préserver cet agent pour les seules tâches critiques et basculer tout le reste sur le pool gratuit (`opencode/*-free`, `qwen-code`, `cline`, `dsh`).
+- **Si une fenêtre `5h` ou `weekly` est à 100 %** → basculer immédiatement sur le remplaçant suivant du même palier (ou du pool gratuit) ; ne mettre en attente jusqu’à l’heure de reset que si aucun remplaçant ne convient.
+
+### Découpage en micro-lots, relais silencieux et lancement Orca
+
+- **Micro-lots bornés.** Découper les tâches déléguées aux agents gratuits/locaux en **1 à 3 fichiers max**, avec chemins exacts et commande de test précise.
+- **Commit local par étape.** Commiter localement par étape validée dans le worktree pour ne rien perdre si un quota coupe au milieu.
+- **Relais silencieux.** En cas de quota atteint ou d’erreur bloquante : relayer automatiquement sur le remplaçant disponible suivant sur le même worktree **sans déranger Julien** tant qu’il reste un agent du pool qui répond.
 - **DeepSeek natif (`dsh`).** DeepSeek se lance directement avec `--agent dsh` et les modèles `["deepseek-account","deepseek-v4-pro"]` ou `["deepseek-account","deepseek-flash"]` (`orca agent models --agent dsh`), jamais via OpenCode.
-- **Autres agents installés.** `cursor`, `grok` (`grok-4.7`) et `qwen-code` servent uniquement de remplaçants quand un quota principal tombe ; `copilot` reste cantonné à GitHub.
-- **Modèle local (à l’essai).** **Muse Glimmer** (`meta/muse-glimmer` via LM Studio, prévu via `opencode`) est **à l’essai** et réservé aux **petites tâches** (retouche isolée, courte doc, petit script) ; ne pas l’utiliser pour l’architecture, la revue critique ou les données/sync.
-- **Fin de lot fiable.** Faire un **commit** local ou laisser une **note de reprise** claire à la fin de chaque lot pour ne rien perdre si un quota tombe ou si une session s’arrête.
-- **Basculer sur quota atteint.** Quand le quota d’un agent ou modèle tombe, passer au **remplaçant** suivant dans l’ordre du tableau.
-- **Sobriété sur le raisonnement.** Réserver `high` au cadrage, données/sync, moteur de rendu, reverse engineering, revue critique et recherche complexe.
-- **Coût et confidentialité OpenCode.** Les modèles API `anthropic/`, `openai/`, `google/` via OpenCode sont facturés à l’usage. Les modèles gratuits `opencode/*` **ne reçoivent pas de code privé**.
-- **Point de départ non mesuré.** Ces choix d’agents, modèles et niveaux sont une base initiale à ajuster selon les résultats réels et la tenue des quotas.
+- **Coût OpenCode.** Les modèles API `anthropic/`, `openai/`, `google/` via OpenCode sont facturés à l’usage.
+- **Point de départ évolutif.** Ces choix d’agents, modèles et niveaux sont ajustés selon les résultats réels et la tenue des quotas.
 
 ---
 
