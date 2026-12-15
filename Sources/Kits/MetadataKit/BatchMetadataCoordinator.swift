@@ -4,9 +4,9 @@ import LibraryKit
 import MediaKit
 import PluginKit
 
-/// Album-grouped batch metadata and lyrics lookup, Review matches diff generation,
-/// and parallel batch application (filling empty fields cleanly; conflicting non-empty fields
-/// require explicit user review; Section is never guessed automatically).
+/// Album-grouped batch metadata and lyrics lookup
+/// and parallel batch application (filling empty fields cleanly; existing non-empty fields
+/// are never overwritten automatically; Section is never guessed automatically).
 public enum BatchMetadataCoordinator: Sendable {
     public enum TrackField: String, CaseIterable, Codable, Sendable {
         case title = "Title"
@@ -65,10 +65,6 @@ public enum BatchMetadataCoordinator: Sendable {
             if case .matched = lyricsOutcome { return true }
             return false
         }
-
-        var conflictCount: Int {
-            changes.filter(\.isConflict).count
-        }
     }
 
     public struct AlbumProposal: Identifiable, Equatable, Sendable {
@@ -77,14 +73,6 @@ public enum BatchMetadataCoordinator: Sendable {
         public let artistName: String
         public private(set) var matchSource: String?
         public var trackProposals: [TrackProposal]
-
-        public var emptyFieldCount: Int {
-            trackProposals.reduce(0) { sum, tp in sum + tp.changes.filter { !$0.isConflict && $0.isAccepted }.count }
-        }
-
-        public var conflictCount: Int {
-            trackProposals.reduce(0) { $0 + $1.conflictCount }
-        }
 
         public var lyricsMatchCount: Int {
             trackProposals.filter { if case .matched = $0.lyricsOutcome { return true }; return false }.count
@@ -240,7 +228,7 @@ public enum BatchMetadataCoordinator: Sendable {
         if let hostFolder, negativeDoc != negativeDocOriginal {
             try? LyricsNegativeCache.save(negativeDoc, hostFolder: hostFolder)
         }
-        onProgress(BatchProgress(phase: "Review matches", detail: "\(proposals.count) album\(proposals.count == 1 ? "" : "s") checked", fraction: 1))
+        onProgress(BatchProgress(phase: "Lookup complete", detail: "\(proposals.count) album\(proposals.count == 1 ? "" : "s") checked", fraction: 1))
         return proposals
     }
 

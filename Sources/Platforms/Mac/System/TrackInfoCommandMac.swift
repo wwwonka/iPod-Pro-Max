@@ -52,7 +52,7 @@ import AppKit
     }
 }
 
-/// Triggers album-grouped metadata & lyrics lookup + Review matches for a song/album/artist selection.
+/// Triggers album-grouped metadata & lyrics lookup for a song/album/artist selection.
 @MainActor enum BatchLookupCommand {
     static var onLookup: (([TrackRow]) -> Void)?
 

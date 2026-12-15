@@ -97,6 +97,3 @@ The list of the **Songs** one iPod holds, shown on that iPod's own page, read fr
 
 **Organized folders**:
 The three folders — Music, Soundtracks and Classical — that hold the library's files when the user lets the app organize them. A **Song**'s **Section** decides which folder holds its file and changing the **Section** moves the file. They are the library's source folders, not a second copy; files outside them are left alone and only reported as unorganized.
-
-**Review matches**:
-The list of changes an online lookup proposes but does not apply: a field whose current value differs from what the service returned, with both values side by side. A lookup over many **Songs** fills empty fields only and sends every conflict here.

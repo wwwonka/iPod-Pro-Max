@@ -50,7 +50,7 @@ Contient tout ce qui règle **cet iPod précis** et ce qui se trouve dessus :
 ### C. Vues de bibliothèque & Éditeur de métadonnées
 
 - **Coches de Sync selection** (bord droit des listes `TrackTable`) : reflètent la sélection de l'iPod branché en icône monochrome `checkmark.circle` / `checkmark.circle.fill`. **Masquées lorsqu'aucun iPod n'est branché** (`[[0010-Sync selection stockée sur chaque iPod]]`).
-- **Metadata Editor (`⌘I`)** : édite les tags du fichier, la **Section** (`Pop`, `Soundtrack`, `Classical` → tag `IPPM_SECTION`), et lance les recherches unitaires ou `Review matches` (jamais de devinette automatique de la Section).
+- **Metadata Editor (`⌘I`)** : édite les tags du fichier, la **Section** (`Pop`, `Soundtrack`, `Classical` → tag `IPPM_SECTION`), et lance les recherches unitaires (jamais de devinette automatique de la Section). Le remplissage par lot (`Fetch Metadata & Album Art`) ne complète que les champs vides et les paroles manquantes.
 
 ---
 
