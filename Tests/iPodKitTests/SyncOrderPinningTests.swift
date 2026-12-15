@@ -224,6 +224,7 @@ final class SyncOrderPinningTests: XCTestCase {
 
         let src1 = f.base.appendingPathComponent("bad.flac")
         let src2 = f.base.appendingPathComponent("good.mp3")
+        let initialDB = try Data(contentsOf: device.iTunesDBURL)
         try Data([1, 2, 3]).write(to: src1)
         try Data([4, 5, 6]).write(to: src2)
         let badTrack = LibraryTrack(path: src1.path, title: "Bad Transcode", artist: "A", fileSize: 3, fileExtension: "flac")
@@ -240,11 +241,25 @@ final class SyncOrderPinningTests: XCTestCase {
             record: DeviceSyncRecord(deviceID: device.id, deviceName: "Test iPod"),
             tracks: [missingTrack, badTrack, goodTrack], playlists: [], shows: [],
             artworkDir: f.artDir, transcodeDir: f.transcodeDir, photoCacheDir: f.photoDir,
-            photoSelection: PhotoSelection(), options: options, media: FailingTranscodeMedia()
+            photoSelection: PhotoSelection(), options: options, media: MissingTranscodeOutput()
         )
-        let result = try await SyncEngine(request: request) { _ in }.run()
+        let result = try await SyncEngine(request: request) { progress in
+            switch progress.phase {
+            case "Copying" where progress.item == 2:
+                XCTAssertTrue(self.musicFiles(on: device).isEmpty)
+                XCTAssertEqual(try? Data(contentsOf: device.iTunesDBURL), initialDB)
+            case "Finishing":
+                XCTAssertEqual(self.musicFiles(on: device).count, 1)
+                XCTAssertEqual(try? Data(contentsOf: device.iTunesDBURL), initialDB)
+            case "Done":
+                XCTAssertNotEqual(try? Data(contentsOf: device.iTunesDBURL), initialDB)
+            default:
+                break
+            }
+        }.run()
         XCTAssertEqual(result.added, 1)
         XCTAssertEqual(result.failed.count, 2)
+        XCTAssertTrue(result.failed.contains { $0.hasPrefix("Bad Transcode: ") })
         XCTAssertEqual(try device.readDatabase().tracks.map(\.title), ["Good Track"])
     }
 
@@ -347,10 +362,10 @@ private struct OrderTestMedia: SyncMediaServices {
     func mergeAudiobook(chapters: [AudiobookChapter], to destination: URL) async throws {}
 }
 
-private struct FailingTranscodeMedia: SyncMediaServices {
+private struct MissingTranscodeOutput: SyncMediaServices {
     func decodeImage(at url: URL) -> PixelBuffer? { nil }
     func cachedAAC(for track: LibraryTrack, cacheDir: URL) async throws -> URL {
-        throw NSError(domain: "TestTranscode", code: 42, userInfo: [NSLocalizedDescriptionKey: "ffmpeg failed"])
+        cacheDir.appendingPathComponent("missing-output.m4a")
     }
     func cachedIPodVideo(for track: LibraryTrack, cacheDir: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL { URL(fileURLWithPath: track.path) }
     func mergeAudiobook(chapters: [AudiobookChapter], to destination: URL) async throws {}

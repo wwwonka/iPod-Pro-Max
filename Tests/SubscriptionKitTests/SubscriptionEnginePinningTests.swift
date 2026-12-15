@@ -45,7 +45,7 @@ final class SubscriptionEnginePinningTests: XCTestCase {
         )
         let engine = SubscriptionEngine(host: host)
 
-        // Normal sync without includeStopped skips stopped item1 and only downloads item2.
+        // An explicit retry overrides the stopped flag and cooldown for this item only.
         let skippedResult = await engine.sync(
             subscription: SubscriptionEntry(
                 sourcePluginID: "spotify", sourceName: "Spotify", sourceURL: "https://open.spotify.com/playlist/p1",
@@ -109,6 +109,32 @@ final class SubscriptionEnginePinningTests: XCTestCase {
         XCTAssertEqual(result.errorBanner, result.updatedEntry.lastError)
         XCTAssertNotNil(result.errorBanner)
         XCTAssertEqual(result.updatedEntry.tracks.count, 1)
+    }
+
+    func testRemoteOrderDropsRemovedTracksAndKeepsSeparateDuplicateEntries() async {
+        let duplicate = TrackRef(source: "spotify", sourceID: "song", title: "Remote title", artists: ["Artist"])
+        let first = SubscribedTrackEntry(key: "spotify:song", trackRef: duplicate, position: 2)
+        var second = SubscribedTrackEntry(key: "spotify:song#1", trackRef: duplicate, position: 0)
+        second.isStopped = true
+        let removed = SubscribedTrackEntry(key: "old", trackRef: duplicate, position: 1)
+        let entry = SubscriptionEntry(sourcePluginID: "spotify", sourceName: "Spotify", sourceURL: "https://example.com/playlist",
+                                      title: "Old title", revision: "old", tracks: [second, removed, first])
+        let fetched = PlaylistFetchResult(
+            playlist: Playlist(source: "spotify", sourceID: "list", title: "New title", revision: "new"),
+            tracks: [duplicate, duplicate]
+        )
+        let scratch = FileManager.default.temporaryDirectory
+        let host = PinningPluginHost(fetchResult: .success(fetched), resolvers: [], tempDir: scratch)
+
+        let result = await SubscriptionEngine(host: host).sync(subscription: entry, existingTracks: [],
+            downloadFolder: scratch, artworkDir: scratch, qualityPolicy: QualityPolicy())
+
+        XCTAssertEqual(result.updatedEntry.title, "New title")
+        XCTAssertEqual(result.updatedEntry.revision, "new")
+        XCTAssertEqual(result.updatedEntry.tracks.map(\.key), [first.key, second.key])
+        XCTAssertEqual(result.updatedEntry.tracks.map(\.position), [0, 1])
+        XCTAssertEqual(result.updatedEntry.tracks.last?.isStopped, true)
+        XCTAssertEqual(result.liveStates[first.key], .noDownloadSource)
     }
 
     func testSubscriptionDownloadsPrepareOpenUrgentAndStopAll() async {
