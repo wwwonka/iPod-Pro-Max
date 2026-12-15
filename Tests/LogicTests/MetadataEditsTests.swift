@@ -1,7 +1,9 @@
 import iPodKit
 import LibraryKit
 import MediaKit
+import PluginKit
 import XCTest
+@testable import MetadataKit
 @testable import AppLogic
 
 /// Editing songs and keeping their folders organized, on a throwaway library with real files.
@@ -115,5 +117,104 @@ final class MetadataEditsTests: XCTestCase {
     func testFillingMissingInformationNeedsALibrary() {
         edits.fillMissing([])
         XCTAssertEqual(activity.list.items.map(\.title), ["Open a music library before looking up metadata."])
+    }
+
+    // MARK: Auto-fill
+
+    private struct Lyrics: LyricsLookupProvider {
+        let name = "Offline"
+        func fetchLyrics(query: LyricsQuery) async throws -> LyricsMatch? {
+            LyricsMatch(source: name, plainLyrics: "First line\nSecond line", syncedLyrics: nil, instrumental: false)
+        }
+    }
+
+    private func openSongs(_ count: Int) throws {
+        try library.open([])
+        // Silent MPEG-1 Layer III frames, 128 kbps at 44.1 kHz.
+        let frame = Data([0xff, 0xfb, 0x90, 0x00]) + Data(repeating: 0, count: 413)
+        let tracks = try (0..<count).map { index in
+            let file = music.appendingPathComponent("Song \(index).mp3")
+            try (frame + frame + frame).write(to: file)
+            return LibraryTrack(path: file.path, title: "Song \(index)", artist: "Artist", album: "Album", fileExtension: "mp3")
+        }
+        let cache = PortableLibraryCache(tracks: tracks)
+        try library.store.save(cache)
+        session.install(LoadedPortableLibrary(store: library.store, cache: cache, configured: true),
+                        indexed: Library.portable(cache, source: "", artworkFolder: library.store.artwork))
+    }
+
+    private func fillSongs() async throws {
+        let rows = try XCTUnwrap(session.library?.allRows)
+        let task = try XCTUnwrap(edits.fillMissing(rows, metadataService: MetadataFinderService(providers: []),
+                                                   resolver: LyricsResolver(providers: [Lyrics()])))
+        await task.value
+    }
+
+    func testCancellingAfterAWriteSavesEveryTaggedSongBeforeFinishing() async throws {
+        try openSongs(ProcessInfo.processInfo.activeProcessorCount + 1)
+        var reported: [String] = []
+        edits.onSaved = { reported = $0.map(\.id) }
+        let observation = activity.didChange.observe { [activity] in
+            guard let item = activity.list.items.first, item.state == .running,
+                  item.title == "Applying Metadata & Art", item.detail.contains(" of ") else { return }
+            activity.cancel(item.id)
+        }
+        defer { observation.cancel() }
+        try await fillSongs()
+
+        let saved = try library.store.cacheChecked().tracks
+        let tagged = try saved.filter { try PortableTagReader.read(URL(fileURLWithPath: $0.path)).hasLyrics }
+        XCTAssertFalse(tagged.isEmpty)
+        XCTAssertEqual(Set(reported), Set(tagged.map { $0.id.uuidString }))
+        for track in saved {
+            let written = tagged.contains { $0.id == track.id }
+            XCTAssertEqual(track.hasLyrics, written)
+            XCTAssertEqual(edits.track(id: track.id)?.hasLyrics, written)
+        }
+        XCTAssertEqual(activity.list.items.first?.title, "Cancelled")
+        XCTAssertTrue(activity.list.items.first?.detail.hasPrefix("\(tagged.count) track") == true)
+    }
+
+    func testCompletionAndMoveOfferFollowTheSavedRows() async throws {
+        try openSongs(1)
+        organization.prompts.review = { _ in .enableOnly }
+        await organization.setEnabled(true)
+        var events: [String] = []
+        edits.onSaved = { rows in
+            XCTAssertEqual(rows.first?.hasLyrics, true)
+            events.append("saved")
+        }
+        let observation = activity.didChange.observe { [activity] in
+            if activity.list.items.contains(where: { $0.title == "Completed" }) { events.append("completed") }
+        }
+        defer { observation.cancel() }
+        organization.prompts.confirm = { _ in events.append("offered"); return false }
+        try await fillSongs()
+        XCTAssertEqual(events, ["saved", "completed", "offered"])
+        XCTAssertEqual(try library.store.cacheChecked().tracks.first?.hasLyrics, true)
+    }
+
+    func testSaveFailureNeverAnnouncesSuccessOrOffersMoves() async throws {
+        try openSongs(1)
+        organization.prompts.review = { _ in .enableOnly }
+        await organization.setEnabled(true)
+        XCTAssertTrue(organized)
+        organization.prompts.confirm = { _ in XCTFail("Unsaved edits offered a move"); return false }
+        edits.onSaved = { _ in XCTFail("Reported an unsaved edit") }
+        let folder = library.store.hostFolder.url.path
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
+        let observation = activity.didChange.observe { [activity] in
+            XCTAssertFalse(activity.list.items.contains { $0.title == "Completed" })
+        }
+        defer { observation.cancel() }
+        try await fillSongs()
+
+        let song = try XCTUnwrap(library.store.cacheChecked().tracks.first)
+        XCTAssertTrue(try PortableTagReader.read(URL(fileURLWithPath: song.path)).hasLyrics)
+        XCTAssertFalse(song.hasLyrics)
+        let item = try XCTUnwrap(activity.list.items.first { $0.kind == .sync })
+        XCTAssertEqual(item.state, .failed)
+        XCTAssertTrue(item.detail.contains("couldn't save the library"), item.detail)
     }
 }
