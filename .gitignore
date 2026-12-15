@@ -2,6 +2,8 @@
 .DS_Store
 /Build/
 /.build-work/
+# Former location: existing checkouts may still have this x86_64 scratch folder.
+/.build-x86_64/
 /Resources/Local/
 # Former location: private fonts may still be there in existing checkouts.
 /iPod Pro Max/Resources/Local/
@@ -26,7 +28,6 @@ Docs/.obsidian/*
 # Local agent settings and worktrees
 .claude/worktrees/
 .claude/settings.local.json
-.build-x86_64/
 
 # Built/downloaded plug-in executables and vendored runtime binaries
 Plugins/*/bin/

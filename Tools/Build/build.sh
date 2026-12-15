@@ -66,7 +66,7 @@ build_mac() {
     # x86_64 in its own scratch folder, since SwiftPM locks .build while it builds.
     swift package resolve
     Tools/Build/patch-dependencies.sh .build
-    local x86=.build-x86_64
+    local x86="$WORK/x86_64-scratch"
     swift package resolve --scratch-path "$x86"
     Tools/Build/patch-dependencies.sh "$x86"
     build_arch() { # <arch> <scratch>

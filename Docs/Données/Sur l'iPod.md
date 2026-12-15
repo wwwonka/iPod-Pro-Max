@@ -34,7 +34,7 @@ Ce qui concerne **l'iPod lui-même** voyage avec lui. Décision : [[0001-Bibliot
 ffmpeg est posé à côté de chaque exécutable (là où `FFmpeg.binaryPath()` regarde en premier) : la copie locale faite par le lanceur l'emporte avec elle, et chaque architecture a le sien. `Persistent Data/` s'appelait `Data/` jusqu'au 2026-10-31 ; l'ancien dossier est encore lu, jamais écrit.
 
 ## `Build/`, un iPod simulé
-`Tools/Build/build.sh` (ou `Build.command`) compile chaque OS dans `.build-work/`, puis `Tools/Build/assemble-ipod.sh` remplit `Build/` :
+`Tools/Build/build.sh` (ou `Tools/Build/Build.command` pour macOS uniquement) compile chaque OS dans `.build-work/`, puis `Tools/Build/assemble-ipod.sh` remplit `Build/` :
 - `Resources/iPod Root Template/` est copié tel quel à la racine (ajouts et mises à jour, jamais de suppression : ce qu'on synchronise dans `Build/` reste) ;
 - `Applications/` et `Command Line/` sont des miroirs de `.build-work/` ;
 - `iPod_Control/` est **généré s'il est absent** (`ipodpromax init-sim`, ou copié depuis `Resources/iPod Root Template/iPod_Control/`), **puis jamais touché** ;
