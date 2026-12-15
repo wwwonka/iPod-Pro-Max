@@ -21,7 +21,7 @@ struct PodcastShowList: View {
     @State private var cache = PodcastShowListCache()
 
     var body: some View {
-        ArtistList(artists: cache.groups(controller), tracksByArtist: [:], multipleSelection: false,
+        GroupList(groups: cache.groups(controller), tracksByGroup: [:], multipleSelection: false,
             selection: Binding(get: { Set(selectedID.map { [$0.uuidString] } ?? []) },
                                set: { selectedID = $0.first.flatMap(UUID.init(uuidString:)) }))
     }

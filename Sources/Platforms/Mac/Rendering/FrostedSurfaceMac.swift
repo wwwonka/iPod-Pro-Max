@@ -8,7 +8,7 @@ import SwiftCrossUI
 enum GlassTier {
     /// Sidebar panel, floating one step below the un-tinted top toolbar / rail (`windowGlass`).
     case sidebar
-    /// Master sub-lists (`ArtistList`, `PodcastShowList`) and list chrome above scrolling rows.
+    /// Master sub-lists (`GroupList`, `PodcastShowList`) and list chrome above scrolling rows.
     case elevatedContent
     /// Deepest scrollable content plane (`TrackTable`, `AlbumBrowser`, `ArtistDetail`, `AlbumPage`).
     case content

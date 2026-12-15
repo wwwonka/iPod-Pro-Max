@@ -5,12 +5,12 @@ import AppLogic
 import Foundation
 import SwiftCrossUI
 
-// The "By Artist" list: a native, virtualized list on each platform, like the track table.
-// SwiftCrossUI's List made a view per artist and asked for the height of all of them, which
+// The master group list: a native, virtualized list on each platform, like the track table.
+// SwiftCrossUI's List made a view per item and asked for the height of all of them, which
 // became the window's minimum height: switching modes resized the window to over 1,200 pt and
 // kept it there.
 
-    private func makeDisplayedArtists(_ groups: [NamedGroup], showsAll: Bool) -> [NamedGroup] {
+    private func makeDisplayedGroups(_ groups: [NamedGroup], showsAll: Bool) -> [NamedGroup] {
         guard showsAll, !groups.isEmpty else { return groups }
         let all = NamedGroup(
             id: NamedGroup.allArtistsID,
@@ -22,16 +22,16 @@ import SwiftCrossUI
         return [all] + groups
     }
 
-    struct ArtistList: NSViewRepresentable {
-        var artists: [NamedGroup]
-        var tracksByArtist: [String: [TrackRow]]
-        var showsAllArtists = false
+    struct GroupList: NSViewRepresentable {
+        var groups: [NamedGroup]
+        var tracksByGroup: [String: [TrackRow]]
+        var showsAllEntry = false
         var showsSyncCheckboxes = false
         var multipleSelection = true
         var artworkFolder: URL? = nil
         var playlists: [PlaylistInfo] = []
         var onAddToPlaylist: ([String], String) -> Void = { _, _ in }
-        /// Set when the groups are artists: their photo can be changed (menu, or a picture dropped on it).
+        /// Set when the groups support a custom photo (menu, or a picture dropped on it).
         var onChoosePhoto: ((String) -> Void)? = nil
         var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
         @Binding var selection: Set<String>
@@ -48,7 +48,7 @@ import SwiftCrossUI
             table.wantsLayer = true
             table.rowHeight = 46
             table.allowsMultipleSelection = multipleSelection
-            table.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("artist")))
+            table.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("group")))
             table.dataSource = context.coordinator
             table.delegate = context.coordinator
             table.target = context.coordinator
@@ -76,22 +76,22 @@ import SwiftCrossUI
             let coordinator = context.coordinator
             coordinator.onSelect = { selection = $0 }
             coordinator.showsSyncCheckboxes = showsSyncCheckboxes
-            coordinator.tracksByArtist = tracksByArtist
+            coordinator.tracksByGroup = tracksByGroup
             coordinator.artworkFolder = artworkFolder
             coordinator.onPlay = onPlay
             coordinator.playlists = playlists
             coordinator.onAddToPlaylist = onAddToPlaylist
             coordinator.onChoosePhoto = onChoosePhoto
-            if !coordinator.sourceArtists.sameStorage(as: artists) || coordinator.showsAllArtists != showsAllArtists {
-                coordinator.sourceArtists = artists
-                coordinator.showsAllArtists = showsAllArtists
-                coordinator.artists = makeDisplayedArtists(artists, showsAll: showsAllArtists)
-                // Photos arrive while an artist is selected: reloading must not look like the user deselecting it.
+            if !coordinator.sourceGroups.sameStorage(as: groups) || coordinator.showsAllEntry != showsAllEntry {
+                coordinator.sourceGroups = groups
+                coordinator.showsAllEntry = showsAllEntry
+                coordinator.groups = makeDisplayedGroups(groups, showsAll: showsAllEntry)
+                // Photos arrive while a group is selected: reloading must not look like the user deselecting it.
                 coordinator.isSyncing = true
                 table.reloadData()
                 coordinator.isSyncing = false
             }
-            let indexes = IndexSet(coordinator.artists.indices.filter { selection.contains(coordinator.artists[$0].id) })
+            let indexes = IndexSet(coordinator.groups.indices.filter { selection.contains(coordinator.groups[$0].id) })
             if table.selectedRowIndexes != indexes {
                 coordinator.isSyncing = true
                 table.selectRowIndexes(indexes, byExtendingSelection: false)
@@ -141,16 +141,16 @@ import SwiftCrossUI
                 if !selectedRowIndexes.contains(row) { selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
                 let tracks = selectedSongs()
                 var single: NamedGroup?
-                if selectedRowIndexes.count == 1, let selected = selectedRowIndexes.first, coordinator.artists.indices.contains(selected) {
-                    single = coordinator.artists[selected]
+                if selectedRowIndexes.count == 1, let selected = selectedRowIndexes.first, coordinator.groups.indices.contains(selected) {
+                    single = coordinator.groups[selected]
                 }
                 let title = single.map { $0.isAllEntry ? "All Artists" : ($0.displayName ?? $0.id) }
-                let photoArtist = (coordinator.onChoosePhoto != nil && single?.isAllEntry == false) ? single?.id : nil
+                let photoGroup = (coordinator.onChoosePhoto != nil && single?.isAllEntry == false) ? single?.id : nil
                 return rowMenu.make(
                     songs: tracks,
                     playlists: SongMenu.playlistChoices(coordinator.playlists),
                     artworkFolder: coordinator.artworkFolder,
-                    context: .artistSelection(title: title, canChoosePhoto: photoArtist != nil),
+                    context: .artistSelection(title: title, canChoosePhoto: photoGroup != nil),
                     actions: .init(
                         shuffle: { [weak self] rows in
                             guard let c = self?.coordinator else { return }
@@ -160,7 +160,7 @@ import SwiftCrossUI
                             self?.coordinator?.onAddToPlaylist(ids, id)
                         },
                         choosePhoto: { [weak self] in
-                            if let photoArtist { self?.coordinator?.onChoosePhoto?(photoArtist) }
+                            if let photoGroup { self?.coordinator?.onChoosePhoto?(photoGroup) }
                         }
                     )
                 )
@@ -169,11 +169,11 @@ import SwiftCrossUI
         }
 
         final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
-            var sourceArtists: [NamedGroup] = []
-            var showsAllArtists = false
+            var sourceGroups: [NamedGroup] = []
+            var showsAllEntry = false
             var showsSyncCheckboxes = false
-            var artists: [NamedGroup] = []
-            var tracksByArtist: [String: [TrackRow]] = [:]
+            var groups: [NamedGroup] = []
+            var tracksByGroup: [String: [TrackRow]] = [:]
             var artworkFolder: URL?
             var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
             var playlists: [PlaylistInfo] = []
@@ -185,15 +185,15 @@ import SwiftCrossUI
             private var dragPayload: String?
 
             func tracks(for rowIndices: IndexSet) -> [TrackRow] {
-                let groups = rowIndices.compactMap { row -> [TrackRow]? in
-                    guard artists.indices.contains(row) else { return nil }
-                    let group = artists[row]
+                let selectedGroups = rowIndices.compactMap { row -> [TrackRow]? in
+                    guard groups.indices.contains(row) else { return nil }
+                    let group = groups[row]
                     if group.isAllEntry {
-                        return artists.filter { !$0.isAllEntry }.flatMap { tracksByArtist[$0.id] ?? [] }
+                        return groups.filter { !$0.isAllEntry }.flatMap { tracksByGroup[$0.id] ?? [] }
                     }
-                    return tracksByArtist[group.id]
+                    return tracksByGroup[group.id]
                 }
-                return TrackInfoSelection.songs(groups)
+                return TrackInfoSelection.songs(selectedGroups)
             }
 
             @MainActor @objc func doubleClickedRow(_ sender: NSTableView) {
@@ -203,12 +203,12 @@ import SwiftCrossUI
                 playTracksInOrder(rows, onPlay: onPlay)
             }
             func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-                guard artists.indices.contains(row), !artists[row].isAllEntry else { return nil }
+                guard groups.indices.contains(row), !groups[row].isAllEntry else { return nil }
                 if dragPayload == nil {
                     let indexes = tableView.selectedRowIndexes.contains(row) ? tableView.selectedRowIndexes : IndexSet(integer: row)
                     let ids = indexes.flatMap { index in
-                        guard artists.indices.contains(index), !artists[index].isAllEntry else { return [TrackRow]() }
-                        return tracksByArtist[artists[index].id] ?? []
+                        guard groups.indices.contains(index), !groups[index].isAllEntry else { return [TrackRow]() }
+                        return tracksByGroup[groups[index].id] ?? []
                     }.map(\.id)
                     dragPayload = TrackDrag.begin(ids)
                 }
@@ -222,7 +222,7 @@ import SwiftCrossUI
                 TrackDrag.end()
             }
 
-            private static let rowViewID = NSUserInterfaceItemIdentifier("artistRow")
+            private static let rowViewID = NSUserInterfaceItemIdentifier("groupRow")
             func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
                 let rowView = (tableView.makeView(withIdentifier: Self.rowViewID, owner: nil) as? RoundedTrackRowView) ?? {
                     let v = RoundedTrackRowView()
@@ -233,13 +233,13 @@ import SwiftCrossUI
                 return rowView
             }
 
-            func numberOfRows(in tableView: NSTableView) -> Int { artists.count }
+            func numberOfRows(in tableView: NSTableView) -> Int { groups.count }
 
             func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-                let id = NSUserInterfaceItemIdentifier("artistCell")
-                let cell = tableView.makeView(withIdentifier: id, owner: nil) as? ArtistCell ?? ArtistCell(id: id)
-                cell.showGroup(artists[row])
-                let group = artists[row]
+                let id = NSUserInterfaceItemIdentifier("groupCell")
+                let cell = tableView.makeView(withIdentifier: id, owner: nil) as? GroupCell ?? GroupCell(id: id)
+                cell.showGroup(groups[row])
+                let group = groups[row]
                 cell.avatar.onImageDrop = (onChoosePhoto == nil || group.isAllEntry) ? nil : { [weak cell] file in
                     ImageDrop.setArtistPhoto(file, artist: group.id) { image in
                         guard let cell, cell.showsGroup(group.id) else { return }
@@ -257,7 +257,7 @@ import SwiftCrossUI
             }
             static func updateSeparators(in table: NSTableView) {
                 table.enumerateAvailableRowViews { rowView, row in
-                    (rowView.view(atColumn: 0) as? ArtistCell)?.separatorHidden = separatorHidden(row, in: table)
+                    (rowView.view(atColumn: 0) as? GroupCell)?.separatorHidden = separatorHidden(row, in: table)
                 }
             }
 
@@ -265,7 +265,7 @@ import SwiftCrossUI
                 if let table = notification.object as? NSTableView { Self.updateSeparators(in: table) }
                 guard !isSyncing, let table = notification.object as? NSTableView else { return }
                 var rows = table.selectedRowIndexes
-                if rows.count > 1, artists.first?.isAllEntry == true, rows.contains(0) {
+                if rows.count > 1, groups.first?.isAllEntry == true, rows.contains(0) {
                     isSyncing = true
                     if lastSelectedIDs.contains(NamedGroup.allArtistsID) {
                         rows.remove(0)
@@ -275,7 +275,7 @@ import SwiftCrossUI
                     table.selectRowIndexes(rows, byExtendingSelection: false)
                     isSyncing = false
                 }
-                let next = Set(rows.compactMap { artists.indices.contains($0) ? artists[$0].id : nil })
+                let next = Set(rows.compactMap { groups.indices.contains($0) ? groups[$0].id : nil })
                 lastSelectedIDs = next
                 onSelect(next)
             }
@@ -313,8 +313,8 @@ import SwiftCrossUI
             }
         }
 
-        /// True aspect-fill circle avatar: either cropped photo, gray mic disc, or stand mic for "All Artists".
-        final class ArtistAvatarView: ImageDropView {
+        /// True aspect-fill circle avatar: either cropped photo, gray mic disc, or stand mic for the all-items entry.
+        final class GroupAvatarView: ImageDropView {
             private static let allSymbol: NSImage? = {
                 guard #available(macOS 11, *) else { return nil }
                 return (NSImage(systemSymbolName: "microphone.dynamic.on.stand", accessibilityDescription: "All Artists")
@@ -371,7 +371,7 @@ import SwiftCrossUI
                 CATransaction.commit()
             }
 
-            func showAllArtists() {
+            func showAllEntry() {
                 isAll = true
                 hasImage = false
                 CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -422,9 +422,9 @@ import SwiftCrossUI
             }
         }
 
-        /// A round cover (or "All Artists" symbol) and the artist's name. Podcasts show an optional subtitle.
-        final class ArtistCell: NSTableCellView {
-            let avatar = ArtistAvatarView()
+        /// A round cover (or all-items symbol) and the group's name, with an optional subtitle.
+        final class GroupCell: NSTableCellView {
+            let avatar = GroupAvatarView()
             let name = NSTextField(labelWithString: "")
             let count = NSTextField(labelWithString: "")
             private let separator = FadedRule()
@@ -441,11 +441,11 @@ import SwiftCrossUI
                 didSet { avatar.emphasized = backgroundStyle == .emphasized }
             }
 
-            func showGroup(_ artist: NamedGroup) {
-                let sameGroup = groupID == artist.id
-                groupID = artist.id
-                name.stringValue = artist.displayName ?? artist.id
-                if let subtitle = artist.subtitle, !subtitle.isEmpty {
+            func showGroup(_ group: NamedGroup) {
+                let sameGroup = groupID == group.id
+                groupID = group.id
+                name.stringValue = group.displayName ?? group.id
+                if let subtitle = group.subtitle, !subtitle.isEmpty {
                     count.stringValue = subtitle
                     count.isHidden = false
                     nameCenterY.isActive = false
@@ -456,13 +456,13 @@ import SwiftCrossUI
                     nameAboveSubtitle.isActive = false
                     nameCenterY.isActive = true
                 }
-                if artist.isAllEntry {
+                if group.isAllEntry {
                     photoURL = nil
                     hasConfiguredPhoto = false
                     photoTask?.cancel()
-                    avatar.showAllArtists()
+                    avatar.showAllEntry()
                 } else {
-                    showPhoto(artist.photo, fade: sameGroup)
+                    showPhoto(group.photo, fade: sameGroup)
                 }
             }
 

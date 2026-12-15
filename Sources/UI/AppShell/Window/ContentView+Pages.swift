@@ -52,8 +52,8 @@ extension ContentView {
                 VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     if let browse = library.browse(for: page), !browse.groups.isEmpty {
-                        ArtistList(artists: browse.groups, tracksByArtist: browse.rowsByGroup,
-                                   showsAllArtists: page == .artists,
+                        GroupList(groups: browse.groups, tracksByGroup: browse.rowsByGroup,
+                                   showsAllEntry: page == .artists,
                                    showsSyncCheckboxes: true,
                                    artworkFolder: library.artworkFolder,
                                    playlists: library.playlists,

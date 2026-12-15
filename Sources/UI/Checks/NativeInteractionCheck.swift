@@ -84,24 +84,24 @@ func checkNativeMusicInteractions() async {
     TrackDrag.end()
     log("PASS: artist album list selection and 3-track drag across album headings")
 
-    let artist = ArtistList.Coordinator()
-    artist.artists = [NamedGroup(id: "Artist A", count: 1), NamedGroup(id: "Artist B", count: 2)]
-    artist.tracksByArtist = ["Artist A": [rows[0]], "Artist B": Array(rows[1...])]
-    table.dataSource = artist
-    table.delegate = artist
+    let groupList = GroupList.Coordinator()
+    groupList.groups = [NamedGroup(id: "Artist A", count: 1), NamedGroup(id: "Artist B", count: 2)]
+    groupList.tracksByGroup = ["Artist A": [rows[0]], "Artist B": Array(rows[1...])]
+    table.dataSource = groupList
+    table.delegate = groupList
     table.reloadData()
     table.selectRowIndexes(IndexSet([0, 1]), byExtendingSelection: false)
     var selected: Set<String> = []
-    artist.onSelect = { selected = $0 }
-    artist.tableViewSelectionDidChange(Notification(name: NSTableView.selectionDidChangeNotification, object: table))
+    groupList.onSelect = { selected = $0 }
+    groupList.tableViewSelectionDidChange(Notification(name: NSTableView.selectionDidChangeNotification, object: table))
     precondition(selected == Set(["Artist A", "Artist B"]))
     board.clearContents()
-    precondition(board.writeObjects([artist.tableView(table, pasteboardWriterForRow: 0)!]))
+    precondition(board.writeObjects([groupList.tableView(table, pasteboardWriterForRow: 0)!]))
     precondition(TrackDrag.accept(musicDragPayload(in: board), device: "test-device"))
     precondition(Set(received) == Set(rows.map(\.id)), "Multi-artist drag omitted tracks")
     TrackDrag.end()
     let cache = ArtistSelectionCache()
-    var library = Library(source: "check", allRows: rows, artists: artist.artists, rowsByArtist: artist.tracksByArtist,
+    var library = Library(source: "check", allRows: rows, artists: groupList.groups, rowsByArtist: groupList.tracksByGroup,
         albumsByArtist: ["Artist A": [AlbumInfo(id: "a", title: "A", year: "", rows: [rows[0]], durationMs: 0)],
                          "Artist B": [AlbumInfo(id: "b", title: "B", year: "", rows: Array(rows[1...]), durationMs: 0)]],
         artworkFolder: nil, playlists: [], rowsByPlaylist: [:], loadMs: 0, indexMs: 0)
@@ -418,12 +418,12 @@ private func checkSongListAppearance() {
     )
     let allGroup = cache.group(lib, selected: [NamedGroup.allArtistsID])!
     precondition(allGroup.artist.isAllEntry && allGroup.albums.count == 2 && allGroup.photoArtist == nil)
-    let browseArtistCell = ArtistList.ArtistCell(id: .init("checkArtistCell"))
-    browseArtistCell.showGroup(allGroup.artist)
-    precondition(browseArtistCell.name.stringValue == "All Artists" && browseArtistCell.count.isHidden)
-    browseArtistCell.showGroup(lib.artists[0])
-    precondition(browseArtistCell.name.stringValue == "Artist A" && browseArtistCell.count.isHidden, "Artist rows hide album/song subtitle")
-    precondition(browseArtistCell.avatar.layer?.backgroundColor != nil, "No-photo artist reused from All Artists gets translucent placeholder pill")
+    let browseGroupCell = GroupList.GroupCell(id: .init("checkGroupCell"))
+    browseGroupCell.showGroup(allGroup.artist)
+    precondition(browseGroupCell.name.stringValue == "All Artists" && browseGroupCell.count.isHidden)
+    browseGroupCell.showGroup(lib.artists[0])
+    precondition(browseGroupCell.name.stringValue == "Artist A" && browseGroupCell.count.isHidden, "Artist rows hide album/song subtitle")
+    precondition(browseGroupCell.avatar.layer?.backgroundColor != nil, "No-photo artist reused from All Artists gets translucent placeholder pill")
     let trackListCoord = ArtistTrackList.Coordinator()
     trackListCoord.albums = allGroup.albums
     trackListCoord.rebuildEntries()

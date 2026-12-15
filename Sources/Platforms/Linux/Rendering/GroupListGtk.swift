@@ -7,10 +7,10 @@ import GtkBackend
 import SwiftCrossUI
 
 /// A GtkListView over a string list of the names; cells read the counts from a Swift array.
-struct ArtistList: GtkWidgetRepresentable {
-    var artists: [NamedGroup]
-    var tracksByArtist: [String: [TrackRow]]
-    var showsAllArtists = false
+struct GroupList: GtkWidgetRepresentable {
+    var groups: [NamedGroup]
+    var tracksByGroup: [String: [TrackRow]]
+    var showsAllEntry = false
     var showsSyncCheckboxes = false
     var multipleSelection = true
     @Binding var selection: Set<String>
@@ -31,19 +31,19 @@ struct ArtistList: GtkWidgetRepresentable {
         coordinator.selectionModel = selectionModel
         // Each handler owns a weak reference to the coordinator; GLib releases it with the handler,
         // so a signal after the view is gone finds nothing rather than a freed object.
-        g_signal_connect_data(cast(selectionModel), "selection-changed", unsafeBitCast(artistSelected, to: GCallback.self),
-                              ArtistBinding.retained(coordinator), releaseArtistBinding, GConnectFlags(rawValue: 0))
+        g_signal_connect_data(cast(selectionModel), "selection-changed", unsafeBitCast(groupSelected, to: GCallback.self),
+                              GroupBinding.retained(coordinator), releaseGroupBinding, GConnectFlags(rawValue: 0))
         let factory = gtk_signal_list_item_factory_new()
-        g_signal_connect_data(cast(factory), "setup", unsafeBitCast(setupArtist, to: GCallback.self), nil, nil, GConnectFlags(rawValue: 0))
-        g_signal_connect_data(cast(factory), "bind", unsafeBitCast(bindArtist, to: GCallback.self),
-                              ArtistBinding.retained(coordinator), releaseArtistBinding, GConnectFlags(rawValue: 0))
+        g_signal_connect_data(cast(factory), "setup", unsafeBitCast(setupGroup, to: GCallback.self), nil, nil, GConnectFlags(rawValue: 0))
+        g_signal_connect_data(cast(factory), "bind", unsafeBitCast(bindGroup, to: GCallback.self),
+                              GroupBinding.retained(coordinator), releaseGroupBinding, GConnectFlags(rawValue: 0))
         let list = gtk_list_view_new(cast(selectionModel), factory)!
         let drag = gtk_drag_source_new()!
         gtk_drag_source_set_actions(drag, GDK_ACTION_COPY)
-        g_signal_connect_data(cast(drag), "prepare", unsafeBitCast(prepareArtistDrag, to: GCallback.self),
-            ArtistBinding.retained(coordinator), releaseArtistBinding, GConnectFlags(rawValue: 0))
-        g_signal_connect_data(cast(drag), "drag-end", unsafeBitCast(endArtistDrag, to: GCallback.self), nil, nil, GConnectFlags(rawValue: 0))
-        g_signal_connect_data(cast(drag), "drag-begin", unsafeBitCast(beginArtistDrag, to: GCallback.self), nil, nil, GConnectFlags(rawValue: 0))
+        g_signal_connect_data(cast(drag), "prepare", unsafeBitCast(prepareGroupDrag, to: GCallback.self),
+            GroupBinding.retained(coordinator), releaseGroupBinding, GConnectFlags(rawValue: 0))
+        g_signal_connect_data(cast(drag), "drag-end", unsafeBitCast(endGroupDrag, to: GCallback.self), nil, nil, GConnectFlags(rawValue: 0))
+        g_signal_connect_data(cast(drag), "drag-begin", unsafeBitCast(beginGroupDrag, to: GCallback.self), nil, nil, GConnectFlags(rawValue: 0))
         gtk_widget_add_controller(list, cast(drag))
         let scroll = gtk_scrolled_window_new()!
         gtk_scrolled_window_set_policy(cast(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC)
@@ -55,9 +55,9 @@ struct ArtistList: GtkWidgetRepresentable {
         let coordinator = context.coordinator
         coordinator.onSelect = { selection = $0 }
         coordinator.showsSyncCheckboxes = showsSyncCheckboxes
-        coordinator.tracksByArtist = tracksByArtist
-        coordinator.show(artists)
-        let visible = coordinator.artists
+        coordinator.tracksByGroup = tracksByGroup
+        coordinator.show(groups)
+        let visible = coordinator.groups
         if let model = coordinator.selectionModel {
             coordinator.isSyncing = true
             for index in visible.indices {
@@ -79,16 +79,16 @@ struct ArtistList: GtkWidgetRepresentable {
     final class Coordinator {
         let model = gtk_string_list_new(nil)!
         var selectionModel: OpaquePointer?
-        var artists: [NamedGroup] = []
-        var tracksByArtist: [String: [TrackRow]] = [:]
+        var groups: [NamedGroup] = []
+        var tracksByGroup: [String: [TrackRow]] = [:]
             var onSelect: (Set<String>) -> Void = { _ in }
         var isSyncing = false
 
-        func show(_ newArtists: [NamedGroup]) {
-            guard !artists.sameStorage(as: newArtists) else { return }
-            let old = artists.count
-            artists = newArtists
-            let names = newArtists.map { strdup($0.id) }
+        func show(_ newGroups: [NamedGroup]) {
+            guard !groups.sameStorage(as: newGroups) else { return }
+            let old = groups.count
+            groups = newGroups
+            let names = newGroups.map { strdup($0.id) }
             defer { names.forEach { free($0) } }
             var items = names.map { UnsafePointer($0) } + [nil]
             // Replacing the items drops the selection: not the user's doing.
@@ -101,7 +101,7 @@ struct ArtistList: GtkWidgetRepresentable {
 
         func selectionChanged() {
             guard !isSyncing, let selectionModel else { return }
-            onSelect(Set(artists.indices.filter { gtk_selection_model_is_selected(cast(selectionModel), UInt32($0)) != 0 }.map { artists[$0].id }))
+            onSelect(Set(groups.indices.filter { gtk_selection_model_is_selected(cast(selectionModel), UInt32($0)) != 0 }.map { groups[$0].id }))
         }
 
         deinit {
@@ -110,34 +110,34 @@ struct ArtistList: GtkWidgetRepresentable {
     }
 }
 
-final class ArtistBinding {
-    weak var coordinator: ArtistList.Coordinator?
+final class GroupBinding {
+    weak var coordinator: GroupList.Coordinator?
 
-    static func retained(_ coordinator: ArtistList.Coordinator) -> UnsafeMutableRawPointer {
-        let binding = ArtistBinding()
+    static func retained(_ coordinator: GroupList.Coordinator) -> UnsafeMutableRawPointer {
+        let binding = GroupBinding()
         binding.coordinator = coordinator
         return Unmanaged.passRetained(binding).toOpaque()
     }
 }
 
-private let releaseArtistBinding: @convention(c) (gpointer?, UnsafeMutablePointer<GClosure>?) -> Void = { data, _ in
+private let releaseGroupBinding: @convention(c) (gpointer?, UnsafeMutablePointer<GClosure>?) -> Void = { data, _ in
     guard let data else { return }
-    Unmanaged<ArtistBinding>.fromOpaque(data).release()
+    Unmanaged<GroupBinding>.fromOpaque(data).release()
 }
 
-private let setupArtist: @convention(c) (OpaquePointer?, OpaquePointer?, gpointer?) -> Void = { _, item, _ in
-    MainActor.assumeIsolated { installArtistCSS() }
+private let setupGroup: @convention(c) (OpaquePointer?, OpaquePointer?, gpointer?) -> Void = { _, item, _ in
+    MainActor.assumeIsolated { installGroupCSS() }
     let box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10)!
     gtk_widget_set_margin_start(box, 8)
     gtk_widget_set_margin_end(box, 8)
     gtk_widget_set_margin_top(box, 4)
     gtk_widget_set_margin_bottom(box, 4)
-    // The round cover; a gray disc when the artist has none.
+    // The round cover; a gray disc when the group has none.
     let photo = gtk_image_new()!
     gtk_image_set_pixel_size(cast(photo), 34)
     gtk_widget_set_size_request(photo, 34, 34)
     gtk_widget_set_overflow(photo, GTK_OVERFLOW_HIDDEN)
-    gtk_widget_add_css_class(photo, "ippm-artist-photo")
+    gtk_widget_add_css_class(photo, "ippm-group-photo")
     let text = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1)!
     gtk_widget_set_valign(text, GTK_ALIGN_CENTER)
     gtk_widget_set_hexpand(text, 1)
@@ -155,39 +155,39 @@ private let setupArtist: @convention(c) (OpaquePointer?, OpaquePointer?, gpointe
     gtk_box_append(cast(box), text)
     gtk_list_item_set_child(cast(item), box)
 }
-@MainActor private var artistCSSInstalled = false
+@MainActor private var groupCSSInstalled = false
 
-@MainActor private func installArtistCSS() {
-    guard !artistCSSInstalled else { return }
-    artistCSSInstalled = true
+@MainActor private func installGroupCSS() {
+    guard !groupCSSInstalled else { return }
+    groupCSSInstalled = true
     let provider = gtk_css_provider_new()!
-    loadCSS(provider, ".ippm-artist-photo { border-radius: 17px; background-color: alpha(currentColor, 0.12); }")
+    loadCSS(provider, ".ippm-group-photo { border-radius: 17px; background-color: alpha(currentColor, 0.12); }")
     gtk_style_context_add_provider_for_display(gdk_display_get_default(), cast(provider), 800)
 }
 
-private let bindArtist: @convention(c) (OpaquePointer?, OpaquePointer?, gpointer?) -> Void = { _, item, data in
+private let bindGroup: @convention(c) (OpaquePointer?, OpaquePointer?, gpointer?) -> Void = { _, item, data in
     guard let data, let box = gtk_list_item_get_child(cast(item)),
           let photo = gtk_widget_get_first_child(box), let text = gtk_widget_get_next_sibling(photo),
           let name = gtk_widget_get_first_child(text), let count = gtk_widget_get_next_sibling(name) else { return }
     let position = Int(gtk_list_item_get_position(cast(item)))
     MainActor.assumeIsolated {
-        guard let coordinator = Unmanaged<ArtistBinding>.fromOpaque(data).takeUnretainedValue().coordinator,
-              position < coordinator.artists.count else { return }
-        let artist = coordinator.artists[position]
-        gtk_label_set_text(cast(name), artist.displayName ?? artist.id)
-        gtk_label_set_text(cast(count), artist.subtitle ?? "")
-        gtk_widget_set_visible(count, (artist.subtitle?.isEmpty == false) ? 1 : 0)
-        setGtkThumbnail(photo, url: artist.photo, pixels: 68)
+        guard let coordinator = Unmanaged<GroupBinding>.fromOpaque(data).takeUnretainedValue().coordinator,
+              position < coordinator.groups.count else { return }
+        let group = coordinator.groups[position]
+        gtk_label_set_text(cast(name), group.displayName ?? group.id)
+        gtk_label_set_text(cast(count), group.subtitle ?? "")
+        gtk_widget_set_visible(count, (group.subtitle?.isEmpty == false) ? 1 : 0)
+        setGtkThumbnail(photo, url: group.photo, pixels: 68)
     }
 }
 
-private let prepareArtistDrag: @convention(c) (OpaquePointer?, Double, Double, gpointer?) -> UnsafeMutablePointer<GdkContentProvider>? = { _, _, _, data in
+private let prepareGroupDrag: @convention(c) (OpaquePointer?, Double, Double, gpointer?) -> UnsafeMutablePointer<GdkContentProvider>? = { _, _, _, data in
     guard let data else { return nil }
     return MainActor.assumeIsolated {
-        guard let c = Unmanaged<ArtistBinding>.fromOpaque(data).takeUnretainedValue().coordinator,
+        guard let c = Unmanaged<GroupBinding>.fromOpaque(data).takeUnretainedValue().coordinator,
               let model = c.selectionModel else { return nil }
-        let ids = c.artists.indices.filter { gtk_selection_model_is_selected(cast(model), UInt32($0)) != 0 }
-            .flatMap { (c.tracksByArtist[c.artists[$0].id] ?? []).map(\.id) }
+        let ids = c.groups.indices.filter { gtk_selection_model_is_selected(cast(model), UInt32($0)) != 0 }
+            .flatMap { (c.tracksByGroup[c.groups[$0].id] ?? []).map(\.id) }
         guard let payload = TrackDrag.begin(ids) else { return nil }
         var value = GValue()
         g_value_init(&value, g_type_from_name("gchararray"))
@@ -197,18 +197,18 @@ private let prepareArtistDrag: @convention(c) (OpaquePointer?, Double, Double, g
     }
 }
 
-private let beginArtistDrag: @convention(c) (OpaquePointer?, OpaquePointer?, gpointer?) -> Void = { _, drag, _ in
+private let beginGroupDrag: @convention(c) (OpaquePointer?, OpaquePointer?, gpointer?) -> Void = { _, drag, _ in
     MainActor.assumeIsolated { showMusicDragCount(drag) }
 }
 
-private let endArtistDrag: @convention(c) (OpaquePointer?, OpaquePointer?, gboolean, gpointer?) -> Void = { _, _, _, _ in
+private let endGroupDrag: @convention(c) (OpaquePointer?, OpaquePointer?, gboolean, gpointer?) -> Void = { _, _, _, _ in
     MainActor.assumeIsolated { TrackDrag.end() }
 }
 
-private let artistSelected: @convention(c) (OpaquePointer?, UInt32, UInt32, gpointer?) -> Void = { _, _, _, data in
+private let groupSelected: @convention(c) (OpaquePointer?, UInt32, UInt32, gpointer?) -> Void = { _, _, _, data in
     guard let data else { return }
     MainActor.assumeIsolated {
-        Unmanaged<ArtistBinding>.fromOpaque(data).takeUnretainedValue().coordinator?.selectionChanged()
+        Unmanaged<GroupBinding>.fromOpaque(data).takeUnretainedValue().coordinator?.selectionChanged()
     }
 }
 #endif

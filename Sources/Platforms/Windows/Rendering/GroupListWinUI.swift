@@ -8,10 +8,10 @@ import WinUI
 import WinUIBackend
 
 /// A ListView of rows with the name and, in gray at the right, the song count.
-struct ArtistList: WinUIElementRepresentable {
-    var artists: [NamedGroup]
-    var tracksByArtist: [String: [TrackRow]]
-    var showsAllArtists = false
+struct GroupList: WinUIElementRepresentable {
+    var groups: [NamedGroup]
+    var tracksByGroup: [String: [TrackRow]]
+    var showsAllEntry = false
     var showsSyncCheckboxes = false
     var multipleSelection = true
     @SwiftCrossUI.Binding var selection: Set<String>
@@ -25,7 +25,7 @@ struct ArtistList: WinUIElementRepresentable {
         list.dragItemsStarting.addHandler { [weak coordinator = context.coordinator, weak list] _, args in
             guard let coordinator, let list, let args else { return }
             MainActor.assumeIsolated {
-                let ids = coordinator.selectedIndexes(list).flatMap { (coordinator.tracksByArtist[coordinator.artists[$0].id] ?? []).map(\.id) }
+                let ids = coordinator.selectedIndexes(list).flatMap { (coordinator.tracksByGroup[coordinator.groups[$0].id] ?? []).map(\.id) }
                 guard let payload = TrackDrag.begin(ids) else { args.cancel = true; return }
                 do { try args.data.setText(payload) } catch { TrackDrag.end(); args.cancel = true; return }
                 args.data.requestedOperation = .copy
@@ -44,15 +44,15 @@ struct ArtistList: WinUIElementRepresentable {
         let coordinator = context.coordinator
         coordinator.onSelect = { selection = $0 }
         coordinator.showsSyncCheckboxes = showsSyncCheckboxes
-        coordinator.tracksByArtist = tracksByArtist
-        if !coordinator.artists.sameStorage(as: artists) {
-            coordinator.artists = artists
+        coordinator.tracksByGroup = tracksByGroup
+        if !coordinator.groups.sameStorage(as: groups) {
+            coordinator.groups = groups
             coordinator.isSyncing = true
             list.items.clear()
-            for artist in artists { list.items.append(Self.row(artist)) }
+            for group in groups { list.items.append(Self.row(group)) }
             coordinator.isSyncing = false
         }
-        let indexes = Set(artists.indices.filter { selection.contains(artists[$0].id) })
+        let indexes = Set(groups.indices.filter { selection.contains(groups[$0].id) })
         if Set(coordinator.selectedIndexes(list)) != indexes {
             coordinator.isSyncing = true
             list.selectedItems.clear()
@@ -67,7 +67,7 @@ struct ArtistList: WinUIElementRepresentable {
         ViewSize(proposal.width ?? 250, proposal.height ?? 400)
     }
 
-    private static func row(_ artist: NamedGroup) -> ListViewItem {
+    private static func row(_ group: NamedGroup) -> ListViewItem {
         let grid = WinUI.Grid()
         for width in [GridLength(value: 34, gridUnitType: .pixel), GridLength(value: 1, gridUnitType: .star)] {
             let column = ColumnDefinition()
@@ -82,7 +82,7 @@ struct ArtistList: WinUIElementRepresentable {
         photo.height = 34
         photo.cornerRadius = CornerRadius(topLeft: 17, topRight: 17, bottomRight: 17, bottomLeft: 17)
         photo.background = SolidColorBrush(UWP.Color(a: 40, r: 128, g: 128, b: 128))
-        if let file = artist.photo {
+        if let file = group.photo {
             let image = WinUI.Image()
             image.stretch = .uniformToFill
             let bitmap = BitmapImage(WindowsFoundation.Uri(file.absoluteString))
@@ -94,10 +94,10 @@ struct ArtistList: WinUIElementRepresentable {
         let text = StackPanel()
         text.verticalAlignment = .center
         let name = TextBlock()
-        name.text = artist.displayName ?? artist.id
+        name.text = group.displayName ?? group.id
         name.textTrimming = .characterEllipsis
         text.children.append(name)
-        if let subtitle = artist.subtitle, !subtitle.isEmpty {
+        if let subtitle = group.subtitle, !subtitle.isEmpty {
             let count = TextBlock()
             count.text = subtitle
             count.fontSize = 11
@@ -116,8 +116,8 @@ struct ArtistList: WinUIElementRepresentable {
 
     @MainActor
     final class Coordinator {
-        var artists: [NamedGroup] = []
-        var tracksByArtist: [String: [TrackRow]] = [:]
+        var groups: [NamedGroup] = []
+        var tracksByGroup: [String: [TrackRow]] = [:]
         var onSelect: (Set<String>) -> Void = { _ in }
         var isSyncing = false
 
@@ -125,14 +125,14 @@ struct ArtistList: WinUIElementRepresentable {
             var indexes: [Int] = []
             for i in 0..<list.selectedRanges.size {
                 guard let range = list.selectedRanges.getAt(i), range.firstIndex >= 0 else { continue }
-                let first = Int(range.firstIndex), last = min(Int(range.lastIndex), artists.count - 1)
+                let first = Int(range.firstIndex), last = min(Int(range.lastIndex), groups.count - 1)
                 if first <= last { indexes.append(contentsOf: first...last) }
             }
             return indexes
         }
         func selectionChanged(_ list: ListView) {
             guard !isSyncing else { return }
-            onSelect(Set(selectedIndexes(list).map { artists[$0].id }))
+            onSelect(Set(selectedIndexes(list).map { groups[$0].id }))
         }
     }
 }
