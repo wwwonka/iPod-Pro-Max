@@ -6,6 +6,61 @@ import PluginKit
 @testable import MetadataKit
 
 final class BatchLyricsTests: XCTestCase {
+    func testBatchCountsOnlySidecarsWrittenAfterSuccessfulTagWrites() async throws {
+        struct StubLyrics: LyricsLookupProvider {
+            let name = "Stub"
+            func fetchLyrics(query: LyricsQuery) async throws -> LyricsMatch? {
+                LyricsMatch(source: name, plainLyrics: "First line\nSecond line",
+                            syncedLyrics: "[00:01.00]First line\n[00:04.00]Second line", instrumental: false)
+            }
+        }
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ippm-sidecars-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let ipod = root.appendingPathComponent("ipod")
+        try IPodDevice.createSimulatedIPod(at: ipod)
+        let store = PortableLibraryStore(root: ipod, hostID: "mac")
+        let hostFolder = store.hostFolder.url
+        try FileManager.default.createDirectory(at: hostFolder, withIntermediateDirectories: true)
+        let lyricsDirectory = LyricsStorage.lyricsDirectory(hostFolder: hostFolder)
+        try Data().write(to: lyricsDirectory) // A regular file blocks creation of the Lyrics directory.
+
+        let audio = root.appendingPathComponent("track.mp3")
+        try AudioFixtures.threeSecondMP3.write(to: audio)
+        let fingerprint = try AudioFingerprint.read(audio)
+        let track = LibraryTrack(path: audio.path, title: "Track", fileExtension: "mp3", audioFingerprint: fingerprint)
+        let service = MetadataFinderService(providers: [])
+        let proposals = await BatchMetadataCoordinator.fetchProposals(
+            for: [track], includeMetadata: false, metadataService: service,
+            lyricsResolver: LyricsResolver(providers: [StubLyrics()], rateLimiter: ProviderRateLimiter())
+        )
+
+        let blocked = await BatchMetadataCoordinator.apply(proposals: proposals, store: store, metadataService: service)
+        XCTAssertEqual(blocked.lyricsUpdated, 1)
+        XCTAssertEqual(blocked.lrcSaved, 0)
+        XCTAssertNil(LyricsStorage.readLRC(fingerprint: fingerprint, hostFolder: hostFolder))
+
+        try FileManager.default.removeItem(at: lyricsDirectory)
+        try FileManager.default.removeItem(at: audio)
+        let missing = await BatchMetadataCoordinator.apply(proposals: proposals, store: store, metadataService: service)
+        XCTAssertEqual(missing.failed.count, 1)
+        XCTAssertEqual(missing.lrcSaved, 0)
+        XCTAssertNil(LyricsStorage.readLRC(fingerprint: fingerprint, hostFolder: hostFolder))
+
+        try AudioFixtures.threeSecondMP3.write(to: audio)
+        let unscanned = LibraryTrack(path: audio.path, title: "Track", fileExtension: "mp3")
+        let unscannedProposals = await BatchMetadataCoordinator.fetchProposals(
+            for: [unscanned], includeMetadata: false, metadataService: service,
+            lyricsResolver: LyricsResolver(providers: [StubLyrics()], rateLimiter: ProviderRateLimiter())
+        )
+        let saved = await BatchMetadataCoordinator.apply(proposals: unscannedProposals, store: store, metadataService: service)
+        XCTAssertEqual(saved.lrcSaved, 1)
+        XCTAssertEqual(saved.updatedTracks.first?.audioFingerprint, fingerprint)
+        XCTAssertEqual(LyricsStorage.readLRC(fingerprint: fingerprint, hostFolder: hostFolder),
+                       "[00:01.00]First line\n[00:04.00]Second line")
+    }
+
     func testCJKScriptFilterBlocksMismatchedScripts() {
         let englishQuery = LyricsQuery(title: "Home", artist: "Caribou", album: "Swim", durationSeconds: 180)
         let chineseMismatch = "夜空中最亮的星\n能否听清\n那仰望的人\n心底的孤独和叹息"

@@ -31,7 +31,7 @@ enum MetadataFileApplier {
         }
 
         var lyricsWritten = false
-        var lrcWritten = false
+        var syncedLyrics: String?
         if prop.applyLyrics {
             switch prop.lyricsOutcome {
             case .matched(let plainText, let syncedLRC, _):
@@ -39,11 +39,7 @@ enum MetadataFileApplier {
                 updated.customLyrics = true
                 updated.hasLyrics = LyricsText.isReal(plainText)
                 lyricsWritten = updated.hasLyrics
-                if let syncedLRC, let hostFolder {
-                    let fp = updated.audioFingerprint ?? updated.fileFingerprint ?? updated.id.uuidString
-                    try? LyricsStorage.writeLRC(syncedLRC, fingerprint: fp, hostFolder: hostFolder)
-                    lrcWritten = true
-                }
+                syncedLyrics = syncedLRC
             case .instrumental:
                 updated.lyrics = nil
                 updated.customLyrics = true
@@ -67,6 +63,11 @@ enum MetadataFileApplier {
                 updated.audioFingerprint = try? AudioFingerprint.read(fileURL)
             }
             updated.fileFingerprint = try? FileFingerprint.read(fileURL)
+            var lrcWritten = false
+            if let syncedLyrics, let hostFolder {
+                let fingerprint = updated.audioFingerprint ?? updated.fileFingerprint ?? updated.id.uuidString
+                lrcWritten = (try? LyricsStorage.writeLRC(syncedLyrics, fingerprint: fingerprint, hostFolder: hostFolder)) != nil
+            }
             return (updated, nil, lyricsWritten, lrcWritten)
         } catch {
             return (nil, "\(prop.track.title): \(error.localizedDescription)", false, false)
