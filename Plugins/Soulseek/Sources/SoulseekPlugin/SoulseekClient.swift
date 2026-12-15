@@ -39,7 +39,7 @@ public actor SoulseekClient {
     }
     private var peerAddressWaiters: [String: [AddressWaiter]] = [:]
     private var inboundPierceWaiters: [UInt32: AsyncThrowingStream<any SocketStream, Error>.Continuation] = [:]
-    private var activeSearchCollectors: [UInt32: SearchCollector] = [:]
+    private let search = SoulseekSearch()
 
     // Coordinated transfer & share sub-module
     private let transferManager = TransferCoordinator()
@@ -456,85 +456,12 @@ public actor SoulseekClient {
 
         try await ensureConnected()
 
-        let queries = SearchQueryBuilder.queries(for: track)
-        var allCandidates: [Candidate] = []
-        var seenTokens = Set<String>()
-
-        for (tierIdx, query) in queries.enumerated() {
-            try Task.checkCancellation()
-            let batch = try await runSingleSearch(
-                query: query,
-                windowSeconds: searchWindowSeconds,
-                onPartial: { partial in
-                    await onPartialCandidates(partial)
-                }
-            )
-            for c in batch where seenTokens.insert(c.token).inserted {
-                allCandidates.append(c)
-            }
-            // Stop widening as soon as this tier returned usable audio matches with title coverage
-            if !batch.isEmpty && (tierIdx == queries.count - 1 || hasLikelyTitleMatch(in: batch, title: track.title)) {
-                break
-            }
-        }
-
-        return allCandidates
-    }
-
-    private func runSingleSearch(
-        query: String,
-        windowSeconds: Int,
-        onPartial: @escaping @Sendable ([Candidate]) async -> Void
-    ) async throws -> [Candidate] {
-        let token = UInt32.random(in: 1...UInt32.max - 1)
-        let collector = SearchCollector(maxAudioCount: 500, maxRawResponses: 2000)
-        activeSearchCollectors[token] = collector
-        defer { activeSearchCollectors.removeValue(forKey: token) }
-
-        guard let stream = serverStream else {
-            throw PluginError(code: .network, message: "Not connected to Soulseek")
-        }
-        try await stream.write(MessageBuilder.fileSearchMessage(token: token, query: query), timeoutMs: 8_000)
-
-        let hardCeilingMs = max(3, min(20, windowSeconds)) * 1000
-        let minWaitMs = min(2800, hardCeilingMs)
-        let quietWaitMs = 2000
-
-        let start = Date()
-        var lastCount = 0
-        var lastNewAt = start
-        var emittedCount = 0
-
-        while !Task.isCancelled {
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            try Task.checkCancellation()
-
-            let snapshot = await collector.snapshot()
-            let now = Date()
-            if snapshot.count > lastCount {
-                lastCount = snapshot.count
-                lastNewAt = now
-                if snapshot.count > emittedCount {
-                    let delta = Array(snapshot[emittedCount...])
-                    emittedCount = snapshot.count
-                    await onPartial(delta)
-                }
-            }
-
-            let elapsedMs = Int(now.timeIntervalSince(start) * 1000)
-            let quietMs = Int(now.timeIntervalSince(lastNewAt) * 1000)
-            if elapsedMs >= hardCeilingMs { break }
-            if elapsedMs >= minWaitMs && lastCount > 0 && quietMs >= quietWaitMs { break }
-            if await collector.reachedCap() { break }
-        }
-
-        try Task.checkCancellation()
-        return await collector.snapshot()
-    }
-
-    fileprivate func deliverSearchReply(_ reply: MessageParser.SearchReplyInfo) async {
-        guard let collector = activeSearchCollectors[reply.token] else { return }
-        await collector.append(reply)
+        return try await search.search(
+            track: track,
+            searchWindowSeconds: searchWindowSeconds,
+            serverStream: { await self.serverStream },
+            onPartialCandidates: onPartialCandidates
+        )
     }
 
     // MARK: - Download (`SLSK-8`..`SLSK-10`)
@@ -774,13 +701,13 @@ public actor SoulseekClient {
         return session
     }
 
-    fileprivate func handlePeerMessage(from username: String, code: UInt32, payload: Data, session: PeerSession) async {
+    func handlePeerMessage(from username: String, code: UInt32, payload: Data, session: PeerSession) async {
         guard let pCode = PeerMessageCode(rawValue: UInt8(clamping: code)), code <= 255 else { return }
         switch pCode {
         case .searchReply:
             if let decompressed = try? ZlibCodec.decompress(payload),
                let parsed = MessageParser.parseSearchReply(decompressed) {
-                await deliverSearchReply(parsed)
+                await search.receive(parsed)
             }
 
         case .sharesRequest:
@@ -827,158 +754,7 @@ public actor SoulseekClient {
         }
     }
 
-    fileprivate func decrementOps() {
+    private func decrementOps() {
         activeOperationsCount = max(0, activeOperationsCount - 1)
-    }
-
-    private func hasLikelyTitleMatch(in candidates: [Candidate], title: String) -> Bool {
-        let words = SearchQueryBuilder.cleanTerm(title).lowercased()
-            .split(whereSeparator: \.isWhitespace)
-            .map(String.init)
-            .filter { $0.count >= 3 && $0 != "the" && $0 != "and" }
-        guard !words.isEmpty else { return !candidates.isEmpty }
-        return candidates.contains { c in
-            let corpus = (c.displayName + " " + (c.title ?? "")).lowercased()
-            return words.allSatisfy { corpus.contains($0) }
-        }
-    }
-}
-
-// MARK: - Supporting Peer Session & Collectors
-
-public actor PeerSession {
-    public let username: String
-    private let stream: any SocketStream
-    private var buffer: Data
-    private var readTask: Task<Void, Never>?
-    private var closed = false
-
-    public var isOpen: Bool { !closed }
-
-    public init(username: String, stream: any SocketStream, initialBuffer: Data) {
-        self.username = username
-        self.stream = stream
-        self.buffer = initialBuffer
-    }
-
-    public func send(_ data: Data) async throws {
-        guard !closed else { throw SocketError.closed }
-        try await stream.write(data, timeoutMs: 15_000)
-    }
-
-    public func close() async {
-        guard !closed else { return }
-        closed = true
-        readTask?.cancel()
-        readTask = nil
-        await stream.close()
-    }
-
-    fileprivate func startReading(client: SoulseekClient) {
-        guard readTask == nil else { return }
-        readTask = Task { [weak client] in
-            while !Task.isCancelled && !closed {
-                while let frame = MessageParser.parseInitOrPeerFrame(from: buffer, handshakeComplete: true) {
-                    buffer.removeFirst(frame.consumed)
-                    if !frame.isInit {
-                        await client?.handlePeerMessage(from: username, code: frame.peerCode, payload: frame.payload, session: self)
-                    }
-                }
-                do {
-                    let chunk = try await stream.read(maxBytes: 65536, timeoutMs: 0)
-                    buffer.append(chunk)
-                } catch {
-                    await close()
-                    break
-                }
-            }
-        }
-    }
-}
-
-private actor SearchCollector {
-    private let maxAudioCount: Int
-    private let maxRawResponses: Int
-    private var rawResponseCount = 0
-    private var candidates: [Candidate] = []
-
-    init(maxAudioCount: Int, maxRawResponses: Int) {
-        self.maxAudioCount = maxAudioCount
-        self.maxRawResponses = maxRawResponses
-    }
-
-    func reachedCap() -> Bool {
-        rawResponseCount >= maxRawResponses || candidates.count >= maxAudioCount
-    }
-
-    func append(_ reply: MessageParser.SearchReplyInfo) {
-        guard !reachedCap() else { return }
-        rawResponseCount += 1
-        for file in reply.files {
-            if candidates.count >= maxAudioCount { break }
-            if let cand = SearchQueryBuilder.makeCandidate(
-                username: reply.username,
-                file: file,
-                freeSlots: reply.freeSlots,
-                uploadSpeed: reply.uploadSpeed,
-                queueLength: reply.queueLength
-            ) {
-                candidates.append(cand)
-            }
-        }
-    }
-
-    func snapshot() -> [Candidate] { candidates }
-}
-
-/// Transparent ROTATED obfuscation adapter over `SocketStream` for obfuscated peers.
-private final class ObfuscatedSocketStream: SocketStream, @unchecked Sendable {
-    private let inner: any SocketStream
-    private var readBuf = Data()
-    private var plainQueue = Data()
-
-    init(inner: any SocketStream) {
-        self.inner = inner
-    }
-
-    func read(maxBytes: Int, timeoutMs: Int32) async throws -> Data {
-        if !plainQueue.isEmpty {
-            let chunk = Data(plainQueue.prefix(maxBytes))
-            plainQueue.removeFirst(chunk.count)
-            return chunk
-        }
-        while plainQueue.isEmpty {
-            let raw = try await inner.read(maxBytes: 65536, timeoutMs: timeoutMs)
-            readBuf.append(raw)
-            while let decoded = try ObfuscationCodec.decodeMessage(from: readBuf) {
-                readBuf.removeFirst(decoded.bytesConsumed)
-                plainQueue.append(MessageBuilder.wrapMessage(decoded.payload))
-            }
-        }
-        let out = Data(plainQueue.prefix(maxBytes))
-        plainQueue.removeFirst(out.count)
-        return out
-    }
-
-    func readExact(count: Int, timeoutMs: Int32) async throws -> Data {
-        var acc = Data()
-        while acc.count < count {
-            acc.append(try await read(maxBytes: count - acc.count, timeoutMs: timeoutMs))
-        }
-        return acc
-    }
-
-    func write(_ data: Data, timeoutMs: Int32) async throws {
-        let wire = ObfuscationCodec.encodeMessage(payload: data.count > 4 ? Data(data.dropFirst(4)) : data)
-        try await inner.write(wire, timeoutMs: timeoutMs)
-    }
-
-    func pushBack(_ data: Data) async {
-        guard !data.isEmpty else { return }
-        plainQueue.insert(contentsOf: data, at: 0)
-    }
-
-    func close() async {
-        await inner.close()
     }
 }
