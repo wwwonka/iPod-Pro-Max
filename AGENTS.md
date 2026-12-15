@@ -30,3 +30,9 @@ The app must stay **ultra-lightweight, ultra-responsive and ultra-snappy**, and 
 - **Decisions, architecture, measurements**: `Docs/` (Obsidian vault opened on `Docs/`, never the repo root). Don't duplicate task status there.
 - **Conventions**: initial capitals for project folders; keep established module names and tool-managed hidden folders; no empty placeholder folders. The old SwiftUI app was removed from the repo; its last version is in commit `9461a18` (`Refs/SwiftUI/`).
 - The final feature roadmap is not defined yet; discuss it with the owner before creating the next GitHub Project.
+
+## Multi-agent team & workflows
+
+- **Team roles & dispatch**: `.agents/team/README.md`
+- **Workflows**: `.agents/workflows/README.md`
+- **Session wrap-up**: `.agents/skills/wrap-up/SKILL.md` (run before finishing significant work)
