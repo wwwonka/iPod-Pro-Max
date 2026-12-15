@@ -3,7 +3,7 @@
 ## Contexte
 Julien a défini les sections de l'app : Music, Podcasts, Audiobooks, Videos, Photos, plus les fenêtres Settings et Metadata Editor. Ce plan donne un avis sur cette structure puis un ordre d'implémentation par étapes. Chaque étape sort sur macOS, Windows et Linux ensemble, et respecte les principes de performance d'AGENTS.md (tous les cœurs, main thread libre, zéro travail au repos).
 
-État actuel du dépôt (vérifié) : `AudiobooksView`, `PodcastsView`, `PhotosView`, `PhotoInventory`, sidebar sur 3 plateformes, commit « video sections and video playlists », `TrackTable`, `AlbumBrowser`, `ArtistList`. Cartes déjà au Project : empreinte audio, mise à jour de yt-dlp, artistes Deezer, MediaKit portable. On construit donc sur de l'existant et non à partir de zéro.
+État actuel du dépôt (vérifié) : `AudiobooksView`, `PodcastsView`, `PhotosView`, `PhotoInventory`, sidebar sur 3 plateformes, commit « video sections and video playlists », `TrackTable`, `AlbumBrowser`, `GroupList`. Cartes déjà au Project : empreinte audio, mise à jour de yt-dlp, artistes Deezer, MediaKit portable. On construit donc sur de l'existant et non à partir de zéro.
 
 ## ÉTAPE 1 : FAITE (2026-11-09) : fenêtre Préférences, ⌘,
 Voir [[Fenêtre des préférences]] : scène `Window`, verre de la fenêtre principale, onglets General, Playback, Syncing, Devices, Plug-ins et Advanced, plusieurs dossiers par section (dont quatre types de vidéo), sélecteur depuis Settings, dossiers persistés dans `known_hosts.json` et bibliothèque alignée sur eux. Reste : onglets vides à remplir, import des dossiers vidéo, glyphes Windows et Linux.

@@ -87,7 +87,7 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 
 `MacTheme` contient les valeurs visuelles ; les 20 fichiers déjà dans le module testé sont listés en haut de `Package.swift` (`macTheme`), tandis que trois fichiers (`MacColor.swift`, `SidebarMetrics.swift`, `SymbolInteractionMac.swift`) restent compilés dans `AppUI`.
 
-**Ce qui reste en transition.** SwiftCrossUI reste utilisé pour la coque et certaines vues bien qu'il ne fasse pas partie de la cible à long terme ; `AppUI` réunit encore `UI` et `Platforms` tant que le contrat `UI/Rendering/` (`PlainPage.swift` pour l'instant) n'est pas généralisé et que des vues Mac utilisent AppKit directement ; enfin, des vues conservent encore des valeurs visuelles ou des décisions (dont la refonte en cours dans `UI/Pages/` et `ContentView+Pages.swift`).
+**Ce qui reste en transition.** SwiftCrossUI reste utilisé pour la coque et certaines vues bien qu'il ne fasse pas partie de la cible à long terme ; `AppUI` réunit encore `UI` et `Platforms` tant que le contrat `UI/Rendering/` (`PlainPage.swift` pour l'instant) n'est pas généralisé et que des vues Mac utilisent AppKit directement ; enfin, des vues conservent encore des valeurs visuelles ou des décisions.
 
 Un seul `Package.swift` à la racine décrit l’application, les bibliothèques et la CLI. Les dossiers utilisent une majuscule initiale ; les noms techniques existants comme `iPodKit`, `ipodpromax` et les dossiers cachés des outils gardent leur orthographe. Aucun dossier vide n’est ajouté pour les fonctionnalités futures.
 

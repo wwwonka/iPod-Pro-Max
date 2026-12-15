@@ -52,7 +52,7 @@ Les déplacements de dossiers et la séparation des cibles sont faits (`Sources/
 
 - `Sources/Kits/Hashing/` : module commun en Swift pur qui fournit SHA-256 à l'identique sur les trois OS pour les empreintes de fichiers et les paquets de plug-ins.
 - `Sources/UI/Checks/` : contrôles intégrés (`IPPM_CHECK_*`, `IPPM_SNAPSHOT`) et mesures qui pilotent la vraie application dans les builds de développement (`APP_CHECKS`) sans aucune fonctionnalité produit.
-- `Sources/UI/Pages/` : vues des pages principales de contenu (`ListPage`, `GridPage`, `BrowsePage`, `CollectionPage`, `DevicePage`, `PhotosView`, `PodcastsView`), dont la refonte en cours se poursuit.
+- `Sources/UI/Pages/` : vues des pages principales de contenu (`ListPage`, `GridPage`, `BrowsePage`, `CollectionPage`, `DevicePage`, `PhotosView`, `PodcastsView`). Une section choisit sa présentation et ses boutons dans `Sources/Logic/Navigation/PageLayout.swift` ; voir [Ajouter une section](../Architecture/Ajouter%20une%20section.md).
 - `Sources/Logic/Pages/PageSpec.swift` : description de page dessinée par chaque OS ; son rendu Mac est dans `Platforms/Mac/Rendering/`.
 - `Sources/Logic/Plugins/` et `Sources/Logic/Settings/` : choix du propriétaire.
 - `Tools/Vendor/import-device-icons.swift` : import ponctuel des icônes d'iPod ; choix du propriétaire.
@@ -62,11 +62,11 @@ Les déplacements de dossiers et la séparation des cibles sont faits (`Sources/
 
 Le module `AppUI` réunit encore `UI` et `Platforms`, parce que chaque vue Mac dessine encore avec AppKit et que l'OS dessine nos vues ; les séparer demandera de généraliser le contrat `Sources/UI/Rendering/` (limité aujourd'hui à `PlainPage.swift`). `App` ne garde que le point d'entrée. `SwiftCrossUI` reste présent pour la coque et certaines vues pendant la transition.
 
-Dans `Sources/UI/MacTheme/`, 20 fichiers composent désormais le module testé `MacTheme`, tandis que 3 fichiers (`MacColor.swift`, `SidebarMetrics.swift`, `SymbolInteractionMac.swift`) restent exclus de ce module et compilés dans `AppUI`. Des vues gardent encore des décisions ou des valeurs visuelles (notamment le chantier en cours sur `UI/Pages/` et `ContentView+Pages.swift`), et **Forget iPod** reste désactivé sur la page appareil.
+Dans `Sources/UI/MacTheme/`, 20 fichiers composent désormais le module testé `MacTheme`, tandis que 3 fichiers (`MacColor.swift`, `SidebarMetrics.swift`, `SymbolInteractionMac.swift`) restent exclus de ce module et compilés dans `AppUI`. Des vues gardent encore des décisions ou des valeurs visuelles, et **Forget iPod** reste désactivé sur la page appareil.
 
 **Un seul endroit relie les contrôleurs.** `AppModel` crée chaque contrôleur et lui donne ce dont il a besoin. Un essai en crée donc un vrai, avec une bibliothèque jetable. Gardent un `shared` : `PortablePreferences`, `ApplicationLifecycle`, `PhotoInventory`, `GameCatalog` et `TemporaryMediaCache`, uniques par nature pour toute l'app.
 
-**Découpage des fichiers fourre-tout.** La coque (Rail, Toolbar, Sidebar), les panneaux (Settings, MetadataEditor, Subscriptions) et `App.swift` sont découpés par responsabilité ; les dessins GTK et WinUI restent dans `Platforms/`, les contrôles intégrés dans `Sources/UI/Checks/`, tandis que les pages dans `UI/Pages/` sont en cours de découpage. Un contrôleur trop gros n'est pas coupé en morceaux, ce qui rendrait son état modifiable de partout : on lui retire des modules, chacun avec son état et ses tests (`Subscriptions/`, `Plugins/`, `Playback/`, `Devices/`, `CLI/`, `Library/`).
+**Découpage des fichiers fourre-tout.** La coque (Rail, Toolbar, Sidebar), les panneaux (Settings, MetadataEditor, Subscriptions) et `App.swift` sont découpés par responsabilité ; les dessins GTK et WinUI restent dans `Platforms/`, les contrôles intégrés dans `Sources/UI/Checks/`, et `ContentView+Pages.swift` assemble les pages sans nommer de section. Un contrôleur trop gros n'est pas coupé en morceaux, ce qui rendrait son état modifiable de partout : on lui retire des modules, chacun avec son état et ses tests (`Subscriptions/`, `Plugins/`, `Playback/`, `Devices/`, `CLI/`, `Library/`).
 
 **Un métier par Kit** (accord du propriétaire, 2026-12-13). Un Kit marcherait dans une autre app et cache beaucoup de travail derrière quelques commandes. En conséquence :
 

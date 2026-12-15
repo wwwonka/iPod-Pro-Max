@@ -62,7 +62,7 @@ Comment ça marche :
 |---|---|
 | `App.swift` | fenêtre, sections, en-tête, vue Musique, mesure |
 | `Library.swift` | lecture et indexation de `library.json` hors du thread principal |
-| `ArtistList.swift` | liste « By Artist » native : `NSTableView`, `GtkListView`, `ListView` WinUI |
+| `GroupList*.swift` | liste « By Artist » native : `NSTableView`, `GtkListView`, `ListView` WinUI |
 | `TrackTable.swift` | tableau virtualisé : `NSTableView`, `GtkColumnView`, `ListView` WinUI |
 | `Sidebar.swift`, `SidebarMac.swift`, `SidebarGtk.swift`, `SidebarWinUI.swift` | éléments de la sidebar ; sidebar native Mac, GTK et WinUI ; bouton d'éjection des iPods comme dans le Finder (couleurs système sur Mac, `ejectButtonRGB` ailleurs) |
 | `Sidebar.swift` | sections de la sidebar et mesures du Mac (`SidebarMetrics`), partagées par les 3 OS |
