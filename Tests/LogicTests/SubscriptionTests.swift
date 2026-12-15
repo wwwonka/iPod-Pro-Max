@@ -392,7 +392,7 @@ final class SubscriptionTests: XCTestCase {
         subscriptions.refresh(id)
         try await settle(id)
         try await test.session.flush()
-        try await Task.sleep(nanoseconds: 150_000_000)
+        await SubscriptionFinalization.waitForIdle()
 
         let saved = try await test.saved()
         let second = try XCTUnwrap(saved.playlists.first { $0.id.uuidString == secondID })
@@ -425,7 +425,8 @@ final class SubscriptionTests: XCTestCase {
 
         releaseGate?.resume()
         try await gateTask.value
-        try await Task.sleep(nanoseconds: 150_000_000)
+        try await test.session.flush()
+        await SubscriptionFinalization.waitForIdle()
         let saved = try await test.saved()
         let second = try XCTUnwrap(saved.playlists.first { $0.id.uuidString == secondID })
         XCTAssertEqual(second.trackIDs, [oldTrack.id])
@@ -451,15 +452,19 @@ final class SubscriptionTests: XCTestCase {
         await fulfillment(of: [gateEntered], timeout: 2)
 
         // Queued before refresh's write in Batch 1: its completion queues addTracks into Batch 2.
+        let batch2Queued = expectation(description: "Batch 2 queued")
         test.session.write("hook", completion: { _ in
             self.test.session.addTracks([oldTrack.id.uuidString], toPlaylist: secondID)
+            batch2Queued.fulfill()
         }) { _, _ in }
         subscriptions.refresh(id)
         try await settle(id)
 
         releaseGate?.resume()
         try await gateTask.value
-        try await Task.sleep(nanoseconds: 150_000_000)
+        await fulfillment(of: [batch2Queued], timeout: 2)
+        try await test.session.flush()
+        await SubscriptionFinalization.waitForIdle()
 
         let saved = try await test.saved()
         let second = try XCTUnwrap(saved.playlists.first { $0.id.uuidString == secondID })
@@ -495,18 +500,37 @@ final class SubscriptionTests: XCTestCase {
 
         subscriptions.refresh(id)
         try await settle(id)
-        try await until("replaced UUID removed from cache") {
-            self.test.session.loaded?.cache.tracks.contains { $0.id == oldTrack.id } == false
-        }
+        try await test.session.flush()
+        await SubscriptionFinalization.waitForIdle()
         var saved = try await test.saved()
+        XCTAssertFalse(saved.tracks.contains { $0.id == oldTrack.id })
         XCTAssertTrue(saved.tracks.contains { $0.id == duplicateTrack.id })
         XCTAssertTrue(FileManager.default.fileExists(atPath: sharedFile.path), "Shared file must stay when another UUID still uses its path")
 
         subscriptions.unsubscribeRemovingMusic(id)
-        try await Task.sleep(nanoseconds: 150_000_000)
+        try await test.session.flush()
+        await SubscriptionFinalization.waitForIdle()
         saved = try await test.saved()
         XCTAssertTrue(saved.tracks.contains { $0.id == duplicateTrack.id })
         XCTAssertTrue(FileManager.default.fileExists(atPath: sharedFile.path), "Shared file must stay on unsubscribe when another UUID uses its path")
+    }
+
+    func testLateAddTracksAfterRemovalDoesNotLeaveOrphanedUUID() async throws {
+        let (id, oldTrack, oldFile) = try await prepareUpgradeTrack()
+        let secondID = test.session.createPlaylist(base: "Late")
+        try await test.session.flush()
+
+        subscriptions.refresh(id)
+        try await settle(id)
+        try await test.session.flush()
+        await SubscriptionFinalization.waitForIdle()
+
+        test.session.addTracks([oldTrack.id.uuidString], toPlaylist: secondID)
+        let saved = try await test.saved()
+        let second = try XCTUnwrap(saved.playlists.first { $0.id.uuidString == secondID })
+        XCTAssertEqual(second.trackIDs, [])
+        XCTAssertFalse(saved.tracks.contains { $0.id == oldTrack.id })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: oldFile.path))
     }
 
     func testUnsubscribeRemovingMusicKeepsFileWhenSaveFailsThenTrashesAfterSuccess() async throws {

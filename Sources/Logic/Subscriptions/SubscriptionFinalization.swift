@@ -2,11 +2,22 @@ import Foundation
 import LibraryKit
 
 /// Finalizes subscription library mutations: saves through `LibrarySession`, waits for pending
-/// edits under exclusion, verifies references against the actually saved library off the main
-/// actor, removes unreferenced tracks, and only then trashes files that are no longer needed.
+/// edits, removes unreferenced tracks and trashes obsolete files under a single `exclusive`
+/// hold so no queued write can interleave between the saved check and disk cleanup.
 enum SubscriptionFinalization {
+    @MainActor private static var pendingCount = 0
+    @MainActor private static var waiters: [CheckedContinuation<Void, Never>] = []
+
+    /// Waits until every in-flight finalization pass has completed (used by tests).
+    @MainActor
+    static func waitForIdle() async {
+        guard pendingCount > 0 else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
     /// Queues a `LibrarySession` write and, after the save and any pending edits settle, removes
-    /// unreferenced `candidateIDs` from `cache.tracks` and trashes their files in `folder`.
+    /// unreferenced `candidateIDs` from `cache.tracks` and trashes their files in `folder` while
+    /// holding `LibrarySession` exclusion.
     @MainActor
     static func writeAndTrashUnreferenced(
         session: LibrarySession,
@@ -18,7 +29,16 @@ enum SubscriptionFinalization {
     ) {
         session.write("subscription", scope: .full, completion: { result in
             guard case .success = result, let folder, !candidateIDs.isEmpty else { return }
+            pendingCount += 1
             Task(priority: .utility) { @MainActor in
+                defer {
+                    pendingCount -= 1
+                    if pendingCount == 0 {
+                        let current = waiters
+                        waiters = []
+                        for waiter in current { waiter.resume() }
+                    }
+                }
                 await finalizeCleanup(
                     session: session,
                     folder: folder,
@@ -40,49 +60,32 @@ enum SubscriptionFinalization {
         candidateTracks: [LibraryTrack],
         removeTracksOnlyInFolder: Bool
     ) async {
-        guard let savedCache = await settledSavedCache(of: session) else { return }
-        let (removableIDs, allCandidates) = await Task.detached(priority: .utility) {
-            let ids = unreferencedTrackIDs(candidateIDs: candidateIDs, savedCache: savedCache)
-            let combined = mergeTracks(candidateTracks, savedCache.tracks)
-            return (ids, combined)
-        }.value
-        guard !removableIDs.isEmpty else { return }
-
-        let removed = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            session.write("subscription", scope: .full, completion: { result in
-                if case .success = result { continuation.resume(returning: true) }
-                else { continuation.resume(returning: false) }
-            }) { cache, _ in
-                let referenced = Set(cache.playlists.flatMap(\.trackIDs))
-                let toRemove = removableIDs.subtracting(referenced)
-                guard !toRemove.isEmpty else { return }
-                cache.tracks.removeAll { track in
-                    guard toRemove.contains(track.id) else { return false }
-                    return !removeTracksOnlyInFolder || folder.contains(URL(fileURLWithPath: track.path))
-                }
-            }
-        }
-        guard removed, let finalCache = await settledSavedCache(of: session) else { return }
-
-        await Task.detached(priority: .utility) {
-            let files = unreferencedFiles(
-                candidateIDs: candidateIDs,
-                candidateTracks: allCandidates,
-                savedCache: finalCache,
-                folder: folder
-            )
-            guard !files.isEmpty else { return }
-            folder.trash(files)
-        }.value
-    }
-
-    @MainActor
-    private static func settledSavedCache(of session: LibrarySession) async -> PortableLibraryCache? {
         do {
             try await session.flush()
-            return try await session.exclusive { session.loaded?.cache }
+            try await session.exclusiveSaveIfNeeded("subscription", scope: .full, apply: { cache in
+                let removableIDs = unreferencedTrackIDs(candidateIDs: candidateIDs, savedCache: cache)
+                guard !removableIDs.isEmpty else { return false }
+                let beforeCount = cache.tracks.count
+                cache.tracks.removeAll { track in
+                    guard removableIDs.contains(track.id) else { return false }
+                    return !removeTracksOnlyInFolder || folder.contains(URL(fileURLWithPath: track.path))
+                }
+                return cache.tracks.count != beforeCount
+            }, afterSave: { savedCache in
+                await Task.detached(priority: .utility) {
+                    let allCandidates = mergeTracks(candidateTracks, savedCache.tracks)
+                    let files = unreferencedFiles(
+                        candidateIDs: candidateIDs,
+                        candidateTracks: allCandidates,
+                        savedCache: savedCache,
+                        folder: folder
+                    )
+                    guard !files.isEmpty else { return }
+                    folder.trash(files)
+                }.value
+            })
         } catch {
-            return nil
+            // Save failed or was refused: leave files on disk untouched.
         }
     }
 
