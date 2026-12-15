@@ -33,8 +33,12 @@ public actor SoulseekClient {
 
     // Active peer `P` sessions & pending waiters
     private var peerSessions: [String: PeerSession] = [:]
-    private var peerAddressWaiters: [String: [CheckedContinuation<MessageParser.PeerAddressInfo, Error>]] = [:]
-    private var inboundPierceWaiters: [UInt32: CheckedContinuation<any SocketStream, Error>] = [:]
+    private struct AddressWaiter {
+        let id: UUID
+        let reply: AsyncThrowingStream<MessageParser.PeerAddressInfo, Error>.Continuation
+    }
+    private var peerAddressWaiters: [String: [AddressWaiter]] = [:]
+    private var inboundPierceWaiters: [UInt32: AsyncThrowingStream<any SocketStream, Error>.Continuation] = [:]
     private var activeSearchCollectors: [UInt32: SearchCollector] = [:]
 
     // Coordinated transfer & share sub-module
@@ -207,11 +211,13 @@ public actor SoulseekClient {
         isLoggedIn = false
         activeUsername = nil
         for (_, waiters) in peerAddressWaiters {
-            for w in waiters { w.resume(throwing: PluginError(code: .network, message: "Disconnected")) }
+            for waiter in waiters {
+                waiter.reply.finish(throwing: PluginError(code: .network, message: "Disconnected"))
+            }
         }
         peerAddressWaiters.removeAll()
         for (_, cont) in inboundPierceWaiters {
-            cont.resume(throwing: PluginError(code: .network, message: "Disconnected"))
+            cont.finish(throwing: PluginError(code: .network, message: "Disconnected"))
         }
         inboundPierceWaiters.removeAll()
         for (_, s) in peerSessions { await s.close() }
@@ -310,7 +316,8 @@ public actor SoulseekClient {
             await stream.pushBack(trailingData)
         }
         if let waiter = inboundPierceWaiters.removeValue(forKey: token) {
-            waiter.resume(returning: stream)
+            waiter.yield(stream)
+            waiter.finish()
         } else {
             await stream.close()
         }
@@ -362,8 +369,9 @@ public actor SoulseekClient {
         case .getPeerAddress:
             guard let info = MessageParser.parseGetPeerAddress(payload) else { return }
             let waiters = peerAddressWaiters.removeValue(forKey: info.username) ?? []
-            for w in waiters {
-                w.resume(returning: info)
+            for waiter in waiters {
+                waiter.reply.yield(info)
+                waiter.reply.finish()
             }
 
         case .connectToPeer:
@@ -373,7 +381,7 @@ public actor SoulseekClient {
         case .cantConnectToPeer:
             guard let info = MessageParser.parseCantConnectToPeer(payload) else { return }
             if let waiter = inboundPierceWaiters.removeValue(forKey: info.token) {
-                waiter.resume(throwing: PluginError(code: .network, message: "Peer cannot connect"))
+                waiter.finish(throwing: PluginError(code: .network, message: "Peer cannot connect"))
             }
 
         default:
@@ -601,11 +609,21 @@ public actor SoulseekClient {
             throw PluginError(code: .network, message: "Not connected to Soulseek")
         }
         let alreadyInFlight = !(peerAddressWaiters[username] ?? []).isEmpty
+        let (replies, reply) = AsyncThrowingStream<MessageParser.PeerAddressInfo, Error>.makeStream()
+        let waiter = AddressWaiter(id: UUID(), reply: reply)
+        peerAddressWaiters[username, default: []].append(waiter)
+        defer {
+            peerAddressWaiters[username]?.removeAll { $0.id == waiter.id }
+            if peerAddressWaiters[username]?.isEmpty == true {
+                peerAddressWaiters.removeValue(forKey: username)
+            }
+            reply.finish()
+        }
         return try await withThrowingTaskGroup(of: MessageParser.PeerAddressInfo.self) { group in
             group.addTask {
-                try await withCheckedThrowingContinuation { cont in
-                    Task { await self.registerAddressWaiter(username: username, cont: cont) }
-                }
+                var iterator = replies.makeAsyncIterator()
+                guard let address = try await iterator.next() else { throw CancellationError() }
+                return address
             }
             group.addTask {
                 try await Task.sleep(nanoseconds: 10_000_000_000)
@@ -620,10 +638,6 @@ public actor SoulseekClient {
             group.cancelAll()
             return res
         }
-    }
-
-    private func registerAddressWaiter(username: String, cont: CheckedContinuation<MessageParser.PeerAddressInfo, Error>) {
-        peerAddressWaiters[username, default: []].append(cont)
     }
 
     public func evictPeerSession(for username: String) async {
@@ -726,12 +740,17 @@ public actor SoulseekClient {
     }
 
     private func waitForInboundPierce(token: UInt32, timeoutSeconds: Double) async throws -> any SocketStream {
-        defer { inboundPierceWaiters.removeValue(forKey: token) }
+        let (replies, waiter) = AsyncThrowingStream<any SocketStream, Error>.makeStream()
+        inboundPierceWaiters[token] = waiter
+        defer {
+            inboundPierceWaiters.removeValue(forKey: token)
+            waiter.finish()
+        }
         return try await withThrowingTaskGroup(of: (any SocketStream).self) { group in
             group.addTask {
-                try await withCheckedThrowingContinuation { cont in
-                    Task { await self.setInboundPierceWaiter(token: token, cont: cont) }
-                }
+                var iterator = replies.makeAsyncIterator()
+                guard let stream = try await iterator.next() else { throw CancellationError() }
+                return stream
             }
             group.addTask {
                 try await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
@@ -743,10 +762,6 @@ public actor SoulseekClient {
             group.cancelAll()
             return first
         }
-    }
-
-    private func setInboundPierceWaiter(token: UInt32, cont: CheckedContinuation<any SocketStream, Error>) {
-        inboundPierceWaiters[token] = cont
     }
 
     private func registerOrReplacePeerSession(
