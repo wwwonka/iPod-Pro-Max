@@ -3,6 +3,34 @@ import Foundation
 import XCTest
 
 final class WebAccountSessionsTests: XCTestCase {
+    func testSpotifyHeaderRequiresSessionCookieBeforeBecomingAuthenticated() {
+        var capture = SpotifyWebSessionCapture()
+        capture.record(message: ["kind": "headerToken", "accessToken": "fixture-access"], hasSessionCookie: false)
+        XCTAssertNil(capture.authenticatedAccessToken)
+        capture.confirmSessionCookie()
+        XCTAssertEqual(capture.authenticatedAccessToken, "fixture-access")
+
+        var silent = SpotifyWebSessionCapture()
+        silent.record(message: ["kind": "headerToken", "accessToken": "fixture-access"], hasSessionCookie: true)
+        XCTAssertEqual(silent.authenticatedAccessToken, "fixture-access")
+    }
+
+    func testSpotifyPageAndObserverEventsKeepTheLatestAccountFields() {
+        var capture = SpotifyWebSessionCapture()
+        capture.recordPage(accessToken: "fixture-access", expiresAtMs: 42, isAnonymous: false, username: "Page name")
+        capture.record(message: ["kind": "apiToken", "accessToken": "fixture-anonymous"], hasSessionCookie: false)
+        capture.record(message: ["kind": "username", "username": "  Fixture  "], hasSessionCookie: false)
+        capture.record(message: ["kind": "clientToken", "clientToken": "fixture-client"], hasSessionCookie: false)
+        capture.record(message: ["kind": "queryHash", "operationName": "libraryV3", "sha256Hash": "fixture-hash"],
+                       hasSessionCookie: false)
+        XCTAssertTrue(capture.hasLibraryHash)
+        let fields = capture.session(cookie: "fixture-cookie", accessToken: capture.authenticatedAccessToken ?? "").loginFields
+        XCTAssertEqual(fields["accessToken"], "fixture-access")
+        XCTAssertEqual(fields["expiresAtMs"], "42")
+        XCTAssertEqual(fields["displayName"], "Fixture")
+        XCTAssertEqual(fields["clientToken"], "fixture-client")
+    }
+
     func testSpotifySeparatesSavedAndTransientFields() throws {
         let account = SpotifyWebAuthSession(
             spDC: "fixture-cookie", accessToken: "fixture-access", clientToken: "fixture-client",

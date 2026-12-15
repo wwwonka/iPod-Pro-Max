@@ -382,22 +382,4 @@ private final class YTSilentRefreshSession: NSObject, WKNavigationDelegate {
     }
 }
 
-#else
-
-@MainActor
-final class YouTubeMusicWebBridge {
-    static let shared = YouTubeMusicWebBridge()
-    var isSupportedOnPlatform: Bool { false }
-    private(set) var lastSilentRefreshDetectedExpiry = false
-    func signInInteractively() async throws -> YouTubeMusicWebAuthSession {
-        throw NSError(domain: "YouTubeMusicWebBridge", code: 1, userInfo: [
-            NSLocalizedDescriptionKey: "Paste your YouTube Music Cookie header or sign in on macOS."
-        ])
-    }
-    func cancelInteractiveSignIn() {}
-    func refreshSilently() async -> YouTubeMusicWebAuthSession? { nil }
-    func signOut() async {}
-    func seedCookies(fromHeader _: String) async {}
-}
-
 #endif

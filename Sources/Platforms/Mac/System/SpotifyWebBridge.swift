@@ -388,13 +388,7 @@ private final class InteractiveLoginSession: NSObject, NSWindowDelegate, WKNavig
     private var webView: WKWebView?
     private let login = WebLoginAttempt<SpotifyWebAuthSession>()
 
-    private var capturedAccessToken: String?
-    private var capturedClientToken: String?
-    private var capturedUsername: String?
-    private var capturedExpiresAtMs: Int64 = 0
-    private var capturedHashes: [String: String] = [:]
-    private var isAnonymousToken = true
-    private var hasHeaderToken = false
+    private var capture = SpotifyWebSessionCapture()
 
     func run() async throws -> SpotifyWebAuthSession {
         try await login.run(start: {
@@ -444,43 +438,7 @@ private final class InteractiveLoginSession: NSObject, NSWindowDelegate, WKNavig
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let body = message.body as? [String: Any],
-              let kind = body["kind"] as? String else { return }
-
-        switch kind {
-        case "apiToken":
-            let anon = (body["isAnonymous"] as? Bool) ?? true
-            if !anon, let tok = body["accessToken"] as? String, !tok.isEmpty {
-                capturedAccessToken = tok
-                isAnonymousToken = false
-                if let exp = (body["expiresAtMs"] as? NSNumber)?.int64Value, exp > 0 {
-                    capturedExpiresAtMs = exp
-                }
-            }
-        case "headerToken":
-            if let tok = body["accessToken"] as? String, !tok.isEmpty {
-                capturedAccessToken = tok
-                hasHeaderToken = true
-            }
-            if let ct = body["clientToken"] as? String, !ct.isEmpty {
-                capturedClientToken = ct
-            }
-        case "clientToken":
-            if let ct = body["clientToken"] as? String, !ct.isEmpty {
-                capturedClientToken = ct
-            }
-        case "username":
-            if let uname = body["username"] as? String, !uname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                capturedUsername = uname.trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-        case "queryHash":
-            if let op = body["operationName"] as? String, !op.isEmpty,
-               let hash = body["sha256Hash"] as? String, !hash.isEmpty {
-                capturedHashes[op] = hash
-            }
-        default:
-            break
-        }
+        guard capture.record(message: message.body, hasSessionCookie: false) else { return }
         Task { await self.tryCompleteIfReady() }
     }
 
@@ -510,49 +468,34 @@ private final class InteractiveLoginSession: NSObject, NSWindowDelegate, WKNavig
     private func probeSessionScriptIfNeeded() async {
         guard !login.isFinished, let webView,
               let probed = await SpotifyWebBridge.probeOpenPage(webView) else { return }
-        if let tok = probed.accessToken, !tok.isEmpty, !probed.isAnonymous {
-            capturedAccessToken = tok
-            isAnonymousToken = false
-            if probed.expiresAtMs > 0 {
-                capturedExpiresAtMs = probed.expiresAtMs
-            }
-        }
-        if let uname = probed.username, !uname.isEmpty {
-            capturedUsername = uname
-        }
+        capture.recordPage(
+            accessToken: probed.accessToken, expiresAtMs: probed.expiresAtMs,
+            isAnonymous: probed.isAnonymous, username: probed.username
+        )
     }
 
     private func tryCompleteIfReady() async {
         guard !login.isFinished else { return }
         guard let host = webView?.url?.host?.lowercased(), host.hasSuffix("open.spotify.com") else { return }
         guard let spDC = await SpotifyWebBridge.readSpDCCookie(), !spDC.isEmpty else { return }
-        if isAnonymousToken && hasHeaderToken {
-            isAnonymousToken = false
-        }
-        if isAnonymousToken || capturedAccessToken == nil || capturedUsername == nil {
+        capture.confirmSessionCookie()
+        if capture.authenticatedAccessToken == nil || !capture.hasDisplayName {
             await probeSessionScriptIfNeeded()
         }
-        guard !isAnonymousToken, let accessToken = capturedAccessToken, !accessToken.isEmpty else {
+        guard let accessToken = capture.authenticatedAccessToken else {
             return
         }
         // Give Spotify Web up to ~2 s to also emit its `client-token` and user handle if not yet received.
         for _ in 0..<4 {
-            if capturedClientToken != nil && capturedUsername != nil { break }
+            if capture.hasClientToken && capture.hasDisplayName { break }
             try? await Task.sleep(nanoseconds: 500_000_000)
             guard !login.isFinished else { return }
         }
-        if capturedUsername == nil {
+        if !capture.hasDisplayName {
             await probeSessionScriptIfNeeded()
         }
         guard !login.isFinished else { return }
-        login.finish(with: .success(SpotifyWebAuthSession(
-            spDC: spDC,
-            accessToken: accessToken,
-            clientToken: capturedClientToken,
-            expiresAtMs: capturedExpiresAtMs,
-            displayName: capturedUsername,
-            pathfinderHashes: capturedHashes
-        )))
+        login.finish(with: .success(capture.session(cookie: spDC, accessToken: accessToken)))
     }
 
     private func teardown() {
@@ -575,12 +518,8 @@ private final class SilentRefreshSession: NSObject, WKNavigationDelegate, WKScri
     private let refresh = WebRefreshAttempt<SpotifyWebAuthSession>()
     private var offscreen: OffscreenWebView?
 
-    private var capturedAccessToken: String?
-    private var capturedClientToken: String?
-    private var capturedUsername: String?
-    private var capturedExpiresAtMs: Int64 = 0
-    private var capturedHashes: [String: String] = [:]
-    private var isAnonymousToken = true
+    private var capture = SpotifyWebSessionCapture()
+
     private var spDCCache: String?
     private(set) var detectedExpiry = false
 
@@ -616,53 +555,9 @@ private final class SilentRefreshSession: NSObject, WKNavigationDelegate, WKScri
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let body = message.body as? [String: Any],
-              let kind = body["kind"] as? String else { return }
-
-        switch kind {
-        case "apiToken":
-            let anon = (body["isAnonymous"] as? Bool) ?? true
-            if !anon, let tok = body["accessToken"] as? String, !tok.isEmpty {
-                capturedAccessToken = tok
-                isAnonymousToken = false
-                if let exp = (body["expiresAtMs"] as? NSNumber)?.int64Value, exp > 0 {
-                    capturedExpiresAtMs = exp
-                }
-            }
-        case "headerToken":
-            if let tok = body["accessToken"] as? String, !tok.isEmpty {
-                capturedAccessToken = tok
-                if spDCCache != nil { isAnonymousToken = false }
-            }
-            if let ct = body["clientToken"] as? String, !ct.isEmpty {
-                capturedClientToken = ct
-            }
-        case "clientToken":
-            if let ct = body["clientToken"] as? String, !ct.isEmpty {
-                capturedClientToken = ct
-            }
-        case "username":
-            if let uname = body["username"] as? String, !uname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                capturedUsername = uname.trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-        case "queryHash":
-            if let op = body["operationName"] as? String, !op.isEmpty,
-               let hash = body["sha256Hash"] as? String, !hash.isEmpty {
-                capturedHashes[op] = hash
-            }
-        default:
-            break
-        }
-
-        if !isAnonymousToken, let tok = capturedAccessToken, !tok.isEmpty, capturedClientToken != nil, capturedUsername != nil, capturedHashes["libraryV3"] != nil {
-            refresh.finish(with: SpotifyWebAuthSession(
-                spDC: spDCCache,
-                accessToken: tok,
-                clientToken: capturedClientToken,
-                expiresAtMs: capturedExpiresAtMs,
-                displayName: capturedUsername,
-                pathfinderHashes: capturedHashes
-            ))
+        guard capture.record(message: message.body, hasSessionCookie: spDCCache != nil) else { return }
+        if let token = capture.authenticatedAccessToken, capture.hasClientToken, capture.hasDisplayName, capture.hasLibraryHash {
+            refresh.finish(with: capture.session(cookie: spDCCache, accessToken: token))
         }
     }
 
@@ -682,16 +577,9 @@ private final class SilentRefreshSession: NSObject, WKNavigationDelegate, WKScri
                 }
                 guard !self.refresh.isFinished else { return }
                 await self.probeSessionScriptIfNeeded(in: webView)
-                if !self.isAnonymousToken, let tok = self.capturedAccessToken, !tok.isEmpty,
-                   ((self.capturedClientToken != nil && self.capturedUsername != nil && self.capturedHashes["libraryV3"] != nil) || step >= 10) {
-                    self.refresh.finish(with: SpotifyWebAuthSession(
-                        spDC: self.spDCCache,
-                        accessToken: tok,
-                        clientToken: self.capturedClientToken,
-                        expiresAtMs: self.capturedExpiresAtMs,
-                        displayName: self.capturedUsername,
-                        pathfinderHashes: self.capturedHashes
-                    ))
+                if let token = self.capture.authenticatedAccessToken,
+                   ((self.capture.hasClientToken && self.capture.hasDisplayName && self.capture.hasLibraryHash) || step >= 10) {
+                    self.refresh.finish(with: self.capture.session(cookie: self.spDCCache, accessToken: token))
                     return
                 }
             }
@@ -700,44 +588,11 @@ private final class SilentRefreshSession: NSObject, WKNavigationDelegate, WKScri
 
     private func probeSessionScriptIfNeeded(in webView: WKWebView) async {
         guard let probed = await SpotifyWebBridge.probeOpenPage(webView) else { return }
-        if let tok = probed.accessToken, !tok.isEmpty, !probed.isAnonymous {
-            capturedAccessToken = tok
-            isAnonymousToken = false
-            if probed.expiresAtMs > 0 {
-                capturedExpiresAtMs = probed.expiresAtMs
-            }
-        }
-        if let uname = probed.username, !uname.isEmpty {
-            capturedUsername = uname
-        }
+        capture.recordPage(
+            accessToken: probed.accessToken, expiresAtMs: probed.expiresAtMs,
+            isAnonymous: probed.isAnonymous, username: probed.username
+        )
     }
-}
-
-#else
-
-/// Non-macOS fallback: plug-in still works with manual `sp_dc` or OAuth external open.
-@MainActor
-final class SpotifyWebBridge {
-    static let shared = SpotifyWebBridge()
-    var isSupportedOnPlatform: Bool { false }
-    private(set) var lastSilentRefreshDetectedExpiry = false
-    private init() {}
-
-    func signInInteractively() async throws -> SpotifyWebAuthSession {
-        throw NSError(domain: "SpotifyWebBridge", code: 1, userInfo: [
-            NSLocalizedDescriptionKey: "Paste your Spotify 'sp_dc' cookie or sign in on macOS.",
-        ])
-    }
-
-    func cancelInteractiveSignIn() {}
-
-    func refreshSilently(preferredPlaylistID: String?) async -> SpotifyWebAuthSession? {
-        nil
-    }
-
-    func seedSpDCCookie(_ value: String) async {}
-
-    func signOut() async {}
 }
 
 #endif
