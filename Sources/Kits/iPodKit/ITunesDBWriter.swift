@@ -57,9 +57,9 @@ public struct ITunesDBWriter: Sendable {
         try writePlaylistsMHSD(&w, db: db, type: 2, nextID: &nextID)
         writeAlbumsMHSD(&w, db: db, albums: albums)
         writeArtistsMHSD(&w, db: db, artists: artists)
-        writeEmptyTrackListMHSD(&w, type: 6)
-        writeEmptyTrackListMHSD(&w, type: 10)
-        writeEmptyPlaylistsMHSD(&w, type: 5)
+        writeEmptyListMHSD(&w, type: 6, listTag: "mhlt")
+        writeEmptyListMHSD(&w, type: 10, listTag: "mhlt")
+        writeEmptyListMHSD(&w, type: 5, listTag: "mhlp")
 
         w.fixTotalLength(headerStart: 0)
 
@@ -189,24 +189,11 @@ public struct ITunesDBWriter: Sendable {
         assert(w.count == 244)
     }
 
-    private func writeMHSDHeader(_ w: inout ByteWriter, type: UInt32) -> Int {
-        let start = w.count
-        w.header("mhsd")
-        w.u32(96)
-        w.u32(0)
-        w.u32(type)
-        w.zero32(20)
-        return start
-    }
-
     // MARK: - Tracks (mhsd 1)
 
     private func writeTracksMHSD(_ w: inout ByteWriter, db: ITunesDatabase) {
-        let mhsd = writeMHSDHeader(&w, type: 1)
-        w.header("mhlt")
-        w.u32(92)
-        w.u32(UInt32(db.tracks.count))
-        w.zero32(20)
+        let mhsd = w.beginMHSD(type: 1)
+        w.writeListHeader("mhlt", count: UInt32(db.tracks.count))
         for t in db.tracks {
             writeMHIT(&w, track: t, db: db)
         }
@@ -372,12 +359,7 @@ public struct ITunesDBWriter: Sendable {
     public static func writeStringMHOD(_ w: inout ByteWriter, type: UInt32, string: String) {
         let units = Array(string.utf16)
         let byteLen = UInt32(units.count * 2)
-        w.header("mhod")
-        w.u32(24)
-        w.u32(byteLen + 40)
-        w.u32(type)
-        w.u32(0)
-        w.u32(0)
+        w.beginMHOD(type: type, totalLength: byteLen + 40)
         w.u32(1) // string type UTF-16
         w.u32(byteLen)
         w.u32(1)
@@ -387,22 +369,12 @@ public struct ITunesDBWriter: Sendable {
 
     public static func writeURLMHOD(_ w: inout ByteWriter, type: UInt32, string: String) {
         let bytes = Array(string.utf8)
-        w.header("mhod")
-        w.u32(24)
-        w.u32(UInt32(24 + bytes.count))
-        w.u32(type)
-        w.u32(0)
-        w.u32(0)
+        w.beginMHOD(type: type, totalLength: UInt32(24 + bytes.count))
         w.append(bytes)
     }
 
     public static func writeIPPMSectionMHOD(_ w: inout ByteWriter, section: MusicSection) {
-        w.header("mhod")
-        w.u32(24)
-        w.u32(32)
-        w.u32(MHODType.ippmSection)
-        w.u32(0)
-        w.u32(0)
+        w.beginMHOD(type: MHODType.ippmSection, totalLength: 32)
         w.header("IPPM")
         w.u8(MusicSection.privateMHODVersion)
         w.u8(section.encodedCode)
@@ -410,24 +382,15 @@ public struct ITunesDBWriter: Sendable {
     }
 
     private static func writePlaylistPositionMHOD(_ w: inout ByteWriter, position: UInt32) {
-        w.header("mhod")
-        w.u32(24)
-        w.u32(44)
-        w.u32(MHODType.playlistPosition)
-        w.u32(0)
-        w.u32(0)
+        w.beginMHOD(type: MHODType.playlistPosition, totalLength: 44)
         w.u32(position)
         w.zero32(4)
     }
 
     /// iTunes preferences blob attached to every playlist (column layout). Values copied from libgpod.
     private static func writeLongPlaylistMHOD(_ w: inout ByteWriter) {
-        let start = w.count
-        w.header("mhod")
-        w.u32(0x18)
-        w.u32(0x288)
-        w.u32(MHODType.playlistPosition)
-        w.zero32(6)
+        let start = w.beginMHOD(type: MHODType.playlistPosition, totalLength: 0x288)
+        w.zero32(4)
         w.u32(0x010084)
         w.u32(0x05)
         w.u32(0x09)
@@ -460,12 +423,9 @@ public struct ITunesDBWriter: Sendable {
     // MARK: - Playlists (mhsd 2 / 3)
 
     private func writePlaylistsMHSD(_ w: inout ByteWriter, db: ITunesDatabase, type: UInt32, nextID: inout UInt32) throws {
-        let mhsd = writeMHSDHeader(&w, type: type)
+        let mhsd = w.beginMHSD(type: type)
         let mhlp = w.count
-        w.header("mhlp")
-        w.u32(92)
-        w.u32(0) // count later
-        w.zero32(20)
+        w.writeListHeader("mhlp", count: 0)
         var count: UInt32 = 0
         let trackIDByDBID = Dictionary(db.tracks.map { ($0.dbid, $0.trackID) }, uniquingKeysWith: { a, _ in a })
         let indexByDBID = Dictionary(db.tracks.enumerated().map { ($0.element.dbid, UInt32($0.offset)) }, uniquingKeysWith: { a, _ in a })
@@ -509,7 +469,7 @@ public struct ITunesDBWriter: Sendable {
                 return (idx, db.tracks[Int(idx)])
             }
             for sort in LibraryIndexSort.allCases {
-                Self.writeLibraryIndexMHODs(&w, sort: sort, tracks: tracks, albumsByYear: artistAlbumsByYear)
+                ITunesDBIndex.writeMHODs(&w, sort: sort, tracks: tracks, albumsByYear: artistAlbumsByYear)
             }
         }
 
@@ -583,130 +543,11 @@ public struct ITunesDBWriter: Sendable {
         case composer = 0x12
     }
 
-    private static func writeLibraryIndexMHODs(_ w: inout ByteWriter, sort: LibraryIndexSort, tracks: [(index: UInt32, track: IPodTrack)], albumsByYear: Bool = true) {
-        struct Key {
-            let index: UInt32
-            let title: String
-            let album: String
-            let artist: String
-            let genre: String
-            let composer: String
-            let disc: UInt32
-            let trackNr: UInt32
-            let letter: UInt16
-            /// The album's most common year (0 when none), so one mistagged track can't split it.
-            var year: UInt32 = 0
-        }
-        var keys: [Key] = tracks.map { entry in
-            let t = entry.track
-            let title = SortKey.collate(t.sortTitle ?? t.title)
-            let album = SortKey.collate(t.sortAlbum ?? t.album)
-            let artist = SortKey.collate(t.sortArtist ?? SortKey.articleAware(t.artist))
-            let genre = SortKey.collate(t.genre)
-            let composer = SortKey.collate(t.sortComposer ?? t.composer)
-            let primary: String?
-            switch sort {
-            case .title: primary = t.sortTitle ?? t.title
-            case .artist: primary = t.sortArtist ?? SortKey.articleAware(t.artist)
-            case .album: primary = t.sortAlbum ?? t.album
-            case .genre: primary = t.genre
-            case .composer: primary = t.sortComposer ?? t.composer
-            }
-            return Key(index: entry.index, title: title, album: album, artist: artist, genre: genre, composer: composer,
-                       disc: t.discNumber, trackNr: t.trackNumber, letter: SortKey.jumpLetter(primary))
-        }
-        if sort == .artist, albumsByYear {
-            var counts: [String: [UInt32: Int]] = [:]
-            for (k, entry) in zip(keys, tracks) where entry.track.year > 0 {
-                counts[k.artist + "\u{1}" + k.album, default: [:]][entry.track.year, default: 0] += 1
-            }
-            let years = counts.mapValues { byYear in byYear.max { $0.value == $1.value ? $0.key < $1.key : $0.value < $1.value }!.key }
-            for i in keys.indices { keys[i].year = years[keys[i].artist + "\u{1}" + keys[i].album] ?? 0 }
-        }
-        let sorted = keys.sorted { a, b in
-            func cmp(_ x: String, _ y: String) -> Int { x < y ? -1 : (x > y ? 1 : 0) }
-            var r = 0
-            switch sort {
-            case .title:
-                r = cmp(a.title, b.title)
-            case .album:
-                r = cmp(a.album, b.album)
-                if r == 0 { r = a.disc < b.disc ? -1 : (a.disc > b.disc ? 1 : 0) }
-                if r == 0 { r = a.trackNr < b.trackNr ? -1 : (a.trackNr > b.trackNr ? 1 : 0) }
-                if r == 0 { r = cmp(a.title, b.title) }
-            case .artist:
-                // Newest album first under each artist; albums without a year come last.
-                r = cmp(a.artist, b.artist)
-                if r == 0, a.year != b.year {
-                    if a.year == 0 { r = 1 } else if b.year == 0 { r = -1 } else { r = a.year > b.year ? -1 : 1 }
-                }
-                if r == 0 { r = cmp(a.album, b.album) }
-                if r == 0 { r = a.disc < b.disc ? -1 : (a.disc > b.disc ? 1 : 0) }
-                if r == 0 { r = a.trackNr < b.trackNr ? -1 : (a.trackNr > b.trackNr ? 1 : 0) }
-                if r == 0 { r = cmp(a.title, b.title) }
-            case .genre:
-                r = cmp(a.genre, b.genre)
-                if r == 0 { r = cmp(a.artist, b.artist) }
-                if r == 0 { r = cmp(a.album, b.album) }
-                if r == 0 { r = a.disc < b.disc ? -1 : (a.disc > b.disc ? 1 : 0) }
-                if r == 0 { r = a.trackNr < b.trackNr ? -1 : (a.trackNr > b.trackNr ? 1 : 0) }
-                if r == 0 { r = cmp(a.title, b.title) }
-            case .composer:
-                r = cmp(a.composer, b.composer)
-                if r == 0 { r = cmp(a.album, b.album) }
-                if r == 0 { r = a.disc < b.disc ? -1 : (a.disc > b.disc ? 1 : 0) }
-                if r == 0 { r = a.trackNr < b.trackNr ? -1 : (a.trackNr > b.trackNr ? 1 : 0) }
-                if r == 0 { r = cmp(a.title, b.title) }
-            }
-            if r == 0 { return a.index < b.index }
-            return r < 0
-        }
-
-        // mhod 52
-        w.header("mhod")
-        w.u32(24)
-        w.u32(UInt32(4 * sorted.count + 72))
-        w.u32(MHODType.libraryPlaylistIndex)
-        w.u32(0)
-        w.u32(0)
-        w.u32(sort.rawValue)
-        w.u32(UInt32(sorted.count))
-        w.zero32(10)
-        var jump: [(letter: UInt16, start: UInt32, count: UInt32)] = []
-        for (i, k) in sorted.enumerated() {
-            w.u32(k.index)
-            if let last = jump.last, last.letter == k.letter {
-                jump[jump.count - 1].count += 1
-            } else {
-                jump.append((k.letter, UInt32(i), 1))
-            }
-        }
-        // mhod 53
-        w.header("mhod")
-        w.u32(24)
-        w.u32(UInt32(12 * jump.count + 40))
-        w.u32(MHODType.libraryPlaylistJumpTable)
-        w.u32(0)
-        w.u32(0)
-        w.u32(sort.rawValue)
-        w.u32(UInt32(jump.count))
-        w.zero32(2)
-        for j in jump {
-            w.u16(j.letter)
-            w.u16(0)
-            w.u32(j.start)
-            w.u32(j.count)
-        }
-    }
-
     // MARK: - Albums (mhsd 4) / Artists (mhsd 8)
 
     private func writeAlbumsMHSD(_ w: inout ByteWriter, db: ITunesDatabase, albums: GroupIDs) {
-        let mhsd = writeMHSDHeader(&w, type: 4)
-        w.header("mhla")
-        w.u32(92)
-        w.u32(UInt32(albums.representatives.count))
-        w.zero32(20)
+        let mhsd = w.beginMHSD(type: 4)
+        w.writeListHeader("mhla", count: UInt32(albums.representatives.count))
         for rep in albums.representatives {
             let start = w.count
             let t = rep.track
@@ -737,11 +578,8 @@ public struct ITunesDBWriter: Sendable {
     }
 
     private func writeArtistsMHSD(_ w: inout ByteWriter, db: ITunesDatabase, artists: GroupIDs) {
-        let mhsd = writeMHSDHeader(&w, type: 8)
-        w.header("mhli")
-        w.u32(92)
-        w.u32(UInt32(artists.representatives.count))
-        w.zero32(20)
+        let mhsd = w.beginMHSD(type: 8)
+        w.writeListHeader("mhli", count: UInt32(artists.representatives.count))
         for rep in artists.representatives {
             let start = w.count
             w.header("mhii")
@@ -760,21 +598,9 @@ public struct ITunesDBWriter: Sendable {
         w.fixTotalLength(headerStart: mhsd)
     }
 
-    private func writeEmptyTrackListMHSD(_ w: inout ByteWriter, type: UInt32) {
-        let mhsd = writeMHSDHeader(&w, type: type)
-        w.header("mhlt")
-        w.u32(92)
-        w.u32(0)
-        w.zero32(20)
-        w.fixTotalLength(headerStart: mhsd)
-    }
-
-    private func writeEmptyPlaylistsMHSD(_ w: inout ByteWriter, type: UInt32) {
-        let mhsd = writeMHSDHeader(&w, type: type)
-        w.header("mhlp")
-        w.u32(92)
-        w.u32(0)
-        w.zero32(20)
+    private func writeEmptyListMHSD(_ w: inout ByteWriter, type: UInt32, listTag: String) {
+        let mhsd = w.beginMHSD(type: type)
+        w.writeListHeader(listTag, count: 0)
         w.fixTotalLength(headerStart: mhsd)
     }
 
@@ -783,66 +609,5 @@ public struct ITunesDBWriter: Sendable {
         self.database = database
         self.checksum = checksum
         self.firewireID = firewireID
-    }
-}
-
-/// Sorting helpers approximating iTunes' collation for the on-device library index.
-public enum SortKey: Sendable {
-    /// Leading articles (English, French, German, Spanish, Italian) ignored for alphabetical position,
-    /// so e.g. "The Who", "Les Rita Mitsouko" and "Die Ärzte" don't all pile up under one letter.
-    /// Dutch ("de", "het", "een") and Portuguese ("o", "a", "os", "as") are deliberately left out: at
-    /// one or two letters plus a space, they're common word starts in other languages (an artist named
-    /// "De La Soul" or "A Tribe Called Quest" would get mis-sorted), unlike the longer words here.
-    public static let articles = [
-        "the ", "a ", "an ", // English
-        "le ", "la ", "les ", "un ", "une ", "des ", // French
-        "der ", "die ", "das ", // German
-        "el ", "los ", "las ", "una ", "unos ", "unas ", // Spanish (shares "un "/"una " with French/Italian)
-        "il ", "lo ", "gli ", "uno ", // Italian
-    ]
-
-    public static func collate(_ s: String?) -> String {
-        guard let s, !s.isEmpty else { return "" }
-        // No locale: the same library must give the same database on every computer.
-        var key = s.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
-        key = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        if key.hasPrefix("l'"), key.count > 2 {
-            key.removeFirst(2)
-        } else {
-            for article in articles where key.hasPrefix(article) && key.count > article.count {
-                key.removeFirst(article.count)
-                break
-            }
-        }
-        return key
-    }
-
-    /// Returns "Artist, The" / "Mitsouko, Les" style sort names, like iTunes does for a leading article.
-    public static func articleAware(_ s: String?) -> String? {
-        guard let s else { return nil }
-        let lower = s.lowercased()
-        if lower.hasPrefix("l'"), s.count > 2 {
-            return String(s.dropFirst(2)) + ", L'"
-        }
-        for article in articles where lower.hasPrefix(article) && s.count > article.count {
-            let word = String(article.dropLast())
-            return String(s.dropFirst(article.count)) + ", " + word.prefix(1).uppercased() + word.dropFirst()
-        }
-        return s
-    }
-
-    /// First alphanumeric character uppercased (UTF-16 unit), or '0' when none / digit.
-    public static func jumpLetter(_ s: String?) -> UInt16 {
-        guard let s else { return 0x30 }
-        for scalar in s.unicodeScalars {
-            if CharacterSet.alphanumerics.contains(scalar) {
-                if CharacterSet.letters.contains(scalar) {
-                    let upper = String(scalar).uppercased()
-                    return upper.utf16.first ?? 0x30
-                }
-                return 0x30
-            }
-        }
-        return 0x30
     }
 }
