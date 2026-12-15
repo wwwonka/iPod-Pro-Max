@@ -21,6 +21,33 @@ public final class ShownPage {
 
     private var page: SidebarItem { navigation.page }
 
+    /// How the current page arranges its content.
+    public var layout: PageLayout { page.layout }
+
+    /// Toolbar controls for the current page and open detail state.
+    public var toolbarActions: [PageToolbarAction] {
+        page.toolbarActions(albumOpen: page == .albums && openAlbum != nil,
+                            playlistFolderOpen: navigation.playlistFolder != nil)
+    }
+
+    /// Whether the Albums cover grid is shown instead of an open album's track list.
+    public var showsAlbumGrid: Bool { layout == .grid(.albums) && openAlbum == nil }
+
+    /// Whether the inline podcast subscription panel replaces the show header and episode list.
+    public var showsPodcastAddPanel: Bool {
+        toolbarActions.contains(.addPodcast) && navigation.isAddingPodcast
+    }
+
+    public var tableViewKey: String { page.tableViewKey }
+    public var tableSortScope: String { page.tableSortScope }
+    public var usesVideoPlaylists: Bool { page.usesVideoPlaylists }
+    public var remembersPickedSongs: Bool { page.remembersPickedSongs }
+    public var listsSongs: Bool { page.listsSongs }
+    public var currentPlaylistID: String? { usesVideoPlaylists ? navigation.videoPlaylistID : navigation.playlistID }
+    public var subscriptionPlaylistID: String? {
+        navigation.playlistID.flatMap { subscriptions.playlists[$0] != nil ? $0 : nil }
+    }
+
     public var title: PageTitle? {
         session.library.map {
             PageTitle(of: page, in: $0, albums: albums, openAlbum: openAlbum,
@@ -33,7 +60,7 @@ public final class ShownPage {
     public var pane: DetailPane? {
         guard let library = session.library else { return nil }
         return DetailPane(
-            page: page, library: library, selectedAlbumID: navigation.album, albums: albums,
+            page: page, library: library, selectedAlbumID: openAlbum?.id, albums: albums,
             addingPodcast: navigation.isAddingPodcast, noPodcasts: podcasts.shows.isEmpty,
             podcastRows: { [self] in episodes.rows(of: podcast, revision: podcasts.contentRevision) },
             recentPodcastRows: { [self] in episodes.latest(of: podcasts.shows, revision: podcasts.contentRevision) },

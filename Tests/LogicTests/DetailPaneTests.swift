@@ -39,7 +39,10 @@ import XCTest
 
     func testNothingCoversThePickedArtist() {
         let library = Library.sample([.song("A")])
-        XCTAssertNil(DetailPane(page: .artists, library: library, albums: [], artistSelected: true).cover)
+        let picked = DetailPane(page: .artists, library: library, albums: [], artistSelected: true)
+        XCTAssertNil(picked.cover)
+        XCTAssertFalse(picked.tableActive)
+        XCTAssertNil(picked.rows)
     }
 
     func testOnlyFavoritesShowInFavorites() {

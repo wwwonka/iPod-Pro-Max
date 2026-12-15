@@ -73,7 +73,7 @@ import Foundation
         case .podcasts, .recentPodcasts: return !addingPodcast && !noPodcasts
         case .audiobooks: return !audiobookRows.isEmpty
         case .recentMusic: return !library.recentRows.isEmpty
-        case .albums: return selectedAlbumID != nil
+        case .albums: return selectedAlbumID.flatMap { id in albums.first { $0.id == id } } != nil
         case .playlist: return cover == nil
         case .videos, .movies, .tvShows, .webVideos, .musicVideos, .videoPlaylist: return cover == nil
         default: return false

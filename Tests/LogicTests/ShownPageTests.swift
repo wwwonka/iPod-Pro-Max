@@ -51,6 +51,51 @@ final class ShownPageTests: XCTestCase {
         XCTAssertNil(model.shown.rows(matching: ""), "Artists has no table of its own")
     }
 
+    func testAlbumsGridToAlbumPageAndBackKeepsToolbarRowsAndTableConsistent() throws {
+        model.navigation.go(to: .albums)
+        XCTAssertEqual(model.shown.layout, .grid(.albums))
+        XCTAssertEqual(model.shown.toolbarActions, [.addMusic, .refreshLibrary])
+        XCTAssertTrue(model.shown.showsAlbumGrid)
+        XCTAssertNil(model.shown.openAlbum)
+        XCTAssertNil(model.shown.rows(matching: ""))
+        XCTAssertEqual(model.shown.pane?.tableActive, false)
+        XCTAssertNil(model.shown.pane?.cover)
+
+        let album = try XCTUnwrap(model.shown.albums.first)
+        model.navigation.open(album: album.id)
+        XCTAssertEqual(model.shown.toolbarActions, [.addMusic, .refreshLibrary, .backToAll(title: "All Albums")])
+        XCTAssertFalse(model.shown.showsAlbumGrid)
+        XCTAssertEqual(model.shown.openAlbum?.id, album.id)
+        XCTAssertEqual(model.shown.rows(matching: "")?.map(\.title), ["A", "B", "C"])
+        XCTAssertEqual(model.shown.pane?.tableActive, true)
+        XCTAssertNil(model.shown.pane?.cover)
+
+        model.navigation.closeDetail()
+        XCTAssertEqual(model.shown.toolbarActions, [.addMusic, .refreshLibrary])
+        XCTAssertTrue(model.shown.showsAlbumGrid)
+        XCTAssertNil(model.shown.openAlbum)
+        XCTAssertNil(model.shown.rows(matching: ""))
+        XCTAssertEqual(model.shown.pane?.tableActive, false)
+        XCTAssertNil(model.shown.pane?.cover)
+
+        model.navigation.open(album: "missing-album")
+        XCTAssertEqual(model.shown.toolbarActions, [.addMusic, .refreshLibrary])
+        XCTAssertTrue(model.shown.showsAlbumGrid)
+        XCTAssertEqual(model.shown.pane?.tableActive, false)
+    }
+
+    func testArtistsSelectionClearsCoverWhileKeepingTableAsleep() {
+        model.navigation.go(to: .artists)
+        XCTAssertNotNil(model.shown.artists)
+        XCTAssertNil(model.shown.pane?.cover)
+        XCTAssertEqual(model.shown.pane?.tableActive, false)
+
+        model.navigation.selectedGroups = []
+        XCTAssertNil(model.shown.artists)
+        XCTAssertEqual(model.shown.pane?.cover?.title, "Select an Artist")
+        XCTAssertEqual(model.shown.pane?.tableActive, false)
+    }
+
     func testTheGridOfPlaylistsOpensFoldersAndPages() throws {
         let folder = model.session.createPlaylist(base: "Folder", isFolder: true), inside = playlist("Inside", [ids[1]])
         model.session.movePlaylist(inside, toFolder: folder, atIndex: nil)
