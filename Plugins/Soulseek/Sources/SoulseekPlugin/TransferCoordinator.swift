@@ -41,8 +41,7 @@ public actor TransferCoordinator {
     private var pendingIncomingFiles: [String: PendingFileTransfer] = [:] // key = "\(user ?? "*")\0\(token)" or "*\0\(token)"
 
     // Shares & Uploads
-    private var shareByVirtualPath: [String: SlskSharedFile] = [:]
-    private var groupedShareDirs: [(directory: String, files: [(filename: String, size: UInt64, bitrate: UInt32?, duration: UInt32?)])] = []
+    private var shareCatalog = SoulseekShareCatalog()
     private var uploadSlotsLimit = 2
     private var activeUploads = 0
     private var uploadQueue: [(username: String, filename: String, session: PeerSession)] = []
@@ -355,41 +354,9 @@ public actor TransferCoordinator {
     // MARK: - Share Index & Uploads (`SLSK-11`, `SLSK-12`, `SLSK-13`)
 
     public func setShareIndex(entries: [ShareIndexEntry], uploadSlots: Int) {
-        self.sharingStopped = false
-        self.uploadSlotsLimit = max(1, uploadSlots)
-        var byPath: [String: SlskSharedFile] = [:]
-        var dirs: [String: [(filename: String, size: UInt64, bitrate: UInt32?, duration: UInt32?)]] = [:]
-
-        for entry in entries {
-            let slskPath = entry.virtualPath.replacingOccurrences(of: "/", with: "\\")
-            let parts = slskPath.split(separator: "\\", omittingEmptySubsequences: true)
-            let dirName = parts.count > 1 ? parts.dropLast().joined(separator: "\\") : "Music"
-            let fileNameOnly = parts.last.map(String.init) ?? slskPath
-            let fullVirtual = "\(dirName)\\\(fileNameOnly)"
-
-            let item = SlskSharedFile(
-                virtualDirectory: dirName,
-                filename: fileNameOnly,
-                fullVirtualPath: fullVirtual,
-                realPath: entry.realPath,
-                size: UInt64(max(0, entry.size)),
-                bitrate: entry.bitrateKbps.map { UInt32(max(0, $0)) },
-                duration: entry.durationMs.map { UInt32(max(0, $0 / 1000)) }
-            )
-            byPath[fullVirtual] = item
-            byPath[slskPath] = item
-            dirs[dirName, default: []].append((
-                filename: fileNameOnly,
-                size: item.size,
-                bitrate: item.bitrate,
-                duration: item.duration
-            ))
-        }
-
-        self.shareByVirtualPath = byPath
-        self.groupedShareDirs = dirs.keys.sorted().map { dir in
-            (directory: dir, files: dirs[dir] ?? [])
-        }
+        sharingStopped = false
+        uploadSlotsLimit = max(1, uploadSlots)
+        shareCatalog.replace(with: entries)
     }
 
     public func stopSharing() {
@@ -401,12 +368,10 @@ public actor TransferCoordinator {
         pendingUploadReplies.removeAll()
     }
 
-    public func isEmpty() -> Bool { groupedShareDirs.isEmpty }
+    public func isEmpty() -> Bool { shareCatalog.isEmpty }
 
     public func shareCounts() -> (dirs: Int, files: Int) {
-        let dirCount = groupedShareDirs.count
-        let fileCount = groupedShareDirs.reduce(0) { $0 + $1.files.count }
-        return (dirCount, fileCount)
+        shareCatalog.counts()
     }
 
     public func activeUploadCount() -> Int { activeUploads }
@@ -415,7 +380,7 @@ public actor TransferCoordinator {
         guard enabled && !sharingStopped else {
             return MessageBuilder.sharesReplyMessage(files: [])
         }
-        return MessageBuilder.sharesReplyMessage(files: groupedShareDirs)
+        return shareCatalog.sharesReply()
     }
 
     public func handleIncomingQueueDownload(username: String, filename: String, session: PeerSession, shareEnabled: Bool) async {
@@ -423,7 +388,7 @@ public actor TransferCoordinator {
             try? await session.send(MessageBuilder.uploadDeniedMessage(filename: filename, reason: "Sharing is disabled."))
             return
         }
-        guard let shared = shareByVirtualPath[filename] ?? shareByVirtualPath[filename.replacingOccurrences(of: "/", with: "\\")] else {
+        guard let shared = shareCatalog.file(named: filename, normalizingSeparators: true) else {
             try? await session.send(MessageBuilder.uploadDeniedMessage(filename: filename, reason: "File not shared."))
             return
         }
@@ -463,9 +428,7 @@ public actor TransferCoordinator {
         guard fm.fileExists(atPath: item.realPath),
               let attrs = try? fm.attributesOfItem(atPath: item.realPath),
               let diskSize = (attrs[.size] as? NSNumber)?.uint64Value else {
-            shareByVirtualPath.removeValue(forKey: item.fullVirtualPath)
-            shareByVirtualPath.removeValue(forKey: requestedName)
-            removeFromGroupedDirs(directory: item.virtualDirectory, filename: item.filename)
+            shareCatalog.remove(item, requestedName: requestedName)
             try? await session.send(MessageBuilder.uploadFailedMessage(filename: requestedName))
             return
         }
@@ -554,18 +517,10 @@ public actor TransferCoordinator {
     private func drainNextQueuedUpload() async {
         guard !sharingStopped, activeUploads < uploadSlotsLimit, !uploadQueue.isEmpty else { return }
         let next = uploadQueue.removeFirst()
-        if let item = shareByVirtualPath[next.filename] {
+        if let item = shareCatalog.file(named: next.filename) {
             Task { [weak self] in
                 await self?.performUpload(to: next.username, requestedName: next.filename, item: item, session: next.session)
             }
-        }
-    }
-
-    private func removeFromGroupedDirs(directory: String, filename: String) {
-        groupedShareDirs = groupedShareDirs.compactMap { dir in
-            guard dir.directory == directory else { return dir }
-            let remaining = dir.files.filter { $0.filename != filename }
-            return remaining.isEmpty ? nil : (directory: dir.directory, files: remaining)
         }
     }
 
