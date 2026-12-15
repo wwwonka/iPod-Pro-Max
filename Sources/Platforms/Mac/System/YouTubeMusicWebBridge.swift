@@ -1,3 +1,4 @@
+import AppLogic
 import Foundation
 import PluginKit
 
@@ -351,67 +352,48 @@ private final class YTInteractiveLoginSession: NSObject, NSWindowDelegate, WKNav
 
 @MainActor
 private final class YTSilentRefreshSession: NSObject, WKNavigationDelegate {
-    private var hostWindow: NSWindow?
-    private var webView: WKWebView?
-    private var continuation: CheckedContinuation<YouTubeMusicWebAuthSession?, Never>?
-    private var timeoutTask: Task<Void, Never>?
-    private var isFinishing = false
+    private let refresh = WebRefreshAttempt<YouTubeMusicWebAuthSession>()
+    private var offscreen: OffscreenWebView?
     private(set) var detectedExpiry = false
 
     func run(timeoutSeconds: Double) async -> YouTubeMusicWebAuthSession? {
         let current = await YouTubeMusicWebBridge.readCookieSessionFromStore()
         guard current.hasAuth else { return nil }
 
-        return await withCheckedContinuation { cont in
-            self.continuation = cont
+        return await refresh.run(timeoutSeconds: timeoutSeconds, start: {
             let webView = YouTubeMusicWebBridge.makeConfiguredWebView(
                 frame: NSRect(x: 0, y: 0, width: 800, height: 600)
             )
             webView.navigationDelegate = self
-            let offscreen = NSWindow(
-                contentRect: NSRect(x: -4000, y: -4000, width: 800, height: 600),
-                styleMask: [.borderless],
-                backing: .buffered,
-                defer: false
-            )
-            offscreen.isReleasedWhenClosed = false
-            offscreen.alphaValue = 0
-            offscreen.ignoresMouseEvents = true
-            offscreen.contentView = webView
-            offscreen.orderBack(nil)
-            self.hostWindow = offscreen
-            self.webView = webView
-
-            timeoutTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
-                self?.finish(with: nil)
-            }
-
+            offscreen = OffscreenWebView(webView: webView)
             webView.load(URLRequest(url: URL(string: "https://music.youtube.com/")!))
-        }
+        }, stop: { [weak self] in
+            self?.offscreen?.close()
+            self?.offscreen = nil
+        })
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let host = webView.url?.host?.lowercased() else { return }
         if host.contains("accounts.google.com") {
             detectedExpiry = true
-            finish(with: nil)
+            refresh.finish(with: nil)
             return
         }
         guard host.hasSuffix("music.youtube.com") else { return }
         Task { @MainActor [weak self] in
             for delayNs: UInt64 in [0, 350_000_000, 800_000_000] {
                 if delayNs > 0 { try? await Task.sleep(nanoseconds: delayNs) }
-                guard let self, !self.isFinishing else { return }
+                guard let self, !self.refresh.isFinished else { return }
                 let probe = await YouTubeMusicWebBridge.probePage(webView)
                 let storeCookies = await YouTubeMusicWebBridge.readCookieSessionFromStore()
                 guard storeCookies.hasAuth else {
                     self.detectedExpiry = true
-                    self.finish(with: nil)
+                    self.refresh.finish(with: nil)
                     return
                 }
                 guard probe?.loggedIn == true else { continue }
-                self.finish(with: YouTubeMusicWebAuthSession(
+                self.refresh.finish(with: YouTubeMusicWebAuthSession(
                     cookieHeader: storeCookies.cookieHeader,
                     displayName: probe?.displayName,
                     authUser: probe?.authUser,
@@ -420,33 +402,16 @@ private final class YTSilentRefreshSession: NSObject, WKNavigationDelegate {
                 return
             }
             self?.detectedExpiry = true
-            self?.finish(with: nil)
+            self?.refresh.finish(with: nil)
         }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        finish(with: nil)
+        refresh.finish(with: nil)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        finish(with: nil)
-    }
-
-    private func finish(with session: YouTubeMusicWebAuthSession?) {
-        guard !isFinishing else { return }
-        isFinishing = true
-        timeoutTask?.cancel()
-        timeoutTask = nil
-        let cont = continuation
-        continuation = nil
-
-        webView?.stopLoading()
-        webView?.navigationDelegate = nil
-        webView = nil
-        hostWindow?.close()
-        hostWindow = nil
-
-        cont?.resume(returning: session)
+        refresh.finish(with: nil)
     }
 }
 

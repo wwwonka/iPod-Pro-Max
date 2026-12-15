@@ -1,3 +1,4 @@
+import AppLogic
 import Foundation
 import PluginKit
 
@@ -624,9 +625,8 @@ private final class InteractiveLoginSession: NSObject, NSWindowDelegate, WKNavig
 @MainActor
 private final class SilentRefreshSession: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     private let preferredPlaylistID: String?
-    private var hostWindow: NSWindow?
-    private var webView: WKWebView?
-    private var continuation: CheckedContinuation<SpotifyWebAuthSession?, Never>?
+    private let refresh = WebRefreshAttempt<SpotifyWebAuthSession>()
+    private var offscreen: OffscreenWebView?
 
     private var capturedAccessToken: String?
     private var capturedClientToken: String?
@@ -635,7 +635,6 @@ private final class SilentRefreshSession: NSObject, WKNavigationDelegate, WKScri
     private var capturedHashes: [String: String] = [:]
     private var isAnonymousToken = true
     private var spDCCache: String?
-    private var isFinished = false
     private(set) var detectedExpiry = false
 
     init(preferredPlaylistID: String?) {
@@ -649,49 +648,24 @@ private final class SilentRefreshSession: NSObject, WKNavigationDelegate, WKScri
         }
         self.spDCCache = spDC
 
-        return await withTaskGroup(of: SpotifyWebAuthSession?.self) { group in
-            group.addTask { @MainActor in
-                await withCheckedContinuation { cont in
-                    self.continuation = cont
-                    let webView = SpotifyWebBridge.makeConfiguredWebView(
-                        frame: NSRect(x: 0, y: 0, width: 1280, height: 800),
-                        messageHandler: self
-                    )
-                    webView.navigationDelegate = self
-                    // Attach to a tiny offscreen transparent window so WebKit does not AppNap/throttle JS hydration.
-                    let offscreen = NSWindow(
-                        contentRect: NSRect(x: -4000, y: -4000, width: 1280, height: 800),
-                        styleMask: [.borderless],
-                        backing: .buffered,
-                        defer: false
-                    )
-                    offscreen.isReleasedWhenClosed = false
-                    offscreen.alphaValue = 0
-                    offscreen.ignoresMouseEvents = true
-                    offscreen.contentView = webView
-                    offscreen.orderBack(nil)
-                    self.hostWindow = offscreen
-                    self.webView = webView
+        return await refresh.run(timeoutSeconds: timeoutSeconds, start: {
+            let webView = SpotifyWebBridge.makeConfiguredWebView(
+                frame: NSRect(x: 0, y: 0, width: 1280, height: 800),
+                messageHandler: self
+            )
+            webView.navigationDelegate = self
+            offscreen = OffscreenWebView(webView: webView)
 
-                    let path = self.preferredPlaylistID.map { "playlist/\($0)" } ?? ""
-                    if let url = URL(string: "https://open.spotify.com/\(path)") {
-                        webView.load(URLRequest(url: url))
-                    } else {
-                        self.complete(with: nil)
-                    }
-                }
+            let path = preferredPlaylistID.map { "playlist/\($0)" } ?? ""
+            if let url = URL(string: "https://open.spotify.com/\(path)") {
+                webView.load(URLRequest(url: url))
+            } else {
+                refresh.finish(with: nil)
             }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            await MainActor.run {
-                self.complete(with: first)
-            }
-            return first
-        }
+        }, stop: { [weak self] in
+            self?.offscreen?.close(scriptHandlerName: SpotifyWebBridge.handlerName)
+            self?.offscreen = nil
+        })
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -734,7 +708,7 @@ private final class SilentRefreshSession: NSObject, WKNavigationDelegate, WKScri
         }
 
         if !isAnonymousToken, let tok = capturedAccessToken, !tok.isEmpty, capturedClientToken != nil, capturedUsername != nil, capturedHashes["libraryV3"] != nil {
-            complete(with: SpotifyWebAuthSession(
+            refresh.finish(with: SpotifyWebAuthSession(
                 spDC: spDCCache,
                 accessToken: tok,
                 clientToken: capturedClientToken,
@@ -746,11 +720,11 @@ private final class SilentRefreshSession: NSObject, WKNavigationDelegate, WKScri
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard !isFinished else { return }
+        guard !refresh.isFinished else { return }
         if let host = webView.url?.host?.lowercased(), host.contains("accounts.spotify.com") {
             // Session cookie expired; stop silently without popping UI.
             detectedExpiry = true
-            complete(with: nil)
+            refresh.finish(with: nil)
             return
         }
         Task {
@@ -759,11 +733,11 @@ private final class SilentRefreshSession: NSObject, WKNavigationDelegate, WKScri
                 if step > 0 {
                     try? await Task.sleep(nanoseconds: 400_000_000)
                 }
-                guard !self.isFinished else { return }
+                guard !self.refresh.isFinished else { return }
                 await self.probeSessionScriptIfNeeded(in: webView)
                 if !self.isAnonymousToken, let tok = self.capturedAccessToken, !tok.isEmpty,
                    ((self.capturedClientToken != nil && self.capturedUsername != nil && self.capturedHashes["libraryV3"] != nil) || step >= 10) {
-                    self.complete(with: SpotifyWebAuthSession(
+                    self.refresh.finish(with: SpotifyWebAuthSession(
                         spDC: self.spDCCache,
                         accessToken: tok,
                         clientToken: self.capturedClientToken,
@@ -789,19 +763,6 @@ private final class SilentRefreshSession: NSObject, WKNavigationDelegate, WKScri
         if let uname = probed.username, !uname.isEmpty {
             capturedUsername = uname
         }
-    }
-
-    private func complete(with result: SpotifyWebAuthSession?) {
-        guard !isFinished else { return }
-        isFinished = true
-        webView?.stopLoading()
-        webView?.configuration.userContentController.removeScriptMessageHandler(forName: SpotifyWebBridge.handlerName)
-        webView?.navigationDelegate = nil
-        webView = nil
-        hostWindow?.close()
-        hostWindow = nil
-        continuation?.resume(returning: result)
-        continuation = nil
     }
 }
 
