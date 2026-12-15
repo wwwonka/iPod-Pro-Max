@@ -1,15 +1,47 @@
 # iPod Pro Max
 
-Une application Swift pour gérer une bibliothèque et synchroniser des iPods classiques. La V1 vise macOS et la sync complète ; Windows et Linux viendront ensuite.
+**L’application macOS moderne pour retrouver les classiques d’iTunes sur les iPod classiques.**
 
-Le projet est issu du [projet de Stephen Robles](https://github.com/stephenrobles/iPod-Pro-Max), conservé comme origine et référence. L’interface SwiftCrossUI, auparavant expérimentale, est désormais l’application principale. Les fonctionnalités de l’ancienne application sont reprises progressivement.
+iPod Pro Max découvre les iPod connectés, parcourt votre bibliothèque, synchronise les chansons et playlists, et conserve les données importantes sur l’appareil. Son interface en verre native est conçue pour macOS.
 
-## Plateformes visées
+<p align="center">
+  <img src="Tools/Site/public/img/music.png" alt="Bibliothèque musicale dans iPod Pro Max" width="880">
+</p>
+
+<p align="center">
+  <img src="Tools/Site/public/img/device.png" alt="Page de synchronisation d’un iPod" width="880">
+</p>
+
+## L’essentiel
+
+- Bibliothèque musicale rapide avec artistes, albums, chansons, playlists et recherche.
+- Sélection multiple native et transfert glissé-déposé vers un iPod connecté.
+- Synchronisation de la musique, des playlists et des métadonnées.
+- Lecteur avec file de lecture, lecture aléatoire, répétition, volume et effets visuels.
+- Détection, identification et éjection des iPod.
+- Interface verre macOS, responsive et pensée pour rester légère au repos.
+- Données de bibliothèque et caches conservés sur l’ordinateur ; données propres à chaque iPod conservées sur cet iPod.
+
+## Premier lancement
+
+macOS 10.15.4 ou plus récent est requis. Connectez un iPod pris en charge, lancez iPod Pro Max et choisissez les dossiers musicaux à utiliser dans les réglages.
+
+L’app doit être lancée sur macOS à partir du dépôt tant que les releases installables ne sont pas publiées :
+
+```sh
+Tools/Build/build.sh mac --run
+```
+
+Cette commande construit l’application macOS universelle puis ouvre le résultat.
+
+## Développement
+
+### Plateformes visées
 
 - **V1 : macOS**, avec synchronisation complète. Le build produit une app universelle pour Mac Intel (`x86_64`) et Apple Silicon (`arm64`). `Package.swift` et le build ciblent actuellement macOS 10.15.4 ; ce minimum de compilation reste à valider sur une machine correspondante avant de le promettre comme compatibilité effective.
 - **Après la V1 : Windows et Linux**, avec rendu natif WinUI et GTK 4 respectivement. Les versions minimales et environnements pris en charge restent à définir et à vérifier ; ils ne sont pas construits ni testés pendant le chantier V1 Mac.
 
-## Organisation
+### Organisation
 
 Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cible.md). Un dossier n'apparaît que lorsqu'il reçoit un fichier.
 
@@ -91,7 +123,7 @@ Organisation décidée dans [l'ADR 0015](Docs/Décisions/0015-Architecture%20cib
 
 Un seul `Package.swift` à la racine décrit l’application, les bibliothèques et la CLI. Les dossiers utilisent une majuscule initiale ; les noms techniques existants comme `iPodKit`, `ipodpromax` et les dossiers cachés des outils gardent leur orthographe. Aucun dossier vide n’est ajouté pour les fonctionnalités futures.
 
-## Compiler et lancer
+### Compiler et lancer
 
 Pour la V1 et cette migration, construire et tester **seulement sur macOS**. Le build prépare `Build/` comme racine d'iPod simulé. Ne jamais supprimer `Build/` : dans un worktree, la bibliothèque et le simulateur de référence restent dans le `Build/` du checkout principal.
 
@@ -101,7 +133,7 @@ Depuis la racine du dépôt :
 Tools/Build/build.sh mac --run    # seulement macOS (ou Tools/Build/Build.command depuis le Finder), puis lance l’app par Build/LAUNCHER.bat
 sh Build/LAUNCHER.bat cli list    # la CLI de cet OS, depuis l’iPod simulé
 Tools/Build/run-mac.sh            # lancement de développement
-IPPM_PORTABLE_ROOT='/Users/julien/Desktop/Coding/iPod-Pro-Max/Build' Tools/Build/run-mac.sh # debug d'un worktree sur la bibliothèque de référence
+IPPM_PORTABLE_ROOT='<checkout principal>/Build' Tools/Build/run-mac.sh # debug d'un worktree sur la bibliothèque de référence
 ```
 
 `iPod_Control/` et `iPod Pro Max/Persistent Data/` (réglages partagés par les 3 OS) sont conservés d’un build à l’autre. Ce qu’on veut simplement retrouver sur l’iPod va dans `Resources/iPod Root Template/` (plusieurs fichiers y sont cachés : ⌘⇧. dans le Finder). Disposition : [Sur l’iPod](Docs/Données/Sur%20l'iPod.md).
@@ -116,7 +148,7 @@ swift test
 
 Détails : [application SwiftCrossUI](Docs/Architecture/Application%20SwiftCrossUI.md). Les étapes intermédiaires (ffmpeg, icônes, logs, scratch `x86_64` dans `x86_64-scratch/`, build de chaque OS) vont dans `.build-work/`, l’iPod dans `Build/`, les ressources privées restent dans `Resources/Local/`. Ces dossiers sont ignorés par Git.
 
-## État fonctionnel
+### État fonctionnel
 
 L’interface propose un rail de médias, une navigation musicale secondaire (ajouts récents, chansons, artistes, albums, soundtracks, musique classique et favoris), des tables à pochettes et une grille d’albums virtualisées, ainsi que les sections Podcasts, Audiobooks, Videos, Photos et Games. Le lecteur flottant conserve une file issue de l’ordre affiché, avec précédent/suivant, aléatoire, répétition, volume et waveform analysée en arrière-plan. La lecture utilise AVPlayer sur Mac, MediaPlayer sur Windows et GStreamer sur Linux. Voir [interface verre et lecture](Docs/Interface/Interface%20verre%20et%20lecture.md) pour les choix techniques et les mesures.
 
@@ -124,9 +156,15 @@ La page appareil lit les informations, renomme l’iPod, éjecte l’appareil, a
 
 L’ancienne application macOS SwiftUI a été retirée du dépôt ; sa dernière version, projet Xcode compris, reste dans l’historique (commit `9461a18`, dossier `Refs/SwiftUI/`). L’application principale se compile avec `Tools/Build/build.sh`.
 
-## Documentation et suite
+### Documentation et suite
 
 Ouvrir `Docs/` dans Obsidian. Les anciennes phases et décisions documentent l’évolution du projet ; elles ne constituent pas une nouvelle liste de tâches. La vision finale et le prochain GitHub Project seront définis avec le propriétaire après ce rangement.
+
+## Fonctionnement
+
+iPod Pro Max utilise les formats iTunesDB et les structures de données nécessaires aux iPod classiques. Le noyau est écrit en Swift et les intégrations système restent séparées de la logique métier.
+
+Le travail lourd est parallèle, les mises à jour d’interface sont regroupées et l’application ne lance aucun timer ni sondage lorsque rien ne lui est demandé.
 
 ## Licence et origine
 

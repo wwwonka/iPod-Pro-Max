@@ -1,0 +1,47 @@
+name: Task
+description: Suivre un lot d’implémentation, de documentation ou de maintenance
+title: "[Task]: "
+labels:
+  - needs-migration
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Objectif
+      description: Résultat concret attendu à la fin du lot.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Périmètre
+      description: Fichiers, surfaces ou modules concernés.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Vérifications
+      description: Tests, build macOS, captures ou benchmarks attendus.
+      placeholder: |
+        - Tools/Build/build.sh mac
+        - swift test
+        - validation manuelle sur macOS
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Surface principale
+      options:
+        - macOS
+        - Interface
+        - Bibliothèque
+        - Périphérique
+        - Synchronisation
+        - Performance
+        - Documentation
+        - Tests
+        - Architecture
+    validations:
+      required: true
