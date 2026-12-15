@@ -300,7 +300,7 @@ final class SoulseekClientTests: XCTestCase {
             completed.set(true)
         }
         do {
-            try await Self.waitUntil(timeoutSeconds: 1.5) { completed.get() }
+            try await Self.waitUntil(timeoutSeconds: 1.5) { completed.get() && directHandshake.get() }
         } catch {
             XCTFail("The unanswered reverse dial blocked a successful direct handshake")
         }
@@ -852,7 +852,7 @@ private final class PipeStream: SocketStream, @unchecked Sendable {
     private let lock = NSLock()
     private var readBuf = Data()
     private var closed = false
-    private var readWaiters: [CheckedContinuation<Void, Error>] = []
+    private var readWaiters: [UUID: CheckedContinuation<Void, Error>] = [:]
     private weak var peer: PipeStream?
 
     static func makePair() -> (PipeStream, PipeStream) {
@@ -917,7 +917,7 @@ private final class PipeStream: SocketStream, @unchecked Sendable {
         let waiters: [CheckedContinuation<Void, Error>] = lock.withLock {
             guard !closed else { return [] }
             readBuf.append(data)
-            let w = readWaiters
+            let w = Array(readWaiters.values)
             readWaiters.removeAll()
             return w
         }
@@ -927,7 +927,7 @@ private final class PipeStream: SocketStream, @unchecked Sendable {
     private func markClosed() {
         let waiters: [CheckedContinuation<Void, Error>] = lock.withLock {
             closed = true
-            let w = readWaiters
+            let w = Array(readWaiters.values)
             readWaiters.removeAll()
             return w
         }
@@ -936,7 +936,7 @@ private final class PipeStream: SocketStream, @unchecked Sendable {
 
     private func wakeReaders() {
         let waiters: [CheckedContinuation<Void, Error>] = lock.withLock {
-            let w = readWaiters
+            let w = Array(readWaiters.values)
             readWaiters.removeAll()
             return w
         }
@@ -945,12 +945,6 @@ private final class PipeStream: SocketStream, @unchecked Sendable {
 
     private func waitReadable(timeoutMs: Int32) async throws {
         let token = UUID()
-        let deadlineTask: Task<Void, Never>? = timeoutMs > 0 ? Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(timeoutMs) * 1_000_000)
-            self?.failWaiters(error: SocketError.timeout)
-        } : nil
-        defer { deadlineTask?.cancel(); _ = token }
-
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
                 enum Immediate { case ready, failed(Error), waited }
@@ -958,27 +952,29 @@ private final class PipeStream: SocketStream, @unchecked Sendable {
                     if !readBuf.isEmpty { return .ready }
                     if closed { return .failed(SocketError.closed) }
                     if Task.isCancelled { return .failed(SocketError.cancelled) }
-                    readWaiters.append(cont)
+                    readWaiters[token] = cont
                     return .waited
                 }
                 switch decision {
                 case .ready: cont.resume(returning: ())
                 case .failed(let e): cont.resume(throwing: e)
-                case .waited: break
+                case .waited:
+                    if timeoutMs > 0 {
+                        Task { [weak self] in
+                            try? await Task.sleep(nanoseconds: UInt64(timeoutMs) * 1_000_000)
+                            self?.failWaiter(token, error: SocketError.timeout)
+                        }
+                    }
                 }
             }
         } onCancel: {
-            failWaiters(error: SocketError.cancelled)
+            failWaiter(token, error: SocketError.cancelled)
         }
     }
 
-    private func failWaiters(error: Error) {
-        let waiters: [CheckedContinuation<Void, Error>] = lock.withLock {
-            let w = readWaiters
-            readWaiters.removeAll()
-            return w
-        }
-        for w in waiters { w.resume(throwing: error) }
+    private func failWaiter(_ token: UUID, error: Error) {
+        let waiter = lock.withLock { readWaiters.removeValue(forKey: token) }
+        waiter?.resume(throwing: error)
     }
 }
 
