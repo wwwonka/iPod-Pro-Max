@@ -8,6 +8,9 @@ public final class ShownPage {
     private let session: LibrarySession, navigation: AppNavigation, sources: LibrarySources
     private let podcasts: PodcastController, subscriptions: SubscriptionController, appearance: ListAppearance
     private let picked = ArtistSelectionCache(), episodes = PodcastRows(), searched = SearchCache()
+    private var cachedAlbumID: String?
+    private var cachedAlbumList: [AlbumInfo] = []
+    private var cachedOpenAlbum: AlbumInfo?
 
     init(session: LibrarySession, navigation: AppNavigation, sources: LibrarySources, podcasts: PodcastController,
          subscriptions: SubscriptionController, appearance: ListAppearance) {
@@ -50,17 +53,20 @@ public final class ShownPage {
 
     public var title: PageTitle? {
         session.library.map {
-            PageTitle(of: page, in: $0, albums: albums, openAlbum: openAlbum,
-                      subscription: navigation.playlistID.flatMap { subscriptions.playlists[$0] },
-                      audiobooks: sources.audiobooks.count, podcasts: podcasts.shows.count)
+            let resolvedAlbum = page == .albums ? openAlbum : nil
+            return PageTitle(of: page, in: $0, albums: albums, openAlbum: resolvedAlbum,
+                             subscription: navigation.playlistID.flatMap { subscriptions.playlists[$0] },
+                             audiobooks: sources.audiobooks.count, podcasts: podcasts.shows.count)
         }
     }
 
     /// The table's songs, whether it is live, and what covers it.
     public var pane: DetailPane? {
         guard let library = session.library else { return nil }
+        let pageAlbums = albums
+        let resolvedAlbum = page == .albums ? openAlbum : nil
         return DetailPane(
-            page: page, library: library, selectedAlbumID: openAlbum?.id, albums: albums,
+            page: page, library: library, openAlbum: resolvedAlbum, albums: pageAlbums,
             addingPodcast: navigation.isAddingPodcast, noPodcasts: podcasts.shows.isEmpty,
             podcastRows: { [self] in episodes.rows(of: podcast, revision: podcasts.contentRevision) },
             recentPodcastRows: { [self] in episodes.latest(of: podcasts.shows, revision: podcasts.contentRevision) },
@@ -84,7 +90,16 @@ public final class ShownPage {
 
     /// The album opened in the grid.
     public var openAlbum: AlbumInfo? {
-        navigation.album.flatMap { id in albums.first { $0.id == id } }
+        guard let id = navigation.album else { return nil }
+        let list = albums
+        if cachedAlbumID == id, cachedAlbumList.sameStorage(as: list) {
+            return cachedOpenAlbum
+        }
+        let found = list.first { $0.id == id }
+        cachedAlbumID = id
+        cachedAlbumList = list
+        cachedOpenAlbum = found
+        return found
     }
 
     /// The playlists and folders of the All Playlists grid: those of the folder open in it, or the top ones.
