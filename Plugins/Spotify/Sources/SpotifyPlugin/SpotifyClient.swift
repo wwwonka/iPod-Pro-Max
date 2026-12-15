@@ -31,16 +31,19 @@ actor SpotifyClient {
         try await transport.send(request)
     }
 
-    func authorizedRequest(
+    nonisolated static func authorizedRequest(
         url: URL,
         token: String,
         clientToken: String? = nil,
+        userAgent: String,
         method: String = "GET",
         contentType: String? = nil,
         body: Data? = nil
     ) -> URLRequest {
         var req = URLRequest(url: url, timeoutInterval: 20)
-        req.httpMethod = method
+        if method != "GET" {
+            req.httpMethod = method
+        }
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if let clientToken, !clientToken.isEmpty {
             req.setValue(clientToken, forHTTPHeaderField: "client-token")
@@ -55,6 +58,25 @@ actor SpotifyClient {
         }
         req.httpBody = body
         return req
+    }
+
+    func authorizedRequest(
+        url: URL,
+        token: String,
+        clientToken: String? = nil,
+        method: String = "GET",
+        contentType: String? = nil,
+        body: Data? = nil
+    ) -> URLRequest {
+        Self.authorizedRequest(
+            url: url,
+            token: token,
+            clientToken: clientToken,
+            userAgent: userAgent,
+            method: method,
+            contentType: contentType,
+            body: body
+        )
     }
 
     /// Executes an authorized Pathfinder GET with one 401 token refresh and up to three 429 retries (`SPO-6`, `SPO-8`).
