@@ -144,7 +144,7 @@ public actor YouTubeMusicSource: PlaylistReorderable, PlaylistEditable, Playlist
             return nil
         }
 
-        return YTMusicParsers.extractAccountDisplayName(from: json)
+        return YTMusicBrowseParser.extractAccountDisplayName(from: json)
     }
 
     // MARK: - PlaylistSource
@@ -165,9 +165,9 @@ public actor YouTubeMusicSource: PlaylistReorderable, PlaylistEditable, Playlist
 
         let firstPage: ParsedBrowsePage
         do {
-            firstPage = try YTMusicParsers.parseBrowseInitial(data: initialData, target: target)
+            firstPage = try YTMusicBrowseParser.parseBrowseInitial(data: initialData, target: target)
         } catch let err as PluginError where err.code == .notFound {
-            if YTMusicParsers.isLoggedOutResponse(data: initialData) {
+            if YTMusicJSON.isLoggedOutResponse(data: initialData) {
                 throw PluginError(code: .unauthorized, message: "YouTube Music session expired.")
             }
             guard session?.isSignedIn == true else {
@@ -185,10 +185,10 @@ public actor YouTubeMusicSource: PlaylistReorderable, PlaylistEditable, Playlist
                     session: session,
                     allowAnonymousRetryOnConfig: false
                 ) {
-                    if let parsed = try? YTMusicParsers.parseBrowseInitial(data: retryData, target: target) {
+                    if let parsed = try? YTMusicBrowseParser.parseBrowseInitial(data: retryData, target: target) {
                         clientCfg = refreshedCfg
                         retriedPage = parsed
-                    } else if YTMusicParsers.isLoggedOutResponse(data: retryData) {
+                    } else if YTMusicJSON.isLoggedOutResponse(data: retryData) {
                         throw PluginError(code: .unauthorized, message: "YouTube Music session expired.")
                     }
                 }
@@ -208,10 +208,10 @@ public actor YouTubeMusicSource: PlaylistReorderable, PlaylistEditable, Playlist
                 if let htmlResp = try? await transport.send(htmlReq),
                    (200..<300).contains(htmlResp.statusCode),
                    let html = String(data: htmlResp.body, encoding: .utf8) {
-                    if YTMusicParsers.isHTMLPageLoggedOut(html) {
+                    if YTMusicJSON.isHTMLPageLoggedOut(html) {
                         throw PluginError(code: .unauthorized, message: "YouTube Music session expired.")
                     }
-                    if let htmlPage = YTMusicParsers.parsePlaylistHTML(html: html, target: target) {
+                    if let htmlPage = YTMusicBrowseParser.parsePlaylistHTML(html: html, target: target) {
                         retriedPage = htmlPage
                     }
                 }
@@ -221,7 +221,7 @@ public actor YouTubeMusicSource: PlaylistReorderable, PlaylistEditable, Playlist
             }
             firstPage = resolved
         }
-        let headerInfo = YTMusicParsers.headerInfo(from: firstPage, target: target)
+        let headerInfo = YTMusicBrowseParser.headerInfo(from: firstPage, target: target)
         var allTracks = firstPage.tracks
         var continuation = firstPage.continuationToken
         var pageCount = 1
@@ -239,7 +239,7 @@ public actor YouTubeMusicSource: PlaylistReorderable, PlaylistEditable, Playlist
                 session: session,
                 allowAnonymousRetryOnConfig: true
             )
-            let nextPage = try YTMusicParsers.parseBrowseContinuation(
+            let nextPage = try YTMusicBrowseParser.parseBrowseContinuation(
                 data: pageData,
                 target: target,
                 headerInfo: headerInfo,
@@ -250,7 +250,7 @@ public actor YouTubeMusicSource: PlaylistReorderable, PlaylistEditable, Playlist
             pageCount += 1
         }
 
-        let revision = YTMusicParsers.computeRevision(
+        let revision = YTMusicBrowseParser.computeRevision(
             title: firstPage.title,
             trackIDs: allTracks.map(\.sourceID)
         )
@@ -566,7 +566,7 @@ public actor YouTubeMusicSource: PlaylistReorderable, PlaylistEditable, Playlist
             title: trimmed,
             owner: session.displayName,
             artworkURL: nil,
-            revision: YTMusicParsers.computeRevision(title: trimmed, trackIDs: [])
+            revision: YTMusicBrowseParser.computeRevision(title: trimmed, trackIDs: [])
         )
         let webURL = URL(string: "https://music.youtube.com/playlist?list=\(cleanID)")!
         return PlaylistCreateResult(playlist: playlist, url: webURL)
@@ -665,14 +665,14 @@ public actor YouTubeMusicSource: PlaylistReorderable, PlaylistEditable, Playlist
                 session: session,
                 allowAnonymousRetryOnConfig: false
             )
-            if YTMusicParsers.isLoggedOutResponse(data: initialData) {
+            if YTMusicJSON.isLoggedOutResponse(data: initialData) {
                 if requireAuthenticated {
                     throw PluginError(code: .unauthorized, message: "YouTube Music session expired.")
                 }
                 return
             }
 
-            let firstPage = try YTMusicParsers.parseUserPlaylistsInitial(data: initialData, currentDisplayName: displayName)
+            let firstPage = try YTMusicLibraryParser.parseUserPlaylistsInitial(data: initialData, currentDisplayName: displayName)
             for item in firstPage.playlists where seenIDs.insert(item.id).inserted {
                 collected.append(item)
             }
@@ -689,7 +689,7 @@ public actor YouTubeMusicSource: PlaylistReorderable, PlaylistEditable, Playlist
                     session: session,
                     allowAnonymousRetryOnConfig: false
                 )
-                let nextPage = try YTMusicParsers.parseUserPlaylistsContinuation(data: pageData, currentDisplayName: displayName)
+                let nextPage = try YTMusicLibraryParser.parseUserPlaylistsContinuation(data: pageData, currentDisplayName: displayName)
                 for item in nextPage.playlists where seenIDs.insert(item.id).inserted {
                     collected.append(item)
                 }
@@ -716,7 +716,7 @@ public actor YouTubeMusicSource: PlaylistReorderable, PlaylistEditable, Playlist
             if let htmlResp = try? await transport.send(htmlReq),
                (200..<300).contains(htmlResp.statusCode),
                let html = String(data: htmlResp.body, encoding: .utf8) {
-                htmlSawLoggedOut = YTMusicParsers.isHTMLPageLoggedOut(html)
+                htmlSawLoggedOut = YTMusicJSON.isHTMLPageLoggedOut(html)
                 if let pageCfg = try? InnerTube.extractClientConfig(fromHTML: html, fallbackClientVersion: config.clientVersion) {
                     var updatedCfg = false
                     if clientCfg.delegatedSessionID == nil, let del = pageCfg.delegatedSessionID {
@@ -734,7 +734,7 @@ public actor YouTubeMusicSource: PlaylistReorderable, PlaylistEditable, Playlist
                         try? await appendBrowseFeed(browseID: "FEmusic_liked_playlists", requireAuthenticated: false)
                     }
                 }
-                if let htmlPage = YTMusicParsers.parseLibraryHTMLPlaylists(html: html, currentDisplayName: displayName) {
+                if let htmlPage = YTMusicLibraryParser.parseLibraryHTMLPlaylists(html: html, currentDisplayName: displayName) {
                     for item in htmlPage.playlists where seenIDs.insert(item.id).inserted {
                         collected.append(item)
                     }
@@ -752,7 +752,7 @@ public actor YouTubeMusicSource: PlaylistReorderable, PlaylistEditable, Playlist
                     session: session,
                     allowAnonymousRetryOnConfig: false
                 ),
-                let likesSummary = YTMusicParsers.parseLikedMusicSummary(data: likesData, currentDisplayName: displayName) else {
+                let likesSummary = YTMusicLibraryParser.parseLikedMusicSummary(data: likesData, currentDisplayName: displayName) else {
                     continue
                 }
                 if let idx = collected.firstIndex(where: { $0.id == "LM" }) {
@@ -794,7 +794,7 @@ public actor YouTubeMusicSource: PlaylistReorderable, PlaylistEditable, Playlist
                             session: session,
                             allowAnonymousRetryOnConfig: false
                         ),
-                        let summary = YTMusicParsers.parsePlaylistSummaryFromBrowse(id: pid, data: data, currentDisplayName: displayName) else {
+                        let summary = YTMusicLibraryParser.parsePlaylistSummaryFromBrowse(id: pid, data: data, currentDisplayName: displayName) else {
                             return nil
                         }
                         return (idx, summary)
@@ -849,8 +849,8 @@ public actor YouTubeMusicSource: PlaylistReorderable, PlaylistEditable, Playlist
                 session: session,
                 allowAnonymousRetryOnConfig: true
             )
-            let candidates = (try? YTMusicParsers.parseSearchTracks(data: data)) ?? []
-            if let best = YTMusicParsers.selectBestMatch(candidates: candidates, input: input) {
+            let candidates = (try? YTMusicTrackParser.parseSearchTracks(data: data)) ?? []
+            if let best = YTMusicTrackParser.selectBestMatch(candidates: candidates, input: input) {
                 return best
             }
         }

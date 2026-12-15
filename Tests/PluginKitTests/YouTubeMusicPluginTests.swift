@@ -672,7 +672,7 @@ final class YouTubeMusicPluginTests: XCTestCase {
         let libraryHTML = #"""
         <script>initialData.push({path: '/library/playlists', data: '{"contents":{"singleColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"gridRenderer":{"items":[{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Vidéos aimées"}]},"subtitle":{"runs":[{"text":"Playlist • 19 vidéos"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"VLLM"}}}},{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Road Trip"}]},"subtitle":{"runs":[{"text":"Privée • 14 titres"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"VLPLroad"}}}}]}}]}}}}]}}}'});</script>
         """#
-        let parsedHTML = try XCTUnwrap(YTMusicParsers.parseLibraryHTMLPlaylists(html: libraryHTML, currentDisplayName: "Julien"))
+        let parsedHTML = try XCTUnwrap(YTMusicLibraryParser.parseLibraryHTMLPlaylists(html: libraryHTML, currentDisplayName: "Julien"))
         XCTAssertEqual(parsedHTML.playlists.count, 2)
         XCTAssertEqual(parsedHTML.playlists[0].id, "LM")
         XCTAssertEqual(parsedHTML.playlists[0].trackCount, 19)
@@ -717,15 +717,15 @@ final class YouTubeMusicPluginTests: XCTestCase {
         let realPushHTML = """
         <script>initialData.push({path: '\\/browse', params: JSON.parse('{"browseId":"FEmusic_liked_playlists"}'), data: '\(escapedData)'});</script>
         """
-        let parsed = try XCTUnwrap(YTMusicParsers.parseLibraryHTMLPlaylists(html: realPushHTML, currentDisplayName: "Julien"))
+        let parsed = try XCTUnwrap(YTMusicLibraryParser.parseLibraryHTMLPlaylists(html: realPushHTML, currentDisplayName: "Julien"))
         XCTAssertEqual(parsed.playlists.count, 1)
         XCTAssertEqual(parsed.playlists[0].id, "PLlockup99")
         XCTAssertEqual(parsed.playlists[0].title, "Late Night Mix")
         XCTAssertEqual(parsed.playlists[0].trackCount, 27)
         XCTAssertEqual(parsed.playlists[0].isOwned, true)
 
-        XCTAssertTrue(YTMusicParsers.isHTMLPageLoggedOut(#"<script>ytcfg.set({"LOGGED_IN":false});</script>"#))
-        XCTAssertFalse(YTMusicParsers.isHTMLPageLoggedOut(htmlWithDelegated))
+        XCTAssertTrue(YTMusicJSON.isHTMLPageLoggedOut(#"<script>ytcfg.set({"LOGGED_IN":false});</script>"#))
+        XCTAssertFalse(YTMusicJSON.isHTMLPageLoggedOut(htmlWithDelegated))
     }
 
     func testParsesVideoVsAlbumTrackTypeAndSkipsRedundantReorderFetch() async throws {
@@ -772,14 +772,14 @@ final class YouTubeMusicPluginTests: XCTestCase {
         }
         """#
         let target = try YouTubeMusicURL.parse("https://music.youtube.com/playlist?list=PLmixed")
-        let page = try YTMusicParsers.parseBrowseInitial(data: Data(playlistJSON.utf8), target: target)
+        let page = try YTMusicBrowseParser.parseBrowseInitial(data: Data(playlistJSON.utf8), target: target)
         XCTAssertEqual(page.tracks.count, 2)
         XCTAssertEqual(page.tracks[0].isVideo, true)
         XCTAssertEqual(page.tracks[0].title, "My Song (Live)")
         XCTAssertNil(page.tracks[0].album)
-        XCTAssertEqual(YTMusicParsers.songTitle(ofClip: "Bonnie & Clyde (Clip officiel)"), "Bonnie & Clyde")
-        XCTAssertEqual(YTMusicParsers.songTitle(ofClip: "Video Games (Remix)"), "Video Games (Remix)")
-        XCTAssertEqual(YTMusicParsers.songTitle(ofClip: "(Official Video)"), "(Official Video)")
+        XCTAssertEqual(YTMusicTrackParser.songTitle(ofClip: "Bonnie & Clyde (Clip officiel)"), "Bonnie & Clyde")
+        XCTAssertEqual(YTMusicTrackParser.songTitle(ofClip: "Video Games (Remix)"), "Video Games (Remix)")
+        XCTAssertEqual(YTMusicTrackParser.songTitle(ofClip: "(Official Video)"), "(Official Video)")
         XCTAssertEqual(page.tracks[1].isVideo, false)
 
         let mode = SendableYTMusicOpsState()
@@ -915,7 +915,7 @@ final class YouTubeMusicPluginTests: XCTestCase {
                 ]
             ]]
         ]
-        XCTAssertEqual(YTMusicParsers.extractAccountDisplayName(from: simpleMenu), "Julien (@julienmusic)")
+        XCTAssertEqual(YTMusicBrowseParser.extractAccountDisplayName(from: simpleMenu), "Julien (@julienmusic)")
     }
 
     func testStatusBackfillsDisplayNameAndLogoutClearsSession() async throws {
@@ -1223,9 +1223,9 @@ final class YouTubeMusicPluginTests: XCTestCase {
         XCTAssertEqual(fetched.playlist.description, "Curated notes")
         XCTAssertEqual(fetched.tracks.first?.durationMs, 3723_000)
         XCTAssertEqual(state.bootstrapCount, 2)
-        XCTAssertNil(YTMusicParsers.parseDurationMs("1:75"))
-        XCTAssertNil(YTMusicParsers.parseDurationMs("0:00"))
-        XCTAssertEqual(YTMusicParsers.parseDurationMs("1:02:03"), 3723_000)
+        XCTAssertNil(YTMusicTrackParser.parseDurationMs("1:75"))
+        XCTAssertNil(YTMusicTrackParser.parseDurationMs("0:00"))
+        XCTAssertEqual(YTMusicTrackParser.parseDurationMs("1:02:03"), 3723_000)
 
         _ = try await source.login(key: "account", fields: ["cookie": "SAPISID=s1; SID=s2"])
         let playlists = try await source.listUserPlaylists()
