@@ -2,6 +2,7 @@
 import AppKit
 import AppKitBackend
 import AppLogic
+import MacTheme
 import SwiftCrossUI
 
 extension Sidebar {

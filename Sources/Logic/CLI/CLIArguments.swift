@@ -6,7 +6,7 @@ public struct CLIArguments {
     public private(set) var flags: Set<String> = []
 
     public init(_ raw: [String]) {
-        public private(set) var i = 0
+        var i = 0
         let valued: Set<String> = ["--ipod", "--model", "--name", "--role", "--id", "--output"]
         while i < raw.count {
             let a = raw[i]
