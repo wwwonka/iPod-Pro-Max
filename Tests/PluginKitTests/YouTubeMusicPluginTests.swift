@@ -918,6 +918,324 @@ final class YouTubeMusicPluginTests: XCTestCase {
         XCTAssertEqual(YTMusicParsers.extractAccountDisplayName(from: simpleMenu), "Julien (@julienmusic)")
     }
 
+    func testStatusBackfillsDisplayNameAndLogoutClearsSession() async throws {
+        final class MenuState: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _allowMenu = false
+            var allowMenu: Bool {
+                get { lock.withLock { _allowMenu } }
+                set { lock.withLock { _allowMenu = newValue } }
+            }
+        }
+        let state = MenuState()
+        let transport = MockYTMusicTransport { req in
+            let url = req.url?.absoluteString ?? ""
+            if url == "https://music.youtube.com" {
+                return HTTPResponseData(statusCode: 200, body: Data(#"ytcfg.set({"INNERTUBE_API_KEY":"KeyStatus","INNERTUBE_CLIENT_VERSION":"1.0"});"#.utf8))
+            }
+            if url.contains("/youtubei/v1/account/account_menu") {
+                guard state.allowMenu else {
+                    return HTTPResponseData(statusCode: 500, body: Data())
+                }
+                let body = """
+                {"actions":[{"openPopupAction":{"popup":{"multiPageMenuRenderer":{"header":{"activeAccountHeaderRenderer":{"accountName":{"runs":[{"text":"Julien"}]},"channelHandle":{"simpleText":"@julienmusic"}}}}}}}]}
+                """
+                return HTTPResponseData(statusCode: 200, body: Data(body.utf8))
+            }
+            return HTTPResponseData(statusCode: 404, body: Data())
+        }
+
+        let source = YouTubeMusicSource(transport: transport)
+        try await source.initialize(
+            params: PluginInitializeParams(host: PluginHostInfo(os: "macos", arch: "arm64", appVersion: "1.0", onIPod: false), paths: PluginPaths(data: "", cache: "", temp: "")),
+            context: YTTestRuntimeRecorder()
+        )
+        let waiting = try await source.login(key: "account", fields: [:])
+        XCTAssertEqual(waiting.status, "waiting")
+
+        let initial = try await source.login(key: "account", fields: ["cookie": "SAPISID=s1; SID=s2"])
+        XCTAssertEqual(initial.status, "signedIn")
+        XCTAssertEqual(initial.displayName, "YouTube Music Web")
+
+        state.allowMenu = true
+        let updated = try await source.status()
+        XCTAssertEqual(updated.status, "signedIn")
+        XCTAssertEqual(updated.displayName, "Julien (@julienmusic)")
+
+        let signedOut = try await source.logout()
+        XCTAssertEqual(signedOut.status, "signedOut")
+        let afterLogout = try await source.status()
+        XCTAssertEqual(afterLogout.status, "signedOut")
+    }
+
+    func testDescriptionReorderFallbackRemoveResolutionChunkedAddAndPhoneVerifyError() async throws {
+        final class EditRecorder: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _descriptions: [String] = []
+            private var _addBatchSizes: [Int] = []
+            private var _reordered: (String, String?)?
+            private var _removed: [(String, String)] = []
+            var descriptions: [String] { lock.withLock { _descriptions } }
+            var addBatchSizes: [Int] { lock.withLock { _addBatchSizes } }
+            var reordered: (String, String?)? { lock.withLock { _reordered } }
+            var removed: [(String, String)] { lock.withLock { _removed } }
+            func appendDesc(_ s: String) { lock.withLock { _descriptions.append(s) } }
+            func appendAddBatch(_ n: Int) { lock.withLock { _addBatchSizes.append(n) } }
+            func setReorder(_ s: String, _ succ: String?) { lock.withLock { _reordered = (s, succ) } }
+            func appendRemove(_ v: String, _ s: String) { lock.withLock { _removed.append((v, s)) } }
+        }
+        let rec = EditRecorder()
+        let browseJSON = """
+        {
+          "contents": {
+            "twoColumnBrowseResultsRenderer": {
+              "tabs": [{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":"My List"}]}}}]}}}}],
+              "secondaryContents": {
+                "sectionListRenderer": {
+                  "contents": [{
+                    "musicPlaylistShelfRenderer": {
+                      "contents": [
+                        \(Self.makeTrackRendererJSON(videoID: "vid1", setVideoID: "set1", title: "First", artist: "A", duration: "2:00", explicit: false)),
+                        \(Self.makeTrackRendererJSON(videoID: "vid2", setVideoID: "set2", title: "Second", artist: "A", duration: "2:10", explicit: false))
+                      ]
+                    }
+                  }]
+                }
+              }
+            }
+          }
+        }
+        """
+
+        let transport = MockYTMusicTransport { req in
+            let url = req.url?.absoluteString ?? ""
+            if url == "https://music.youtube.com" {
+                return HTTPResponseData(statusCode: 200, body: Data(#"ytcfg.set({"INNERTUBE_API_KEY":"KeyEdits","INNERTUBE_CLIENT_VERSION":"1.0"});"#.utf8))
+            }
+            if url.contains("/youtubei/v1/account/account_menu") {
+                return HTTPResponseData(statusCode: 200, body: Data(#"{"accountName":{"runs":[{"text":"Julien"}]}}"#.utf8))
+            }
+            if url.contains("/playlist_image_upload/playlist_custom_thumbnail") {
+                return HTTPResponseData(statusCode: 403, body: Data())
+            }
+            if url.contains("/youtubei/v1/search") {
+                let resp = """
+                {
+                  "contents": {
+                    "tabbedSearchResultsRenderer": {
+                      "tabs": [{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{
+                        "musicShelfRenderer": {
+                          "contents": [
+                            \(Self.makeTrackRendererJSON(videoID: "vidMatched", setVideoID: nil, title: "Chunk Track", artist: "Artist", duration: "3:00", explicit: false))
+                          ]
+                        }
+                      }]}}}}]
+                    }
+                  }
+                }
+                """
+                return HTTPResponseData(statusCode: 200, body: Data(resp.utf8))
+            }
+            if url.contains("/youtubei/v1/browse/edit_playlist"),
+               let body = req.httpBody,
+               let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+               let actions = json["actions"] as? [[String: Any]] {
+                let kind = actions.first?["action"] as? String ?? ""
+                switch kind {
+                case "ACTION_SET_PLAYLIST_DESCRIPTION":
+                    rec.appendDesc(actions[0]["playlistDescription"] as? String ?? "")
+                    return HTTPResponseData(statusCode: 200, body: Data(#"{"status":"STATUS_SUCCEEDED"}"#.utf8))
+                case "ACTION_MOVE_VIDEO_BEFORE":
+                    rec.setReorder(actions[0]["setVideoId"] as? String ?? "", actions[0]["movedSetVideoIdSuccessor"] as? String)
+                    return HTTPResponseData(statusCode: 200, body: Data(#"{"status":"STATUS_SUCCEEDED"}"#.utf8))
+                case "ACTION_REMOVE_VIDEO":
+                    for act in actions {
+                        rec.appendRemove(act["removedVideoId"] as? String ?? "", act["setVideoId"] as? String ?? "")
+                    }
+                    return HTTPResponseData(statusCode: 200, body: Data(#"{"status":"STATUS_SUCCEEDED"}"#.utf8))
+                case "ACTION_ADD_VIDEO":
+                    rec.appendAddBatch(actions.count)
+                    let editResults = (0..<actions.count).map { i in
+                        #"{"playlistEditVideoAddedResultData":{"videoId":"vidMatched","setVideoId":"SET_BATCH_\#(i)"}}"#
+                    }.joined(separator: ",")
+                    return HTTPResponseData(
+                        statusCode: 200,
+                        body: Data(#"{"status":"STATUS_SUCCEEDED","playlistEditResults":[\#(editResults)]}"#.utf8)
+                    )
+                default:
+                    break
+                }
+            }
+            if url.contains("/youtubei/v1/browse") {
+                return HTTPResponseData(statusCode: 200, body: Data(browseJSON.utf8))
+            }
+            return HTTPResponseData(statusCode: 404, body: Data())
+        }
+
+        let source = YouTubeMusicSource(transport: transport)
+        try await source.initialize(
+            params: PluginInitializeParams(host: PluginHostInfo(os: "macos", arch: "arm64", appVersion: "1.0", onIPod: false), paths: PluginPaths(data: "", cache: "", temp: "")),
+            context: YTTestRuntimeRecorder()
+        )
+        _ = try await source.login(key: "account", fields: ["cookie": "SAPISID=s1; SID=s2"])
+
+        try await source.setPlaylistDescription(request: PlaylistDescriptionRequest(playlistID: "VLPLmine", description: "  Notes line  "))
+        XCTAssertEqual(rec.descriptions, ["Notes line"])
+
+        try await source.reorder(request: PlaylistReorderRequest(
+            playlistID: "PLmine",
+            movedItemUIDs: [],
+            beforeItemUID: nil,
+            afterItemUID: nil,
+            atStart: true,
+            atEnd: false,
+            rangeStart: 1,
+            rangeLength: 1,
+            insertBefore: 0
+        ))
+        XCTAssertEqual(rec.reordered?.0, "set2")
+        XCTAssertEqual(rec.reordered?.1, "set1")
+
+        try await source.removeTracks(request: PlaylistRemoveTracksRequest(
+            playlistID: "PLmine",
+            trackIDs: ["vid2"],
+            itemUIDs: []
+        ))
+        XCTAssertEqual(rec.removed.map(\.0), ["vid2"])
+        XCTAssertEqual(rec.removed.map(\.1), ["set2"])
+
+        let inputs = (0..<55).map { _ in
+            PlaylistAddTrackInput(title: "Chunk Track", artist: "Artist", durationMs: 180_000)
+        }
+        let addRes = try await source.addTracks(request: PlaylistAddTracksRequest(playlistID: "PLmine", tracks: inputs))
+        XCTAssertEqual(rec.addBatchSizes, [50, 5])
+        XCTAssertEqual(addRes.added.count, 55)
+        XCTAssertEqual(addRes.added.last?.matchedTrack.remoteItemUID, "SET_BATCH_4")
+
+        do {
+            try await source.setPlaylistArtwork(request: PlaylistArtworkRequest(playlistID: "PLmine", jpegData: Data([0xFF, 0xD8])))
+            XCTFail("Expected .unsupported when YouTube rejects cover upload with 403")
+        } catch let err as PluginError {
+            XCTAssertEqual(err.code, .unsupported)
+            XCTAssertTrue(err.message.contains("youtube.com/verify"))
+        }
+    }
+
+    func testRetriesConfigAndRateLimitAndEnrichesLibrarySummaries() async throws {
+        final class RetryState: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _bootstrapCount = 0
+            private var _browseCount = 0
+            var bootstrapCount: Int { lock.withLock { _bootstrapCount } }
+            func nextBootstrap() -> Int { lock.withLock { _bootstrapCount += 1; return _bootstrapCount } }
+            func nextBrowse() -> Int { lock.withLock { _browseCount += 1; return _browseCount } }
+        }
+        let state = RetryState()
+        let transport = MockYTMusicTransport { req in
+            let url = req.url?.absoluteString ?? ""
+            if url == "https://music.youtube.com" {
+                let n = state.nextBootstrap()
+                return HTTPResponseData(
+                    statusCode: 200,
+                    body: Data(#"ytcfg.set({"INNERTUBE_API_KEY":"KeyV\#(n)","INNERTUBE_CLIENT_VERSION":"1.0"});"#.utf8)
+                )
+            }
+            if url.contains("/youtubei/v1/account/account_menu") {
+                return HTTPResponseData(statusCode: 200, body: Data(#"{"accountName":{"runs":[{"text":"Julien"}]}}"#.utf8))
+            }
+            if url.contains("/youtubei/v1/browse"),
+               let body = req.httpBody,
+               let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+               let browseID = json["browseId"] as? String {
+                if browseID == "VLPLretry" {
+                    let hit = state.nextBrowse()
+                    if hit == 1 { return HTTPResponseData(statusCode: 401, body: Data()) }
+                    if hit == 2 { return HTTPResponseData(statusCode: 429, headers: ["Retry-After": "1"], body: Data()) }
+                    let ok = """
+                    {
+                      "contents": {
+                        "twoColumnBrowseResultsRenderer": {
+                          "tabs": [{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+                            {"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":"Recovered"}]}}},
+                            {"musicDescriptionShelfRenderer":{"description":{"runs":[{"text":"Curated notes"}]}}}
+                          ]}}}}],
+                          "secondaryContents": {
+                            "sectionListRenderer": {
+                              "contents": [{"musicPlaylistShelfRenderer":{"contents":[
+                                \(Self.makeTrackRendererJSON(videoID: "r1", setVideoID: "s1", title: "Long Track", artist: "Artist", duration: "1:02:03", explicit: false))
+                              ]}}]
+                            }
+                          }
+                        }
+                      }
+                    }
+                    """
+                    return HTTPResponseData(statusCode: 200, body: Data(ok.utf8))
+                }
+                if browseID == "FEmusic_liked_playlists" {
+                    let lib = """
+                    {
+                      "contents": {
+                        "singleColumnBrowseResultsRenderer": {
+                          "tabs": [{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"gridRenderer":{"items":[
+                            {"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Liked Music"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"VLLM"}}}},
+                            {"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Needs Enrich"}]},"subtitle":{"runs":[{"text":"Playlist"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"VLPLenrich"}}}}
+                          ]}}]}}}}]
+                        }
+                      }
+                    }
+                    """
+                    return HTTPResponseData(statusCode: 200, body: Data(lib.utf8))
+                }
+                if browseID == "VLLM" {
+                    return HTTPResponseData(statusCode: 200, body: Data(#"{"header":{"musicEditablePlaylistDetailHeaderRenderer":{"header":{"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":"Liked Music"}]},"secondSubtitle":{"runs":[{"text":"12 songs"}]}}}}},"contents":{}}"#.utf8))
+                }
+                if browseID == "VLPLenrich" {
+                    let detail = """
+                    {
+                      "header": {
+                        "musicEditablePlaylistDetailHeaderRenderer": {
+                          "header": {
+                            "musicResponsiveHeaderRenderer": {
+                              "title": {"runs": [{"text": "Needs Enrich"}]},
+                              "straplineTextOne": {"runs": [{"text": "Julien"}]},
+                              "secondSubtitle": {"runs": [{"text": "7 tracks"}]}
+                            }
+                          }
+                        }
+                      },
+                      "contents": {"singleColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"musicPlaylistShelfRenderer":{"contents":[]}}]}}}}]}}
+                    }
+                    """
+                    return HTTPResponseData(statusCode: 200, body: Data(detail.utf8))
+                }
+            }
+            return HTTPResponseData(statusCode: 404, body: Data())
+        }
+
+        let source = YouTubeMusicSource(transport: transport)
+        try await source.initialize(
+            params: PluginInitializeParams(host: PluginHostInfo(os: "macos", arch: "arm64", appVersion: "1.0", onIPod: false), paths: PluginPaths(data: "", cache: "", temp: "")),
+            context: YTTestRuntimeRecorder()
+        )
+        let fetched = try await source.fetch(url: URL(string: "https://music.youtube.com/playlist?list=PLretry")!)
+        XCTAssertEqual(fetched.playlist.title, "Recovered")
+        XCTAssertEqual(fetched.playlist.description, "Curated notes")
+        XCTAssertEqual(fetched.tracks.first?.durationMs, 3723_000)
+        XCTAssertEqual(state.bootstrapCount, 2)
+        XCTAssertNil(YTMusicParsers.parseDurationMs("1:75"))
+        XCTAssertNil(YTMusicParsers.parseDurationMs("0:00"))
+        XCTAssertEqual(YTMusicParsers.parseDurationMs("1:02:03"), 3723_000)
+
+        _ = try await source.login(key: "account", fields: ["cookie": "SAPISID=s1; SID=s2"])
+        let playlists = try await source.listUserPlaylists()
+        let enriched = try XCTUnwrap(playlists.first(where: { $0.id == "PLenrich" }))
+        XCTAssertEqual(enriched.trackCount, 7)
+        XCTAssertEqual(enriched.isOwned, true)
+        XCTAssertEqual(enriched.owner, "Julien")
+        XCTAssertEqual(playlists.first(where: { $0.id == "LM" })?.trackCount, 12)
+    }
+
     // MARK: - Helpers
 
     private static func makeTrackRendererJSON(
