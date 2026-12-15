@@ -124,14 +124,15 @@ public final class MetadataEdits {
         let tracks = try await Task.detached(priority: .utility) { try await Self.writeTags(edited, artwork: artwork) }.value
         guard session.loaded != nil else { return await showUnsaved(tracks, artwork: artwork) }
         let moves = organization.moves(for: tracks)
+        try await persist(tracks, artwork: artwork, label: "metadata")
+        reportSaved(tracks)
+        organization.offer(moves)
+    }
+
+    /// Once tags are on disk, even a cancelled caller must wait for the library to catch up.
+    private func persist(_ tracks: [LibraryTrack], artwork: MetadataArtwork, label: String) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            session.write("metadata", completion: { [self] result in
-                if case .success = result {
-                    reportSaved(tracks)
-                    organization.offer(moves)
-                }
-                continuation.resume(with: result)
-            }) { cache, folder in
+            session.write(label, completion: { continuation.resume(with: $0) }) { cache, folder in
                 let covers = Covers(artwork, in: folder)
                 let byID = Dictionary(uniqueKeysWithValues: tracks.map { ($0.id, $0) })
                 for index in cache.tracks.indices {
@@ -207,61 +208,76 @@ public final class MetadataEdits {
     /// Looks these songs up online and fills their missing information, covers and lyrics. The
     /// progress shows on the player, where it can be cancelled.
     public func fillMissing(_ rows: [TrackRow]) {
+        let resolver = LyricsResolver(providers: LyricsResolver.defaultChain(externalProviders: lyricsProviders()))
+        _ = fillMissing(rows, metadataService: .shared, resolver: resolver)
+    }
+
+    func fillMissing(_ rows: [TrackRow], metadataService: MetadataFinderService, resolver: LyricsResolver) -> Task<Void, Never>? {
         guard let loaded = session.loaded else {
             activity.notice("Open a music library before looking up metadata.")
-            return
+            return nil
         }
         let ids = Set(rows.compactMap { UUID(uuidString: $0.id) })
         let tracks = loaded.cache.tracks.filter { ids.contains($0.id) }
-        guard !tracks.isEmpty else { return }
+        guard !tracks.isEmpty else { return nil }
 
         let id = "batch-meta-" + UUID().uuidString
-        let resolver = LyricsResolver(providers: LyricsResolver.defaultChain(externalProviders: lyricsProviders()))
         var task: Task<Void, Never>?
         activity.begin(id, kind: .sync, title: "Auto-Filling Metadata", immediate: true) { task?.cancel() }
         activity.progress(id, detail: "Checking \(tracks.count) track\(tracks.count == 1 ? "" : "s")…", fraction: 0)
         task = Task {
             let proposals = await BatchMetadataCoordinator.fetchProposals(
-                for: tracks, lyricsResolver: resolver, hostFolder: loaded.store.hostFolder.url,
+                for: tracks, metadataService: metadataService, lyricsResolver: resolver, hostFolder: loaded.store.hostFolder.url,
                 onProgress: report(on: id, from: 0, to: 0.60))
             if Task.isCancelled { return activity.finish(id, cancelled: true) }
             guard proposals.contains(where: { $0.trackProposals.contains(where: \.hasAnyPendingWork) }) else {
                 activity.progress(id, detail: "No new metadata or album art found.", fraction: 1)
                 return activity.finish(id)
             }
-            await apply(proposals, activityID: id)
+            await apply(proposals, metadataService: metadataService, activityID: id)
         }
+        return task
     }
 
-    private func apply(_ proposals: [BatchMetadataCoordinator.AlbumProposal], activityID id: String) async {
+    private func apply(_ proposals: [BatchMetadataCoordinator.AlbumProposal],
+                       metadataService: MetadataFinderService, activityID id: String) async {
         guard let store = session.loaded?.store else { return activity.finish(id) }
         let rules = organization.rules
         activity.progress(id, title: "Applying Metadata & Art", detail: "Writing tags & covers…", fraction: 0.62)
         let result = await BatchMetadataCoordinator.apply(
             proposals: proposals, store: store, musicRoots: rules.roots, organizeFolders: rules.enabled,
-            onProgress: report(on: id, from: 0.62, to: 1))
-        if Task.isCancelled { return activity.finish(id, cancelled: true) }
+            metadataService: metadataService, onProgress: report(on: id, from: 0.62, to: 0.95))
+
         let tracks = result.updatedTracks
+        let count = "\(tracks.count) track\(tracks.count == 1 ? "" : "s")"
+        var errors = result.failed
         if !tracks.isEmpty {
-            let byID = Dictionary(uniqueKeysWithValues: tracks.map { ($0.id, $0) })
-            session.write("batch-metadata", completion: { [self] _ in
-                reportSaved(tracks)
-                organization.offer(result.plannedMoves)
-            }) { cache, _ in
-                for index in cache.tracks.indices {
-                    if let track = byID[cache.tracks[index].id] { cache.tracks[index] = track }
-                }
+            activity.progress(id, detail: "Saving library…", fraction: 0.96)
+            do {
+                try await persist(tracks, artwork: MetadataArtwork(), label: "batch-metadata")
+            } catch {
+                errors.insert("Tags written for \(count), but couldn't save the library: \(error.localizedDescription)", at: 0)
+                return activity.finish(id, error: errors.joined(separator: " · "))
             }
+            reportSaved(tracks)
         }
-        guard result.failed.isEmpty else { return activity.finish(id, error: result.failed.joined(separator: " · ")) }
-        activity.progress(id, detail: "\(tracks.count) track\(tracks.count == 1 ? "" : "s") updated · \(result.lyricsUpdated) lyrics", fraction: 1)
-        activity.finish(id)
+        let summary = "\(count) updated · \(result.lyricsUpdated) lyrics"
+        if errors.isEmpty {
+            activity.progress(id, detail: summary, fraction: 1)
+            activity.finish(id, cancelled: Task.isCancelled)
+        } else {
+            let status = Task.isCancelled ? "Cancelled · " : ""
+            activity.finish(id, error: status + summary + " · " + errors.joined(separator: " · "))
+        }
+        if !Task.isCancelled { organization.offer(result.plannedMoves) }
     }
 
     /// Shows a step's own 0…1 progress as its part of the whole activity.
     private func report(on id: String, from start: Double, to end: Double) -> @Sendable (BatchMetadataCoordinator.BatchProgress) -> Void {
         { [activity] progress in
             Task { @MainActor in
+                guard let item = activity.list.items.first(where: { $0.id == id }),
+                      item.state == .running, (item.fraction ?? 0) <= end else { return }
                 activity.progress(id, detail: progress.detail, fraction: progress.fraction.map { start + $0 * (end - start) })
             }
         }

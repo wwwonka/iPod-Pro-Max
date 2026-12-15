@@ -379,8 +379,9 @@ public enum BatchMetadataCoordinator: Sendable {
         await withTaskGroup(of: MetadataFileApplier.Outcome.self) { group in
             var iter = items.makeIterator()
             func enqueueNext() {
-                guard let prop = iter.next(), !Task.isCancelled else { return }
-                group.addTask(priority: .utility) {
+                guard !Task.isCancelled, let prop = iter.next() else { return }
+                _ = group.addTaskUnlessCancelled(priority: .utility) {
+                    guard !Task.isCancelled else { return (nil, nil, false, false) }
                     let artData = prop.applyArtwork ? prop.artworkURL.flatMap { artSnapshot[$0] } : nil
                     return await MetadataFileApplier.apply(prop, artwork: artData, artworkStore: artworkStore, hostFolder: hostFolder)
                 }
@@ -388,6 +389,7 @@ public enum BatchMetadataCoordinator: Sendable {
 
             for _ in 0..<workers { enqueueNext() }
             for await (updated, err, lyricsWrote, lrcWrote) in group {
+                guard updated != nil || err != nil else { continue } // Cancelled before the file worker started.
                 done += 1
                 if let updated {
                     result.updatedTracks.append(updated)

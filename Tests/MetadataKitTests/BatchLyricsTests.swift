@@ -6,15 +6,40 @@ import PluginKit
 @testable import MetadataKit
 
 final class BatchLyricsTests: XCTestCase {
-    func testBatchCountsOnlySidecarsWrittenAfterSuccessfulTagWrites() async throws {
-        struct StubLyrics: LyricsLookupProvider {
-            let name = "Stub"
-            func fetchLyrics(query: LyricsQuery) async throws -> LyricsMatch? {
-                LyricsMatch(source: name, plainLyrics: "First line\nSecond line",
-                            syncedLyrics: "[00:01.00]First line\n[00:04.00]Second line", instrumental: false)
-            }
+    private struct StubLyrics: LyricsLookupProvider {
+        let name = "Stub"
+        func fetchLyrics(query: LyricsQuery) async throws -> LyricsMatch? {
+            LyricsMatch(source: name, plainLyrics: "First line\nSecond line",
+                        syncedLyrics: "[00:01.00]First line\n[00:04.00]Second line", instrumental: false)
         }
+    }
 
+    func testCancellationDrainsStartedWritesWithoutStartingTheRest() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let tracks = try (0...ProcessInfo.processInfo.activeProcessorCount).map { index in
+            let file = root.appendingPathComponent("Song \(index).mp3")
+            try AudioFixtures.twoSecondMP3.write(to: file)
+            return LibraryTrack(path: file.path, title: "Song \(index)", album: "Album", fileExtension: "mp3")
+        }
+        let proposals = await BatchMetadataCoordinator.fetchProposals(
+            for: tracks, includeMetadata: false, lyricsResolver: LyricsResolver(providers: [StubLyrics()]))
+        let result = await Task {
+            await BatchMetadataCoordinator.apply(proposals: proposals) { _ in
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }.value
+
+        let tagged = try tracks.filter { try PortableTagReader.read(URL(fileURLWithPath: $0.path)).hasLyrics }
+        XCTAssertFalse(tagged.isEmpty)
+        XCTAssertLessThan(tagged.count, tracks.count)
+        XCTAssertEqual(Set(result.updatedTracks.map(\.id)), Set(tagged.map(\.id)))
+        XCTAssertEqual(result.lyricsUpdated, tagged.count)
+        XCTAssertTrue(result.failed.isEmpty)
+    }
+
+    func testBatchCountsOnlySidecarsWrittenAfterSuccessfulTagWrites() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("ippm-sidecars-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
