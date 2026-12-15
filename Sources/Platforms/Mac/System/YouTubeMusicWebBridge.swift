@@ -2,21 +2,6 @@ import AppLogic
 import Foundation
 import PluginKit
 
-/// Ephemeral authenticated cookie session extracted on-demand from an OS WebView for YouTube Music.
-struct YouTubeMusicWebAuthSession: Sendable {
-    var cookieHeader: String
-    var displayName: String?
-    var authUser: String?
-    var delegatedSessionID: String? = nil
-    static let fieldPolicy = WebSignInFields(
-        sessionKey: "cookie", savedSecretKeys: ["cookie", "authUser", "delegatedSessionID", "displayName"],
-        transientAccountKeys: [],
-        placeholderNames: ["Account", "Spotify Web", "YouTube Music Web"],
-        resolvesOpaqueNames: false
-    )
-
-}
-
 #if canImport(WebKit) && canImport(AppKitBackend)
 import AppKit
 import WebKit
@@ -79,7 +64,7 @@ final class YouTubeMusicWebBridge: NSObject, WebSignIn {
     var fieldPolicy: WebSignInFields { YouTubeMusicWebAuthSession.fieldPolicy }
 
     func interactiveLoginFields() async throws -> [String: String] {
-        Self.loginFields(from: try await signInInteractively())
+        try await signInInteractively().loginFields
     }
 
     func seedLoginFields(_ fields: [String: String]) async -> Bool {
@@ -97,26 +82,14 @@ final class YouTubeMusicWebBridge: NSObject, WebSignIn {
             seed: { await self.seedCookies(fromHeader: $0) },
             refresh: {
                 if let session = await self.refreshSilently() {
-                    return .authenticated(Self.loginFields(from: session))
+                    return .authenticated(session.loginFields)
                 }
                 return self.lastSilentRefreshDetectedExpiry ? .expired : .unavailable
             }
         )
     }
 
-    private static func loginFields(from webSession: YouTubeMusicWebAuthSession) -> [String: String] {
-        var fields: [String: String] = ["cookie": webSession.cookieHeader]
-        if let displayName = webSession.displayName, !displayName.isEmpty {
-            fields["displayName"] = displayName
-        }
-        if let authUser = webSession.authUser, !authUser.isEmpty {
-            fields["authUser"] = authUser
-        }
-        if let delegated = webSession.delegatedSessionID, !delegated.isEmpty {
-            fields["delegatedSessionID"] = delegated
-        }
-        return fields
-    }
+
 
     static func clearGoogleAndYouTubeWebsiteData() async {
         let dataStore = WKWebsiteDataStore.default()

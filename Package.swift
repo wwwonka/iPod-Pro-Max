@@ -198,6 +198,7 @@ let package = Package(
             path: "Plugins/Template/Sources/TemplatePlugin"
         ),
         .testTarget(name: "AppLogicTests", dependencies: ["AppLogic", "MediaKit", "PlaybackKit", "LibraryKit", "PluginKit", "iPodKit"], path: "Tests/LogicTests"),
+        .testTarget(name: "MacSystemTests", dependencies: ["AppUI"], path: "Tests/MacSystemTests"),
         .testTarget(name: "MacThemeTests", dependencies: ["MacTheme"]),
         .testTarget(name: "LibraryKitTests", dependencies: ["LibraryKit"]),
         .testTarget(name: "iPodKitTests", dependencies: ["LibraryKit", "iPodKit"]),

@@ -1,3 +1,4 @@
+import AppLogic
 import PluginKit
 
 extension WebSignInServices {
