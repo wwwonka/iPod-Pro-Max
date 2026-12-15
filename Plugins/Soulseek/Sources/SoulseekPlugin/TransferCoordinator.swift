@@ -25,9 +25,7 @@ public actor TransferCoordinator {
 
     // Shares & Uploads
     private var shareCatalog = SoulseekShareCatalog()
-    private var uploadSlotsLimit = 2
-    private var activeUploads = 0
-    private var uploadQueue: [(username: String, filename: String, session: PeerSession)] = []
+    private var uploadQueue = SoulseekUploadQueue()
     private var pendingUploadReplies: [UInt32: CheckedContinuation<MessageParser.TransferReplyInfo, Error>] = [:]
     private var sharingStopped = false
     private let diskReadGate = IPodReadGate()
@@ -333,13 +331,13 @@ public actor TransferCoordinator {
 
     public func setShareIndex(entries: [ShareIndexEntry], uploadSlots: Int) {
         sharingStopped = false
-        uploadSlotsLimit = max(1, uploadSlots)
+        uploadQueue.setSlotLimit(uploadSlots)
         shareCatalog.replace(with: entries)
     }
 
     public func stopSharing() {
         sharingStopped = true
-        uploadQueue.removeAll()
+        uploadQueue.removeQueuedRequests()
         for (_, cont) in pendingUploadReplies {
             cont.resume(throwing: CancellationError())
         }
@@ -352,7 +350,7 @@ public actor TransferCoordinator {
         shareCatalog.counts()
     }
 
-    public func activeUploadCount() -> Int { activeUploads }
+    public func activeUploadCount() -> Int { uploadQueue.activeCount }
 
     public func buildSharesReply(enabled: Bool) -> Data {
         guard enabled && !sharingStopped else {
@@ -371,31 +369,27 @@ public actor TransferCoordinator {
             return
         }
 
-        if activeUploads < uploadSlotsLimit {
+        if uploadQueue.hasSlot {
             Task { [weak self] in
                 await self?.performUpload(to: username, requestedName: filename, item: shared, session: session)
             }
         } else {
-            if !uploadQueue.contains(where: { $0.username == username && $0.filename == filename }) {
-                uploadQueue.append((username, filename, session))
-            }
-            if let pos = uploadQueue.firstIndex(where: { $0.username == username && $0.filename == filename }) {
-                try? await session.send(MessageBuilder.placeInQueueResponseMessage(filename: filename, place: UInt32(pos + 1)))
-            }
+            let position = uploadQueue.enqueue(.init(username: username, filename: filename, session: session))
+            try? await session.send(MessageBuilder.placeInQueueResponseMessage(filename: filename, place: position))
         }
     }
 
     public func handleIncomingPlaceInQueueRequest(username: String, filename: String, session: PeerSession) async {
-        if let idx = uploadQueue.firstIndex(where: { $0.username == username && $0.filename == filename }) {
-            try? await session.send(MessageBuilder.placeInQueueResponseMessage(filename: filename, place: UInt32(idx + 1)))
+        if let position = uploadQueue.position(username: username, filename: filename) {
+            try? await session.send(MessageBuilder.placeInQueueResponseMessage(filename: filename, place: position))
         }
     }
 
     private func performUpload(to username: String, requestedName: String, item: SlskSharedFile, session: PeerSession) async {
-        activeUploads += 1
+        uploadQueue.startUpload()
         await client?.reportReadySummary()
         defer {
-            activeUploads = max(0, activeUploads - 1)
+            uploadQueue.finishUpload()
             Task { [weak self] in
                 await self?.drainNextQueuedUpload()
                 await self?.client?.reportReadySummary()
@@ -493,8 +487,7 @@ public actor TransferCoordinator {
     }
 
     private func drainNextQueuedUpload() async {
-        guard !sharingStopped, activeUploads < uploadSlotsLimit, !uploadQueue.isEmpty else { return }
-        let next = uploadQueue.removeFirst()
+        guard !sharingStopped, let next = uploadQueue.takeNext() else { return }
         if let item = shareCatalog.file(named: next.filename) {
             Task { [weak self] in
                 await self?.performUpload(to: next.username, requestedName: next.filename, item: item, session: next.session)
