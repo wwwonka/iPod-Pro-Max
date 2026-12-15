@@ -209,7 +209,7 @@ final class SubscriptionSync {
             candidateIDs: candidateIDs,
             candidateTracks: tracksBefore
         ) { cache in
-            Self.applySync(songs, to: entry, order: linked, replacing: candidateIDs, in: &cache)
+            Self.applySync(songs, to: entry, order: linked, in: &cache)
         }
     }
 
@@ -218,7 +218,7 @@ final class SubscriptionSync {
     private func write(_ songs: [LibraryTrack], to entry: SubscriptionEntry) {
         let linked = entry.tracks.compactMap(\.libraryTrackID)
         session.write("subscription") { cache in
-            Self.applySync(songs, to: entry, order: linked, replacing: [], updateTitle: false, in: &cache)
+            Self.applySync(songs, to: entry, order: linked, updateTitle: false, in: &cache)
         }
     }
 
@@ -226,7 +226,6 @@ final class SubscriptionSync {
         _ songs: [LibraryTrack],
         to entry: SubscriptionEntry,
         order linked: [UUID],
-        replacing candidateIDs: Set<UUID>,
         updateTitle: Bool = true,
         in cache: inout PortableLibraryCache
     ) {
@@ -235,11 +234,6 @@ final class SubscriptionSync {
         if let index = cache.playlists.firstIndex(where: { $0.id == entry.playlistID }) {
             if updateTitle { cache.playlists[index].name = entry.title }
             cache.playlists[index].trackIDs = linked
-        }
-        if !candidateIDs.isEmpty {
-            let referenced = Set(cache.playlists.flatMap(\.trackIDs))
-            let unreferenced = candidateIDs.subtracting(referenced)
-            if !unreferenced.isEmpty { cache.tracks.removeAll { unreferenced.contains($0.id) } }
         }
         if entry.syncFavorites == true { cache.favorite(updateTitle ? linked : songs.map(\.id)) }
     }

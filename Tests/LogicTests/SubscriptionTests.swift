@@ -392,6 +392,7 @@ final class SubscriptionTests: XCTestCase {
         subscriptions.refresh(id)
         try await settle(id)
         try await test.session.flush()
+        try await Task.sleep(nanoseconds: 150_000_000)
 
         let saved = try await test.saved()
         let second = try XCTUnwrap(saved.playlists.first { $0.id.uuidString == secondID })
@@ -400,7 +401,7 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: oldFile.path), "Old file must stay when referenced by another playlist")
     }
 
-    func testReplacementKeepsOldFileWhenSecondPlaylistReferencesItDuringDelayedSave() async throws {
+    func testReplacementKeepsOldFileWhenSecondPlaylistReferencesItInSameBatch() async throws {
         let (id, oldTrack, oldFile) = try await prepareUpgradeTrack()
         let secondID = test.session.createPlaylist(base: "Keep")
         try await test.session.flush()
@@ -424,10 +425,47 @@ final class SubscriptionTests: XCTestCase {
 
         releaseGate?.resume()
         try await gateTask.value
+        try await Task.sleep(nanoseconds: 150_000_000)
         let saved = try await test.saved()
         let second = try XCTUnwrap(saved.playlists.first { $0.id.uuidString == secondID })
         XCTAssertEqual(second.trackIDs, [oldTrack.id])
+        XCTAssertTrue(saved.tracks.contains { $0.id == oldTrack.id }, "Old track must remain in cache when referenced in the same batch")
         XCTAssertTrue(FileManager.default.fileExists(atPath: oldFile.path), "Old file must stay when referenced in the actually saved library")
+    }
+
+    func testReplacementKeepsOldFileWhenSecondPlaylistReferencesItInNextBatch() async throws {
+        let (id, oldTrack, oldFile) = try await prepareUpgradeTrack()
+        let secondID = test.session.createPlaylist(base: "Keep")
+        try await test.session.flush()
+
+        var releaseGate: CheckedContinuation<Void, Never>?
+        let gateEntered = expectation(description: "exclusive gate entered")
+        let gateTask = Task {
+            try await test.session.exclusive {
+                gateEntered.fulfill()
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    releaseGate = continuation
+                }
+            }
+        }
+        await fulfillment(of: [gateEntered], timeout: 2)
+
+        // Queued before refresh's write in Batch 1: its completion queues addTracks into Batch 2.
+        test.session.write("hook", completion: { _ in
+            self.test.session.addTracks([oldTrack.id.uuidString], toPlaylist: secondID)
+        }) { _, _ in }
+        subscriptions.refresh(id)
+        try await settle(id)
+
+        releaseGate?.resume()
+        try await gateTask.value
+        try await Task.sleep(nanoseconds: 150_000_000)
+
+        let saved = try await test.saved()
+        let second = try XCTUnwrap(saved.playlists.first { $0.id.uuidString == secondID })
+        XCTAssertEqual(second.trackIDs, [oldTrack.id])
+        XCTAssertTrue(saved.tracks.contains { $0.id == oldTrack.id }, "Old track must remain in cache when referenced in the next batch")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: oldFile.path), "Old file must stay when referenced in the next batch")
     }
 
     func testReplacementTrashesOldFileAfterConfirmedSaveWhenUnreferenced() async throws {
@@ -435,11 +473,64 @@ final class SubscriptionTests: XCTestCase {
 
         subscriptions.refresh(id)
         try await settle(id)
-        try await test.session.flush()
 
+        try await until("old track removed and file trashed") {
+            !FileManager.default.fileExists(atPath: oldFile.path)
+                && self.test.session.loaded?.cache.tracks.contains { $0.id == oldTrack.id } == false
+        }
         let saved = try await test.saved()
         XCTAssertFalse(saved.tracks.contains { $0.id == oldTrack.id })
-        try await until("old file moved to trash") { !FileManager.default.fileExists(atPath: oldFile.path) }
+    }
+
+    func testSharedFilePathAcrossDistinctUUIDsStaysIntactOnReplacementAndUnsubscribe() async throws {
+        let (id, oldTrack, sharedFile) = try await prepareUpgradeTrack()
+        let secondID = test.session.createPlaylist(base: "Keep")
+        let duplicateTrack = LibraryTrack(
+            path: sharedFile.path, title: "Hyperballad (Copy)", artist: "Björk",
+            album: "Album", genre: "Pop", durationMs: 1_000, fileExtension: "wav"
+        )
+        test.session.write("add duplicate") { $0.tracks.append(duplicateTrack) }
+        test.session.addTracks([duplicateTrack.id.uuidString], toPlaylist: secondID)
+        try await test.session.flush()
+
+        subscriptions.refresh(id)
+        try await settle(id)
+        try await until("replaced UUID removed from cache") {
+            self.test.session.loaded?.cache.tracks.contains { $0.id == oldTrack.id } == false
+        }
+        var saved = try await test.saved()
+        XCTAssertTrue(saved.tracks.contains { $0.id == duplicateTrack.id })
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sharedFile.path), "Shared file must stay when another UUID still uses its path")
+
+        subscriptions.unsubscribeRemovingMusic(id)
+        try await Task.sleep(nanoseconds: 150_000_000)
+        saved = try await test.saved()
+        XCTAssertTrue(saved.tracks.contains { $0.id == duplicateTrack.id })
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sharedFile.path), "Shared file must stay on unsubscribe when another UUID uses its path")
+    }
+
+    func testUnsubscribeRemovingMusicKeepsFileWhenSaveFailsThenTrashesAfterSuccess() async throws {
+        let (id, oldTrack, oldFile) = try await prepareUpgradeTrack()
+        let hostDir = test.store.hostFolder.url
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: hostDir.path)
+        var saveErrors: [String] = []
+        test.session.onError = { saveErrors.append($0) }
+
+        subscriptions.unsubscribeRemovingMusic(id)
+        try await until("unsubscribe save refused") { !self.test.session.saving && !saveErrors.isEmpty }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: oldFile.path), "File must stay when unsubscribe save is refused")
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hostDir.path)
+        try await test.session.flush()
+        // Re-subscribe to a fresh playlist pointing to oldFile and unsubscribe cleanly while writable.
+        let id2 = try await subscribe()
+        subscriptions.unsubscribeRemovingMusic(id2)
+        try await until("unsubscribed track removed and file trashed") {
+            !FileManager.default.fileExists(atPath: oldFile.path)
+                && self.test.session.loaded?.cache.tracks.contains { $0.id == oldTrack.id } == false
+        }
+        let saved = try await test.saved()
+        XCTAssertFalse(saved.tracks.contains { $0.id == oldTrack.id })
     }
 
     private static let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")!

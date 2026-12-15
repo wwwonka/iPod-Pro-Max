@@ -221,12 +221,10 @@ public final class SubscriptionController {
             session: session,
             folder: folder,
             candidateIDs: candidateIDs,
-            candidateTracks: candidateTracks
+            candidateTracks: candidateTracks,
+            removeTracksOnlyInFolder: true
         ) { cache in
-            let plan = SubscriptionLifecycle.planRemoveEverything(
-                for: entry, allPlaylists: cache.playlists, allTracks: cache.tracks, downloadFolder: folder?.url)
             cache.playlists.removeAll { $0.id == entry.playlistID }
-            cache.tracks.removeAll { plan.libraryTrackIDsToRemove.contains($0.id) }
         }
     }
 
