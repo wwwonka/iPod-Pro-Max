@@ -155,14 +155,18 @@ public final class ConnectedDevices {
     public func sync(_ device: IPodDevice) {
         guard let loaded = session.loaded else { return activity.notice("Open a music library before syncing.") }
         guard device.supportLevel != .unsupported else { return activity.notice("This iPod's database signature is not supported yet.") }
+        guard let preparation = selection.preparation else { return activity.notice("Open a music library before syncing.") }
         Task {
-            try? await selection.flush()
-            // The choices just made on its page may still wait to be written.
-            try? await cache.flush(device)
-            let options = await cache.load(device)?.options ?? DeviceOptions()
-            let (document, manual) = (try? await selection.selectionState(for: device)) ?? (SyncSelectionDocument(), options.isManualSyncSelection)
-            transfer.enqueueFullSync(device: device, loaded: loaded, options: options, shows: podcasts.shows,
-                                     syncSelection: document, manualSyncSelection: manual, photoSelection: loaded.store.loadPhotoSelection())
+            do {
+                try await selection.flush()
+                try await cache.flush(device)
+                let options = await cache.load(device)?.options ?? DeviceOptions()
+                let snapshot = try await selection.selectionState(for: device, preparation: preparation)
+                transfer.enqueueFullSync(device: device, loaded: loaded, options: options, shows: podcasts.shows,
+                                         selection: snapshot, photoSelection: loaded.store.loadPhotoSelection())
+            } catch {
+                activity.notice(error.localizedDescription)
+            }
         }
     }
 
