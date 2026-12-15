@@ -204,6 +204,26 @@ final class PluginKitTests: XCTestCase {
         XCTAssertFalse(registry.isEnabled("demo"))
         XCTAssertEqual(registry.needsConsent(for: installed), .p2p)
 
+        // An update replaces the complete package and preserves the installed executable mode.
+        let previousFile = installed.rootURL.appendingPathComponent("previous-version")
+        try Data().write(to: previousFile)
+        var updatedManifest = manifest
+        updatedManifest.version = "1.1.0"
+        let updatedBinary = Data("#!/bin/sh\nexit 1\n".utf8)
+        try updatedBinary.write(to: pkgSrc.appendingPathComponent(binRel))
+        try JSONEncoder().encode(updatedManifest).write(to: pkgSrc.appendingPathComponent("plugin.json"))
+        _ = try PluginPackage.pack(folderURL: pkgSrc, outputURL: pkgURL)
+        let update = try await registry.install(package: PluginPackage.verify(packageURL: pkgURL))
+        XCTAssertEqual(update.version, "1.1.0")
+        XCTAssertEqual(update.rootURL, installed.rootURL)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(update.executableURL)), updatedBinary)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: previousFile.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: registry.pluginsDir.appendingPathComponent(".demo.old").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: registry.pluginsDir.appendingPathComponent(".demo.installing").path))
+        #if !os(Windows)
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: try XCTUnwrap(update.executableURL).path))
+        #endif
+
         // Grant consent & enable
         try registry.grantConsentAndEnable(pluginID: "demo", type: .p2p)
         XCTAssertTrue(registry.isEnabled("demo"))
