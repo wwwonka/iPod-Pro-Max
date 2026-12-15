@@ -45,226 +45,6 @@ public struct PluginsStateFile: Codable, Sendable, Equatable {
     }
 }
 
-// MARK: - Discovered Plug-in Record
-
-public struct DiscoveredPlugin: Sendable, Identifiable {
-    public enum AvailabilityState: Sendable, Equatable {
-        case available
-        case unavailable(String) // e.g. "Not available on Windows"
-        case error(String)       // e.g. "plugin.json: missing field 'roles'" or "Folder not found"
-    }
-
-    public var id: String
-    public var name: String
-    public var version: String
-    public var isUnpacked: Bool
-    public var rootURL: URL
-    public var manifest: PluginManifest?
-    public var executableURL: URL?
-    public var badgeSVG: ParsedSVGBadge?
-    public var badgeError: String?
-    public var warnings: [String]
-    public var availability: AvailabilityState
-    public var overriddenByUnpacked: Bool = false
-
-    public var isEnabledEligible: Bool {
-        if case .available = availability { return !overriddenByUnpacked }
-        return false
-    }
-}
-
-// MARK: - Per-Plugin Settings & Secrets Store
-
-public struct PluginSettingsStore: Sendable {
-    public let pluginID: String
-    public let settingsURL: URL
-    public let secretsURL: URL
-    public let dataDirURL: URL
-
-    public init(persistentDataDir: URL, pluginID: String) {
-        self.pluginID = pluginID
-        let pluginDataRoot = persistentDataDir
-            .appendingPathComponent("Plug-ins", isDirectory: true)
-            .appendingPathComponent(pluginID, isDirectory: true)
-        self.settingsURL = pluginDataRoot.appendingPathComponent("settings.json")
-        self.secretsURL = pluginDataRoot.appendingPathComponent("secrets.json")
-        self.dataDirURL = pluginDataRoot.appendingPathComponent("Data", isDirectory: true)
-    }
-
-    public func loadSettingsDict() -> [String: JSONValue] {
-        SafeStorage.readWithBackup([String: JSONValue].self, from: settingsURL) ?? [:]
-    }
-
-    public func saveSettingsDict(_ dict: [String: JSONValue]) throws {
-        try SafeStorage.writeWithBackup(dict, to: settingsURL)
-    }
-
-    public func loadSecretsDict() -> [String: JSONValue] {
-        SafeStorage.readWithBackup([String: JSONValue].self, from: secretsURL) ?? [:]
-    }
-
-    public func saveSecretsDict(_ dict: [String: JSONValue]) throws {
-        try SafeStorage.writeWithBackup(dict, to: secretsURL)
-    }
-
-    public var hasAccountSecrets: Bool {
-        let secrets = loadSecretsDict()
-        return secrets.keys.contains {
-            $0.hasPrefix("_account") || $0 == "token" || $0 == "password" || $0 == "username" || $0 == "sp_dc" || $0 == "cookie"
-        }
-    }
-
-    public func cachedAccountDisplayName() -> String? {
-        loadSettingsDict()["_accountDisplayName"]?.stringValue
-    }
-
-    public func setCachedAccountDisplayName(_ name: String?) throws {
-        var dict = loadSettingsDict()
-        if let name, !name.isEmpty {
-            dict["_accountDisplayName"] = .string(name)
-        } else {
-            dict.removeValue(forKey: "_accountDisplayName")
-        }
-        try saveSettingsDict(dict)
-    }
-
-    public func clearAccountSecrets() throws {
-        var secrets = loadSecretsDict()
-        for key in secrets.keys where key.hasPrefix("_account") || key == "password" || key == "token" || key == "username" || key == "sp_dc" || key == "cookie" || key == "authUser" || key == "delegatedSessionID" || key == "displayName" || key == "clientToken" {
-            secrets.removeValue(forKey: key)
-        }
-        try saveSecretsDict(secrets)
-        try setCachedAccountDisplayName(nil)
-    }
-
-    /// Resolves effective settings to send to the plug-in (matching manifest types, falling back
-    /// to defaults on type mismatch or missing folder, and omitting keys removed from the manifest).
-    public func resolvedSettings(
-        for manifest: PluginManifest,
-        folderOverrides: [String: String],
-        onWarning: ((String) -> Void)? = nil
-    ) -> [String: JSONValue] {
-        let storedSettings = loadSettingsDict()
-        let storedSecrets = loadSecretsDict()
-        var resolved: [String: JSONValue] = [:]
-
-        for def in manifest.settings ?? [] {
-            guard !def.isDisplayOnly else { continue }
-            if def.isFolder {
-                let path = resolveFolderValue(def: def, override: folderOverrides[def.key])
-                if let path { resolved[def.key] = .string(path) }
-                continue
-            }
-            let raw = def.isSecret ? storedSecrets[def.key] : storedSettings[def.key]
-            if let raw {
-                if let coerced = validateValue(raw, for: def) {
-                    resolved[def.key] = coerced
-                } else {
-                    onWarning?("Setting '\(def.key)' in \(def.isSecret ? "secrets.json" : "settings.json") has unexpected type; using default.")
-                    if let fallback = defaultValue(for: def) {
-                        resolved[def.key] = fallback
-                    }
-                }
-            } else if let fallback = defaultValue(for: def) {
-                resolved[def.key] = fallback
-            }
-        }
-        return resolved
-    }
-
-    public func resolveFolderValue(def: PluginSettingDefinition, override: String?) -> String? {
-        if let override, !override.isEmpty {
-            var isDir: ObjCBool = false
-            if FileManager.default.fileExists(atPath: override, isDirectory: &isDir), isDir.boolValue {
-                return override
-            }
-            // Missing folder on this host -> fall back to default
-        }
-        if let defStr = def.defaultValue?.stringValue {
-            if defStr == "downloads" {
-                return SafeStorage.defaultDownloadsFolder().path
-            }
-            return defStr
-        }
-        return nil
-    }
-
-    public func defaultValue(for def: PluginSettingDefinition) -> JSONValue? {
-        if let defVal = def.defaultValue {
-            return validateValue(defVal, for: def) ?? defVal
-        }
-        switch def.type {
-        case .bool: return .bool(false)
-        case .string, .secret: return .string("")
-        case .int: return .int(def.min ?? 0)
-        case .enum: return def.options?.first.map { .string($0.value) }
-        case .orderedList: return .array((def.options ?? []).map { .string($0.value) })
-        case .folder: return def.defaultValue
-        case .account, .action, .note: return nil
-        }
-    }
-
-    public func validateValue(_ value: JSONValue, for def: PluginSettingDefinition) -> JSONValue? {
-        switch def.type {
-        case .bool:
-            return value.boolValue.map { .bool($0) }
-        case .string, .secret:
-            return value.stringValue.map { .string($0) }
-        case .int:
-            guard let i = value.intValue else { return nil }
-            let lo = def.min ?? Int.min
-            let hi = def.max ?? Int.max
-            return .int(min(max(i, lo), hi))
-        case .enum:
-            guard let s = value.stringValue else { return nil }
-            if let options = def.options, !options.isEmpty, !options.contains(where: { $0.value == s }) {
-                return nil
-            }
-            return .string(s)
-        case .orderedList:
-            guard let arr = value.stringArrayValue else { return nil }
-            if let options = def.options, !options.isEmpty {
-                let allowed = Set(options.map(\.value))
-                var merged = arr.filter { allowed.contains($0) }
-                for opt in options where !merged.contains(opt.value) {
-                    merged.append(opt.value)
-                }
-                return .array(merged.map { .string($0) })
-            }
-            return .array(arr.map { .string($0) })
-        case .folder:
-            return value.stringValue.map { .string($0) }
-        case .account, .action, .note:
-            return nil
-        }
-    }
-
-    public func isVisible(_ def: PluginSettingDefinition, values: [String: JSONValue]) -> Bool {
-        guard let cond = def.visibleIf else { return true }
-        return values[cond.key] == cond.equals
-    }
-}
-
-// MARK: - Registry Manager (PLG-5, PLG-11, PLG-13)
-
-public enum PluginInstallError: LocalizedError, Equatable {
-    case noRoot
-    case insufficientSpace
-    case activeOperation(String)
-    case packageError(PluginPackageError)
-    case io(String)
-
-    public var errorDescription: String? {
-        switch self {
-        case .noRoot: "Launch the app from the iPod to manage plug-ins."
-        case .insufficientSpace: "Not enough space on the iPod."
-        case .activeOperation(let name): "\(name) is currently in use."
-        case .packageError(let err): err.errorDescription
-        case .io(let msg): msg
-        }
-    }
-}
-
 public final class PluginRegistry: @unchecked Sendable {
     public let iPodRoot: URL
     public let pluginsDir: URL
@@ -345,58 +125,12 @@ public final class PluginRegistry: @unchecked Sendable {
     @discardableResult
     public func discover(platform: PluginPlatform = .current) -> [DiscoveredPlugin] {
         let loadedState = SafeStorage.readWithBackup(PluginsStateFile.self, from: pluginsStateURL) ?? PluginsStateFile()
-        let fm = FileManager.default
 
         lock.lock()
         let unpacked = self.unpackedFolders
         lock.unlock()
 
-        var unpackedResults: [DiscoveredPlugin] = []
-        var activeUnpackedIDs = Set<String>()
-
-        for rawPath in unpacked {
-            let folderURL = URL(fileURLWithPath: rawPath, isDirectory: true)
-            let plugin = Self.inspectPluginFolder(
-                folderURL,
-                isUnpacked: true,
-                platform: platform
-            )
-            unpackedResults.append(plugin)
-            if !plugin.id.isEmpty, case .available = plugin.availability {
-                activeUnpackedIDs.insert(plugin.id)
-            } else if !plugin.id.isEmpty {
-                activeUnpackedIDs.insert(plugin.id)
-            }
-        }
-
-        var installedResults: [DiscoveredPlugin] = []
-        if let children = try? fm.contentsOfDirectory(
-            at: pluginsDir,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        ) {
-            for child in children {
-                var isDir: ObjCBool = false
-                guard fm.fileExists(atPath: child.path, isDirectory: &isDir), isDir.boolValue else { continue }
-                var plugin = Self.inspectPluginFolder(
-                    child,
-                    isUnpacked: false,
-                    platform: platform
-                )
-                if activeUnpackedIDs.contains(plugin.id) {
-                    plugin.overriddenByUnpacked = true
-                }
-                installedResults.append(plugin)
-            }
-        }
-
-        let all = (unpackedResults + installedResults).sorted {
-            if $0.name.localizedCaseInsensitiveCompare($1.name) != .orderedSame {
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }
-            return $0.isUnpacked && !$1.isUnpacked
-        }
-
+        let all = PluginDiscovery.scan(installedAt: pluginsDir, unpacked: unpacked, platform: platform)
         var newRuntimes: [String: ExternalPlugin] = [:]
         for plugin in all where !plugin.overriddenByUnpacked {
             guard let manifest = plugin.manifest, case .available = plugin.availability else { continue }
@@ -439,14 +173,13 @@ public final class PluginRegistry: @unchecked Sendable {
     /// The settings a plug-in is given: the user's and, when they allow it, the session of the
     /// account it borrows. Reads the disk.
     public func settings(for manifest: PluginManifest) -> [String: JSONValue] {
-        var settings = settingsStore(for: manifest.id).resolvedSettings(for: manifest, folderOverrides: folderOverrides(for: manifest.id)) { [weak self] warning in
+        settingsStore(for: manifest.id).settingsForRuntime(
+            manifest: manifest,
+            folderOverrides: folderOverrides(for: manifest.id),
+            accountStore: accountStore()
+        ) { [weak self] warning in
             self?.onLogEntry?(manifest.id, PluginLogEntry(kind: .log, text: "[warning] \(warning)"))
         }
-        if let borrowed = manifest.borrowsAccount, settings[borrowed.setting]?.boolValue == true,
-           let credentials = accountStore().load(accountID: borrowed.id)?.credentials {
-            settings[PluginContract.borrowedAccountKey] = .object(credentials.mapValues { .string($0) })
-        }
-        return settings
     }
 
     private func makeRuntime(for plugin: DiscoveredPlugin, manifest: PluginManifest) -> ExternalPlugin {
@@ -494,96 +227,7 @@ public final class PluginRegistry: @unchecked Sendable {
         isUnpacked: Bool,
         platform: PluginPlatform = .current
     ) -> DiscoveredPlugin {
-        let fm = FileManager.default
-        let fallbackName = folderURL.lastPathComponent
-
-        var isDir: ObjCBool = false
-        guard fm.fileExists(atPath: folderURL.path, isDirectory: &isDir), isDir.boolValue else {
-            return DiscoveredPlugin(
-                id: fallbackName,
-                name: fallbackName,
-                version: "",
-                isUnpacked: isUnpacked,
-                rootURL: folderURL,
-                manifest: nil,
-                executableURL: nil,
-                badgeSVG: nil,
-                badgeError: nil,
-                warnings: [],
-                availability: .error("Folder not found")
-            )
-        }
-
-        let manifestURL = folderURL.appendingPathComponent("plugin.json")
-        let validated: ValidatedManifest
-        do {
-            validated = try ManifestValidator.loadAndValidate(
-                from: manifestURL,
-                expectedFolderName: isUnpacked ? nil : folderURL.lastPathComponent,
-                platform: platform
-            )
-        } catch {
-            return DiscoveredPlugin(
-                id: fallbackName,
-                name: fallbackName,
-                version: "",
-                isUnpacked: isUnpacked,
-                rootURL: folderURL,
-                manifest: nil,
-                executableURL: nil,
-                badgeSVG: nil,
-                badgeError: nil,
-                warnings: [],
-                availability: .error(error.localizedDescription)
-            )
-        }
-
-        let manifest = validated.manifest
-        var badgeSVG: ParsedSVGBadge?
-        var badgeError: String?
-        if let badgeRel = manifest.badge, !badgeRel.isEmpty {
-            let badgeURL = folderURL.appendingPathComponent(badgeRel)
-            if let data = try? Data(contentsOf: badgeURL) {
-                do {
-                    badgeSVG = try SVGBadgeParser.parse(data: data)
-                } catch {
-                    badgeError = error.localizedDescription
-                }
-            } else {
-                badgeError = "Badge file '\(badgeRel)' could not be read"
-            }
-        }
-
-        guard let execRel = validated.executableRelativePath else {
-            return DiscoveredPlugin(
-                id: manifest.id,
-                name: manifest.name,
-                version: manifest.version,
-                isUnpacked: isUnpacked,
-                rootURL: folderURL,
-                manifest: manifest,
-                executableURL: nil,
-                badgeSVG: badgeSVG,
-                badgeError: badgeError,
-                warnings: validated.warnings,
-                availability: .unavailable("Not available on \(PluginPlatform.osDisplayName)")
-            )
-        }
-
-        let execURL = folderURL.appendingPathComponent(execRel)
-        return DiscoveredPlugin(
-            id: manifest.id,
-            name: manifest.name,
-            version: manifest.version,
-            isUnpacked: isUnpacked,
-            rootURL: folderURL,
-            manifest: manifest,
-            executableURL: execURL,
-            badgeSVG: badgeSVG,
-            badgeError: badgeError,
-            warnings: validated.warnings,
-            availability: .available
-        )
+        PluginDiscovery.inspect(folderURL, isUnpacked: isUnpacked, platform: platform)
     }
 
     // MARK: - Enable / Consent / Resolver Order
@@ -718,56 +362,14 @@ public final class PluginRegistry: @unchecked Sendable {
         platform: PluginPlatform = .current
     ) async throws -> DiscoveredPlugin {
         let id = package.manifest.id
-        let fm = FileManager.default
-        try fm.createDirectory(at: pluginsDir, withIntermediateDirectories: true)
-
-        if let free = SafeStorage.availableBytes(at: pluginsDir),
-           free < package.totalUncompressedSize + 1_048_576 {
-            throw PluginInstallError.insufficientSpace
-        }
+        let installation = PluginInstallation(pluginsDir: pluginsDir, persistentDataDir: persistentDataDir)
+        try installation.prepare(for: package)
 
         if let running = runtime(for: id) {
             await running.shutdown(timeoutSeconds: 5.0)
         }
 
-        let staging = pluginsDir.appendingPathComponent(".\(id).installing", isDirectory: true)
-        let dest = pluginsDir.appendingPathComponent(id, isDirectory: true)
-        let oldBackup = pluginsDir.appendingPathComponent(".\(id).old", isDirectory: true)
-
-        if fm.fileExists(atPath: staging.path) { try? fm.removeItem(at: staging) }
-        if fm.fileExists(atPath: oldBackup.path) { try? fm.removeItem(at: oldBackup) }
-
-        do {
-            try fm.createDirectory(at: staging, withIntermediateDirectories: true)
-            for entry in package.entries {
-                let target = staging.appendingPathComponent(entry.path)
-                try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try entry.data.write(to: target, options: .atomic)
-                #if !os(Windows)
-                try? fm.setAttributes([.posixPermissions: NSNumber(value: entry.unixPermissions)], ofItemAtPath: target.path)
-                #endif
-            }
-
-            SafeStorage.prepareInstalledExecutables(in: staging, manifest: package.manifest)
-
-            if fm.fileExists(atPath: dest.path) {
-                try fm.moveItem(at: dest, to: oldBackup)
-            }
-            do {
-                try fm.moveItem(at: staging, to: dest)
-            } catch {
-                if fm.fileExists(atPath: oldBackup.path), !fm.fileExists(atPath: dest.path) {
-                    try? fm.moveItem(at: oldBackup, to: dest)
-                }
-                throw error
-            }
-            if fm.fileExists(atPath: oldBackup.path) {
-                try? fm.removeItem(at: oldBackup)
-            }
-        } catch {
-            try? fm.removeItem(at: staging)
-            throw PluginInstallError.io(error.localizedDescription)
-        }
+        try installation.replace(with: package)
 
         let all = discover(platform: platform)
         guard let installed = all.first(where: { $0.id == id && !$0.isUnpacked }) else {
@@ -780,11 +382,8 @@ public final class PluginRegistry: @unchecked Sendable {
         if let running = runtime(for: pluginID) {
             await running.shutdown(timeoutSeconds: 5.0)
         }
-        let fm = FileManager.default
-        let dest = pluginsDir.appendingPathComponent(pluginID, isDirectory: true)
-        if fm.fileExists(atPath: dest.path) {
-            try fm.removeItem(at: dest)
-        }
+        let installation = PluginInstallation(pluginsDir: pluginsDir, persistentDataDir: persistentDataDir)
+        try installation.remove(id: pluginID)
         try mutateState { s in
             s.enabledIDs.removeAll { $0 == pluginID }
             if deleteSettings {
@@ -793,12 +392,7 @@ public final class PluginRegistry: @unchecked Sendable {
             }
         }
         if deleteSettings {
-            let dataFolder = persistentDataDir
-                .appendingPathComponent("Plug-ins", isDirectory: true)
-                .appendingPathComponent(pluginID, isDirectory: true)
-            if fm.fileExists(atPath: dataFolder.path) {
-                try? fm.removeItem(at: dataFolder)
-            }
+            installation.removeSettings(id: pluginID)
         }
         _ = discover(platform: platform)
     }
@@ -830,228 +424,6 @@ public final class PluginRegistry: @unchecked Sendable {
     public func plugins(forAccount accountID: String) -> [DiscoveredPlugin] {
         allPlugins().filter { plugin in
             !plugin.overriddenByUnpacked && plugin.manifest?.account?.id == accountID
-        }
-    }
-}
-
-// MARK: - Shared Accounts (ADR-008)
-
-public struct StoredAccountRecord: Codable, Sendable, Equatable {
-    public var accountID: String
-    public var displayName: String?
-    public var credentials: [String: String]
-    public var updatedAt: Date
-
-    public init(
-        accountID: String,
-        displayName: String? = nil,
-        credentials: [String: String] = [:],
-        updatedAt: Date = Date()
-    ) {
-        self.accountID = accountID
-        self.displayName = displayName
-        self.credentials = credentials
-        self.updatedAt = updatedAt
-    }
-
-    public var hasCredentials: Bool {
-        credentials.values.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    }
-}
-
-public struct AccountStore: Sendable {
-    public let accountsDirURL: URL
-
-    public init(persistentDataDir: URL) {
-        self.accountsDirURL = persistentDataDir.appendingPathComponent("Accounts", isDirectory: true)
-    }
-
-    public func url(for accountID: String) -> URL {
-        accountsDirURL.appendingPathComponent("\(accountID).json")
-    }
-
-    public func load(accountID: String) -> StoredAccountRecord? {
-        SafeStorage.readWithBackup(StoredAccountRecord.self, from: url(for: accountID))
-    }
-
-    public func save(_ record: StoredAccountRecord) throws {
-        try SafeStorage.writeWithBackup(record, to: url(for: record.accountID))
-    }
-
-    public func clear(accountID: String) throws {
-        let fm = FileManager.default
-        let primary = url(for: accountID)
-        let backup = primary.deletingLastPathComponent().appendingPathComponent(primary.lastPathComponent + ".bak")
-        if fm.fileExists(atPath: primary.path) {
-            try fm.removeItem(at: primary)
-        }
-        if fm.fileExists(atPath: backup.path) {
-            try fm.removeItem(at: backup)
-        }
-    }
-}
-
-public struct DiscoveredAccount: Sendable, Identifiable, Equatable {
-    public var id: String
-    public var name: String
-    public var method: PluginAccountMethod
-    public var label: String?
-    public var help: String?
-    public var oauth: Bool
-    public var fields: [PluginAccountField]
-    public var sections: [AppSection]
-    public var serviceNames: [String]
-    public var hosts: [String]
-    public var pluginIDs: [String]
-    public var primaryPluginID: String
-    public var badgeSVG: ParsedSVGBadge?
-    public var hasCommunityPlugin: Bool
-    public var isUnpacked: Bool
-    public var isAvailable: Bool
-
-    public init(
-        id: String,
-        name: String,
-        method: PluginAccountMethod,
-        label: String? = nil,
-        help: String? = nil,
-        oauth: Bool = false,
-        fields: [PluginAccountField] = [],
-        sections: [AppSection] = [],
-        serviceNames: [String] = [],
-        hosts: [String] = [],
-        pluginIDs: [String] = [],
-        primaryPluginID: String,
-        badgeSVG: ParsedSVGBadge? = nil,
-        hasCommunityPlugin: Bool = false,
-        isUnpacked: Bool = false,
-        isAvailable: Bool = true
-    ) {
-        self.id = id
-        self.name = name
-        self.method = method
-        self.label = label
-        self.help = help
-        self.oauth = oauth
-        self.fields = fields
-        self.sections = sections
-        self.serviceNames = serviceNames
-        self.hosts = hosts
-        self.pluginIDs = pluginIDs
-        self.primaryPluginID = primaryPluginID
-        self.badgeSVG = badgeSVG
-        self.hasCommunityPlugin = hasCommunityPlugin
-        self.isUnpacked = isUnpacked
-        self.isAvailable = isAvailable
-    }
-
-    public var accountSettingDefinition: PluginSettingDefinition {
-        PluginSettingDefinition(
-            key: "account",
-            type: .account,
-            label: label ?? name,
-            help: help,
-            fields: fields.isEmpty ? nil : fields,
-            oauth: oauth ? true : nil
-        )
-    }
-
-    public static func defaultDisplayName(for accountID: String, fallback: String) -> String {
-        switch accountID {
-        case "google": "Google"
-        case "spotify": "Spotify"
-        case "apple": "Apple"
-        case "pinterest": "Pinterest"
-        default: fallback
-        }
-    }
-
-    public static func group(from plugins: [DiscoveredPlugin]) -> [DiscoveredAccount] {
-        var buckets: [String: [DiscoveredPlugin]] = [:]
-        for plugin in plugins where !plugin.overriddenByUnpacked {
-            guard let manifest = plugin.manifest,
-                  let acc = manifest.account,
-                  acc.method != PluginAccountMethod.none else { continue }
-            buckets[acc.id, default: []].append(plugin)
-        }
-
-        var result: [DiscoveredAccount] = []
-        for (accountID, groupPlugins) in buckets {
-            let orderedPlugins = groupPlugins.sorted { $0.id < $1.id }
-            let primary = orderedPlugins.first(where: \.isEnabledEligible) ?? orderedPlugins[0]
-
-            var resolvedName: String?
-            var resolvedMethod: PluginAccountMethod?
-            var resolvedLabel: String?
-            var resolvedHelp: String?
-            var oauth = false
-            var fields: [PluginAccountField] = []
-            var seenFieldKeys = Set<String>()
-            var sectionSet = Set<AppSection>()
-            var serviceNames: [String] = []
-            var seenServices = Set<String>()
-            var hosts: [String] = []
-            var seenHosts = Set<String>()
-
-            for plugin in orderedPlugins {
-                guard let manifest = plugin.manifest, let acc = manifest.account else { continue }
-                if resolvedName == nil, let n = acc.name?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty {
-                    resolvedName = n
-                }
-                if resolvedMethod == nil, let m = acc.method {
-                    resolvedMethod = m
-                }
-                if resolvedLabel == nil, let l = acc.label?.trimmingCharacters(in: .whitespacesAndNewlines), !l.isEmpty {
-                    resolvedLabel = l
-                }
-                if resolvedHelp == nil, let h = acc.help?.trimmingCharacters(in: .whitespacesAndNewlines), !h.isEmpty {
-                    resolvedHelp = h
-                }
-                if acc.oauth == true || acc.method == .browser {
-                    oauth = true
-                }
-                for field in acc.fields ?? [] where seenFieldKeys.insert(field.key).inserted {
-                    fields.append(field)
-                }
-                for section in manifest.providesSections {
-                    sectionSet.insert(section)
-                }
-                let svc = (manifest.serviceName?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? manifest.name
-                if seenServices.insert(svc).inserted {
-                    serviceNames.append(svc)
-                }
-                for host in manifest.hosts ?? [] where seenHosts.insert(host).inserted {
-                    hosts.append(host)
-                }
-            }
-
-            let fallbackName = primary.manifest?.serviceName ?? primary.name
-            let finalName = resolvedName ?? defaultDisplayName(for: accountID, fallback: fallbackName)
-            let finalMethod = resolvedMethod ?? (oauth ? .browser : .credentials)
-            let sections = AppSection.allCases.filter { sectionSet.contains($0) }
-
-            result.append(DiscoveredAccount(
-                id: accountID,
-                name: finalName,
-                method: finalMethod,
-                label: resolvedLabel,
-                help: resolvedHelp,
-                oauth: oauth,
-                fields: fields,
-                sections: sections,
-                serviceNames: serviceNames,
-                hosts: hosts,
-                pluginIDs: orderedPlugins.map(\.id),
-                primaryPluginID: primary.id,
-                badgeSVG: primary.badgeSVG,
-                hasCommunityPlugin: orderedPlugins.contains { !PluginManifest.isBuiltIn($0.id) },
-                isUnpacked: orderedPlugins.contains { $0.isUnpacked },
-                isAvailable: orderedPlugins.contains { $0.isEnabledEligible }
-            ))
-        }
-
-        return result.sorted {
-            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
     }
 }
