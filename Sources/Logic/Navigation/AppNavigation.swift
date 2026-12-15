@@ -56,7 +56,10 @@ public final class AppNavigation {
         get { place.groups[browseKey] ?? [] }
         set { place.groups[browseKey] = newValue; didChange.send() }
     }
-    private var browseKey: String { page.albumShelf == nil ? "artists" : page.persistentName ?? "" }
+    private var browseKey: String {
+        if case .browse(let browse) = page.layout { return browse.widthKey }
+        return page.persistentName ?? ""
+    }
 
     // MARK: Going somewhere
 
@@ -99,6 +102,13 @@ public final class AppNavigation {
 
     public func open(album: String?) { place.album = album; didChange.send() }
     public func open(playlistFolder: String?) { place.playlistFolder = playlistFolder; didChange.send() }
+    /// Closes any item or folder opened inside the current grid page.
+    public func closeDetail() {
+        guard place.album != nil || place.playlistFolder != nil else { return }
+        place.album = nil
+        place.playlistFolder = nil
+        didChange.send()
+    }
     public func open(podcastShow: UUID?) { place.podcastShow = podcastShow; didChange.send() }
     /// A cell of the All Playlists grid: a folder opens its own grid, a playlist the page the sidebar leads to.
     public func open(gridPlaylist id: String) {

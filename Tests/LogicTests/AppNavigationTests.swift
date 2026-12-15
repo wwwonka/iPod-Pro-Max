@@ -131,4 +131,16 @@ final class AppNavigationTests: XCTestCase {
         XCTAssertEqual(settings.sidebarOrder, ["Music": ["albums", "artists"]])
         XCTAssertEqual(navigation.sidebarOrder, settings.sidebarOrder)
     }
+
+    func testCloseDetailClosesOpenAlbumOrPlaylistFolder() {
+        navigation.go(to: .albums)
+        navigation.open(album: "one")
+        navigation.closeDetail()
+        XCTAssertNil(navigation.album)
+
+        navigation.go(to: .allPlaylists)
+        navigation.open(playlistFolder: "folder-1")
+        navigation.closeDetail()
+        XCTAssertNil(navigation.playlistFolder)
+    }
 }
