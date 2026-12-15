@@ -277,7 +277,7 @@ struct PlaylistColumns {
         return rowMenu.make(
             songs: targets,
             artworkFolder: folder,
-            context: .albumSongs(canBatchLookup: BatchLookupCommand.onLookup != nil),
+            context: .albumSongs,
             actions: .init()
         ) ?? NSMenu()
     }

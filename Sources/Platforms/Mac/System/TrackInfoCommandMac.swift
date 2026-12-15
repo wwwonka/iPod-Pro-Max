@@ -54,11 +54,9 @@ import AppKit
 
 /// Triggers album-grouped metadata & lyrics lookup for a song/album/artist selection.
 @MainActor enum BatchLookupCommand {
-    static var onLookup: (([TrackRow]) -> Void)?
-
     static func menuItem(for rows: [TrackRow]) -> NSMenuItem? {
         let localRows = rows.filter { $0.path != nil }
-        guard !localRows.isEmpty, onLookup != nil else { return nil }
+        guard !localRows.isEmpty else { return nil }
         Target.shared.rows = localRows
         let item = NSMenuItem(
             title: "Fetch Metadata & Album Art",
@@ -72,7 +70,7 @@ import AppKit
     @MainActor private final class Target: NSObject {
         static let shared = Target()
         var rows: [TrackRow] = []
-        @objc func fire(_ sender: NSMenuItem) { onLookup?(rows) }
+        @objc func fire(_ sender: NSMenuItem) { AppModel.shared.metadata.fillMissing(rows) }
     }
 }
 

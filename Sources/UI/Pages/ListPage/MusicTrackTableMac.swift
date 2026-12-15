@@ -220,8 +220,7 @@ class MusicTrackTable: NSTableView {
                 clicked: clickedRow,
                 currentPlaylistID: coordinator.currentPlaylistID,
                 removeTitle: coordinator.removeTitle,
-                downloadPhase: phase,
-                canBatchLookup: BatchLookupCommand.onLookup != nil
+                downloadPhase: phase
             ),
             actions: .init(
                 play: { [weak self] _ in

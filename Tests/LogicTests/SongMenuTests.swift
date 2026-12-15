@@ -34,22 +34,22 @@ import Testing
         let namedMissing = song("4", artist: "Artist", title: "Track", available: false)
         let choices = [SongMenu.PlaylistChoice(id: "p2", title: "Other")]
 
-        let single = SongMenu.items(for: [one], playlists: choices, context: .trackList(clicked: one, currentPlaylistID: nil, removeTitle: "Remove from Playlist", downloadPhase: nil, canBatchLookup: true))
+        let single = SongMenu.items(for: [one], playlists: choices, context: .trackList(clicked: one, currentPlaylistID: nil, removeTitle: "Remove from Playlist", downloadPhase: nil))
         #expect(single.map(\.title) == ["Play", "", "Play Next", "Add to Queue", "Add to Playlist", "Reveal in Finder", "", "Fetch Metadata & Album Art", "Track Info"])
 
-        let severalInPlaylist = SongMenu.items(for: [one, two], playlists: choices, context: .trackList(clicked: one, currentPlaylistID: "p1", removeTitle: "Remove from Playlist", downloadPhase: nil, canBatchLookup: true))
+        let severalInPlaylist = SongMenu.items(for: [one, two], playlists: choices, context: .trackList(clicked: one, currentPlaylistID: "p1", removeTitle: "Remove from Playlist", downloadPhase: nil))
         #expect(severalInPlaylist.map(\.title) == ["Play Next", "Add to Queue", "Add to Playlist", "Remove from Playlist", "Reveal in Finder", "", "Fetch Metadata & Album Art", "Track Info (2 Tracks)"])
 
-        let offered = SongMenu.items(for: [missing], playlists: choices, context: .trackList(clicked: missing, currentPlaylistID: nil, removeTitle: "Remove from Playlist", downloadPhase: .offered, canBatchLookup: true))
+        let offered = SongMenu.items(for: [missing], playlists: choices, context: .trackList(clicked: missing, currentPlaylistID: nil, removeTitle: "Remove from Playlist", downloadPhase: .offered))
         #expect(offered == [.download(title: "Download", stopsActive: false), .copySongInfo("No Artist")])
 
-        let downloadingInPlaylist = SongMenu.items(for: [namedMissing], playlists: choices, context: .trackList(clicked: namedMissing, currentPlaylistID: "p1", removeTitle: "Remove from Playlist", downloadPhase: .downloading(0.4), canBatchLookup: true))
+        let downloadingInPlaylist = SongMenu.items(for: [namedMissing], playlists: choices, context: .trackList(clicked: namedMissing, currentPlaylistID: "p1", removeTitle: "Remove from Playlist", downloadPhase: .downloading(0.4)))
         #expect(downloadingInPlaylist == [.download(title: "Stop Download", stopsActive: true), .copySongInfo("Artist - Track"), .separator, .removeFromPlaylist(title: "Remove from Playlist")])
 
-        let failed = SongMenu.items(for: [namedMissing], playlists: choices, context: .trackList(clicked: namedMissing, currentPlaylistID: nil, removeTitle: "Remove from Playlist", downloadPhase: .failed("err"), canBatchLookup: true))
+        let failed = SongMenu.items(for: [namedMissing], playlists: choices, context: .trackList(clicked: namedMissing, currentPlaylistID: nil, removeTitle: "Remove from Playlist", downloadPhase: .failed("err")))
         #expect(failed.map(\.title) == ["Try Again", "Copy Song Info"])
 
-        let noPhase = SongMenu.items(for: [missing], playlists: choices, context: .trackList(clicked: missing, currentPlaylistID: nil, removeTitle: "Remove from Playlist", downloadPhase: nil, canBatchLookup: true))
+        let noPhase = SongMenu.items(for: [missing], playlists: choices, context: .trackList(clicked: missing, currentPlaylistID: nil, removeTitle: "Remove from Playlist", downloadPhase: nil))
         #expect(noPhase.isEmpty)
     }
 
@@ -58,13 +58,13 @@ import Testing
         let two = song("2")
         let unavailable = song("3", available: false)
 
-        let artistOne = SongMenu.items(for: [one], context: .artistSongs(canBatchLookup: true))
+        let artistOne = SongMenu.items(for: [one], context: .artistSongs)
         #expect(artistOne.map(\.title) == ["Play", "", "Play Next", "Add to Queue", "Reveal in Finder", "", "Fetch Metadata & Album Art", "Track Info"])
 
-        let artistUnavailable = SongMenu.items(for: [unavailable], context: .artistSongs(canBatchLookup: true))
+        let artistUnavailable = SongMenu.items(for: [unavailable], context: .artistSongs)
         #expect(artistUnavailable.map(\.title) == ["Play Next", "Add to Queue", "", "Track Info"])
 
-        let album = SongMenu.items(for: [one, two], context: .albumSongs(canBatchLookup: true))
+        let album = SongMenu.items(for: [one, two], context: .albumSongs)
         #expect(album.map(\.title) == ["Play Next", "Add to Queue", "", "Fetch Metadata & Album Art", "Track Info (2 Tracks)"])
     }
 
@@ -87,7 +87,7 @@ import Testing
             .sendToDevice(id: "iPod B", title: "Send to iPod B", enabled: false),
         ])
 
-        let albumHeader = SongMenu.items(for: [one], context: .albumHeader(canBatchLookup: true, devices: ["OnlyiPod"], busyDevices: []))
+        let albumHeader = SongMenu.items(for: [one], context: .albumHeader(devices: ["OnlyiPod"], busyDevices: []))
         #expect(albumHeader.map(\.title) == ["Play Album", "Shuffle Album", "Add to Queue", "", "Fetch Metadata & Album Art", "Track Info", "", "Send Album to iPod"])
     }
 }

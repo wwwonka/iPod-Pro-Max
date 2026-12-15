@@ -331,7 +331,7 @@ import SwiftCrossUI
     @objc private func moreClicked() {
         rowMenu.make(
             songs: albumRows,
-            context: .albumHeader(canBatchLookup: BatchLookupCommand.onLookup != nil, devices: devices, busyDevices: busy),
+            context: .albumHeader(devices: devices, busyDevices: busy),
             actions: .init(
                 play: { [weak self] _ in self?.onPlay() },
                 shuffle: { [weak self] _ in self?.onShuffle() },

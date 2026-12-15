@@ -127,7 +127,7 @@ import AppLogic
     }
     @objc private func batchLookup() {
         let local = songs.filter { $0.path != nil }
-        if !local.isEmpty { BatchLookupCommand.onLookup?(local) }
+        if !local.isEmpty { AppModel.shared.metadata.fillMissing(local) }
     }
     @objc private func trackInfo() {
         if let custom = actions.trackInfo { custom(songs) }

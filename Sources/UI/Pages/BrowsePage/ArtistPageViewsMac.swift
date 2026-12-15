@@ -250,7 +250,7 @@ extension ArtistTrackList {
                 songs: targets,
                 playlists: playlists,
                 artworkFolder: artistCoordinator?.artworkFolder,
-                context: .artistSongs(canBatchLookup: BatchLookupCommand.onLookup != nil),
+                context: .artistSongs,
                 actions: .init(
                     play: { [weak self] rows in
                         guard let first = rows.first, let c = self?.artistCoordinator else { return }

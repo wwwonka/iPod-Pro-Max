@@ -46,12 +46,12 @@ public enum SongMenu {
     }
 
     public enum Context: Equatable {
-        case trackList(clicked: TrackRow?, currentPlaylistID: String?, removeTitle: String, downloadPhase: DownloadPhase?, canBatchLookup: Bool)
-        case artistSongs(canBatchLookup: Bool)
-        case albumSongs(canBatchLookup: Bool)
+        case trackList(clicked: TrackRow?, currentPlaylistID: String?, removeTitle: String, downloadPhase: DownloadPhase?)
+        case artistSongs
+        case albumSongs
         case artistSelection(title: String?, canChoosePhoto: Bool)
         case artistHeader(allowsPhotoSelection: Bool, devices: [String], busyDevices: Set<String>)
-        case albumHeader(canBatchLookup: Bool, devices: [String], busyDevices: Set<String>)
+        case albumHeader(devices: [String], busyDevices: Set<String>)
     }
 
     public static let moreHelp = "More"
@@ -72,13 +72,13 @@ public enum SongMenu {
 
     public static func items(for songs: [TrackRow], playlists: [PlaylistChoice] = [], context: Context) -> [Item] {
         switch context {
-        case let .trackList(clicked, currentPlaylistID, removeTitle, downloadPhase, canBatchLookup):
+        case let .trackList(clicked, currentPlaylistID, removeTitle, downloadPhase):
             if let clicked, clicked.path == nil {
                 return unavailableTrackItems(clicked: clicked, currentPlaylistID: currentPlaylistID, removeTitle: removeTitle, downloadPhase: downloadPhase)
             }
-            return trackListItems(songs: songs, playlists: playlists, currentPlaylistID: currentPlaylistID, removeTitle: removeTitle, canBatchLookup: canBatchLookup)
+            return trackListItems(songs: songs, playlists: playlists, currentPlaylistID: currentPlaylistID, removeTitle: removeTitle)
 
-        case let .artistSongs(canBatchLookup):
+        case .artistSongs:
             var result: [Item] = []
             if songs.count == 1, songs[0].path != nil {
                 result.append(.play(title: "Play"))
@@ -87,12 +87,12 @@ public enum SongMenu {
             result += [.playNext, .addToQueue]
             if !playlists.isEmpty { result.append(.addToPlaylist(playlists)) }
             if songs.contains(where: { $0.path != nil }) { result.append(.revealInFinder) }
-            appendMetadata(&result, songs: songs, canBatchLookup: canBatchLookup)
+            appendMetadata(&result, songs: songs)
             return result
 
-        case let .albumSongs(canBatchLookup):
+        case .albumSongs:
             var result: [Item] = [.playNext, .addToQueue]
-            appendMetadata(&result, songs: songs, canBatchLookup: canBatchLookup)
+            appendMetadata(&result, songs: songs)
             return result
 
         case let .artistSelection(title, canChoosePhoto):
@@ -121,9 +121,9 @@ public enum SongMenu {
             appendDevices(&result, devices: devices, busyDevices: busyDevices, prefix: "Send to")
             return result
 
-        case let .albumHeader(canBatchLookup, devices, busyDevices):
+        case let .albumHeader(devices, busyDevices):
             var result: [Item] = [.play(title: "Play Album"), .shuffle(title: "Shuffle Album"), .addToQueue]
-            appendMetadata(&result, songs: songs, canBatchLookup: canBatchLookup)
+            appendMetadata(&result, songs: songs)
             appendDevices(&result, devices: devices, busyDevices: busyDevices, prefix: "Send Album to")
             return result
         }
@@ -153,8 +153,7 @@ public enum SongMenu {
         songs: [TrackRow],
         playlists: [PlaylistChoice],
         currentPlaylistID: String?,
-        removeTitle: String,
-        canBatchLookup: Bool
+        removeTitle: String
     ) -> [Item] {
         var result: [Item] = []
         if songs.count == 1 {
@@ -166,7 +165,7 @@ public enum SongMenu {
         if currentPlaylistID != nil { result.append(.removeFromPlaylist(title: removeTitle)) }
         result.append(.revealInFinder)
         if !songs.isEmpty {
-            if canBatchLookup, songs.contains(where: { $0.path != nil }) {
+            if songs.contains(where: { $0.path != nil }) {
                 result.append(.separator)
                 result.append(.batchLookup)
             }
@@ -175,10 +174,10 @@ public enum SongMenu {
         return result
     }
 
-    private static func appendMetadata(_ result: inout [Item], songs: [TrackRow], canBatchLookup: Bool) {
+    private static func appendMetadata(_ result: inout [Item], songs: [TrackRow]) {
         guard !songs.isEmpty else { return }
         result.append(.separator)
-        if canBatchLookup, songs.contains(where: { $0.path != nil }) {
+        if songs.contains(where: { $0.path != nil }) {
             result.append(.batchLookup)
         }
         result.append(.trackInfo(title: TrackInfoSelection.title(count: songs.count)))
