@@ -2,6 +2,7 @@
 import AppKit
 import AppKitBackend
 import AppLogic
+import MacTheme
 import SwiftCrossUI
 
 extension Sidebar {
@@ -82,7 +83,7 @@ extension Sidebar {
             layer?.mask = mask
             let target = NSRect(x: 0, y: isFlipped ? -reach.extend : 0, width: width, height: bounds.height + reach.extend)
             if let list = scroll as? NSScrollView, list.contentInsets.top != reach.inset {
-                let atTop = list.contentView.bounds.minY <= -list.contentInsets.top + 0.5
+                let atTop = list.contentView.bounds.minY <= -list.contentInsets.top + SidebarOutlineStyle.scrollTopTolerance
                 list.contentInsets = NSEdgeInsets(top: reach.inset, left: 0, bottom: 0, right: 0)
                 list.scrollerInsets = .init() // contentInsets already offsets the scroller below the toolbar.
                 if atTop { list.contentView.scroll(to: NSPoint(x: 0, y: -reach.inset)); list.reflectScrolledClipView(list.contentView) }
@@ -245,7 +246,7 @@ extension Sidebar {
             updateTextEmphasis()
         }
         private func updateTextEmphasis() {
-            let opacity: CGFloat = MacWindowLifecycle.shared.isWindowVisuallyActive(window) ? 1 : 0.45
+            let opacity: CGFloat = MacWindowLifecycle.shared.isWindowVisuallyActive(window) ? 1 : SidebarOutlineStyle.inactiveTextOpacity
             textField?.alphaValue = opacity; headerLabel?.alphaValue = opacity
         }
         deinit { emphasisObservers.forEach(NotificationCenter.default.removeObserver) }
@@ -279,7 +280,7 @@ extension Sidebar {
 
             let box = NSView(frame: .zero)
             box.wantsLayer = true
-            box.layer?.cornerRadius = 5
+            box.layer?.cornerRadius = SidebarOutlineStyle.renameCornerRadius
             box.layer?.borderWidth = 0
             box.layer?.backgroundColor = NSColor.keyboardFocusIndicatorColor.withAlphaComponent(0.5).cgColor
 
@@ -325,7 +326,7 @@ extension Sidebar {
             textView.isSelectable = true
             textView.isVerticallyResizable = true
             textView.isHorizontallyResizable = false
-            textView.textContainerInset = NSSize(width: 2, height: 0)
+            textView.textContainerInset = NSSize(width: SidebarOutlineStyle.renameTextInset, height: 0)
             textView.textContainer?.lineFragmentPadding = 0
             textView.textContainer?.widthTracksTextView = false
             textView.delegate = self
@@ -382,7 +383,7 @@ extension Sidebar {
             let originY = labelTextInOutline.minY - 3
             box.frame = NSRect(x: originX, y: originY, width: scrollW + 6, height: scrollH + 6)
             if let inner = box.subviews.first {
-                inner.frame = box.bounds.insetBy(dx: 3, dy: 3)
+                inner.frame = box.bounds.insetBy(dx: SidebarOutlineStyle.renameBoxPadding, dy: SidebarOutlineStyle.renameBoxPadding)
                 scroll.frame = inner.bounds
                 inner.subviews.last?.frame = inner.bounds
             }
@@ -437,8 +438,8 @@ extension Sidebar {
                 spinner.translatesAutoresizingMaskIntoConstraints = false
                 addSubview(spinner)
                 NSLayoutConstraint.activate([
-                    spinner.widthAnchor.constraint(equalToConstant: 14),
-                    spinner.heightAnchor.constraint(equalToConstant: 14),
+                    spinner.widthAnchor.constraint(equalToConstant: SidebarOutlineStyle.syncIndicatorSize),
+                    spinner.heightAnchor.constraint(equalToConstant: SidebarOutlineStyle.syncIndicatorSize),
                     spinner.centerYAnchor.constraint(equalTo: centerYAnchor),
                     spinner.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
                 ])
@@ -447,7 +448,7 @@ extension Sidebar {
             if errorIndicator == nil {
                 let img = NSImageView()
                 // Grey like the sidebar's other symbols: one tint, no yellow multicolor fill.
-                var warning = systemSymbol("exclamationmark.triangle.fill", description: "Playlist couldn’t be loaded", pointSize: 12)
+                var warning = systemSymbol("exclamationmark.triangle.fill", description: SidebarEditing.loadFailed, pointSize: SidebarOutlineStyle.syncWarningGlyphSize)
                 if #available(macOS 13, *) { warning = warning?.withSymbolConfiguration(.preferringMonochrome()) }
                 warning?.isTemplate = true
                 img.image = warning
@@ -456,8 +457,8 @@ extension Sidebar {
                 img.translatesAutoresizingMaskIntoConstraints = false
                 addSubview(img)
                 NSLayoutConstraint.activate([
-                    img.widthAnchor.constraint(equalToConstant: 14),
-                    img.heightAnchor.constraint(equalToConstant: 14),
+                    img.widthAnchor.constraint(equalToConstant: SidebarOutlineStyle.syncIndicatorSize),
+                    img.heightAnchor.constraint(equalToConstant: SidebarOutlineStyle.syncIndicatorSize),
                     img.centerYAnchor.constraint(equalTo: centerYAnchor),
                     img.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
                 ])
@@ -473,8 +474,7 @@ extension Sidebar {
             renameTextView = nil
             box.removeFromSuperview()
             textField.isHidden = false
-            let trimmed = edited.trimmingCharacters(in: .whitespacesAndNewlines)
-            if commit && !trimmed.isEmpty {
+            if let trimmed = SidebarEditing.renamedTitle(edited, committing: commit) {
                 textField.stringValue = trimmed
                 onRenameCommit?(trimmed)
             } else {
@@ -503,7 +503,7 @@ extension Sidebar {
         func fadePlus(to alpha: CGFloat, duration: TimeInterval? = nil) {
             guard let plus = plusButton, !plus.isHidden else { return }
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = duration ?? (alpha == 0 ? 0.3 : 0.2)
+                context.duration = duration ?? (alpha == 0 ? SidebarOutlineStyle.addButtonFadeOut : SidebarOutlineStyle.addButtonFadeIn)
                 context.timingFunction = CAMediaTimingFunction(name: alpha == 0 ? .easeIn : .easeOut)
                 plus.animator().alphaValue = alpha
             }

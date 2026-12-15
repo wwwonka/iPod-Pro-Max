@@ -21,4 +21,20 @@ public enum SidebarOutlineStyle {
     public static let insertionDefaultCircleX = 10.0
     public static let insertionViewHeight = 8.0
     public static let escapeKeyCode: UInt16 = 53
+    public static let mainHeaderHeight = 38.0
+    public static let mainAddButtonSize = 24.0
+    public static let subheaderAddButtonSize = 22.0
+    public static let mainAddGlyphSize = 15.0
+    public static let subheaderAddGlyphSize = 14.0
+    public static let addButtonTrailing = 8.0
+    public static let addMenuGap = 2.0
+    public static let inactiveTextOpacity = 0.45
+    public static let scrollTopTolerance = 0.5
+    public static let renameCornerRadius = 5.0
+    public static let renameTextInset = 2.0
+    public static let renameBoxPadding = 3.0
+    public static let syncIndicatorSize = 14.0
+    public static let syncWarningGlyphSize = 12.0
+    public static let addButtonFadeIn = 0.2
+    public static let addButtonFadeOut = 0.3
 }

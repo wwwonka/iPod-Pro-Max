@@ -32,8 +32,6 @@ extension Sidebar {
         var isReordering = false
         var skipNextReload = false
         weak var outline: NSOutlineView?
-        /// Libraries that have something to add.
-        private static let addable: Set<SidebarItem> = [.music, .podcasts, .audiobooks, .videos]
         var isSyncingSelection = false
 
         func findNode(for target: SidebarItem) -> Node? {
@@ -50,31 +48,27 @@ extension Sidebar {
         @MainActor func showPlaylistsMenu(from button: NSButton, in cell: SidebarCell, includeAddMusicFolder: Bool) {
             cell.keepPlusVisible = true
             let menu = NSMenu()
-            if includeAddMusicFolder {
-                let addFolder = NSMenuItem(title: "Add New Music local folder", action: #selector(menuAddMusicFolder), keyEquivalent: "")
-                addFolder.target = self
-                menu.addItem(addFolder)
-                menu.addItem(.separator())
+            for action in SidebarEditing.playlistActions(includeMusicFolder: includeAddMusicFolder) {
+                let selector: Selector
+                switch action {
+                case .addMusicFolder: selector = #selector(menuAddMusicFolder)
+                case .separator: menu.addItem(.separator()); continue
+                case .newPlaylist: selector = #selector(menuNewPlaylist)
+                case .newFolder: selector = #selector(menuNewPlaylistFolder)
+                case .newSubscription: selector = #selector(menuNewSubscription)
+                case .importFromAccount: selector = #selector(menuImportRemotePlaylists)
+                }
+                let item = NSMenuItem(title: action.title, action: selector, keyEquivalent: "")
+                item.target = self
+                menu.addItem(item)
             }
-            let newPlaylist = NSMenuItem(title: "New Playlist", action: #selector(menuNewPlaylist), keyEquivalent: "")
-            newPlaylist.target = self
-            let newFolder = NSMenuItem(title: "New Playlist Folder", action: #selector(menuNewPlaylistFolder), keyEquivalent: "")
-            newFolder.target = self
-            let newSub = NSMenuItem(title: "New Subscription…", action: #selector(menuNewSubscription), keyEquivalent: "")
-            newSub.target = self
-            let importPlaylists = NSMenuItem(title: "Import Playlists from Account…", action: #selector(menuImportRemotePlaylists), keyEquivalent: "")
-            importPlaylists.target = self
-            menu.addItem(newPlaylist)
-            menu.addItem(newFolder)
-            menu.addItem(newSub)
-            menu.addItem(importPlaylists)
             for command in AppModel.shared.plugins.playlistCommands {
                 let item = NSMenuItem(title: command.title, action: #selector(menuNewRemotePlaylist(_:)), keyEquivalent: "")
                 item.target = self
                 item.representedObject = command.pluginID
                 menu.addItem(item)
             }
-            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 2), in: button)
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + SidebarOutlineStyle.addMenuGap), in: button)
             cell.keepPlusVisible = false
             if let window = cell.window {
                 let pt = cell.convert(window.mouseLocationOutsideOfEventStream, from: nil)
@@ -121,12 +115,12 @@ extension Sidebar {
             outline.reloadData()
             outline.expandItem(nil, expandChildren: true)
             if let selected { select(selected, in: outline) }
-            onReorder(group.isFolder ? "Playlists" : group.title, items)
+            onReorder(group.isFolder ? SidebarEditing.playlistsTitle : group.title, items)
         }
 
         /// Updates `sections` and reloads `outline` synchronously on drop so folder moves feel instant.
         func applyLocalFolderMove(playlistID: String, toFolder folderID: String?, atIndex insertIndex: Int?, in outline: NSOutlineView) {
-            guard let playlistsSection = sections.first(where: { $0.title == "Playlists" }) else { return }
+            guard let playlistsSection = sections.first(where: { $0.title == SidebarEditing.playlistsTitle }) else { return }
             let prevSelected = outline.selectedRow >= 0 ? (outline.item(atRow: outline.selectedRow) as? Node)?.item : nil
             var movedNode: Node?
             if let topIdx = playlistsSection.children.firstIndex(where: {
@@ -152,12 +146,12 @@ extension Sidebar {
                 if case .playlist(let id) = $0.item, $0.isFolder { return id == folderID }
                 return false
             }) {
-                let idx = insertIndex.map { max(0, min(targetFolder.children.count, $0)) } ?? targetFolder.children.count
+                let idx = SidebarEditing.insertionIndex(insertIndex, count: targetFolder.children.count)
                 targetFolder.children.insert(movedNode, at: idx)
                 outline.reloadData()
                 outline.expandItem(targetFolder)
             } else {
-                let idx = insertIndex.map { max(0, min(playlistsSection.children.count, $0)) } ?? playlistsSection.children.count
+                let idx = SidebarEditing.insertionIndex(insertIndex, count: playlistsSection.children.count)
                 playlistsSection.children.insert(movedNode, at: idx)
                 outline.reloadData()
             }
@@ -236,7 +230,7 @@ extension Sidebar {
         /// Room for the big section name; a sub-section's native caption takes less.
         func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
             guard let node = item as? Node, node.isGroup else { return max(outlineView.rowHeight, SidebarMetrics.rowHeight) }
-            return node.isMain ? 38 : SidebarMetrics.subHeaderHeight
+            return node.isMain ? SidebarOutlineStyle.mainHeaderHeight : SidebarMetrics.subHeaderHeight
         }
 
         func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
@@ -257,8 +251,8 @@ extension Sidebar {
             cell.textField?.stringValue = node.isMain ? "" : node.title
             if node.isMain { (cell as? SidebarCell)?.headerLabel?.stringValue = node.title }
             if let plus = (cell as? SidebarCell)?.plusButton, let sidebarCell = cell as? SidebarCell {
-                let showMainPlus = node.isMain && Self.addable.contains(media)
-                let showPlaylistsPlus = node.isGroup && !node.isMain && node.title == "Playlists"
+                let showMainPlus = node.isMain && SidebarEditing.canAdd(to: media)
+                let showPlaylistsPlus = node.isGroup && !node.isMain && node.title == SidebarEditing.playlistsTitle
                 plus.isHidden = !(showMainPlus || showPlaylistsPlus)
                 sidebarCell.resetPlus()
                 if showPlaylistsPlus {
@@ -320,7 +314,7 @@ extension Sidebar {
                     sidebarCell.syncSpinner?.stopAnimation(nil)
                     sidebarCell.syncSpinner?.isHidden = true
                     sidebarCell.errorIndicator?.isHidden = false
-                    sidebarCell.errorIndicator?.toolTip = node.errorTooltip ?? "Sync failed"
+                    sidebarCell.errorIndicator?.toolTip = node.errorTooltip ?? SidebarEditing.syncFailed
                 } else {
                     sidebarCell.syncSpinner?.stopAnimation(nil)
                     sidebarCell.syncSpinner?.isHidden = true
@@ -406,21 +400,12 @@ extension Sidebar {
             if group && !main {
                 // A sub-section's caption lines up with the rows' icons, as in the Finder.
                 constraints.append(text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: SidebarMetrics.subHeaderTextX))
-                let plus = NSButton(image: systemSymbol("plus.circle", description: "Add Playlist", pointSize: 14) ?? NSImage(), target: nil, action: nil)
-                plus.isBordered = false
-                plus.contentTintColor = .secondaryLabelColor
-                plus.toolTip = "Add Playlist or Music Folder"
-                plus.isHidden = true
-                plus.target = cell
-                plus.action = #selector(SidebarCell.plusClicked(_:))
-                plus.translatesAutoresizingMaskIntoConstraints = false
-                cell.addSubview(plus)
-                cell.plusButton = plus
+                let plus = addButton(in: cell, main: false)
                 constraints += [
-                    plus.widthAnchor.constraint(equalToConstant: 22),
-                    plus.heightAnchor.constraint(equalToConstant: 22),
+                    plus.widthAnchor.constraint(equalToConstant: SidebarOutlineStyle.subheaderAddButtonSize),
+                    plus.heightAnchor.constraint(equalToConstant: SidebarOutlineStyle.subheaderAddButtonSize),
                     plus.centerYAnchor.constraint(equalTo: text.centerYAnchor),
-                    plus.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -8),
+                    plus.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -SidebarOutlineStyle.addButtonTrailing),
                 ]
             } else if group {
                 constraints.append(text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2))
@@ -433,21 +418,12 @@ extension Sidebar {
                 label.translatesAutoresizingMaskIntoConstraints = false
                 cell.addSubview(label)
                 cell.headerLabel = label
-                let plus = NSButton(image: systemSymbol("plus.circle", description: "Add", pointSize: 15) ?? NSImage(), target: nil, action: nil)
-                plus.isBordered = false
-                plus.contentTintColor = .secondaryLabelColor
-                plus.toolTip = "Add"
-                plus.isHidden = true
-                plus.target = cell
-                plus.action = #selector(SidebarCell.plusClicked(_:))
-                plus.translatesAutoresizingMaskIntoConstraints = false
-                cell.addSubview(plus)
-                cell.plusButton = plus
+                let plus = addButton(in: cell, main: true)
                 constraints += [
-                    plus.widthAnchor.constraint(equalToConstant: 24),
-                    plus.heightAnchor.constraint(equalToConstant: 24),
+                    plus.widthAnchor.constraint(equalToConstant: SidebarOutlineStyle.mainAddButtonSize),
+                    plus.heightAnchor.constraint(equalToConstant: SidebarOutlineStyle.mainAddButtonSize),
                     plus.centerYAnchor.constraint(equalTo: cell.centerYAnchor, constant: -SidebarMetrics.headerLift),
-                    plus.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -8),
+                    plus.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -SidebarOutlineStyle.addButtonTrailing),
                 ]
                 constraints += [
                     label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
@@ -466,7 +442,7 @@ extension Sidebar {
                 // Fixed-width icon column, so every title starts at the same x.
                 image.imageAlignment = .alignCenter
                 constraints += [
-                    image.widthAnchor.constraint(equalToConstant: 22),
+                    image.widthAnchor.constraint(equalToConstant: SidebarMetrics.iconWidth),
                     image.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
                     image.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
                     text.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 6),
@@ -474,6 +450,22 @@ extension Sidebar {
             }
             NSLayoutConstraint.activate(constraints)
             return cell
+        }
+
+        private func addButton(in cell: SidebarCell, main: Bool) -> NSButton {
+            let title = main ? SidebarEditing.add : SidebarEditing.addPlaylist
+            let size = main ? SidebarOutlineStyle.mainAddGlyphSize : SidebarOutlineStyle.subheaderAddGlyphSize
+            let button = NSButton(image: systemSymbol("plus.circle", description: title, pointSize: size) ?? NSImage(), target: nil, action: nil)
+            button.isBordered = false
+            button.contentTintColor = .secondaryLabelColor
+            button.toolTip = main ? SidebarEditing.add : SidebarEditing.addPlaylistOrMusicFolder
+            button.isHidden = true
+            button.target = cell
+            button.action = #selector(SidebarCell.plusClicked(_:))
+            button.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(button)
+            cell.plusButton = button
+            return button
         }
     }
 }
