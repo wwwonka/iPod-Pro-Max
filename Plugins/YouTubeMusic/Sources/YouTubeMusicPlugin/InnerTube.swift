@@ -106,45 +106,13 @@ public enum InnerTube {
                 idx = html.index(after: idx)
             }
             if idx < html.endIndex, html[idx] == "{",
-               let objectSlice = balancedJSONSlice(in: html, from: idx),
+               let objectSlice = YTMusicJSON.balancedJSONSlice(in: html, from: idx),
                let data = objectSlice.data(using: .utf8),
                let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                json["INNERTUBE_API_KEY"] != nil {
                 return json
             }
             searchRange = marker.upperBound..<html.endIndex
-        }
-        return nil
-    }
-
-    private static func balancedJSONSlice(in text: String, from start: String.Index) -> String? {
-        var depth = 0
-        var inString = false
-        var escaped = false
-        var idx = start
-        while idx < text.endIndex {
-            let ch = text[idx]
-            if inString {
-                if escaped {
-                    escaped = false
-                } else if ch == "\\" {
-                    escaped = true
-                } else if ch == "\"" {
-                    inString = false
-                }
-            } else {
-                if ch == "\"" {
-                    inString = true
-                } else if ch == "{" {
-                    depth += 1
-                } else if ch == "}" {
-                    depth -= 1
-                    if depth == 0 {
-                        return String(text[start...idx])
-                    }
-                }
-            }
-            idx = text.index(after: idx)
         }
         return nil
     }

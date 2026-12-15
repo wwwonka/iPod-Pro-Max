@@ -121,22 +121,13 @@ public enum YTMusicParsers {
 
     /// The header's description shelf (`musicDescriptionShelfRenderer`), wherever the layout puts it.
     static func playlistDescription(in root: Any) -> String? {
-        func find(_ node: Any, depth: Int) -> [String: Any]? {
-            guard depth < 14 else { return nil }
-            if let dict = node as? [String: Any] {
-                if let shelf = dict["musicDescriptionShelfRenderer"] as? [String: Any] { return shelf }
-                for (key, value) in dict where key != "musicPlaylistShelfRenderer" && key != "musicShelfRenderer" {
-                    if let found = find(value, depth: depth + 1) { return found }
-                }
-            } else if let array = node as? [Any] {
-                for value in array { if let found = find(value, depth: depth + 1) { return found } }
-            }
-            return nil
-        }
-        guard let shelf = find(root, depth: 0),
-              let runs = (shelf["description"] as? [String: Any])?["runs"] as? [[String: Any]] else { return nil }
-        let text = runs.compactMap { $0["text"] as? String }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : text
+        guard let shelf = YTMusicJSON.findDictionary(
+            named: "musicDescriptionShelfRenderer",
+            in: root,
+            skippingKeys: ["musicPlaylistShelfRenderer", "musicShelfRenderer"],
+            maxDepth: 14
+        ) else { return nil }
+        return joinedRunsText(shelf["description"])
     }
 
     public static func parseBrowseContinuation(
@@ -181,23 +172,11 @@ public enum YTMusicParsers {
     // MARK: - User Library Playlists (`FEmusic_liked_playlists` / `FEmusic_library_landing`)
 
     public static func isLoggedOutResponse(data: Data) -> Bool {
-        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            return false
-        }
-        if let rc = root["responseContext"] as? [String: Any],
-           let main = rc["mainAppWebResponseContext"] as? [String: Any],
-           let loggedOut = main["loggedOut"] as? Bool {
-            return loggedOut
-        }
-        return false
+        YTMusicJSON.isLoggedOutResponse(data: data)
     }
 
     public static func isHTMLPageLoggedOut(_ html: String) -> Bool {
-        if let range = html.range(of: #""LOGGED_IN"\s*:\s*false"#, options: .regularExpression) {
-            _ = range
-            return true
-        }
-        return false
+        YTMusicJSON.isHTMLPageLoggedOut(html)
     }
 
     public static func parseLikedMusicSummary(data: Data, currentDisplayName: String? = nil) -> RemotePlaylistSummary? {
@@ -267,7 +246,7 @@ public enum YTMusicParsers {
 
     /// Extracts embedded playlist JSON (`initialData.push` / `ytInitialData`) from `https://music.youtube.com/playlist?list=...` HTML.
     public static func parsePlaylistHTML(html: String, target: YouTubeMusicTarget) -> ParsedBrowsePage? {
-        for candidate in extractEmbeddedJSONCandidates(fromHTML: html) {
+        for candidate in YTMusicJSON.extractEmbeddedJSONCandidates(fromHTML: html) {
             guard let data = candidate.data(using: .utf8),
                   let parsed = try? parseBrowseInitial(data: data, target: target) else {
                 continue
@@ -277,28 +256,12 @@ public enum YTMusicParsers {
         return nil
     }
 
-    private static func extractEmbeddedJSONCandidates(fromHTML html: String) -> [String] {
-        var candidates = extractInitialDataPushPayloads(fromHTML: html)
-        if let regex = try? NSRegularExpression(pattern: #"var\s+ytInitialData\s*=\s*"#) {
-            let range = NSRange(html.startIndex..<html.endIndex, in: html)
-            for match in regex.matches(in: html, range: range) {
-                if let r = Range(match.range, in: html),
-                   r.upperBound < html.endIndex,
-                   html[r.upperBound] == "{",
-                   let slice = balancedCurlyJSONSlice(in: html, from: r.upperBound) {
-                    candidates.append(slice)
-                }
-            }
-        }
-        return candidates
-    }
-
     /// Extracts initial browse JSON embedded in `https://music.youtube.com/library/playlists` HTML (`initialData.push` / `ytInitialData`).
     public static func parseLibraryHTMLPlaylists(
         html: String,
         currentDisplayName: String? = nil
     ) -> ParsedUserPlaylistsPage? {
-        let jsonCandidates = extractEmbeddedJSONCandidates(fromHTML: html)
+        let jsonCandidates = YTMusicJSON.extractEmbeddedJSONCandidates(fromHTML: html)
 
         var collected: [RemotePlaylistSummary] = []
         var seenIDs = Set<String>()
@@ -316,180 +279,6 @@ public enum YTMusicParsers {
             }
         }
         return collected.isEmpty ? nil : ParsedUserPlaylistsPage(playlists: collected, continuationToken: continuation)
-    }
-
-    private static func extractInitialDataPushPayloads(fromHTML html: String) -> [String] {
-        var payloads: [String] = []
-        var searchRange = html.startIndex..<html.endIndex
-        while let marker = html.range(of: "initialData.push(", range: searchRange) {
-            var idx = marker.upperBound
-            var inString: Character?
-            var escaped = false
-            var parenDepth = 1
-            while idx < html.endIndex {
-                let ch = html[idx]
-                if let quote = inString {
-                    if escaped {
-                        escaped = false
-                    } else if ch == "\\" {
-                        escaped = true
-                    } else if ch == quote {
-                        inString = nil
-                    }
-                    idx = html.index(after: idx)
-                    continue
-                }
-                if ch == "'" || ch == "\"" {
-                    inString = ch
-                    idx = html.index(after: idx)
-                    continue
-                }
-                if ch == "(" {
-                    parenDepth += 1
-                    idx = html.index(after: idx)
-                    continue
-                }
-                if ch == ")" {
-                    parenDepth -= 1
-                    if parenDepth <= 0 {
-                        break
-                    }
-                    idx = html.index(after: idx)
-                    continue
-                }
-                let isWordBoundary: Bool = {
-                    guard idx > marker.upperBound else { return true }
-                    let prev = html[html.index(before: idx)]
-                    return !prev.isLetter && !prev.isNumber && prev != "_"
-                }()
-                if isWordBoundary && html[idx...].hasPrefix("data") {
-                    let afterData = html.index(idx, offsetBy: 4)
-                    var colonIdx = afterData
-                    while colonIdx < html.endIndex && html[colonIdx].isWhitespace {
-                        colonIdx = html.index(after: colonIdx)
-                    }
-                    if colonIdx < html.endIndex && html[colonIdx] == ":" {
-                        var strStart = html.index(after: colonIdx)
-                        while strStart < html.endIndex && html[strStart].isWhitespace {
-                            strStart = html.index(after: strStart)
-                        }
-                        if strStart < html.endIndex && (html[strStart] == "'" || html[strStart] == "\"") {
-                            let quoteChar = html[strStart]
-                            let contentStart = html.index(after: strStart)
-                            var cur = contentStart
-                            var esc = false
-                            while cur < html.endIndex {
-                                let c = html[cur]
-                                if esc {
-                                    esc = false
-                                } else if c == "\\" {
-                                    esc = true
-                                } else if c == quoteChar {
-                                    let rawLiteral = String(html[contentStart..<cur])
-                                    payloads.append(unescapeJSStringLiteral(rawLiteral))
-                                    idx = cur
-                                    break
-                                }
-                                cur = html.index(after: cur)
-                            }
-                            break
-                        }
-                    }
-                }
-                idx = html.index(after: idx)
-            }
-            searchRange = marker.upperBound..<html.endIndex
-        }
-        return payloads
-    }
-
-    private static func balancedCurlyJSONSlice(in text: String, from start: String.Index) -> String? {
-        var depth = 0
-        var inString = false
-        var escaped = false
-        var idx = start
-        while idx < text.endIndex {
-            let ch = text[idx]
-            if inString {
-                if escaped {
-                    escaped = false
-                } else if ch == "\\" {
-                    escaped = true
-                } else if ch == "\"" {
-                    inString = false
-                }
-            } else {
-                if ch == "\"" {
-                    inString = true
-                } else if ch == "{" {
-                    depth += 1
-                } else if ch == "}" {
-                    depth -= 1
-                    if depth == 0 {
-                        return String(text[start...idx])
-                    }
-                }
-            }
-            idx = text.index(after: idx)
-        }
-        return nil
-    }
-
-    private static func unescapeJSStringLiteral(_ raw: String) -> String {
-        var out = ""
-        out.reserveCapacity(raw.count)
-        var i = raw.startIndex
-        while i < raw.endIndex {
-            let ch = raw[i]
-            guard ch == "\\" else {
-                out.append(ch)
-                i = raw.index(after: i)
-                continue
-            }
-            let next = raw.index(after: i)
-            guard next < raw.endIndex else { break }
-            let esc = raw[next]
-            switch esc {
-            case "'", "\"", "/", "\\":
-                out.append(esc)
-                i = raw.index(after: next)
-            case "n":
-                out.append("\n")
-                i = raw.index(after: next)
-            case "r":
-                out.append("\r")
-                i = raw.index(after: next)
-            case "t":
-                out.append("\t")
-                i = raw.index(after: next)
-            case "x":
-                let hexStart = raw.index(after: next)
-                if let hexEnd = raw.index(hexStart, offsetBy: 2, limitedBy: raw.endIndex),
-                   let code = UInt32(raw[hexStart..<hexEnd], radix: 16),
-                   let scalar = UnicodeScalar(code) {
-                    out.append(Character(scalar))
-                    i = hexEnd
-                } else {
-                    out.append(esc)
-                    i = raw.index(after: next)
-                }
-            case "u":
-                let hexStart = raw.index(after: next)
-                if let hexEnd = raw.index(hexStart, offsetBy: 4, limitedBy: raw.endIndex),
-                   let code = UInt32(raw[hexStart..<hexEnd], radix: 16),
-                   let scalar = UnicodeScalar(code) {
-                    out.append(Character(scalar))
-                    i = hexEnd
-                } else {
-                    out.append(esc)
-                    i = raw.index(after: next)
-                }
-            default:
-                out.append(esc)
-                i = raw.index(after: next)
-            }
-        }
-        return out
     }
 
     public static func parseUserPlaylistsInitial(
@@ -1458,12 +1247,5 @@ public enum YTMusicParsers {
             }
         }
         return String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: .whitespaces)
-    }
-}
-
-private extension String {
-    var nilIfEmpty: String? {
-        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
     }
 }
