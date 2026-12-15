@@ -27,6 +27,31 @@ final class PluginKitTests: XCTestCase {
 
     // MARK: - Manifest & SVG Badge
 
+    #if !os(Windows)
+    func testConformanceClientTimeoutsDoNotWaitForTheProcessToExit() async throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let executable = root.appendingPathComponent("unresponsive-plugin")
+        try Data("#!/bin/sh\nexec sleep 3\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        let client = PluginTestRPCClient(executableURL: executable, workingDir: root)
+        try client.launch()
+        defer { client.terminate() }
+
+        let start = Date()
+        do {
+            _ = try await client.call(method: "initialize", params: .object([:]), timeoutSeconds: 0.1)
+            XCTFail("Expected the request deadline to elapse")
+        } catch let error as PluginError {
+            XCTAssertEqual(error.code, .startTimeout)
+            XCTAssertEqual(error.message, "Timed out after 0 s")
+        }
+        let timedOut = await client.waitForExit(timeoutSeconds: 0.1)
+        XCTAssertNil(timedOut)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+    }
+    #endif
+
     func testManifestValidationRules() throws {
         let missingRoles = #"{"id":"test","name":"Test","version":"1.0.0","apiVersion":1,"description":"desc","executable":{"macos":"bin/test"}}"#
         XCTAssertThrowsError(try ManifestValidator.validate(data: Data(missingRoles.utf8))) { err in

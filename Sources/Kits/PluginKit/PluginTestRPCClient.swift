@@ -11,7 +11,7 @@ final class PluginTestRPCClient: @unchecked Sendable {
     private var stdoutBuffer = Data()
     private var responses: [String: JsonRpcEnvelope] = [:]
     private var waiters: [String: CheckedContinuation<JsonRpcEnvelope, Error>] = [:]
-    private var exitWaiters: [CheckedContinuation<Int32?, Never>] = []
+    private var exitWaiters: [UUID: CheckedContinuation<Int32?, Never>] = [:]
     private var terminated = false
     private var exitCode: Int32?
 
@@ -69,18 +69,25 @@ final class PluginTestRPCClient: @unchecked Sendable {
         let key = id.stringKey
         return try await withThrowingTaskGroup(of: JsonRpcEnvelope.self) { group in
             group.addTask {
-                try await withCheckedThrowingContinuation { cont in
-                    self.lock.lock()
-                    if let existing = self.responses.removeValue(forKey: key) {
-                        self.lock.unlock()
-                        cont.resume(returning: existing)
-                    } else if self.terminated {
-                        self.lock.unlock()
-                        cont.resume(throwing: PluginError(code: .pluginCrashed, message: "Plug-in exited before responding"))
-                    } else {
-                        self.waiters[key] = cont
-                        self.lock.unlock()
+                try await withTaskCancellationHandler {
+                    try await withCheckedThrowingContinuation { cont in
+                        self.lock.lock()
+                        if Task.isCancelled {
+                            self.lock.unlock()
+                            cont.resume(throwing: CancellationError())
+                        } else if let existing = self.responses.removeValue(forKey: key) {
+                            self.lock.unlock()
+                            cont.resume(returning: existing)
+                        } else if self.terminated {
+                            self.lock.unlock()
+                            cont.resume(throwing: PluginError(code: .pluginCrashed, message: "Plug-in exited before responding"))
+                        } else {
+                            self.waiters[key] = cont
+                            self.lock.unlock()
+                        }
                     }
+                } onCancel: {
+                    self.cancelResponseWait(key: key)
                 }
             }
             group.addTask {
@@ -111,18 +118,23 @@ final class PluginTestRPCClient: @unchecked Sendable {
     }
 
     func waitForExit(timeoutSeconds: Double) async -> Int32? {
-        await withTaskGroup(of: Int32?.self) { group in
+        let id = UUID()
+        return await withTaskGroup(of: Int32?.self) { group in
             group.addTask {
-                await withCheckedContinuation { cont in
-                    self.lock.lock()
-                    if self.terminated {
-                        let code = self.exitCode
-                        self.lock.unlock()
-                        cont.resume(returning: code)
-                    } else {
-                        self.exitWaiters.append(cont)
-                        self.lock.unlock()
+                await withTaskCancellationHandler {
+                    await withCheckedContinuation { cont in
+                        self.lock.lock()
+                        if Task.isCancelled || self.terminated {
+                            let code = self.exitCode
+                            self.lock.unlock()
+                            cont.resume(returning: code)
+                        } else {
+                            self.exitWaiters[id] = cont
+                            self.lock.unlock()
+                        }
                     }
+                } onCancel: {
+                    self.cancelExitWait(id: id)
                 }
             }
             group.addTask {
@@ -138,6 +150,21 @@ final class PluginTestRPCClient: @unchecked Sendable {
     func terminate() {
         closeStdin()
         if process.isRunning { process.terminate() }
+    }
+
+    // A task group waits for all its children, including the losing continuation.
+    private func cancelResponseWait(key: String) {
+        lock.lock()
+        let waiter = waiters.removeValue(forKey: key)
+        lock.unlock()
+        waiter?.resume(throwing: CancellationError())
+    }
+
+    private func cancelExitWait(id: UUID) {
+        lock.lock()
+        let waiter = exitWaiters.removeValue(forKey: id)
+        lock.unlock()
+        waiter?.resume(returning: nil)
     }
 
     private func write(_ data: Data) throws {
@@ -190,7 +217,7 @@ final class PluginTestRPCClient: @unchecked Sendable {
         for (_, cont) in pending {
             cont.resume(throwing: PluginError(code: .pluginCrashed, message: "Plug-in exited (status \(status))"))
         }
-        for cont in exits {
+        for cont in exits.values {
             cont.resume(returning: status)
         }
     }
