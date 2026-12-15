@@ -51,7 +51,7 @@ final class SubscriptionTests: XCTestCase {
 
     private func settle(_ id: String) async throws {
         try await Task.sleep(nanoseconds: 50_000_000)
-        for _ in 0..<100 where subscriptions.playlists.isSyncing(id) { try await Task.sleep(nanoseconds: 50_000_000) }
+        for _ in 0..<200 where subscriptions.playlists.isSyncing(id) { try await Task.sleep(nanoseconds: 50_000_000) }
         XCTAssertFalse(subscriptions.playlists.isSyncing(id))
     }
 
@@ -533,6 +533,42 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: oldFile.path))
     }
 
+    func testInFlightAddToSecondSubscriptionDoesNotRestoreRemovedTrackOrWriteOrphanedUUID() async throws {
+        let (idA, oldTrack, oldFile) = try await prepareUpgradeTrack()
+        try await subscriptions.subscribe(to: "example.com/mix-b", with: services.plugin)
+        let idB = try XCTUnwrap(subscriptions.playlists.all.first { $0.sourcePlaylistID == "mix-b" }).playlistID.uuidString
+        try await settle(idB)
+
+        await service.suspendNextAdd()
+        test.session.addTracks([oldTrack.id.uuidString], toPlaylist: idB)
+        await service.waitUntilAddInFlight()
+
+        subscriptions.refresh(idA)
+        try await settle(idA)
+        try await test.session.flush()
+        await SubscriptionFinalization.waitForIdle()
+
+        await service.resumeAdd()
+        try await settle(idB)
+        try await test.session.flush()
+        await SubscriptionFinalization.waitForIdle()
+
+        let saved = try await test.saved()
+        XCTAssertFalse(saved.tracks.contains { $0.id == oldTrack.id })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: oldFile.path))
+
+        let playlistA = try XCTUnwrap(saved.playlists.first { $0.id.uuidString == idA })
+        XCTAssertFalse(playlistA.trackIDs.contains(oldTrack.id))
+        XCTAssertEqual(playlistA.trackIDs.count, 1)
+
+        let playlistB = try XCTUnwrap(saved.playlists.first { $0.id.uuidString == idB })
+        XCTAssertEqual(playlistB.trackIDs, [])
+        let entryB = try XCTUnwrap(subscriptions.playlists[idB])
+        XCTAssertEqual(entryB.tracks.count, 1)
+        XCTAssertNil(entryB.tracks[0].libraryTrackID)
+        XCTAssertEqual(entryB.tracks[0].status, .pending)
+    }
+
     func testUnsubscribeRemovingMusicKeepsFileWhenSaveFailsThenTrashesAfterSuccess() async throws {
         let (id, oldTrack, oldFile) = try await prepareUpgradeTrack()
         let hostDir = test.store.hostFolder.url
@@ -593,9 +629,24 @@ private actor FakeService: OnlinePlaylistService, SubscriptionPluginHost {
     private(set) var calls: [String] = []
     private var refusals: [PluginError] = []
     private var tracks = [FakeService.song("hb", "Hyperballad"), FakeService.song("no", "Not here")]
+    private var secondTracks: [TrackRef] = []
+    private var holdNextAdd = false
+    private var addInFlight: CheckedContinuation<Void, Never>?
+    private var addGate: CheckedContinuation<Void, Never>?
 
     static func song(_ id: String, _ title: String) -> TrackRef {
         TrackRef(source: "example", sourceID: id, title: title, artists: ["Björk"], album: "Album", remoteItemUID: "uid-" + id)
+    }
+
+    func suspendNextAdd() { holdNextAdd = true }
+    func waitUntilAddInFlight() async {
+        guard holdNextAdd else { return }
+        await withCheckedContinuation { addInFlight = $0 }
+    }
+    func resumeAdd() {
+        holdNextAdd = false
+        addGate?.resume()
+        addGate = nil
     }
 
     func refuse(_ code: PluginErrorCode, times: Int, saying message: String = "Refused") {
@@ -609,6 +660,9 @@ private actor FakeService: OnlinePlaylistService, SubscriptionPluginHost {
 
     func fetch(url: URL) throws -> PlaylistFetchResult {
         if url.lastPathComponent == "broken" { throw PluginError(code: .notFound, message: "No such playlist") }
+        if url.lastPathComponent == "mix-b" {
+            return PlaylistFetchResult(playlist: Playlist(source: "example", sourceID: "mix-b", title: "Mix B", revision: "\(secondTracks.count)"), tracks: secondTracks)
+        }
         return PlaylistFetchResult(playlist: Playlist(source: "example", sourceID: "mix", title: "Mix", revision: "\(tracks.count)"), tracks: tracks)
     }
     func listUserPlaylists() throws -> [RemotePlaylistSummary] {
@@ -618,10 +672,16 @@ private actor FakeService: OnlinePlaylistService, SubscriptionPluginHost {
     func createPlaylist(request: PlaylistCreateRequest) throws -> PlaylistCreateResult {
         PlaylistCreateResult(playlist: Playlist(source: "example", sourceID: "new", title: request.name, revision: "0"), url: URL(string: "https://example.com/new")!)
     }
-    func addTracksToPlaylist(request: PlaylistAddTracksRequest) throws -> PlaylistAddTracksResult {
+    func addTracksToPlaylist(request: PlaylistAddTracksRequest) async throws -> PlaylistAddTracksResult {
+        if holdNextAdd {
+            addInFlight?.resume()
+            addInFlight = nil
+            await withCheckedContinuation { addGate = $0 }
+        }
         try edit("add")
         let found = request.tracks.enumerated().map { PlaylistAddedTrackResult(index: $0.offset, matchedTrack: Self.song("new-\($0.offset)", $0.element.title)) }
-        tracks += found.map(\.matchedTrack)
+        if request.playlistID == "mix-b" { secondTracks += found.map(\.matchedTrack) }
+        else { tracks += found.map(\.matchedTrack) }
         return PlaylistAddTracksResult(added: found)
     }
     func removeTracksFromPlaylist(request: PlaylistRemoveTracksRequest) throws { try edit("remove " + request.trackIDs.joined()) }

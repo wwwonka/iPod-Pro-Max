@@ -83,13 +83,14 @@ public final class OnlinePlaylistEdits {
                     try await service.addTracksToPlaylist(request: plan.request)
                 }
                 guard let current = playlists[entry.id] else { return }
-                let outcome = SubscriptionPlaylistEdits.applyAdded(found, from: plan, to: current)
+                let availableIDs = Set((session.loaded?.cache.tracks ?? []).filter {
+                    FileManager.default.fileExists(atPath: $0.path)
+                }.map(\.id))
+                let outcome = SubscriptionPlaylistEdits.applyAdded(found, from: plan, to: current, availableTrackIDs: availableIDs)
                 playlists.addReadySongs(outcome.appendedTracks)
                 playlists.update(entry.id, songs: .reset) { $0 = outcome.entry }
                 let added = outcome.appendedTracks.map(\.id)
-                updateLibrary(entry) { playlist in
-                    for id in added where !playlist.trackIDs.contains(id) { playlist.trackIDs.append(id) }
-                }
+                updateLibraryAddingValidTracks(added, to: entry)
                 await refresh(entry.id, from: service)
             } catch {
                 fail(entry, SubscriptionFailureMessages.addFailureMessage(for: error, serviceName: entry.sourceName))
@@ -157,6 +158,36 @@ public final class OnlinePlaylistEdits {
     private func updateLibrary(_ entry: SubscriptionEntry, _ change: @escaping @Sendable (inout LibraryPlaylist) -> Void) {
         session.write("subscription") { cache in
             if let index = cache.playlists.firstIndex(where: { $0.id == entry.playlistID }) { change(&cache.playlists[index]) }
+        }
+    }
+
+    private func updateLibraryAddingValidTracks(_ added: [UUID], to entry: SubscriptionEntry) {
+        guard !added.isEmpty else { return }
+        session.write("subscription", scope: .full, completion: { [weak self] result in
+            guard case .success = result, let self,
+                  let savedTracks = self.session.loaded?.cache.tracks else { return }
+            let liveIDs = Set(savedTracks.map(\.id))
+            let dropped = Set(added).subtracting(liveIDs)
+            guard !dropped.isEmpty else { return }
+            self.playlists.addReadySongs([], replacing: dropped)
+            self.playlists.update(entry.id, songs: .reset) { current in
+                for index in current.tracks.indices {
+                    guard let id = current.tracks[index].libraryTrackID, dropped.contains(id) else { continue }
+                    let existing = current.tracks[index]
+                    current.tracks[index] = SubscribedTrackEntry(
+                        key: existing.key, trackRef: existing.trackRef, position: existing.position,
+                        libraryTrackID: nil, status: .pending, isYouTubeFallback: false
+                    )
+                }
+            }
+        }) { cache, _ in
+            let liveIDs = Set(cache.tracks.map(\.id))
+            let valid = added.filter { liveIDs.contains($0) }
+            guard !valid.isEmpty,
+                  let index = cache.playlists.firstIndex(where: { $0.id == entry.playlistID }) else { return }
+            for id in valid where !cache.playlists[index].trackIDs.contains(id) {
+                cache.playlists[index].trackIDs.append(id)
+            }
         }
     }
 
