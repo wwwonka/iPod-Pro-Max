@@ -221,15 +221,14 @@ final class YouTubeMusicWebBridge: NSObject, WebSignIn {
 private final class YTInteractiveLoginSession: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
     private var window: NSWindow?
     private var webView: WKWebView?
-    private var continuation: CheckedContinuation<YouTubeMusicWebAuthSession, Error>?
-    private var isFinishing = false
+    private let login = WebLoginAttempt<YouTubeMusicWebAuthSession>()
 
     func run() async throws -> YouTubeMusicWebAuthSession {
-        // Clear any stale/conflicting Google & YouTube cookies so `accounts.google.com` CheckCookie succeeds cleanly.
-        await YouTubeMusicWebBridge.clearGoogleAndYouTubeWebsiteData()
-        try Task.checkCancellation()
-        return try await withCheckedThrowingContinuation { cont in
-            self.continuation = cont
+        try await login.run(prepare: {
+            // Clear conflicting cookies before the Google sign-in page loads.
+            await YouTubeMusicWebBridge.clearGoogleAndYouTubeWebsiteData()
+            try Task.checkCancellation()
+        }, start: {
             let webView = YouTubeMusicWebBridge.makeConfiguredWebView(
                 frame: NSRect(x: 0, y: 0, width: 480, height: 680)
             )
@@ -256,16 +255,18 @@ private final class YTInteractiveLoginSession: NSObject, NSWindowDelegate, WKNav
             webView.load(URLRequest(url: loginURL))
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
-        }
+        }, stop: { [weak self] in
+            self?.teardown()
+        })
     }
 
     func cancel() {
-        finish(with: .failure(CancellationError()))
+        login.finish(with: .failure(CancellationError()))
     }
 
     func windowWillClose(_ notification: Notification) {
-        if !isFinishing {
-            finish(with: .failure(NSError(domain: "YouTubeMusicWebBridge", code: 2, userInfo: [
+        if !login.isFinished {
+            login.finish(with: .failure(NSError(domain: "YouTubeMusicWebBridge", code: 2, userInfo: [
                 NSLocalizedDescriptionKey: "Sign in cancelled."
             ])))
         }
@@ -276,11 +277,11 @@ private final class YTInteractiveLoginSession: NSObject, NSWindowDelegate, WKNav
         Task { @MainActor [weak self] in
             for delayNs: UInt64 in [0, 350_000_000, 800_000_000] {
                 if delayNs > 0 { try? await Task.sleep(nanoseconds: delayNs) }
-                guard let self, !self.isFinishing else { return }
+                guard let self, !self.login.isFinished else { return }
                 let probe = await YouTubeMusicWebBridge.probePage(webView)
                 let storeCookies = await YouTubeMusicWebBridge.readCookieSessionFromStore()
                 guard storeCookies.hasAuth && (probe?.loggedIn ?? true) else { continue }
-                self.finish(with: .success(YouTubeMusicWebAuthSession(
+                self.login.finish(with: .success(YouTubeMusicWebAuthSession(
                     cookieHeader: storeCookies.cookieHeader,
                     displayName: probe?.displayName,
                     authUser: probe?.authUser,
@@ -303,12 +304,7 @@ private final class YTInteractiveLoginSession: NSObject, NSWindowDelegate, WKNav
         return nil
     }
 
-    private func finish(with result: Result<YouTubeMusicWebAuthSession, Error>) {
-        guard !isFinishing else { return }
-        isFinishing = true
-        let cont = continuation
-        continuation = nil
-
+    private func teardown() {
         webView?.stopLoading()
         webView?.navigationDelegate = nil
         webView?.uiDelegate = nil
@@ -316,8 +312,6 @@ private final class YTInteractiveLoginSession: NSObject, NSWindowDelegate, WKNav
         window?.delegate = nil
         window?.close()
         window = nil
-
-        cont?.resume(with: result)
     }
 }
 

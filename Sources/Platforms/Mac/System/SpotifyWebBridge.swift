@@ -386,7 +386,7 @@ final class SpotifyWebBridge: NSObject, WebSignIn {
 private final class InteractiveLoginSession: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private var window: NSWindow?
     private var webView: WKWebView?
-    private var continuation: CheckedContinuation<SpotifyWebAuthSession, Error>?
+    private let login = WebLoginAttempt<SpotifyWebAuthSession>()
 
     private var capturedAccessToken: String?
     private var capturedClientToken: String?
@@ -395,11 +395,9 @@ private final class InteractiveLoginSession: NSObject, NSWindowDelegate, WKNavig
     private var capturedHashes: [String: String] = [:]
     private var isAnonymousToken = true
     private var hasHeaderToken = false
-    private var isFinishing = false
 
     func run() async throws -> SpotifyWebAuthSession {
-        try await withCheckedThrowingContinuation { cont in
-            self.continuation = cont
+        try await login.run(start: {
             let webView = SpotifyWebBridge.makeConfiguredWebView(
                 frame: NSRect(x: 0, y: 0, width: 480, height: 680),
                 messageHandler: self
@@ -428,18 +426,20 @@ private final class InteractiveLoginSession: NSObject, NSWindowDelegate, WKNavig
             if let url = URL(string: "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F") {
                 webView.load(URLRequest(url: url))
             }
-        }
+        }, stop: { [weak self] in
+            self?.teardown()
+        })
     }
 
     func cancel() {
-        finish(throwing: CancellationError())
+        login.finish(with: .failure(CancellationError()))
     }
 
     func windowWillClose(_ notification: Notification) {
-        if !isFinishing {
-            finish(throwing: NSError(domain: "SpotifyWebBridge", code: 2, userInfo: [
+        if !login.isFinished {
+            login.finish(with: .failure(NSError(domain: "SpotifyWebBridge", code: 2, userInfo: [
                 NSLocalizedDescriptionKey: "Sign in cancelled."
-            ]))
+            ])))
         }
     }
 
@@ -488,7 +488,7 @@ private final class InteractiveLoginSession: NSObject, NSWindowDelegate, WKNavig
         Task {
             for delayNs: UInt64 in [0, 350_000_000, 600_000_000, 1_000_000_000] {
                 if delayNs > 0 { try? await Task.sleep(nanoseconds: delayNs) }
-                guard !self.isFinishing else { return }
+                guard !self.login.isFinished else { return }
                 await self.probeSessionScriptIfNeeded()
                 await self.tryCompleteIfReady()
             }
@@ -508,7 +508,7 @@ private final class InteractiveLoginSession: NSObject, NSWindowDelegate, WKNavig
     }
 
     private func probeSessionScriptIfNeeded() async {
-        guard !isFinishing, let webView,
+        guard !login.isFinished, let webView,
               let probed = await SpotifyWebBridge.probeOpenPage(webView) else { return }
         if let tok = probed.accessToken, !tok.isEmpty, !probed.isAnonymous {
             capturedAccessToken = tok
@@ -523,7 +523,7 @@ private final class InteractiveLoginSession: NSObject, NSWindowDelegate, WKNavig
     }
 
     private func tryCompleteIfReady() async {
-        guard !isFinishing else { return }
+        guard !login.isFinished else { return }
         guard let host = webView?.url?.host?.lowercased(), host.hasSuffix("open.spotify.com") else { return }
         guard let spDC = await SpotifyWebBridge.readSpDCCookie(), !spDC.isEmpty else { return }
         if isAnonymousToken && hasHeaderToken {
@@ -539,36 +539,20 @@ private final class InteractiveLoginSession: NSObject, NSWindowDelegate, WKNavig
         for _ in 0..<4 {
             if capturedClientToken != nil && capturedUsername != nil { break }
             try? await Task.sleep(nanoseconds: 500_000_000)
-            guard !isFinishing else { return }
+            guard !login.isFinished else { return }
         }
         if capturedUsername == nil {
             await probeSessionScriptIfNeeded()
         }
-        guard !isFinishing else { return }
-        finish(returning: SpotifyWebAuthSession(
+        guard !login.isFinished else { return }
+        login.finish(with: .success(SpotifyWebAuthSession(
             spDC: spDC,
             accessToken: accessToken,
             clientToken: capturedClientToken,
             expiresAtMs: capturedExpiresAtMs,
             displayName: capturedUsername,
             pathfinderHashes: capturedHashes
-        ))
-    }
-
-    private func finish(returning value: SpotifyWebAuthSession) {
-        guard !isFinishing else { return }
-        isFinishing = true
-        teardown()
-        continuation?.resume(returning: value)
-        continuation = nil
-    }
-
-    private func finish(throwing error: Error) {
-        guard !isFinishing else { return }
-        isFinishing = true
-        teardown()
-        continuation?.resume(throwing: error)
-        continuation = nil
+        )))
     }
 
     private func teardown() {
