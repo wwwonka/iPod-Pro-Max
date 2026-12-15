@@ -1,12 +1,6 @@
 import Foundation
 
 actor PluginSession {
-    struct PendingRequest {
-        var continuation: CheckedContinuation<JSONValue, Error>
-        var onProgress: (@Sendable (PluginProgress) async -> Void)?
-        var onPartialCandidates: (@Sendable ([Candidate]) async -> Void)?
-    }
-
     let id: String
     let manifest: PluginManifest
     var name: String { manifest.name }
@@ -27,8 +21,7 @@ actor PluginSession {
     private var stdoutScanOffset = 0
     private var stderrBuffer = Data()
     private var stderrScanOffset = 0
-    private var pending: [String: PendingRequest] = [:]
-    private var nextRequestID = 1
+    private var rpc: PluginRPCConversation
     private var activeLeases = 0
     private var hasShareLease = false
     private var startupTask: Task<PluginInitializeResult, Error>?
@@ -37,8 +30,6 @@ actor PluginSession {
     /// The stop under way: who needs the plug-in meanwhile waits, then starts it again.
     private var stopping: Task<Void, Never>?
     private var crashTimestamps: [Date] = []
-    private var rpcLoggingEnabled = false
-    private var lastProgressPublish: [String: UInt64] = [:]
 
     init(
         id: String,
@@ -61,6 +52,7 @@ actor PluginSession {
         self.settingsProvider = settingsProvider
         self.onStateChanged = onStateChanged
         self.onLogLine = onLogLine
+        self.rpc = PluginRPCConversation(onLogLine: onLogLine)
         self.onAccountStatus = onAccountStatus
     }
 
@@ -69,7 +61,7 @@ actor PluginSession {
     }
 
     func setRPCLoggingEnabled(_ enabled: Bool) {
-        rpcLoggingEnabled = enabled
+        rpc.loggingEnabled = enabled
     }
 
     func setShareLease(_ active: Bool) {
@@ -233,17 +225,7 @@ actor PluginSession {
         guard let transport, transport.process.isRunning else {
             throw PluginError(code: .pluginCrashed, message: "\(name) is not running.")
         }
-        let reqIDNum = nextRequestID
-        nextRequestID += 1
-        let rpcID = JsonRpcID.int(reqIDNum)
-        let key = rpcID.stringKey
-
-        let envelope = JsonRpcEnvelope(id: rpcID, method: method, params: params)
-        let lineData = try JsonRpcCodec.encodeLine(envelope)
-        if rpcLoggingEnabled {
-            emitLog(.rpc, "→ \(Self.logged(method, lineData))")
-        }
-
+        let request = try rpc.prepareRequest(method: method, params: params)
         let cancelledFlag = CancellationBox()
 
         return try await withTaskCancellationHandler {
@@ -252,23 +234,16 @@ actor PluginSession {
                     continuation.resume(throwing: PluginError(code: .cancelled, message: "Cancelled"))
                     return
                 }
-                pending[key] = PendingRequest(
-                    continuation: continuation,
-                    onProgress: onProgress,
-                    onPartialCandidates: onPartialCandidates
+                rpc.start(
+                    request, continuation: continuation,
+                    onProgress: onProgress, onPartialCandidates: onPartialCandidates,
+                    write: transport.write
                 )
-                do {
-                    try transport.write(lineData)
-                } catch {
-                    if let removed = pending.removeValue(forKey: key) {
-                        removed.continuation.resume(throwing: PluginError(code: .network, message: error.localizedDescription))
-                    }
-                }
             }
         } onCancel: {
             let needsSend = cancelledFlag.markCancelled()
             if needsSend {
-                Task { await self.cancelRequest(rpcID: rpcID) }
+                Task { await self.cancelRequest(rpcID: request.id) }
             }
         }
     }
@@ -296,13 +271,10 @@ actor PluginSession {
     }
 
     private func cancelRequest(rpcID: JsonRpcID) async {
-        let key = rpcID.stringKey
-        guard pending[key] != nil else { return }
+        guard rpc.isPending(rpcID) else { return }
         sendNotification(method: "$/cancelRequest", params: .object(["id": rpcID.jsonValue]))
         try? await Task.sleep(nanoseconds: 2_000_000_000)
-        if let entry = pending.removeValue(forKey: key) {
-            entry.continuation.resume(throwing: PluginError(code: .cancelled, message: "Cancelled"))
-        }
+        rpc.fail(rpcID, with: PluginError(code: .cancelled, message: "Cancelled"))
     }
 
     func shutdown(timeoutSeconds: Double) async {
@@ -333,7 +305,7 @@ actor PluginSession {
             }
         }
         await forceKillProcess()
-        failAllPending(with: PluginError(code: .cancelled, message: "Plug-in stopped"))
+        rpc.failAll(with: PluginError(code: .cancelled, message: "Plug-in stopped"))
         if case .error = processState {
             // Keep error state until explicitly restarted
         } else {
@@ -359,20 +331,10 @@ actor PluginSession {
         initializeResult = nil
     }
 
-    /// A message as the log shows it, without what could hold a password or a session.
-    private static func logged(_ method: String, _ line: Data) -> String {
-        guard !["initialize", "settings/changed", "account/login"].contains(method) else { return "\(method) (contents hidden)" }
-        return String(decoding: line, as: UTF8.self).trimmingCharacters(in: .newlines)
-    }
-
     private func sendNotification(method: String, params: JSONValue) {
         guard let transport, transport.process.isRunning else { return }
-        let envelope = JsonRpcEnvelope(method: method, params: params)
-        guard let lineData = try? JsonRpcCodec.encodeLine(envelope) else { return }
-        if rpcLoggingEnabled {
-            emitLog(.rpc, "→ \(Self.logged(method, lineData))")
-        }
-        try? transport.write(lineData)
+        guard let line = try? rpc.encodeNotification(method: method, params: params) else { return }
+        try? transport.write(line)
     }
 
     // MARK: - Incoming Stdout / Stderr
@@ -407,41 +369,13 @@ actor PluginSession {
         emitLog(.error, err.message)
         intentionalShutdown = true
         updateState(.error(err.message), status: nil)
-        failAllPending(with: err)
+        rpc.failAll(with: err)
         await forceKillProcess()
     }
 
     private func processStdoutLine(_ lineData: Data) async {
-        let rawLine = String(decoding: lineData, as: UTF8.self)
-        guard let envelope = try? JsonRpcCodec.decoder.decode(JsonRpcEnvelope.self, from: lineData) else {
-            emitLog(.log, "[warning] non-JSON line on stdout: \(rawLine)")
-            return
-        }
-        if rpcLoggingEnabled {
-            emitLog(.rpc, "← \(rawLine)")
-        }
-
-        if let id = envelope.id {
-            let key = id.stringKey
-            guard let request = pending.removeValue(forKey: key) else { return }
-            lastProgressPublish.removeValue(forKey: key)
-            if let err = envelope.error {
-                let code = err.data.flatMap { PluginErrorCode(rawValue: $0.code) } ?? .internal
-                request.continuation.resume(
-                    throwing: PluginError(
-                        code: code,
-                        message: err.message,
-                        retryAfterSeconds: err.data?.retryAfterSeconds
-                    )
-                )
-            } else {
-                request.continuation.resume(returning: envelope.result ?? .object([:]))
-            }
-            return
-        }
-
-        if let method = envelope.method {
-            await handleIncomingNotification(method: method, params: envelope.params)
+        if let notification = rpc.receive(lineData) {
+            await handleIncomingNotification(method: notification.method, params: notification.params)
         }
     }
 
@@ -464,20 +398,12 @@ actor PluginSession {
             }
         case "$/progress":
             if let progress = try? JsonRpcCodec.decodeValue(PluginProgress.self, from: params),
-               let req = pending[progress.requestID],
-               let onProgress = req.onProgress {
-                let now = DispatchTime.now().uptimeNanoseconds
-                let last = lastProgressPublish[progress.requestID] ?? 0
-                let isDone = progress.total.map { progress.done >= $0 } ?? false
-                if isDone || last == 0 || (now &- last) >= 500_000_000 {
-                    lastProgressPublish[progress.requestID] = now
-                    await onProgress(progress)
-                }
+               let onProgress = rpc.progressObserver(for: progress) {
+                await onProgress(progress)
             }
         case "resolver/candidates":
             if let note = try? JsonRpcCodec.decodeValue(ResolverCandidatesNotification.self, from: params),
-               let req = pending[note.requestID],
-               let onPartial = req.onPartialCandidates {
+               let onPartial = rpc.candidatesObserver(for: note.requestID) {
                 await onPartial(note.candidates)
             }
         case "account/status":
@@ -532,7 +458,7 @@ actor PluginSession {
 
         if intentionalShutdown {
             intentionalShutdown = false
-            failAllPending(with: PluginError(code: .cancelled, message: "Plug-in stopped"))
+            rpc.failAll(with: PluginError(code: .cancelled, message: "Plug-in stopped"))
             if case .error = processState {
                 // preserve explicit error
             } else {
@@ -546,7 +472,7 @@ actor PluginSession {
             message: "\(name) exited unexpectedly (status \(status))."
         )
         emitLog(.error, err.message)
-        failAllPending(with: err)
+        rpc.failAll(with: err)
 
         let now = Date()
         crashTimestamps = crashTimestamps.filter { now.timeIntervalSince($0) <= 60.0 }
@@ -556,15 +482,6 @@ actor PluginSession {
             updateState(.error(msg), status: nil)
         } else {
             updateState(.stopped, status: nil)
-        }
-    }
-
-    private func failAllPending(with error: Error) {
-        let items = pending
-        pending.removeAll()
-        lastProgressPublish.removeAll()
-        for (_, req) in items {
-            req.continuation.resume(throwing: error)
         }
     }
 
@@ -594,14 +511,5 @@ private final class CancellationBox: @unchecked Sendable {
         if cancelled { return false }
         cancelled = true
         return true
-    }
-}
-
-private extension JsonRpcID {
-    var jsonValue: JSONValue {
-        switch self {
-        case .int(let i): .int(i)
-        case .string(let s): .string(s)
-        }
     }
 }

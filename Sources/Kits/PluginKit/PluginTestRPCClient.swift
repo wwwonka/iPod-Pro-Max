@@ -59,11 +59,7 @@ final class PluginTestRPCClient: @unchecked Sendable {
     }
 
     func sendCancel(id: JsonRpcID) {
-        let val: JSONValue = switch id {
-        case .int(let i): .int(i)
-        case .string(let s): .string(s)
-        }
-        let env = JsonRpcEnvelope(method: "$/cancelRequest", params: .object(["id": val]))
+        let env = JsonRpcEnvelope(method: "$/cancelRequest", params: .object(["id": id.jsonValue]))
         if let line = try? JsonRpcCodec.encodeLine(env) {
             try? write(line)
         }

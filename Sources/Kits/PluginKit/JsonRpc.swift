@@ -107,3 +107,12 @@ public enum JsonRpcCodec {
         return data
     }
 }
+
+extension JsonRpcID {
+    var jsonValue: JSONValue {
+        switch self {
+        case .int(let i): .int(i)
+        case .string(let s): .string(s)
+        }
+    }
+}
