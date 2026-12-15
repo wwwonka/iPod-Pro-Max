@@ -453,7 +453,7 @@ extension Sidebar {
             return cell
         }
 
-        private func addButton(in cell: SidebarCell, main: Bool) -> NSButton {
+        private static func addButton(in cell: SidebarCell, main: Bool) -> NSButton {
             let title = main ? SidebarEditing.add : SidebarEditing.addPlaylist
             let size = main ? SidebarOutlineStyle.mainAddGlyphSize : SidebarOutlineStyle.subheaderAddGlyphSize
             let button = NSButton(image: systemSymbol("plus.circle", description: title, pointSize: size) ?? NSImage(), target: nil, action: nil)

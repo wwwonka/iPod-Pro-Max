@@ -363,9 +363,10 @@ func symbolRGB(_ tint: SymbolTint, dark: Bool) -> (r: UInt8, g: UInt8, b: UInt8)
                 path.fill()
             }
 
+            let badgeOffset = CGFloat(SymbolDrawingStyle.playlistBadgeOffset)
             let badgeRect = NSRect(
-                x: width - badgeSize - SymbolDrawingStyle.playlistBadgeOffset,
-                y: (height - badgeSize) / 2 + SymbolDrawingStyle.playlistBadgeOffset,
+                x: width - badgeSize - badgeOffset,
+                y: (height - badgeSize) / 2 + badgeOffset,
                 width: badgeSize,
                 height: badgeSize
             )
