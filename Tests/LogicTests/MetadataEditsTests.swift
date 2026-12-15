@@ -156,7 +156,8 @@ final class MetadataEditsTests: XCTestCase {
         edits.onSaved = { reported = $0.map(\.id) }
         let observation = activity.didChange.observe { [activity] in
             guard let item = activity.list.items.first, item.state == .running,
-                  item.title == "Applying Metadata & Art", item.detail.contains(" of ") else { return }
+                  item.title == "Applying Metadata & Art",
+                  item.detail.contains(" of ") || item.detail == "Saving library…" else { return }
             activity.cancel(item.id)
         }
         defer { observation.cancel() }
