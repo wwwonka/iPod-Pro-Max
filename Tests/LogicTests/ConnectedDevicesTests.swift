@@ -62,7 +62,7 @@ final class ConnectedDevicesTests: XCTestCase {
         devices.update([jukebox])
         var steps: [String] = []
         let ejected = expectation(description: "ejected")
-        devices.flush = { steps.append("saved") }
+        devices.flush = { _ in steps.append("saved") }
         devices.ejector = { steps.append("ejected \($0.id)"); ejected.fulfill() }
         devices.eject(jukebox.id)
         await fulfillment(of: [ejected], timeout: 5)
@@ -74,7 +74,7 @@ final class ConnectedDevicesTests: XCTestCase {
         devices.update([jukebox])
         let told = expectation(description: "told")
         var problem = ""
-        devices.flush = { throw CocoaError(.fileWriteOutOfSpace) }
+        devices.flush = { _ in throw CocoaError(.fileWriteOutOfSpace) }
         devices.ejector = { _ in XCTFail("Nothing saved, nothing ejected") }
         devices.onProblem = { problem = $0; told.fulfill() }
         devices.eject(jukebox.id)

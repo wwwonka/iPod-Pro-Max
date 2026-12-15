@@ -26,6 +26,7 @@ public final class SyncSelectionController {
     private let options: DevicePageCache
     private var states: [IPodDevice: State] = [:]
     private var active: State? { activeDevice.flatMap { states[$0] } }
+    private var libraryFolder: URL?
     private var catalog: SyncSelectionCatalog?
     private(set) var preparation: Task<SyncSelectionCatalog, Never>?
     private var revision = 0
@@ -38,9 +39,15 @@ public final class SyncSelectionController {
 
     public func updateLibrary(_ loaded: LoadedPortableLibrary?) {
         revision &+= 1
-        catalog = nil
-        preparation = nil
-        guard let loaded else { didChange.send(); return }
+        // Keep the last published checks while reindexing this host's library only.
+        let folder = loaded?.store.hostFolder.url
+        if libraryFolder != folder { catalog = nil }
+        libraryFolder = folder
+        guard let loaded else {
+            preparation = nil
+            didChange.send()
+            return
+        }
         let token = revision
         preparation = Task { [weak self] in
             let result = await SyncSelectionCatalog.prepare(tracks: loaded.cache.tracks, store: loaded.store)
@@ -140,9 +147,10 @@ public final class SyncSelectionController {
     /// Snapshot the same library revision that the caller captured with its track list.
     func selectionState(for device: IPodDevice, preparation: Task<SyncSelectionCatalog, Never>) async throws
         -> (SyncSelectionCatalog, SyncSelectionRules.Index) {
-        await operations?.value
+        let catalog = await preparation.value
+        await drain()
         let state = try await load(device)
-        return (await preparation.value, state.index)
+        return (catalog, state.index)
     }
 
     // MARK: Ordered edits and coalesced writes
@@ -153,6 +161,14 @@ public final class SyncSelectionController {
             await previous?.value
             do { try await action() }
             catch { log("[sync-selection] \(error.localizedDescription)") }
+        }
+    }
+
+    /// An edit may enqueue another edit through a change observer while we wait.
+    private func drain() async {
+        while let tail = operations {
+            await tail.value
+            if operations == tail { operations = nil }
         }
     }
 
@@ -184,20 +200,31 @@ public final class SyncSelectionController {
         saveTask = Task {
             try? await Task.sleep(nanoseconds: 500_000_000)
             guard !Task.isCancelled else { return }
-            do { try await flush() }
-            catch { log("[sync-selection] Couldn't save sync selection: \(error.localizedDescription)") }
+            // Each failure is logged by flush and stays pending for the next save.
+            try? await flush()
         }
     }
 
-    public func flush() async throws {
-        await operations?.value
-        saveTask?.cancel()
-        saveTask = nil
-        for (device, token) in pending {
-            guard let state = states[device] else { continue }
-            try await writer.write(state.document, to: device.mountPoint)
-            if pending[device] == token { pending[device] = nil }
+    /// Transfers and ejection only depend on their destination. A global save attempts
+    /// every pending write before reporting the first error to the caller.
+    public func flush(for target: IPodDevice? = nil) async throws {
+        await drain()
+        if target == nil {
+            saveTask?.cancel()
+            saveTask = nil
         }
+        var firstError: Error?
+        for (device, token) in pending where target == nil || target == device {
+            guard pending[device] == token, let state = states[device] else { continue }
+            do {
+                try await writer.write(state.document, to: device.mountPoint)
+                if pending[device] == token { pending[device] = nil }
+            } catch {
+                log("[sync-selection] Couldn't save selection for \(device.id): \(error.localizedDescription)")
+                if firstError == nil { firstError = error }
+            }
+        }
+        if let firstError { throw firstError }
     }
 
     private actor SelectionWriter {

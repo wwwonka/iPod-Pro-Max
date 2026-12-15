@@ -174,7 +174,7 @@ public final class AppModel {
         }
         plugins.onSharingChanged = { [sharing] in sharing.sharingChanged() }
         devices.say = { [unowned self] in say($0) }
-        devices.flush = { [unowned self] in try await flush() }
+        devices.flush = { [unowned self] device in try await flush(for: device) }
         devices.cache.onInvalidated = { [player] in player.invalidateIdleSpace(for: $0.id) }
         // At rest, the player shows the free space of the iPod being looked at.
         showIdleDevice()
@@ -226,13 +226,18 @@ public final class AppModel {
 
     /// Writes everything that waits to be saved.
     public func flush() async throws {
+        try await flush(for: nil)
+    }
+
+    private func flush(for device: IPodDevice?) async throws {
         try await session.flush()
         try await saveWindow()
         try await PortablePreferences.shared.flush()
         try await podcasts.flush()
         await photos.flush()
-        try await devices.selection.flush()
-        try await devices.cache.flushAll()
+        try await devices.selection.flush(for: device)
+        if let device { try await devices.cache.flush(device) }
+        else { try await devices.cache.flushAll() }
     }
 
     private func connectExit() {
