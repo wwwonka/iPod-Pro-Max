@@ -27,6 +27,7 @@ final class SidebarSectionSwipe {
     private var requestedSection: SidebarItem?
     private var dots: SidebarPageDots?
     private var hideDots: DispatchWorkItem?
+    private weak var previewRail: MediaRailView?
     private let ghost = RailGhost()
     private var ghostRange: ClosedRange<Int>?
     private var rail: MediaRailView? { MediaRailDropBridge.shared.railView }
@@ -74,6 +75,7 @@ final class SidebarSectionSwipe {
     }
 
     func handle(_ event: NSEvent, in scroll: Sidebar.PinnedScrollView) -> Bool {
+        guard scroll.window != nil else { return false }
         self.scroll = scroll
         switch Self.route(event, session: session) {
         case .consume: return true
@@ -177,6 +179,7 @@ final class SidebarSectionSwipe {
         let next = base + step
         let target = sections.indices.contains(next) ? sections[next] : nil
         let progress = abs(fraction - CGFloat(base))
+        previewRail = rail
         rail.previewSwipe(from: sections[base], toward: target, step: step, progress: progress)
         dots?.blend(from: base, toward: next, progress: progress)
         CATransaction.begin()
@@ -202,12 +205,13 @@ final class SidebarSectionSwipe {
         ghost.end()
         ghostRange = nil
         dots?.select(index)
+        previewRail = rail
         rail.endSwipePreview(landingOn: sections[index])
         place(at: x, through: index)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         CATransaction.setCompletionBlock { [weak self] in
-            guard let self, self.generation == expected else { return }
+            guard let self, self.generation == expected, self.scroll?.window != nil else { return }
             self.settling = false
             let target = self.sections[index]
             if index == self.home {
@@ -269,6 +273,24 @@ final class SidebarSectionSwipe {
         }
     }
 
+    func detach() {
+        // Invalidate completions before removing the springs that can trigger them.
+        reset()
+        session.begin()
+        scroll = nil
+        previewRail?.cancelSwipePreview()
+        previewRail = nil
+        ghost.detach()
+        ghostRange = nil
+        hideDots?.cancel()
+        hideDots = nil
+        dots?.onPick = { _ in }
+        dots?.onHover = { _ in }
+        dots?.layer?.removeAllAnimations()
+        dots?.removeFromSuperview()
+        dots = nil
+    }
+
     private func reset() {
         requestedSection = nil
         generation += 1
@@ -277,7 +299,10 @@ final class SidebarSectionSwipe {
         CATransaction.setDisableActions(true)
         scroll?.layer?.removeAnimation(forKey: "page")
         scroll?.layer?.sublayerTransform = CATransform3DIdentity
-        pages.values.forEach { $0.removeFromSuperview() }
+        for page in pages.values {
+            page.layer?.removeAnimation(forKey: "page")
+            page.removeFromSuperview()
+        }
         pages.removeAll()
         sections = []
         allowed = nil

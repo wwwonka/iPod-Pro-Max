@@ -26,6 +26,7 @@ import Testing
         coordinator.albums = makeAlbums(count: albumCount)
         coordinator.artworkSize = artworkSize
         let scroll = AlbumBrowser.makeScroll(coordinator: coordinator)
+        scroll.scrollerStyle = .overlay
         scroll.frame = NSRect(x: 0, y: 0, width: width, height: 800)
         let collection = try #require(scroll.documentView as? AlbumCollectionView)
         collection.frame = NSRect(x: 0, y: 0, width: width, height: 800)

@@ -64,6 +64,14 @@ final class RailGhost {
         incoming.frame = base.offsetBy(dx: offset - direction * base.width, dy: 0)
     }
 
+    func detach() {
+        isActive = false
+        container.removeAllAnimations()
+        container.removeFromSuperlayer()
+        current.contents = nil
+        incoming.contents = nil
+    }
+
     func end() {
         guard isActive else { return }
         isActive = false

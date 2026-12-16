@@ -36,7 +36,6 @@ import MacTheme
         backButton.isBordered = false
         backButton.imageScaling = .scaleNone
         backButton.setSymbol("chevron.left", size: 13, animated: false)
-        backButton.target = self; backButton.action = #selector(backClicked)
         for (button, label, action) in [(backButton as NSButton, AlbumPageText.back, #selector(backClicked)),
                                         (play, AlbumPageText.play, #selector(playClicked)),
                                         (shuffle, AlbumPageText.shuffle, #selector(shuffleClicked)),

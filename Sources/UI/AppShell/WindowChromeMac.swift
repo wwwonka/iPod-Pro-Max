@@ -93,6 +93,8 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
     private var headerContentObservation: NSKeyValueObservation?
     private var liveResizeObserver: NSObjectProtocol?
 
+    deinit { if let liveResizeObserver { NotificationCenter.default.removeObserver(liveResizeObserver) } }
+
     var canStartSelectionPlayback: Bool { player.canPlaySelection }
     func startSelectionPlayback() { player.toggle() }
     @objc private func showPlayerQueue() { PlayerQueuePopover.shared.toggle(from: queueButton) }
@@ -169,6 +171,7 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
     func install(on window: NSWindow) {
         guard self.window !== window else { return }
         self.window = window
+        if let liveResizeObserver = liveResizeObserver { NotificationCenter.default.removeObserver(liveResizeObserver) }
         liveResizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didEndLiveResizeNotification, object: window, queue: .main) { [weak window] _ in
             MainActor.assumeIsolated {
                 guard let window else { return }

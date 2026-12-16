@@ -62,6 +62,7 @@ struct AlbumBrowser: NSViewRepresentable {
         let scroll = AlbumScrollView(); scroll.documentView = collection
         scroll.hasVerticalScroller = true; scroll.drawsBackground = false
         scroll.contentView.postsBoundsChangedNotifications = true
+        if let scrollObserver = coordinator.scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
         coordinator.scrollObserver = NotificationCenter.default.addObserver(
             forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: nil
         ) { [weak coordinator, weak collection] _ in
@@ -450,6 +451,8 @@ struct AlbumBrowser: NSViewRepresentable {
         }
 
         var scrollObserver: NSObjectProtocol?
+
+        deinit { if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) } }
 
         /// Tiles coming into view as the user scrolls rise into place.
         @MainActor func revealEntering(in collection: NSCollectionView) {

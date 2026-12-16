@@ -346,6 +346,8 @@ final class MediaRailView: NSView, NSMenuDelegate {
                            step: step, progress: progress, buttons: buttons)
     }
 
+    func cancelSwipePreview() { swipePlate.cancel(buttons: buttons) }
+
     func endSwipePreview(landingOn item: SidebarItem?) {
         guard let home = button(for: model.currentSection) else { return }
         swipePlate.end(in: self, homeFrame: home.frame, targetFrame: button(for: item ?? model.currentSection)?.frame,

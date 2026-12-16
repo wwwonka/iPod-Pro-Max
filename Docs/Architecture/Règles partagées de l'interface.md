@@ -26,7 +26,7 @@ Depuis le 2026-11-27, les décisions de l'interface ne sont plus prises dans les
 | Outil de dessin générique (verre, ombres, hôtes de défilement) | `Platforms/Mac/Rendering/` | `XxxMac.swift` |
 | Lien avec l'OS | `Platforms/Mac/System/` | `XxxMac.swift` |
 
-- **SwiftCrossUI** : aucun nouveau fichier ne l'importe (seul un pont `NSViewRepresentable` existant le garde). Un nouveau composant reçoit données et closures, sans `AppModel.shared` ni `SidebarItem`.
+- **SwiftCrossUI** : l’extraction du bouton existant dans `AlbumFilterButton.swift` conserve son import sans ajouter de nouvel usage de SwiftCrossUI. Le nombre de fichiers de `Sources/` qui l’importent passe de 91 à 89. Un nouveau composant reçoit données et closures, sans `AppModel.shared` ni `SidebarItem`.
 
 ## Ce dont PlaybackController dépend dans l'app
 `PlaybackController` est dans `AppLogic`. `AppModel` lui donne ce dont il a besoin au lancement. Seul `PlaybackController.host` le relie au reste de l'app ; ce qui appartient à la fenêtre y est branché par elle. Ses essais sont dans `Tests/LogicTests/PlaybackControllerTests.swift`.
