@@ -1,6 +1,5 @@
 #if canImport(AppKitBackend)
 import AppKit
-import SwiftCrossUI
 
 @MainActor func albumSymbol(_ name: String, size: CGFloat = 13, weight: NSFont.Weight = .semibold) -> NSImage? {
     guard #available(macOS 11, *) else { return nil }

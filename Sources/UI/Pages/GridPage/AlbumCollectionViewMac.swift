@@ -4,7 +4,6 @@ import AppKitBackend
 import AppLogic
 import Foundation
 import MacTheme
-import SwiftCrossUI
 
 final class SelectionMarqueeView: NSView {
     override init(frame frameRect: NSRect) {
