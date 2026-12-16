@@ -1,0 +1,69 @@
+@testable import AppLogic
+import XCTest
+
+final class AlbumBrowserMenuTests: XCTestCase {
+    func testMenuStructureMatchesAppleMusicLayout() {
+        let options = AlbumBrowserOptions(
+            favoritesOnly: true,
+            primary: .year,
+            secondary: .artist,
+            direction: .descending
+        )
+        let items = AlbumBrowserMenu.items(options: options, coverSize: 224)
+
+        XCTAssertEqual(items.count, 5)
+        XCTAssertEqual(items[0].title, "All Albums")
+        XCTAssertEqual(items[0].checked, false)
+        XCTAssertEqual(items[1].title, "Only Favorites")
+        XCTAssertEqual(items[1].checked, true)
+        XCTAssertTrue(items[2].isSeparator)
+
+        let sortMenu = items[3]
+        XCTAssertEqual(sortMenu.title, "Sort Options")
+        // 5 primary + 1 separator + 5 secondary + 1 separator + 2 direction = 14 items (no "Then By" submenu)
+        XCTAssertEqual(sortMenu.children.count, 14)
+
+        let primaryItems = Array(sortMenu.children[0..<5])
+        XCTAssertEqual(primaryItems.map(\.title), ["Title", "Artist", "Genre", "Year", "Album Rating"])
+        XCTAssertEqual(primaryItems.map(\.checked), [false, false, false, true, false])
+        XCTAssertTrue(primaryItems.allSatisfy(\.enabled))
+
+        XCTAssertTrue(sortMenu.children[5].isSeparator)
+
+        let secondaryItems = Array(sortMenu.children[6..<11])
+        XCTAssertEqual(secondaryItems.map(\.title), ["Title", "Artist", "Genre", "Year", "Album Rating"])
+        XCTAssertEqual(secondaryItems.map(\.checked), [false, true, false, false, false])
+        XCTAssertEqual(secondaryItems.map(\.enabled), [true, true, true, false, true])
+
+        XCTAssertTrue(sortMenu.children[11].isSeparator)
+
+        let directionItems = Array(sortMenu.children[12..<14])
+        XCTAssertEqual(directionItems.map(\.title), ["Ascending", "Descending"])
+        XCTAssertEqual(directionItems.map(\.checked), [false, true])
+
+        let viewOptions = items[4]
+        XCTAssertEqual(viewOptions.title, "Show View Options")
+        XCTAssertEqual(viewOptions.children.count, 1)
+        let coverSizeMenu = viewOptions.children[0]
+        XCTAssertEqual(coverSizeMenu.title, "Cover Size")
+        XCTAssertEqual(coverSizeMenu.children.map(\.title), ["Small 128", "Medium 160", "Large 224", "Extra Large 280"])
+        XCTAssertEqual(coverSizeMenu.children.map(\.checked), [false, false, true, false])
+    }
+
+    func testApplyChoiceUpdatesOptionsAndClearsCollidingSecondary() {
+        var options = AlbumBrowserOptions(favoritesOnly: false, primary: .title, secondary: .artist, direction: .ascending)
+
+        XCTAssertTrue(AlbumBrowserMenu.apply(.primary(.artist), to: &options))
+        XCTAssertEqual(options.primary, .artist)
+        XCTAssertNil(options.secondary)
+
+        XCTAssertFalse(AlbumBrowserMenu.apply(.secondary(.artist), to: &options))
+        XCTAssertTrue(AlbumBrowserMenu.apply(.secondary(.year), to: &options))
+        XCTAssertEqual(options.secondary, .year)
+
+        XCTAssertTrue(AlbumBrowserMenu.apply(.onlyFavorites, to: &options))
+        XCTAssertTrue(options.favoritesOnly)
+        XCTAssertTrue(AlbumBrowserMenu.apply(.descending, to: &options))
+        XCTAssertEqual(options.direction, .descending)
+    }
+}

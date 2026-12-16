@@ -239,9 +239,17 @@ extension ContentView {
                             }
                         }, onPlay: { model.play($0, in: $1) }),
                         onToggleFavorite: kind == .albums ? { session.setFavorite($1, ids: $0) } : nil,
+                        browserOptions: albumBrowser.value.options,
+                        onBrowserOptionsChange: { AppModel.shared.albumBrowser.set($0) },
                         onArtworkSizesChange: { gridArtworkSizes = $0 }
                     )
-                    if let cover = grid.cover { EmptyState(cover) }
+                    if let cover = grid.cover {
+                        #if canImport(AppKitBackend)
+                        EmptyState(cover).padding(.top, kind == .albums ? Int(TranslucentPageHeaderBar.height) : 0)
+                        #else
+                        EmptyState(cover)
+                        #endif
+                    }
                 }
             }
         case .browse(let options) where options.source == .libraryGroups:
@@ -303,6 +311,12 @@ extension ContentView {
             ToolbarButton(icon: "plus") { Task { await configureMusic() } }
         case .refreshLibrary:
             ToolbarButton(icon: "arrow.clockwise") { Task { await model.sources.open(refresh: true) } }
+        case .albumFilter:
+            AlbumFilterButton(options: albumBrowser.value.options) {
+                var next = albumBrowser.value.options
+                next.favoritesOnly.toggle()
+                AppModel.shared.albumBrowser.set(next)
+            }
         case .addAudiobooks:
             ToolbarButton(icon: "plus") { Task { await configureAudiobooks() } }
         case .addPodcast:

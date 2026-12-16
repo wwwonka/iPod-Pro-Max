@@ -270,6 +270,11 @@ public struct PortableSettings: Codable, Equatable, Sendable {
     public var hiddenSidebarEntries: [String]?
     /// Width of each list column beside the content (a Browse view's groups, podcast shows), by page.
     public var listWidths: [String: Double] = [:]
+    /// Albums grid filter, sort keys and direction.
+    public var albumFavoritesOnly = false
+    public var albumSortPrimary = "title"
+    public var albumSortSecondary = "artist"
+    public var albumSortAscending = true
     /// Plug-in quality policy (`Settings → Plug-ins → Downloads`).
     public var preferredFormats: [String]?
     public var minimumBitrateKbps: Int?
@@ -278,6 +283,7 @@ public struct PortableSettings: Codable, Equatable, Sendable {
     public init() {}
     private enum CodingKeys: String, CodingKey {
         case version, syncArtwork, musicViewMode, sidebarWidth, lastTab, sectionTabs, sidebarOpen, gridArtworkSizes, favoriteIcon, hiddenTrackColumns, hiddenTrackColumnsByList, sidebarOrder, hiddenSidebarEntries, listWidths
+        case albumFavoritesOnly, albumSortPrimary, albumSortSecondary, albumSortAscending
         case temporaryCacheLimitMB, clearSpectrumOnExit, clearWaveformsOnExit, playerLCDMode, playerShowsRemaining
         case preferredFormats, minimumBitrateKbps, acceptYouTubeFallback, simultaneousDownloads
     }
@@ -308,6 +314,10 @@ public struct PortableSettings: Codable, Equatable, Sendable {
         sidebarOrder = try values.decodeIfPresent([String: [String]].self, forKey: .sidebarOrder) ?? [:]
         hiddenSidebarEntries = try values.decodeIfPresent([String].self, forKey: .hiddenSidebarEntries)
         listWidths = try values.decodeIfPresent([String: Double].self, forKey: .listWidths) ?? [:]
+        albumFavoritesOnly = try values.decodeIfPresent(Bool.self, forKey: .albumFavoritesOnly) ?? false
+        albumSortPrimary = try values.decodeIfPresent(String.self, forKey: .albumSortPrimary) ?? "title"
+        albumSortSecondary = try values.decodeIfPresent(String.self, forKey: .albumSortSecondary) ?? "artist"
+        albumSortAscending = try values.decodeIfPresent(Bool.self, forKey: .albumSortAscending) ?? true
         preferredFormats = try values.decodeIfPresent([String].self, forKey: .preferredFormats)
         minimumBitrateKbps = try values.decodeIfPresent(Int.self, forKey: .minimumBitrateKbps)
         acceptYouTubeFallback = try values.decodeIfPresent(Bool.self, forKey: .acceptYouTubeFallback)

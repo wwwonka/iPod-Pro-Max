@@ -21,10 +21,27 @@ struct AlbumBrowser: NSViewRepresentable {
     var artworkAspect: Double = 1
     /// When set, items don't expand: a click selects and a double-click calls this (games).
     var onOpen: ((String) -> Void)? = nil
+    var browserOptions = AlbumBrowserOptions()
+    var onBrowserOptionsChange: (AlbumBrowserOptions) -> Void = { _ in }
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> UnderToolbarHost {
         let host = UnderToolbarHost(Self.makeScroll(coordinator: context.coordinator))
         context.coordinator.host = host
+        let filterButton = AlbumFilterButtonMac()
+        filterButton.onChoice = { [weak coordinator = context.coordinator] choice in
+            coordinator?.handleMenuChoice(choice)
+        }
+        let headerBar = TranslucentPageHeaderBar(
+            title: AlbumBrowserMenu.headerTitle,
+            scrollView: host.scroll,
+            trailingControl: filterButton
+        )
+        context.coordinator.filterButton = filterButton
+        context.coordinator.headerBar = headerBar
+        if kind == .albums {
+            host.headerBar = headerBar
+            host.headerBarHeight = TranslucentPageHeaderBar.height
+        }
         host.onPlaceOverlay = { overlay, inset in (overlay as? AlbumPageView)?.topInset = inset }
         return host
     }
@@ -66,6 +83,20 @@ struct AlbumBrowser: NSViewRepresentable {
         c.onSelect = onSelect
         c.onOpen = onOpen; c.artworkAspect = artworkAspect
         c.onArtworkSize = onArtworkSize; c.onArtworkCommit = onArtworkCommit; c.onPlay = onPlay; c.onToggleFavorite = onToggleFavorite
+        c.browserOptions = browserOptions
+        c.onBrowserOptionsChange = onBrowserOptionsChange
+        c.filterButton?.options = browserOptions
+        c.filterButton?.coverSize = artworkSize
+        if kind == .albums {
+            if host.headerBar !== c.headerBar {
+                host.headerBar = c.headerBar
+                host.headerBarHeight = TranslucentPageHeaderBar.height
+            }
+            c.headerBar?.isHidden = false
+        } else if host.headerBar != nil {
+            host.headerBar = nil
+            host.headerBarHeight = 0
+        }
         guard let collection = scroll.documentView as? AlbumCollectionView else { return }
         let changed = !c.source.sameStorage(as: albums) || c.query != query || c.folder != artworkFolder
         // An unrelated update must not restore the pre-gesture size over a live pinch.
@@ -111,6 +142,28 @@ struct AlbumBrowser: NSViewRepresentable {
         private let covers = AlbumGridArtwork()
         weak var collectionView: NSCollectionView?
         weak var host: UnderToolbarHost?
+        var headerBar: TranslucentPageHeaderBar?
+        var filterButton: AlbumFilterButtonMac?
+        var browserOptions = AlbumBrowserOptions()
+        var onBrowserOptionsChange: (AlbumBrowserOptions) -> Void = { _ in }
+        private lazy var backgroundMenuTarget = AlbumFilterMenuTarget { [weak self] choice in
+            self?.handleMenuChoice(choice)
+        }
+        @MainActor func handleMenuChoice(_ choice: AlbumBrowserMenu.Choice) {
+            if case .coverSize(let size) = choice {
+                onArtworkSize(size)
+                onArtworkCommit(size)
+                return
+            }
+            var next = browserOptions
+            if AlbumBrowserMenu.apply(choice, to: &next) {
+                onBrowserOptionsChange(next)
+            }
+        }
+        @MainActor func backgroundMenu() -> NSMenu? {
+            guard kind == .albums else { return nil }
+            return backgroundMenuTarget.buildMenu(options: browserOptions, coverSize: artworkSize)
+        }
         let overlay = AlbumPageOverlay()
         var selection = AlbumSelection()
         var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }

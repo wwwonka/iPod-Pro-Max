@@ -54,7 +54,7 @@ final class ShownPageTests: XCTestCase {
     func testAlbumsGridToAlbumPageAndBackKeepsToolbarRowsAndTableConsistent() throws {
         model.navigation.go(to: .albums)
         XCTAssertEqual(model.shown.layout, .grid(.albums))
-        XCTAssertEqual(model.shown.toolbarActions, [.addMusic, .refreshLibrary])
+        XCTAssertEqual(model.shown.toolbarActions, [.addMusic, .refreshLibrary, .albumFilter])
         XCTAssertTrue(model.shown.showsAlbumGrid)
         XCTAssertNil(model.shown.openAlbum)
         XCTAssertNil(model.shown.rows(matching: ""))
@@ -71,7 +71,7 @@ final class ShownPageTests: XCTestCase {
         XCTAssertNil(model.shown.pane?.cover)
 
         model.navigation.closeDetail()
-        XCTAssertEqual(model.shown.toolbarActions, [.addMusic, .refreshLibrary])
+        XCTAssertEqual(model.shown.toolbarActions, [.addMusic, .refreshLibrary, .albumFilter])
         XCTAssertTrue(model.shown.showsAlbumGrid)
         XCTAssertNil(model.shown.openAlbum)
         XCTAssertNil(model.shown.rows(matching: ""))
@@ -79,7 +79,7 @@ final class ShownPageTests: XCTestCase {
         XCTAssertNil(model.shown.pane?.cover)
 
         model.navigation.open(album: "missing-album")
-        XCTAssertEqual(model.shown.toolbarActions, [.addMusic, .refreshLibrary])
+        XCTAssertEqual(model.shown.toolbarActions, [.addMusic, .refreshLibrary, .albumFilter])
         XCTAssertTrue(model.shown.showsAlbumGrid)
         XCTAssertEqual(model.shown.pane?.tableActive, false)
     }
@@ -272,5 +272,45 @@ final class ShownPageTests: XCTestCase {
         model.say("Hello")
         for _ in 0..<20 where model.activity.list.selected == nil { await Task.yield() }
         XCTAssertEqual(model.activity.list.selected?.title, "Hello")
+    }
+
+    // MARK: Album Browser Options
+
+    func testMusicGridFavoritesOnlyEmptyStateAndSearchInteraction() async throws {
+        model.navigation.go(to: .albums)
+        model.albumBrowser.set(AlbumBrowserOptions(favoritesOnly: true))
+        let none = model.shown.musicGrid(matching: "")
+        XCTAssertTrue(none.items.isEmpty)
+        XCTAssertEqual(none.cover?.title, "No Favorite Albums")
+
+        model.session.setFavorite(true, ids: [ids[0]])
+        _ = try await library.saved()
+        let favOnly = model.shown.musicGrid(matching: "")
+        XCTAssertEqual(favOnly.items.count, 1)
+        XCTAssertNil(favOnly.cover)
+
+        let noMatch = model.shown.musicGrid(matching: "zzz")
+        XCTAssertTrue(noMatch.items.isEmpty)
+        XCTAssertEqual(noMatch.cover?.title, "No Results")
+    }
+
+    func testMusicGridSortsAlbumsAndPreservesAlbumRating() throws {
+        let ratedModel = AppModel()
+        let fixture = try TestLibrary(in: ratedModel)
+        defer { fixture.remove() }
+        let t1 = LibraryTrack(path: "1.m4a", title: "One", artist: "A", album: "Alpha", year: 2020, fileExtension: "m4a", rating: 2)
+        let t2 = LibraryTrack(path: "2.m4a", title: "Two", artist: "A", album: "Alpha", year: 2020, fileExtension: "m4a", rating: 4)
+        let t3 = LibraryTrack(path: "3.m4a", title: "Three", artist: "B", album: "Beta", year: 2018, fileExtension: "m4a", rating: 5)
+        let cache = PortableLibraryCache(tracks: [t1, t2, t3])
+        try fixture.store.register(name: "Test")
+        try fixture.store.save(cache)
+        fixture.session.install(LoadedPortableLibrary(store: fixture.store, cache: cache, configured: true),
+                                indexed: Library.portable(cache, source: ""))
+        ratedModel.navigation.go(to: .albums)
+        ratedModel.albumBrowser.set(AlbumBrowserOptions(primary: .rating, secondary: .title, direction: .descending))
+
+        let grid = ratedModel.shown.musicGrid(matching: "")
+        XCTAssertEqual(grid.items.map(\.title), ["Beta", "Alpha"])
+        XCTAssertEqual(grid.items.map(\.rating), [5, 3])
     }
 }
