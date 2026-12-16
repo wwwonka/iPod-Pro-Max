@@ -52,9 +52,9 @@ struct AlbumBrowser: NSViewRepresentable {
         collection.isSelectable = true
         collection.setDraggingSourceOperationMask(.copy, forLocal: true)
         collection.dataSource = coordinator; collection.delegate = coordinator
-        let layout = NSCollectionViewFlowLayout()
+        let layout = AlbumGridFlowLayout()
         layout.itemSize = NSSize(width: AlbumArtworkStyle.defaultGridSize, height: AlbumArtworkStyle.defaultGridSize + AlbumArtworkStyle.gridCaption)
-        layout.minimumInteritemSpacing = AlbumArtworkStyle.gridGap; layout.minimumLineSpacing = AlbumArtworkStyle.gridGap
+        layout.minimumInteritemSpacing = max(0, AlbumArtworkStyle.gridGap - 0.01); layout.minimumLineSpacing = AlbumArtworkStyle.gridGap
         layout.sectionInset = NSEdgeInsets(top: AlbumArtworkStyle.gridMargin, left: AlbumArtworkStyle.gridMargin, bottom: AlbumArtworkStyle.gridMargin, right: AlbumArtworkStyle.gridMargin)
         collection.collectionViewLayout = layout
         // Assigning the first layout switches NSCollectionView out of legacy mode and clears registrations.
@@ -356,20 +356,25 @@ struct AlbumBrowser: NSViewRepresentable {
                     pendingReflowAfterBatch = true
                     return
                 }
-                let margin = AlbumArtworkStyle.gridMargin
-                let inset = NSEdgeInsets(top: margin, left: margin, bottom: margin, right: margin)
+                let verticalMargin = AlbumArtworkStyle.gridMargin
+                let inset = NSEdgeInsets(top: verticalMargin, left: grid.margin, bottom: verticalMargin, right: grid.margin)
                 let targetSize = NSSize(width: grid.tileWidth, height: grid.tileHeight)
+                let targetSpacing = max(0, grid.columnGap - 0.01)
+                let flow = layout as? AlbumGridFlowLayout
                 let metricsUnchanged = columns == grid.columns
                     && abs(layout.itemSize.width - targetSize.width) < 0.01
                     && abs(layout.itemSize.height - targetSize.height) < 0.01
-                    && abs(layout.minimumInteritemSpacing - grid.columnGap) < 0.01
+                    && abs(layout.minimumInteritemSpacing - targetSpacing) < 0.01
                     && abs(layout.minimumLineSpacing - grid.rowGap) < 0.01
                     && abs(layout.sectionInset.left - inset.left) < 0.01
                     && abs(layout.sectionInset.right - inset.right) < 0.01
+                    && (flow == nil || (flow?.gridColumns == grid.columns && abs((flow?.exactColumnGap ?? 0) - grid.columnGap) < 0.001))
                 if !reload && metricsUnchanged { return }
                 columns = grid.columns
+                flow?.gridColumns = grid.columns
+                flow?.exactColumnGap = grid.columnGap
                 layout.itemSize = targetSize
-                layout.minimumInteritemSpacing = grid.columnGap
+                layout.minimumInteritemSpacing = targetSpacing
                 layout.minimumLineSpacing = grid.rowGap
                 layout.sectionInset = inset
                 if animated, columnChanged, collection.window != nil, !zoomActive, !inLiveResize {

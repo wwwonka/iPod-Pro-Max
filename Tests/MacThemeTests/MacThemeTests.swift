@@ -51,40 +51,45 @@ import Testing
     }
     @Test func albumsFillWidthWithSymmetricMarginsAndConstantGutter() {
         let gap = AlbumArtworkStyle.gridGap
-        let margin = AlbumArtworkStyle.gridMargin
+        let minMargin = AlbumArtworkStyle.gridMargin
         for width in 400...2000 {
             let w = Double(width)
             let grid = AlbumGridLayout(width: w, artworkSize: 160, isAlbums: true)
             let occupied = Double(grid.columns) * grid.tileWidth + Double(grid.columns - 1) * grid.columnGap
-            #expect(abs(2 * margin + occupied - w) < 1e-6)
+            #expect(grid.tileWidth == 160)
+            #expect(abs(2 * grid.margin + occupied - w) < 1e-6)
+            #expect(grid.margin >= minMargin - 1e-9)
+            #expect(grid.margin <= minMargin + 178.0 / Double(grid.columns + 1) + 1e-6)
             if grid.columns > 1 {
-                #expect(grid.columnGap == gap)
-                #expect(grid.tileWidth >= 160)
-                #expect(grid.tileWidth < 160 + (160 + gap) / Double(grid.columns))
+                #expect(grid.columnGap >= gap - 1e-9)
+                #expect(abs((grid.columnGap - gap) - (grid.margin - minMargin)) < 1e-6)
             } else {
                 #expect(grid.columnGap == 0)
             }
         }
     }
     @Test func albumsResizeContinuouslyAcrossWidths() {
-        let gap = AlbumArtworkStyle.gridGap
-        var prev = AlbumGridLayout(width: 400, artworkSize: 160, isAlbums: true)
+        var prevWidth = AlbumGridLayout(width: 400, artworkSize: 160, isAlbums: true)
         for width in 401...2000 {
             let grid = AlbumGridLayout(width: Double(width), artworkSize: 160, isAlbums: true)
-            if grid.columns == prev.columns {
-                #expect(grid.tileWidth >= prev.tileWidth)
-                #expect(grid.tileWidth - prev.tileWidth < 1.0)
-            } else {
-                #expect(grid.columns == prev.columns + 1)
-                #expect(grid.tileWidth >= 160 && grid.tileWidth < 160 + 1.0)
-                #expect(prev.tileWidth - grid.tileWidth < (160 + gap) / Double(prev.columns) + 1e-6)
-            }
-            prev = grid
+            #expect(grid.columns >= prevWidth.columns)
+            #expect(grid.tileWidth == 160)
+            prevWidth = grid
+        }
+        var prevZoom = AlbumGridLayout(width: 1200, artworkSize: 96, isAlbums: true)
+        var s = 96.5
+        while s <= 280.0 + 1e-9 {
+            let grid = AlbumGridLayout(width: 1200, artworkSize: s, isAlbums: true)
+            #expect(abs(grid.tileWidth - prevZoom.tileWidth) <= 0.5 + 1e-9)
+            #expect(grid.tileWidth == s)
+            prevZoom = grid
+            s += 0.5
         }
     }
     @Test func aNarrowGridFillsItsOnlyColumn() {
         let grid = AlbumGridLayout(width: 148, artworkSize: 160)
         #expect(grid.columns == 1 && grid.tileWidth == 100 && grid.columnGap == 0)
+        #expect(grid.margin == AlbumArtworkStyle.gridMargin)
         #expect(grid.tileHeight == 100 + AlbumArtworkStyle.gridCaption)
     }
     @Test func gamesKeepFixedCoverSizeAndExpandGutters() {
@@ -92,6 +97,7 @@ import Testing
             let grid = AlbumGridLayout(width: width, artworkSize: 160, isAlbums: false)
             let occupied = Double(grid.columns) * grid.tileWidth + Double(grid.columns - 1) * grid.columnGap
             #expect(grid.tileWidth == 160)
+            #expect(grid.margin == AlbumArtworkStyle.gridMargin)
             #expect(grid.columnGap >= grid.rowGap)
             #expect(abs(occupied - (width - 2 * AlbumArtworkStyle.gridMargin)) < 0.001)
         }

@@ -31,6 +31,33 @@ final class AlbumScrollView: NSScrollView {
     }
 }
 
+final class AlbumGridFlowLayout: NSCollectionViewFlowLayout {
+    var gridColumns: Int = 1
+    var exactColumnGap: CGFloat = AlbumArtworkStyle.gridGap
+
+    override func layoutAttributesForElements(in rect: NSRect) -> [NSCollectionViewLayoutAttributes] {
+        super.layoutAttributesForElements(in: rect).map { alignItem($0) }
+    }
+
+    override func layoutAttributesForItem(at indexPath: IndexPath) -> NSCollectionViewLayoutAttributes? {
+        guard let attributes = super.layoutAttributesForItem(at: indexPath) else { return nil }
+        return alignItem(attributes)
+    }
+
+    private func alignItem(_ attributes: NSCollectionViewLayoutAttributes) -> NSCollectionViewLayoutAttributes {
+        guard attributes.representedElementCategory == .item,
+              let indexPath = attributes.indexPath,
+              gridColumns > 0,
+              let copy = attributes.copy() as? NSCollectionViewLayoutAttributes else {
+            return attributes
+        }
+        let column = indexPath.item % gridColumns
+        let gap = gridColumns > 1 ? exactColumnGap : 0
+        copy.frame.origin.x = sectionInset.left + CGFloat(column) * (itemSize.width + gap)
+        return copy
+    }
+}
+
 final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
         let imageDrop = ImageDropRouter()
         override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
