@@ -128,7 +128,7 @@ struct Sidebar: NSViewRepresentable {
         coordinator.onMovePlaylistToFolder = onMovePlaylistToFolder
         coordinator.onSendPlaylistToDevice = onSendPlaylistToDevice
         // An iPod's page keeps the list of the section the user came from.
-        if let media = selection.media { coordinator.media = media }
+        let media = selection.media ?? coordinator.media
         let deviceKey: [String] = devices.map { $0 + (ConnectedDeviceTitles.names[$0] ?? "") }
         let playlistKey: [String] = (playlists + videoPlaylists).map {
             let isSubSync = $0.subscriptionID != nil && AppModel.shared.subscriptions.playlists.isSyncing($0.id)
@@ -136,17 +136,12 @@ struct Sidebar: NSViewRepresentable {
             return $0.id + $0.name + ($0.isFolder ? "F" : "P") + ($0.parentID ?? "") + ($0.subscriptionID ?? "") + (isSubSync ? "S" : "") + (hasErr ? "E" : "")
         }
         let orderKey: [String] = sidebarOrder.keys.sorted().flatMap { ["#", $0] + (sidebarOrder[$0] ?? []) }
-        let key: [String] = deviceKey + ["|"] + playlistKey + ["|", coordinator.media.title] + orderKey + ["|"] + (hiddenSidebarEntries ?? ["default"])
-        if key != coordinator.key && !coordinator.isReordering {
-            coordinator.key = key
-            if coordinator.skipNextReload {
-                coordinator.skipNextReload = false
-            } else {
-                coordinator.sections = Self.sections(devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: coordinator.media, sidebarOrder: sidebarOrder, hiddenEntries: hiddenSidebarEntries)
-                outline.reloadData()
-                outline.expandItem(nil, expandChildren: true)
-                (scroll as? PinnedScrollView)?.sectionDidReload(coordinator.media)
-            }
+        let key: [String] = deviceKey + ["|"] + playlistKey + ["|", media.title] + orderKey + ["|"] + (hiddenSidebarEntries ?? ["default"])
+        if coordinator.needsReload(key: key, media: media) {
+            coordinator.sections = Self.sections(devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: media, sidebarOrder: sidebarOrder, hiddenEntries: hiddenSidebarEntries)
+            outline.reloadData()
+            outline.expandItem(nil, expandChildren: true)
+            (scroll as? PinnedScrollView)?.sectionDidReload(media)
         }
         // A swipe peeks at a neighbouring section: a second list built from the same data.
         PageFocusMemory.shared.show(selection, in: outline.window)

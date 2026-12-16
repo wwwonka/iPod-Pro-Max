@@ -17,6 +17,7 @@ final class SidebarSectionSwipe {
     private weak var scroll: Sidebar.PinnedScrollView?
     private var pages: [Int: Sidebar.PinnedScrollView] = [:]
     private var sections: [SidebarItem] = []
+    var isPresentingPages: Bool { !sections.isEmpty }
     private var home = 0
     private var destination = 0
     private var generation = 0
@@ -47,13 +48,38 @@ final class SidebarSectionSwipe {
         return CGFloat(home) * width + visible.sublayerTransform.m41
     }
 
+    enum WheelRoute {
+        case list, gesture, finishWithoutDelta, consume
+    }
+
+    /// Finger boundaries take precedence if AppKit also marks a momentum boundary.
+    /// Momentum never contributes to travel or initiates a second snap.
+    static func route(_ event: NSEvent, session: SidebarSwipeSession) -> WheelRoute {
+        let phase = event.phase
+        if !event.momentumPhase.isEmpty && phase.intersection([.began, .mayBegin]).isEmpty {
+            if phase.contains(.ended) || phase.contains(.cancelled) { return .finishWithoutDelta }
+            return session.consumesMomentum ? .consume : .list
+        }
+        return event.hasPreciseScrollingDeltas && !phase.isEmpty ? .gesture : .list
+    }
+
     func handle(_ event: NSEvent, in scroll: Sidebar.PinnedScrollView) -> Bool {
         self.scroll = scroll
-        guard event.hasPreciseScrollingDeltas else { return false }
+        switch Self.route(event, session: session) {
+        case .consume: return true
+        case .list: return false
+        case .finishWithoutDelta:
+            guard session.axis == .horizontal else {
+                if session.consumesMomentum { return true }
+                session.begin()
+                return false
+            }
+            release(at: event.timestamp, cancelled: event.phase.contains(.cancelled))
+            return true
+        case .gesture: break
+        }
         let phase = event.phase
         let starts = phase.contains(.began) || phase.contains(.mayBegin)
-        if !starts && !event.momentumPhase.isEmpty { return session.consumesMomentum }
-        guard !phase.isEmpty else { return false }
         if starts {
             if session.axis == .horizontal { release(at: event.timestamp, cancelled: true) }
             session.begin()

@@ -77,7 +77,7 @@ public struct SidebarSwipeSession: Equatable, Sendable {
             begin()
             consumesMomentum = horizontal
         }
-        guard !cancelled, axis == .horizontal else { return page }
+        guard !cancelled, axis == .horizontal, travel != 0 else { return page }
         let distance = position(width: width, count: count) / width - Double(page)
         let direction = travel.sign == .minus ? -1 : 1
         let recent = lastSample.map { time - $0 <= Self.flickLifetime } ?? false

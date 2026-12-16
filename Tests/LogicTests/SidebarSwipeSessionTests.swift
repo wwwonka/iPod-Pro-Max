@@ -99,4 +99,14 @@ import Testing
             #expect(page == expected)
         }
     }
+
+    @Test func fastReturnToOriginHasNoDirection() {
+        for dx in [-10.0, 10.0] {
+            var s = SidebarSwipeSession()
+            s.move(dx: dx, dy: 0, time: 0, position: 200)
+            s.move(dx: -dx, dy: 0, time: 0.01, position: 200)
+            #expect(s.position(width: 200, count: 3) == 200)
+            #expect(s.finish(from: 1, width: 200, count: 3, time: 0.01, cancelled: false) == 1)
+        }
+    }
 }
