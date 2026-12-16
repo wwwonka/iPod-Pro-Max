@@ -61,7 +61,7 @@ struct AlbumBrowser: NSViewRepresentable {
         let scroll = host.scroll
         host.refresh()
         let c = context.coordinator
-        if c.kind != kind { c.finishZoom() }
+        if c.kind != kind { c.finishZoom(interrupted: true) }
         c.kind = kind
         c.onSelect = onSelect
         c.onOpen = onOpen; c.artworkAspect = artworkAspect
@@ -105,6 +105,7 @@ struct AlbumBrowser: NSViewRepresentable {
         var onArtworkSize: (Double) -> Void = { _ in }
         var onArtworkCommit: (Double) -> Void = { _ in }
         private var zoom = AlbumGridZoom()
+        private var needsZoomPrefetch = false
         var zoomActive: Bool { zoom.active }
         var interactionBlocked = false
         private let covers = AlbumGridArtwork()
@@ -240,7 +241,21 @@ struct AlbumBrowser: NSViewRepresentable {
             covers.retain(in: collection)
         }
 
-        func magnify(by delta: Double, at point: NSPoint, in collection: NSCollectionView) {
+        func shouldForwardScroll(momentum: Bool) -> Bool {
+            switch zoom.scrollAction(momentum: momentum) {
+            case .ignoreMomentum: return false
+            case .interrupt: finishZoom(interrupted: true)
+            case .forward: break
+            }
+            return true
+        }
+
+        func magnify(by delta: Double, phase: AlbumGridZoom.Phase, at point: NSPoint, in collection: NSCollectionView) {
+            if phase == .began { finishZoom() }
+            defer {
+                if phase == .ended || phase == .cancelled { finishZoom() }
+            }
+            guard zoom.acceptsDelta(phase) else { return }
             if !zoomActive { beginZoom(in: collection, at: point) }
             if let size = zoom.advance(delta: delta, speed: AlbumGridStyle.pinchSpeed, limits: GridSection.artworkSizeRange) {
                 updateZoom(size, in: collection)
@@ -257,17 +272,22 @@ struct AlbumBrowser: NSViewRepresentable {
             let previousColumns = columns
             artworkSize = clamped
             reflow(collection)
+            needsZoomPrefetch = columns == previousColumns
             if columns != previousColumns {
                 covers.retain(in: collection)
                 prefetchCovers(around: collection)
             }
             onArtworkSize(clamped)
         }
-        func finishZoom() {
-            guard zoomActive else { return }
-            if let size = zoom.finish(displayedSize: artworkSize) { onArtworkCommit(size) }
+        func finishZoom(interrupted: Bool = false) {
+            let wasActive = zoomActive
+            let size = zoom.finish(displayedSize: artworkSize, interrupted: interrupted)
+            guard wasActive else { return }
+            let shouldPrefetch = needsZoomPrefetch
+            needsZoomPrefetch = false
+            if let size { onArtworkCommit(size) }
             if let collectionView {
-                prefetchCovers(around: collectionView)
+                if shouldPrefetch { prefetchCovers(around: collectionView) }
                 if !isBatchAnimating { refreshHoverFromCursor(in: collectionView) }
             }
         }
@@ -444,7 +464,7 @@ struct AlbumBrowser: NSViewRepresentable {
 
         @MainActor func openPage(_ index: Int, in collection: NSCollectionView, animated: Bool) {
             guard let host, !overlay.transitioning, albums.indices.contains(index), let scroll = collection.enclosingScrollView else { return }
-            finishZoom()
+            finishZoom(interrupted: true)
             overlay.open(albums[index], in: host, grid: scroll, source: tileCover(index, in: collection), folder: folder,
                          onPlay: onPlay, onToggleFavorite: onToggleFavorite, animated: animated) { [weak self, weak collection] in
                 guard let self, let collection else { return }

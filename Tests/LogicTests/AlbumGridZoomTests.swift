@@ -80,4 +80,46 @@ import Testing
         #expect(zoom.finish(displayedSize: 280) == nil)
         #expect(!zoom.active)
     }
+
+    @Test func sectionChangeCannotApplyTheOldPinchToAnotherGrid() {
+        var zoom = AlbumGridZoom()
+        zoom.begin(size: 160, anchor: nil)
+        #expect(zoom.acceptsDelta(.changed))
+        #expect(zoom.finish(displayedSize: 190, interrupted: true) == 190)
+        #expect(!zoom.active && zoom.interrupted)
+        #expect(!zoom.acceptsDelta(.changed))
+        #expect(!zoom.acceptsDelta(.unphased))
+        #expect(!zoom.acceptsDelta(.ended))
+        #expect(zoom.finish(displayedSize: 200) == nil)
+        #expect(!zoom.interrupted && zoom.acceptsDelta(.unphased))
+        #expect(!AlbumGridZoom().acceptsDelta(.changed))
+    }
+
+    @Test func newBeginReplacesInterruptedGestureWithoutWaitingForEnd() {
+        var zoom = AlbumGridZoom()
+        zoom.begin(size: 160, anchor: nil)
+        _ = zoom.finish(displayedSize: 160, interrupted: true)
+        _ = zoom.finish(displayedSize: 160, interrupted: true)
+        #expect(!zoom.acceptsDelta(.changed))
+        #expect(zoom.acceptsDelta(.began))
+        zoom.begin(size: 200, anchor: nil)
+        #expect(zoom.acceptsDelta(.changed) && zoom.acceptsDelta(.ended))
+        #expect(zoom.advance(delta: 0, speed: 1, limits: limits) == 200)
+        #expect(!zoom.acceptsDelta(.cancelled))
+        #expect(zoom.finish(displayedSize: 200) == nil)
+    }
+
+    @Test func wheelInterruptsOnceEvenWhenDocumentForwardsToContainer() {
+        var zoom = AlbumGridZoom()
+        zoom.begin(size: 160, anchor: nil)
+        #expect(zoom.scrollAction(momentum: true) == .ignoreMomentum)
+        #expect(zoom.scrollAction(momentum: false) == .interrupt)
+        #expect(zoom.finish(displayedSize: 180, interrupted: true) == 180)
+        #expect(zoom.scrollAction(momentum: false) == .forward)
+        #expect(zoom.scrollAction(momentum: true) == .forward)
+        #expect(!zoom.acceptsDelta(.changed))
+        #expect(!zoom.acceptsDelta(.cancelled))
+        #expect(zoom.finish(displayedSize: 180) == nil)
+        #expect(!zoom.interrupted)
+    }
 }

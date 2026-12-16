@@ -27,9 +27,32 @@ public struct AlbumGridZoom {
     private var pendingSize = 0.0
     public var active: Bool { initialSize != nil }
 
+    public private(set) var interrupted = false
+
     public init() {}
 
+    /// A changed event can reach a different grid than the one that saw began.
+    /// Legacy phase-less input may start a pinch, but never resume an interrupted one.
+    public enum Phase { case began, changed, unphased, ended, cancelled }
+
+    public func acceptsDelta(_ phase: Phase) -> Bool {
+        switch phase {
+        case .began: true
+        case .changed, .ended: active
+        case .unphased: !interrupted
+        case .cancelled: false
+        }
+    }
+
+    public enum ScrollAction { case forward, ignoreMomentum, interrupt }
+
+    public func scrollAction(momentum: Bool) -> ScrollAction {
+        guard active else { return .forward }
+        return momentum ? .ignoreMomentum : .interrupt
+    }
+
     public mutating func begin(size: Double, anchor: Anchor?) {
+        interrupted = false
         initialSize = size
         pendingSize = size
         self.anchor = anchor
@@ -50,8 +73,12 @@ public struct AlbumGridZoom {
 
     /// Both cancellation and normal completion keep the last displayed size, which
     /// may already have been flushed to portable preferences during the gesture.
-    public mutating func finish(displayedSize: Double) -> Double? {
-        defer { self = Self() }
+    public mutating func finish(displayedSize: Double, interrupted: Bool = false) -> Double? {
+        let ignoreRemainder = interrupted && (active || self.interrupted)
+        defer {
+            self = Self()
+            self.interrupted = ignoreRemainder
+        }
         guard let initialSize, initialSize != displayedSize else { return nil }
         return displayedSize
     }
