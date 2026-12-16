@@ -9,7 +9,9 @@ import Testing
         #expect(ArtistLayoutMetrics.coverSide(for: 1000) == 260)
         #expect(ArtistLayoutMetrics.spacerHeight(for: 1, tableWidth: 1000) == 280)
         #expect(ArtistLayoutMetrics.spacerHeight(for: 20, tableWidth: 1000) == 64)
-        #expect(ArtistLayoutMetrics.trackColumnLeft(for: 1000) == 324)
+        #expect(ArtistLayoutMetrics.trackColumnLeft(for: 1000) == 328)
+        #expect(ArtistLayoutMetrics.leftMargin == AlbumPageStyle.margin)
+        #expect(ArtistLayoutMetrics.rightMargin == AlbumPageStyle.margin)
     }
 
     @Test func fadeStopsStayOrderedAtEveryWindowHeight() {
@@ -25,9 +27,9 @@ import Testing
 
     @Test func songControlsKeepTheirGapsAndRoundTheirVerticalPositions() {
         let frames = ArtistLayoutMetrics.songFrames(width: 1000, height: 38, titleHeight: 16, durationHeight: 16)
-        #expect(frames.favorite == (x: CGFloat(323), y: CGFloat(11), width: CGFloat(16), height: CGFloat(16)))
-        #expect(frames.lead.x + frames.lead.width == 367)
-        #expect(frames.title.x == 370 && frames.title.x + frames.title.width == frames.duration.x - 8)
+        #expect(frames.favorite == (x: CGFloat(327), y: CGFloat(11), width: CGFloat(16), height: CGFloat(16)))
+        #expect(frames.lead.x + frames.lead.width == 371)
+        #expect(frames.title.x == 374 && frames.title.x + frames.title.width == frames.duration.x - 8)
         #expect(frames.duration.x + frames.duration.width == frames.more.x - 10)
         let narrow = ArtistLayoutMetrics.songFrames(width: 100, height: 38, titleHeight: 16, durationHeight: 16)
         #expect(narrow.title.width == 0)
