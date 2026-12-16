@@ -73,16 +73,19 @@ final class DevicePageTests: XCTestCase {
         XCTAssertEqual(isOffered("rule:classicalPerformerInAlbum"), true)
     }
 
-    func testGoesBackToAutomaticOnlyWhenAccepted() async {
+    func testGoesBackToAutomaticOnlyWhenAccepted() async throws {
         await read()
         page.change { $0.manualSyncSelection = true }
+        try await devices.selection.flush()
         XCTAssertNotNil(button("automatic"))
         var asked: [String] = []
         devices.confirm = { asked.append($0.title); return false }
         page.handle(.pressed("automatic"))
+        try await devices.selection.flush()
         XCTAssertTrue(page.isManual)
         devices.confirm = { _ in true }
         page.handle(.pressed("automatic"))
+        try await devices.selection.flush()
         XCTAssertFalse(page.isManual)
         XCTAssertNil(button("automatic"))
         XCTAssertEqual(asked, ["Switch to Automatic Sync Selection?"])
@@ -90,6 +93,7 @@ final class DevicePageTests: XCTestCase {
 
     func testSyncsWithAChoiceMadeJustBefore() async throws {
         try library.open([])
+        devices.selection.updateLibrary(library.session.loaded)
         await read()
         var started: DeviceOptions?
         let finished = expectation(description: "synced")
