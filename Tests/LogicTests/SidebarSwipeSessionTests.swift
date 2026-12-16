@@ -6,23 +6,59 @@ import Testing
         var s = SidebarSwipeSession()
         #expect((s.move(dx: -2, dy: 1, time: 0, position: 80)) == false)
         #expect((s.move(dx: 4, dy: 0, time: 0, position: 90)) == true)
-        #expect(s.position(width: 200, count: 3) == 92)
+        #expect(s.position(width: 200, count: 3, page: 0) == 92)
         #expect((s.move(dx: 20, dy: 80, time: 0, position: 150)) == true)
-        #expect(s.position(width: 200, count: 3) == 112)
+        #expect(s.position(width: 200, count: 3, page: 0) == 112)
         s.begin()
         #expect((s.move(dx: 2, dy: 5, time: 0, position: 0)) == false)
         #expect((s.move(dx: 50, dy: 0, time: 0, position: 0)) == false)
         #expect(s.axis == .vertical)
     }
 
-    @Test func continuousTravelAndReversalAcrossPages() {
+    @Test func continuousTravelAndReversalWithinOnePage() {
         var s = SidebarSwipeSession()
         s.move(dx: 240, dy: 0, time: 0, position: 0)
-        #expect(s.position(width: 200, count: 4) == 240)
+        let past = s.position(width: 200, count: 4, page: 0)
+        #expect(past > 200 && past < 216)
         s.move(dx: -240, dy: 0, time: 0, position: 0)
-        #expect(s.position(width: 200, count: 4) == 0)
+        #expect((s.position(width: 200, count: 4, page: 0)) == 0)
         s.move(dx: 251, dy: 0, time: 0, position: 0)
-        #expect(s.finish(from: 0, width: 200, count: 4, time: 0, cancelled: false) == 1)
+        #expect((s.finish(from: 0, width: 200, count: 4, time: 0, cancelled: false)) == 1)
+    }
+
+    @Test func dragStopsOnePageAwayEitherWay() {
+        for (page, dx) in [(1, 10_000.0), (1, -10_000), (2, 10_000), (2, -10_000)] {
+            var s = SidebarSwipeSession()
+            s.move(dx: dx, dy: 0, time: 0, position: Double(page * 200))
+            let x = s.position(width: 200, count: 5, page: page)
+            let low = Double(page - 1) * 200, high = Double(page + 1) * 200
+            #expect(x >= low - SidebarSwipeSession.rubberBandMax && x <= high + SidebarSwipeSession.rubberBandMax)
+            #expect(dx > 0 ? x > high : x < low)
+            let pages = SidebarSwipeSession.pageRange(at: x, width: 200, count: 5,
+                                                      within: s.bounds(width: 200, count: 5, page: page))
+            #expect(pages == (dx > 0 ? (page + 1)...(page + 1) : (page - 1)...(page - 1)))
+        }
+    }
+
+    @Test func catchingASpringOutsideTheBoundsDoesNotJump() {
+        for (page, origin, count) in [(3, 240.0, 5), (1, 760.0, 5)] {
+            var s = SidebarSwipeSession()
+            s.move(dx: 10, dy: 0, time: 0, position: origin)
+            s.move(dx: -10, dy: 0, time: 0, position: origin)
+            #expect((s.position(width: 200, count: count, page: page)) == origin)
+            let pages = SidebarSwipeSession.pageRange(at: origin, width: 200, count: count,
+                                                      within: s.bounds(width: 200, count: count, page: page))
+            #expect(pages == Int(origin / 200)...Int((origin / 200).rounded(.up)))
+        }
+    }
+
+    @Test func reversingAfterALongDragAnswersAtOnce() {
+        var s = SidebarSwipeSession()
+        s.move(dx: 600, dy: 0, time: 0, position: 200)
+        let stopped = s.position(width: 200, count: 5, page: 1)
+        s.move(dx: -100, dy: 0, time: 0, position: 200)
+        let back = s.position(width: 200, count: 5, page: 1)
+        #expect(stopped - back > 8)
     }
 
     @Test func edgesResistAndNeverLeaveTheRail() {
@@ -30,7 +66,7 @@ import Testing
             var s = SidebarSwipeSession()
             let start = Double(page * 200)
             s.move(dx: dx, dy: 0, time: 0, position: start)
-            let band = abs(s.position(width: 200, count: 3) - start)
+            let band = abs(s.position(width: 200, count: 3, page: page) - start)
             #expect(band > 0 && band < SidebarSwipeSession.rubberBandMax)
             #expect(s.finish(from: page, width: 200, count: 3, time: 0, cancelled: false) == page)
         }
@@ -51,13 +87,13 @@ import Testing
     @Test func repeatedFlicksCatchEarlySpringAndReverse() {
         var s = SidebarSwipeSession()
         s.move(dx: 10, dy: 0, time: 0, position: 70)
-        #expect(s.position(width: 200, count: 4) == 80)
+        #expect(s.position(width: 200, count: 4, page: 1) == 80)
         #expect(s.finish(from: 1, width: 200, count: 4, time: 0, cancelled: false) == 2)
         #expect(s.consumesMomentum)
         s.begin()
         #expect(!s.consumesMomentum)
         s.move(dx: -12, dy: 0, time: 0, position: 320)
-        #expect(s.position(width: 200, count: 4) == 308)
+        #expect(s.position(width: 200, count: 4, page: 2) == 308)
         #expect(s.finish(from: 2, width: 200, count: 4, time: 0, cancelled: false) == 1)
     }
 
@@ -84,10 +120,10 @@ import Testing
     @Test func reversingAtAnEdgeRetracesTheRubberBand() {
         var s = SidebarSwipeSession()
         s.move(dx: -80, dy: 0, time: 0, position: 0)
-        let edge = s.position(width: 200, count: 2)
+        let edge = s.position(width: 200, count: 2, page: 0)
         s.begin()
         s.move(dx: 90, dy: 0, time: 0, position: edge)
-        #expect(abs(s.position(width: 200, count: 2) - 10) < 0.001)
+        #expect(abs(s.position(width: 200, count: 2, page: 0) - 10) < 0.001)
     }
 
     @Test func flickUsesEventTimeAndExpiresWhenFingersPause() {
@@ -105,7 +141,7 @@ import Testing
             var s = SidebarSwipeSession()
             s.move(dx: dx, dy: 0, time: 0, position: 200)
             s.move(dx: -dx, dy: 0, time: 0.01, position: 200)
-            #expect(s.position(width: 200, count: 3) == 200)
+            #expect(s.position(width: 200, count: 3, page: 1) == 200)
             #expect(s.finish(from: 1, width: 200, count: 3, time: 0.01, cancelled: false) == 1)
         }
     }

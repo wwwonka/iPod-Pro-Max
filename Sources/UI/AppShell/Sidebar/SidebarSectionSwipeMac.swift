@@ -20,6 +20,8 @@ final class SidebarSectionSwipe {
     var isPresentingPages: Bool { !sections.isEmpty }
     private var home = 0
     private var destination = 0
+    /// The last drag's bounds, kept through its spring; a dot click has none.
+    private var allowed: ClosedRange<Double>?
     private var generation = 0
     private var settling = false
     private var requestedSection: SidebarItem?
@@ -146,7 +148,8 @@ final class SidebarSectionSwipe {
     /// Give every live list exactly the same displacement. During a spring, include
     /// all pages it will cross, even when the next gesture started very early.
     private func place(at x: CGFloat, through target: Int? = nil) {
-        let range = SidebarSwipeSession.pageRange(at: x, width: width, count: sections.count, through: target)
+        let range = SidebarSwipeSession.pageRange(at: x, width: width, count: sections.count,
+                                                  through: target, within: allowed)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for index in pages.keys where !range.contains(index) {
@@ -164,9 +167,11 @@ final class SidebarSectionSwipe {
 
     private func drag() {
         guard let scroll, let rail else { return }
-        let x = session.position(width: width, count: sections.count)
+        let x = session.position(width: width, count: sections.count, page: destination)
+        allowed = session.bounds(width: width, count: sections.count, page: destination)
         place(at: x)
-        let fraction = x / width
+        // The plate, dots and ghost never point more than one section away.
+        let fraction = min(max(x / width, CGFloat(destination - 1)), CGFloat(destination + 1))
         let base = min(max(Int(floor(fraction)), 0), sections.count - 1)
         let step = fraction < 0 ? -1 : 1
         let next = base + step
@@ -176,13 +181,13 @@ final class SidebarSectionSwipe {
         dots?.blend(from: base, toward: next, progress: progress)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let range = SidebarSwipeSession.pageRange(at: x, width: width, count: sections.count)
+        let range = SidebarSwipeSession.pageRange(at: x, width: width, count: sections.count, within: allowed)
         if ghostRange != range, let current = page(base) {
             ghost.begin(in: rail, showing: current)
             if range.contains(next) { ghost.setIncoming(page(next)) }
             ghostRange = range
         }
-        ghost.place(x - CGFloat(base) * width, direction: range.contains(next) ? CGFloat(step) : 0, page: scroll)
+        ghost.place((fraction - CGFloat(base)) * width, direction: range.contains(next) ? CGFloat(step) : 0, page: scroll)
         CATransaction.commit()
     }
 
@@ -275,6 +280,7 @@ final class SidebarSectionSwipe {
         pages.values.forEach { $0.removeFromSuperview() }
         pages.removeAll()
         sections = []
+        allowed = nil
         CATransaction.commit()
     }
 
@@ -282,6 +288,7 @@ final class SidebarSectionSwipe {
         guard session.axis != .horizontal, let position = rail?.sectionPosition,
               index != (sections.isEmpty ? position.index : destination),
               startStrip(), sections.indices.contains(index) else { return }
+        allowed = nil
         settle(to: index)
     }
 
