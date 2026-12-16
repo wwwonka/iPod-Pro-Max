@@ -25,12 +25,6 @@ final class AlbumScrollView: NSScrollView {
     override func magnify(with event: NSEvent) {
         if let grid = documentView as? AlbumCollectionView { grid.magnify(with: event) } else { super.magnify(with: event) }
     }
-    override func beginGesture(with event: NSEvent) {
-        if let grid = documentView as? AlbumCollectionView { grid.beginGesture(with: event) } else { super.beginGesture(with: event) }
-    }
-    override func endGesture(with event: NSEvent) {
-        if let grid = documentView as? AlbumCollectionView { grid.endGesture(with: event) } else { super.endGesture(with: event) }
-    }
 }
 
 final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
@@ -161,29 +155,35 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
     override func selectAll(_ sender: Any?) {
         coordinator?.selectAll(in: self)
     }
-    override func beginGesture(with event: NSEvent) {
-        coordinator?.zoomActive = true
-        coordinator?.clearHover(animated: false)
-        super.beginGesture(with: event)
-    }
     override func magnify(with event: NSEvent) {
         guard let coordinator else { return }
-        if event.phase == .ended || event.phase == .cancelled {
-            finishZoom()
+        if event.phase.contains(.cancelled) || isHiddenOrHasHiddenAncestor ||
+            coordinator.overlay.page != nil || coordinator.interactionBlocked {
+            coordinator.finishZoom()
             return
         }
-        let size = coordinator.artworkSize * (1 + event.magnification * AlbumGridStyle.pinchSpeed)
-        // Stage only: no observed UI state is changed during the gesture. This also covers
-        // an exit/eject before AppKit sends the final gesture event.
-        coordinator.updateZoom(size, in: self)
+        let ended = event.phase.contains(.ended)
+        if event.phase.contains(.began) { coordinator.finishZoom() }
+        if !ended || coordinator.zoomActive {
+            coordinator.magnify(by: event.magnification, at: convert(event.locationInWindow, from: nil), in: self)
+        }
+        if ended { coordinator.finishZoom() }
     }
     override func endGesture(with event: NSEvent) {
-        finishZoom()
+        coordinator?.finishZoom()
         super.endGesture(with: event)
     }
+    override func scrollWheel(with event: NSEvent) {
+        // Momentum from the preceding scroll must not displace the pinch anchor.
+        if coordinator?.zoomActive == true {
+            if !event.momentumPhase.isEmpty { return }
+            coordinator?.finishZoom()
+        }
+        super.scrollWheel(with: event)
+    }
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil {
-            finishZoom()
+        if newWindow !== window {
+            coordinator?.finishZoom()
             if let pinchMonitor { NSEvent.removeMonitor(pinchMonitor); self.pinchMonitor = nil }
         }
         for observer in windowActivationObservers {
@@ -205,6 +205,7 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
                 NotificationCenter.default.addObserver(forName: name, object: name == MacWindowLifecycle.visualActivationDidChange ? nil : window, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated {
                         guard let self else { return }
+                        if name == NSWindow.didResignKeyNotification { self.coordinator?.finishZoom() }
                         self.coordinator?.refreshSelectionRings(in: self)
                     }
                 }
@@ -212,23 +213,28 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
             coordinator?.refreshSelectionRings(in: self)
         }
         guard pinchMonitor == nil else { return }
-        pinchMonitor = NSEvent.addLocalMonitorForEvents(matching: [.magnify]) { [weak self] event in
+        pinchMonitor = NSEvent.addLocalMonitorForEvents(matching: [.magnify, .endGesture]) { [weak self] event in
             guard let self, let window = self.window, event.window === window,
-                  !self.isHiddenOrHasHiddenAncestor, self.coordinator?.overlay.page == nil else { return event }
-            if (event.phase == .ended || event.phase == .cancelled), self.coordinator?.zoomActive == true {
-                self.magnify(with: event)
-                return nil
+                  let coordinator = self.coordinator else { return event }
+            if event.type == .endGesture {
+                coordinator.finishZoom()
+                return event
             }
-            guard let scroll = self.enclosingScrollView,
-                  scroll.bounds.contains(scroll.convert(event.locationInWindow, from: nil)) else { return event }
+            // Keep ownership outside the viewport until the gesture ends.
+            if !coordinator.zoomActive || event.phase.contains(.began) {
+                guard !self.isHiddenOrHasHiddenAncestor, coordinator.overlay.page == nil,
+                      !coordinator.interactionBlocked, let scroll = self.enclosingScrollView,
+                      scroll.visibleRect.contains(scroll.convert(event.locationInWindow, from: nil)) else {
+                    coordinator.finishZoom()
+                    return event
+                }
+            }
             self.magnify(with: event)
             return nil
         }
     }
-    private func finishZoom() {
-        coordinator?.finishZoom()
-    }
     override func mouseDown(with event: NSEvent) {
+        coordinator?.finishZoom()
         window?.makeFirstResponder(self)
         let startPoint = convert(event.locationInWindow, from: nil)
         guard let coordinator, let window else {
