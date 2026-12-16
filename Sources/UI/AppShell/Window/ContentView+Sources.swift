@@ -29,6 +29,20 @@ extension ContentView {
 
     // MARK: The window as it was left
 
+    #if canImport(AppKitBackend)
+    func connectWindowChrome() {
+        MacChrome.shared.installContainerMask()
+        MacChrome.shared.onSidebarChange = { open in
+            sidebarOpen = open
+            if settingsLoaded, let store = portableLibrary?.store { PortablePreferences.shared.change(in: store) { $0.sidebarOpen = open } }
+        }
+        MacChrome.shared.onSidebarWidth = { points in
+            sidebarPoints = points
+            if settingsLoaded, let store = portableLibrary?.store { PortablePreferences.shared.change(in: store) { $0.sidebarWidth = Double(points) } }
+        }
+    }
+    #endif
+
     /// Gives the window, its sidebar and its columns the sizes they had.
     func restoreWindow(_ settings: PortableSettings?, store: PortableLibraryStore) async {
         gridArtworkSizes = settings?.gridArtworkSizes ?? [:]

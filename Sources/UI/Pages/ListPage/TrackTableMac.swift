@@ -91,7 +91,11 @@ struct TrackTable: NSViewRepresentable {
         let scroll = host.scroll
         host.refresh()
         let coordinator = context.coordinator
-        defer { NativePlaybackReveal.apply() }
+        guard isActive else {
+            coordinator.suspend(in: scroll)
+            return
+        }
+        NativePlaybackReveal.active = coordinator
         coordinator.onPlay = onPlay
         coordinator.artworkFolder = artworkFolder
         coordinator.playlists = playlists
@@ -108,23 +112,9 @@ struct TrackTable: NSViewRepresentable {
         coordinator.listKind = listKind
         coordinator.subscriptionPlaylistID = subscriptionPlaylistID
         coordinator.removeTitle = removeTitle
-        coordinator.setActive(isActive, in: scroll)
-        if isActive { NativePlaybackReveal.active = coordinator }
         guard let table = scroll.documentView as? NSTableView else { return }
-        if listKindChanged || favoritesChanged {
-            coordinator.applyColumns()
-        }
-        if coordinator.sortScope != sortScope {
-            coordinator.sortScope = sortScope
-            coordinator.resetSort(in: table)
-        }
-        // Same array storage means same rows: skip the reload on unrelated redraws.
-        guard let rows, !coordinator.sourceRows.sameStorage(as: rows) else {
-            if favoritesChanged { coordinator.reloadFavoriteCells() }
-            return
-        }
-        coordinator.setRows(rows, in: table, keepSelection: coordinator.viewKey == viewKey)
-        coordinator.viewKey = viewKey
+        coordinator.reconcile(rows, in: table, key: viewKey, scope: sortScope,
+                              columnsChanged: listKindChanged || favoritesChanged)
     }
 
     @MainActor
@@ -152,11 +142,14 @@ struct TrackTable: NSViewRepresentable {
         var subscriptionPlaylistID: String?
         var removeTitle = "Remove from Playlist"
         private var canReorderPlaylist: Bool {
-            currentPlaylistID != nil && !sort.isSorted && onReorderPlaylist != nil
+            isActive && currentPlaylistID != nil && !sort.isSorted && onReorderPlaylist != nil
         }
         func tableViewSelectionDidChange(_ notification: Notification) {
-            guard let table = notification.object as? NSTableView else { return }
+            guard isActive, !restoringSelection, let table = notification.object as? NSTableView else { return }
             syncSelectionCards(in: table)
+            publishSelection(in: table)
+        }
+        private func publishSelection(in table: NSTableView) {
             onSelectionChange(table.selectedRowIndexes.compactMap { rows.indices.contains($0) ? rows[$0].id : nil })
             (table as? MusicTrackTable)?.updateTrackInfoCommand()
         }
@@ -181,7 +174,7 @@ struct TrackTable: NSViewRepresentable {
 
         private var showsSyncCheckboxes: Bool {
             AppModel.shared.devices.selection.isConnected
-                && [.allSongs, .recentMusic, .favorites, .playlist, .album].contains(listKind)
+                && listKind.supportsSyncSelection
         }
 
         func toggleSync(row: Int) {
@@ -205,6 +198,7 @@ struct TrackTable: NSViewRepresentable {
         }
 
         func syncSelectionChanged() {
+            guard isActive else { refreshCells = true; return }
             applyColumns()
             reloadSyncCells()
         }
@@ -234,6 +228,7 @@ struct TrackTable: NSViewRepresentable {
 
         /// The favorite icon, a pending favorite or the visible columns changed.
         func appearanceChanged() {
+            guard isActive else { refreshCells = true; return }
             applyColumns()
             reloadFavoriteCells()
         }
@@ -241,28 +236,20 @@ struct TrackTable: NSViewRepresentable {
         // MARK: Columns
 
         /// Shows and hides the native columns; no reload, so the scroll position stays.
-        func applyColumns() {
+        func applyColumns(deferReload: Bool = false) {
             guard let table else { return }
             let hidden = AppModel.shared.appearance.hiddenColumns(for: listKind)
             var changed = false
             for column in table.tableColumns {
                 guard let index = Int(column.identifier.rawValue), columns.indices.contains(index) else { continue }
-                let hide: Bool
-                if columns[index].id == "status" {
-                    hide = true  // The playlist page shows its songs' downloads itself.
-                } else if columns[index].id == "favorite" {
-                    hide = !showsFavorites
-                } else if columns[index].id == "sync" {
-                    hide = !showsSyncCheckboxes
-                } else {
-                    hide = !columns[index].locked && hidden.contains(columns[index].id)
-                }
+                let hide = !columns[index].isVisible(hidden: hidden, favorites: showsFavorites, sync: showsSyncCheckboxes)
                 if column.isHidden != hide { column.isHidden = hide; changed = true }
             }
             guard changed else { return }
             // Sorted on a column that just went away: back to the list's own order.
-            if let sortColumn = sort.column, table.tableColumns.indices.contains(sortColumn), table.tableColumns[sortColumn].isHidden {
-                resetSort(in: table)
+            if let sortColumn = sort.column,
+               table.tableColumns.first(where: { $0.identifier.rawValue == "\(sortColumn)" })?.isHidden == true {
+                resetSort(in: table, deferReload: deferReload)
             }
             table.enclosingScrollView?.tile()
         }
@@ -270,7 +257,7 @@ struct TrackTable: NSViewRepresentable {
         func menuNeedsUpdate(_ menu: NSMenu) {
             menu.removeAllItems()
             let hidden = AppModel.shared.appearance.hiddenColumns(for: listKind)
-            for column in columns where column.id != "status" && column.id != "favorite" && column.id != "sync" {
+            for column in columns where column.sortKind != nil {
                 let item = NSMenuItem(title: column.menuTitle, action: #selector(toggleColumn(_:)), keyEquivalent: "")
                 item.target = self
                 item.representedObject = column.id
@@ -285,11 +272,11 @@ struct TrackTable: NSViewRepresentable {
             AppModel.shared.appearance.setColumn(id, hidden: sender.state == .on, for: listKind)
         }
 
-        func resetSort(in table: NSTableView) {
+        private func resetSort(in table: NSTableView, deferReload: Bool = false) {
             guard sort.isSorted else { return }
             sort.reset()
             updateHeaderTitles(in: table)
-            applySort(in: table)
+            if deferReload { invalidateSort() } else { applySort(in: table) }
         }
         /// Column, direction and header clicks: shared (`TrackListSort`, tested in iPodKit).
         private var sort = TrackListSort()
@@ -305,29 +292,88 @@ struct TrackTable: NSViewRepresentable {
         }
         private func select(_ selected: Set<String>, in table: NSTableView) {
             table.selectRowIndexes(IndexSet(TrackListSort.reselect(selected, in: rows, id: \.id)), byExtendingSelection: false)
-            syncSelectionCards(in: table)
         }
         private var sortRevision = 0
+        private enum SortState { case ready, sorting, invalidated }
+        private var sortState = SortState.ready
+        private var refreshCells = false
+        private var restoringSelection = false
+        /// Keep IDs across successive filter edits, even while the previous sort is in flight.
+        private var pendingSelection: Set<String>?
 
-        /// - Parameter keepSelection: the same list with new rows (an import batch, a favorite saved,
-        ///   a search): the selected songs stay selected. Another list starts with none.
-        func setRows(_ rows: [TrackRow], in table: NSTableView, keepSelection: Bool = false) {
-            if sourceRows == rows { return }
-            let selected = keepSelection ? selectedIDs(in: table) : []
-            sourceRows = rows
-            if sort.isSorted {
-                if !keepSelection {
-                    self.rows = []
-                    table.reloadData()
-                    table.deselectAll(nil)
-                }
-                applySort(in: table)
-                return
-            }
-            self.rows = rows
-            table.reloadData()
-            if selected.isEmpty { table.deselectAll(nil) } else { select(selected, in: table) }
+        private func invalidateSort() {
             sortRevision += 1
+            sortState = .invalidated
+        }
+
+        func suspend(in scroll: NSScrollView) {
+            if sortState == .sorting { invalidateSort() }
+            setActive(false, in: scroll)
+        }
+
+        func reconcile(_ source: [TrackRow]?, in table: NSTableView, key: String, scope: String, columnsChanged: Bool) {
+            let sameList = viewKey == key
+            viewKey = key
+            refreshCells = refreshCells || columnsChanged
+            if refreshCells {
+                applyColumns(deferReload: true)
+            }
+            if sortScope != scope {
+                sortScope = scope
+                resetSort(in: table, deferReload: true)
+            }
+            if let source, !sameList || !sourceRows.sameStorage(as: source) {
+                if !sameList || sourceRows != source {
+                    setRows(source, in: table, keepSelection: sameList)
+                    return
+                }
+                sourceRows = source
+            }
+            switch sortState {
+            case .invalidated: applySort(in: table)
+            case .sorting: break // Only the current sort may restore interaction and reveal a row.
+            case .ready:
+                finishUpdate(in: table, publish: !isActive && sameList && !table.selectedRowIndexes.isEmpty)
+            }
+        }
+
+        /// A hidden table stays inaccessible until its current filter and sort have both landed.
+        func setRows(_ source: [TrackRow], in table: NSTableView, keepSelection: Bool = false) {
+            pendingSelection = keepSelection ? (pendingSelection ?? selectedIDs(in: table)) : []
+            sourceRows = source
+            if sort.isSorted, let scroll = table.enclosingScrollView { setActive(false, in: scroll) }
+            applySort(in: table)
+        }
+
+        private func install(_ updated: [TrackRow], in table: NSTableView) {
+            let selected = pendingSelection ?? selectedIDs(in: table)
+            pendingSelection = nil
+            restoringSelection = true
+            rows = updated
+            refreshCells = false // A full reload already reads the latest favorites and sync state.
+            table.reloadData()
+            select(selected, in: table)
+            restoringSelection = false
+            finishUpdate(in: table, publish: true)
+        }
+
+        private func finishUpdate(in table: NSTableView, publish: Bool) {
+            if !isActive, let scroll = table.enclosingScrollView { setActive(true, in: scroll) }
+            if refreshCells {
+                refreshCells = false
+                reloadFavoriteCells()
+                reloadSyncCells()
+            }
+            if NativePlaybackReveal.active === self {
+                // A reveal can change the selection synchronously. Publish only its final value.
+                restoringSelection = publish
+                NativePlaybackReveal.apply()
+                restoringSelection = false
+            }
+            if publish {
+                syncSelectionCards(in: table)
+                publishSelection(in: table)
+            }
         }
 
         /// Every other song sits on a subtle translucent rounded card over the frosted surface.
@@ -395,7 +441,7 @@ struct TrackTable: NSViewRepresentable {
         }
 
         func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
-            guard let index = Int(tableColumn.identifier.rawValue), columns.indices.contains(index), index != favoriteColumn, index != syncColumn else { return }
+            guard isActive, let index = Int(tableColumn.identifier.rawValue), columns.indices.contains(index), columns[index].sortKind != nil else { return }
             sort.clickHeader(index, inPlaylist: currentPlaylistID != nil)
             updateHeaderTitles(in: tableView)
             applySort(in: tableView)
@@ -404,24 +450,22 @@ struct TrackTable: NSViewRepresentable {
         private func applySort(in table: NSTableView) {
             sortRevision += 1
             let revision = sortRevision
+            sortState = sort.isSorted ? .sorting : .ready
             let source = sourceRows
-            guard let sortColumn = sort.column else { rows = source; table.reloadData(); return }
+            guard let sortColumn = sort.column else { install(source, in: table); return }
             let key = columns[sortColumn].value
-            let kind: TrackListSort.Kind = switch columns[sortColumn].id {
-            case "dateAdded": .date
-            case "time": .duration
-            default: .text
-            }
+            guard let kind = columns[sortColumn].sortKind else { return }
             let sort = sort
             Task { [weak self, weak table] in
                 let sorted = await Task.detached(priority: .userInitiated) {
                     sort.sorted(source, kind: kind, text: { $0[keyPath: key] }, date: \.dateAdded)
                 }.value
                 guard let self, let table, self.sortRevision == revision else { return }
-                let selected = self.selectedIDs(in: table)
-                self.rows = sorted
-                table.reloadData()
-                self.select(selected, in: table)
+                // An observer may have marked columns dirty during the sort. If the
+                // sorted column disappeared, install the filtered source in its own order.
+                if self.refreshCells { self.applyColumns(deferReload: true) }
+                self.sortState = .ready
+                self.install(self.sort.isSorted ? sorted : source, in: table)
             }
         }
         func setActive(_ active: Bool, in scroll: NSScrollView) {

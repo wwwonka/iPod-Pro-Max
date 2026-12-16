@@ -8,32 +8,6 @@ import SwiftCrossUI
 // songs meant 30,000 views and seconds per sidebar click. On macOS the tracks go in a plain
 // NSTableView instead, which only makes the visible rows and reuses them while scrolling.
 
-/// A column of every list view. Which ones show is one choice for the whole app
-/// (`ListAppearance.hiddenColumns`), made from the header's contextual menu.
-struct TrackColumn {
-    var id: String
-    var title: String
-    /// In points for fixed columns, and a share of the remaining width when below 1.
-    var width: Double
-    var value: KeyPath<TrackRow, String>
-    /// Always shown, so a list can never end up without a column.
-    var locked = false
-    /// The name in the header's menu, when the header itself is too short to read alone.
-    var menuTitle: String { id == "number" ? "Track Number" : title }
-}
-
-let trackColumns: [TrackColumn] = [
-    TrackColumn(id: "favorite", title: "", width: 18, value: \.title, locked: true),
-    TrackColumn(id: "number", title: "#", width: 36, value: \.number),
-    TrackColumn(id: "title", title: "Title", width: 0.4, value: \.title, locked: true),
-    TrackColumn(id: "artist", title: "Artist", width: 0.3, value: \.artist),
-    TrackColumn(id: "album", title: "Album", width: 0.3, value: \.album),
-    TrackColumn(id: "year", title: "Year", width: 56, value: \.year),
-    TrackColumn(id: "time", title: "Time", width: 56, value: \.duration),
-    TrackColumn(id: "dateAdded", title: "Date Added", width: 96, value: \.addedText),
-    TrackColumn(id: "status", title: "Status", width: 84, value: \.title),
-    TrackColumn(id: "sync", title: "", width: 18, value: \.title, locked: true),
-]
 let columns = trackColumns
 let favoriteColumn = 0
 
@@ -63,26 +37,6 @@ func subscriptionStatusPresentation(for state: SubscribedTrackState) -> (text: S
         return ("⚠ Failed", reason, true)
     case .noDownloadSource:
         return ("⊘ No Source", "Enable a download source in Settings › Advanced", true)
-    }
-}
-
-extension TrackRow {
-    /// The day the song was added, as `2026-11-13`; "" when unknown. Only computed for visible cells.
-    var addedText: String {
-        guard let dateAdded else { return "" }
-        #if canImport(Darwin)
-        var t = time_t(dateAdded.timeIntervalSince1970)
-        var tm = Darwin.tm()
-        localtime_r(&t, &tm)
-        let year = Int(tm.tm_year) + 1900
-        let month = Int(tm.tm_mon) + 1
-        let day = Int(tm.tm_mday)
-        return "\(year)-\(month < 10 ? "0" : "")\(month)-\(day < 10 ? "0" : "")\(day)"
-        #else
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: dateAdded)
-        guard let year = parts.year, let month = parts.month, let day = parts.day else { return "" }
-        return "\(year)-\(month < 10 ? "0" : "")\(month)-\(day < 10 ? "0" : "")\(day)"
-        #endif
     }
 }
 

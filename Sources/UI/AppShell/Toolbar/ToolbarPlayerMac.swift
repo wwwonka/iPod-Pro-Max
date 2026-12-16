@@ -27,8 +27,9 @@ import SwiftCrossUI
     let volumeView = ToolbarControlGroup(frame: NSRect(x: 0, y: 0, width: 100, height: 32))
     let route = ToolbarRouteControl(frame: NSRect(x: 0, y: 0, width: 39, height: 26))
     let lcd = PlayerLCD(frame: NSRect(x: 0, y: 0, width: 280, height: 44))
-    var selectionRows: [TrackRow] = [] { didSet { refresh() } }
-    var selectedIDs: [String] = [] { didSet { refresh() } }
+    var playbackSelection: (track: TrackRow, rows: [TrackRow])? {
+        didSet { if (oldValue == nil) != (playbackSelection == nil) { refresh() } }
+    }
     var canPlaySelection: Bool { selection != nil }
     var onStart: ((TrackRow, [TrackRow]) -> Void)?
     private let controller: PlaybackController
@@ -59,7 +60,7 @@ import SwiftCrossUI
     private(set) var trafficLightsRevealed = false
     private(set) var transportLeadingSpace: CGFloat = 0
     private(set) var volumeTargetGap: CGFloat = 28
-    private var selection: TrackRow? { selectionRows.first { selectedIDs.contains($0.id) && $0.path != nil } }
+    private var selection: TrackRow? { playbackSelection?.track }
 
     init(controller: PlaybackController) {
         self.controller = controller
@@ -125,7 +126,7 @@ import SwiftCrossUI
     func checkInteractions() {
         precondition(!play.isEnabled && !previous.isEnabled && !next.isEnabled)
         let row = TrackRow(id: "toolbar-check", title: "Toolbar", artist: "", album: "", number: "", year: "", duration: "", path: "/missing")
-        selectionRows = [row]; selectedIDs = [row.id]
+        playbackSelection = (row, [row])
         precondition(play.isEnabled && play.matchesDisabledTint && play.contentTintColor == previous.contentTintColor)
         let beforeClick = play.animatedSymbolChanges
         play.performClick(nil)
@@ -310,7 +311,7 @@ import SwiftCrossUI
         switch transportState.action {
         case .toggle, .stop: controller.toggle()
         case .startSelection:
-            guard let selection else { return }
+            guard let (selection, selectionRows) = playbackSelection else { return }
             if let onStart { onStart(selection, selectionRows) } else { controller.start(selection, in: selectionRows, covers: nil) }
         case .none: break
         }

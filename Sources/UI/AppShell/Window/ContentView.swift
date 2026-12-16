@@ -71,13 +71,7 @@ public struct ContentView: View {
 
     public var body: some View {
         let _ = playbackRevealRevision
-        let currentTableRows = model.shown.rows(matching: search)
-        #if canImport(AppKitBackend)
-        // Before the layout of this pass, so the sidebar and the page change in the same frame.
-        let _: Void = MacChrome.shared.setSidebarAvailable(!navigation.isDevicePage)
-        let _: Void = devices.all.forEach { MacVolumeIconLoader.shared.prewarm($0.mountPoint) }
-        let _: Void = MacChrome.shared.setPlaybackSelection(rows: currentTableRows ?? [], selectedIDs: navigation.selectedSongs, onStart: { model.play($0, in: $1) })
-        #endif
+        let currentTableRows = model.shown.visibleRows
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .bottom) {
                 HStack(spacing: 0) {
@@ -139,15 +133,7 @@ public struct ContentView: View {
             model.playlists.choose = { await choose($0) }
             #if canImport(AppKitBackend)
             connectDialogs()
-            MacChrome.shared.installContainerMask()
-            MacChrome.shared.onSidebarChange = { open in
-                sidebarOpen = open
-                if settingsLoaded, let store = portableLibrary?.store { PortablePreferences.shared.change(in: store) { $0.sidebarOpen = open } }
-            }
-            MacChrome.shared.onSidebarWidth = { points in
-                sidebarPoints = points
-                if settingsLoaded, let store = portableLibrary?.store { PortablePreferences.shared.change(in: store) { $0.sidebarWidth = Double(points) } }
-            }
+            connectWindowChrome()
             #endif
             #if APP_CHECKS
             if await runStandaloneChecks() { return }
@@ -278,5 +264,9 @@ public struct ContentView: View {
         #endif
     }
 
-    @State var search = ""
+    var search: String {
+        get { navigation.search }
+        nonmutating set { navigation.search = newValue }
+    }
+    var searchBinding: Binding<String> { Binding(get: { search }, set: { search = $0 }) }
 }

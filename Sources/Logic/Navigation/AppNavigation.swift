@@ -18,6 +18,8 @@ public final class AppNavigation {
     }
 
     public let didChange = ChangeSignal()
+    /// The window's search filters both the page and the player's selection.
+    public var search = "" { didSet { if search != oldValue { didChange.send() } } }
     public private(set) var place = Place()
     public private(set) var selectedSongs: [String] = []
     /// The Podcasts page shows how to add one instead of its episodes.

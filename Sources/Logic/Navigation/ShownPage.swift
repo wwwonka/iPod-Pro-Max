@@ -25,6 +25,17 @@ public final class ShownPage {
 
     private var page: SidebarItem { navigation.page }
 
+    public var sidebarAvailable: Bool { !navigation.isDevicePage }
+    public var visibleRows: [TrackRow]? { rows(matching: navigation.search) }
+
+    /// Start at the first playable selection in the filtered queue, regardless of click order.
+    public var playbackSelection: (track: TrackRow, rows: [TrackRow])? {
+        guard !navigation.selectedSongs.isEmpty, let rows = visibleRows else { return nil }
+        let selected = Set(navigation.selectedSongs)
+        guard let track = rows.first(where: { $0.path != nil && selected.contains($0.id) }) else { return nil }
+        return (track, rows)
+    }
+
     /// How the current page arranges its content.
     public var layout: PageLayout { page.layout }
 
@@ -40,6 +51,11 @@ public final class ShownPage {
     /// Whether the inline podcast subscription panel replaces the show header and episode list.
     public var showsPodcastAddPanel: Bool {
         toolbarActions.contains(.addPodcast) && navigation.isAddingPodcast
+    }
+
+    public var listPage: ListPage? {
+        guard let pane, let library = session.library else { return nil }
+        return ListPage(shown: self, pane: pane, library: library, session: session, navigation: navigation)
     }
 
     public var tableViewKey: String { page.tableViewKey }
