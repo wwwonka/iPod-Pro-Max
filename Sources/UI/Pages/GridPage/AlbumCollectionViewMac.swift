@@ -41,6 +41,15 @@ final class AlbumScrollView: NSScrollView {
     /// Counts the user's own scrolling, which a deferred re-pin must never undo.
     private(set) var userScrolls = 0
 
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        // Scroller drags, AppKit's own or the floating one, never reach `scrollWheel`.
+        NotificationCenter.default.addObserver(self, selector: #selector(userScrolled),
+                                               name: NSScrollView.didLiveScrollNotification, object: self)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func userScrolled() { userScrolls &+= 1 }
+
     override func tile() { keepingTop { super.tile() } }
     override func scrollWheel(with event: NSEvent) {
         if let grid = documentView as? AlbumCollectionView, !grid.shouldForwardScroll(event) { return }

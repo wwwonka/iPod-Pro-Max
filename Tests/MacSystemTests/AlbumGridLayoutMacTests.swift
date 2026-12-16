@@ -6,7 +6,7 @@ import Testing
 @testable import AppUI
 
 @MainActor
-@Suite struct AlbumGridLayoutMacTests {
+@Suite(.serialized) struct AlbumGridLayoutMacTests {
     private func makeAlbums(count: Int) -> [AlbumInfo] {
         (0..<count).map { index in
             AlbumInfo(
@@ -237,6 +237,27 @@ import Testing
         #expect(!coordinator.isWrapping)
         #expect(contentHeight() < room, "wide: everything fits")
         try expectFirstRowBelowBar(host, collection, "wide")
+    }
+
+    @Test func draggingTheScrollerDuringTheSlideIsNotUndone() async throws {
+        let (window, host, _, coordinator) = makeHosted(albumCount: 80)
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(60))
+        settle(window)
+        let overlay = try #require(FloatingScroller.overlay(for: host.scroll))
+        window.setContentSize(NSSize(width: 1400, height: 700))
+        window.contentView?.layoutSubtreeIfNeeded()
+        #expect(coordinator.isWrapping != NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        // What a drag of the floating scroller does: it moves its own clip view.
+        let travel = try #require(overlay.documentView).frame.height - overlay.contentView.bounds.height
+        #expect(travel > 0)
+        overlay.contentView.scroll(to: NSPoint(x: 0, y: travel / 2))
+        let dragged = host.scroll.contentView.bounds.minY
+        #expect(dragged > 0, "the grid followed the scroller")
+        try await Task.sleep(for: .seconds(AlbumGridStyle.windowReflow + 0.2))
+        settle(window)
+        #expect(!coordinator.isWrapping)
+        #expect(abs(host.scroll.contentView.bounds.minY - dragged) < 1, "never pulled back to the top")
     }
 
     @Test func aGridAnimatingItsColumnsIsReleasedWithItsPage() async throws {

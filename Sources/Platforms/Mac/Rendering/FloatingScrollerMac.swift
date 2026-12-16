@@ -162,10 +162,13 @@ import AppKit
         probe.origin.y = 1_000_000_000
         let high = clip.constrainBoundsRect(probe).minY
         let y = documentView.isFlipped ? low + (high - low) * fraction : high - (high - low) * fraction
+        let moved = abs(y - clip.bounds.minY) >= 0.5
         updating = true
         clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
         source.reflectScrolledClipView(clip)
         updating = false
+        // Dragging this scroller is the user scrolling the source: say so as AppKit would.
+        if moved { NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: source) }
     }
 }
 #endif
