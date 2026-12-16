@@ -60,6 +60,11 @@ import MacTheme
     var transportViews: [NSView] { [play, shuffle] }
     var overflowView: NSView { more }
     var coverFrame: NSRect { AlbumPageStyle.coverFrame(width: bounds.width) }
+    var tint: NSColor { play.tint }
+    /// Where the lowest visible button ends, as last laid out.
+    var actionsBottom: CGFloat {
+        [play, shuffle, more, editButton, refreshButton, downloadButton].filter { !$0.isHidden }.map(\.frame.maxY).max() ?? 0
+    }
 
     override var isFlipped: Bool { true }
 

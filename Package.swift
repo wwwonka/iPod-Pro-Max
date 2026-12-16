@@ -26,6 +26,7 @@ let macTheme = [
     "AlbumTileLayout.swift",
     "ArtistLayoutMetrics.swift",
     "ArtworkGeometry.swift",
+    "CompactHeaderStyle.swift",
     "DownloadGlyphStyle.swift",
     "GridSection.swift",
     "MediaRailStyle.swift",
