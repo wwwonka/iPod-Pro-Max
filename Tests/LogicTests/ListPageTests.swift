@@ -94,6 +94,27 @@ final class ListPageTests: XCTestCase {
         XCTAssertTrue(back.standardTableActive)
     }
 
+    func testSelectionFollowsFilteredSortedRowsAfterPlaylistCover() throws {
+        let songs = try list(.music)
+        let selection = [ids[0], ids[1]]
+        songs.select(selection)
+        let id = model.session.createPlaylist(base: "Cover")
+        XCTAssertFalse(try list(.playlist(id)).standardTableActive)
+        model.navigation.search = "Two"
+        let resumed = try list(.music)
+        XCTAssertEqual(resumed.viewKey, songs.viewKey)
+        XCTAssertNil(model.shown.playbackSelection)
+
+        var sort = TrackListSort()
+        sort.clickHeader(2, inPlaylist: false)
+        let rows = try XCTUnwrap(model.shown.visibleRows)
+        let sorted = sort.sorted(rows, kind: .text, text: \.title)
+        let indices = TrackListSort.reselect(Set(selection), in: sorted, id: \.id)
+        resumed.select(indices.map { sorted[$0].id })
+        XCTAssertEqual(model.navigation.selectedSongs, [ids[1]])
+        XCTAssertEqual(model.shown.playbackSelection?.track.title, "Two")
+    }
+
     func testColumnOrderVisibilityAndSortKeys() {
         XCTAssertEqual(trackColumns.map(\.id), ["favorite", "number", "title", "artist", "album", "year", "time", "dateAdded", "status", "sync"])
         let hidden = TrackListKind.allSongs.defaultHiddenColumns.union(["title"])
