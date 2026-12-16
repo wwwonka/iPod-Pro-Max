@@ -5,7 +5,6 @@ public enum AlbumGridStyle {
     public static let initialSpacing: CGFloat = 20
     public static let thumbnailPixels = 344
     public static let pinchSpeed = 1.35
-    public static let pinchReflow = 0.16
     public static let windowReflow = 0.14
     public static let reflowCurve = (0.22, 1.0, 0.36, 1.0)
     public static let dragThreshold: CGFloat = 5
