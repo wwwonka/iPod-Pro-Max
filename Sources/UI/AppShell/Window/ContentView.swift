@@ -48,6 +48,7 @@ public struct ContentView: View {
     /// Width of each list column beside the content, by page (`listWidthKey`), kept in settings.json.
     @State var listWidths: [String: Double] = [:]
     @State private var appearance = Watched(AppModel.shared.appearance, \.didChange)
+    @State var albumBrowser = Watched(AppModel.shared.albumBrowser, \.didChange)
     @State private var plugins = Watched(AppModel.shared.plugins, \.didChange)
     @State private var playbackRevealRevision = 0
     private struct RemotePlaylistTarget: Equatable {

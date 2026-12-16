@@ -23,6 +23,8 @@ struct GridPage: View {
     var store: PortableLibraryStore?
     var action: GridAction
     var onToggleFavorite: (([String], Bool) -> Void)? = nil
+    var browserOptions = AlbumBrowserOptions()
+    var onBrowserOptionsChange: (AlbumBrowserOptions) -> Void = { _ in }
     /// Keeps the app's copy of the sizes current once a pinch ends.
     var onArtworkSizesChange: ([String: Double]) -> Void
 
@@ -64,6 +66,8 @@ struct GridPage: View {
         #if canImport(AppKitBackend)
         result.kind = section
         result.onToggleFavorite = onToggleFavorite
+        result.browserOptions = browserOptions
+        result.onBrowserOptionsChange = onBrowserOptionsChange
         #endif
         return result
     }

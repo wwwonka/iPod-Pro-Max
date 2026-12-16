@@ -98,7 +98,11 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let coordinator else { return nil }
         let point = convert(event.locationInWindow, from: nil)
-        if coordinator.selection.prepareMenu(at: indexPathForItem(at: point).flatMap { coordinator.albumID(at: $0) }) {
+        let hitID = indexPathForItem(at: point).flatMap { coordinator.albumID(at: $0) }
+        if hitID == nil, coordinator.kind == .albums {
+            return coordinator.backgroundMenu()
+        }
+        if coordinator.selection.prepareMenu(at: hitID) {
             coordinator.refreshSelectionRings(in: self)
         }
         let selectedAlbums = coordinator.albums.filter { coordinator.selection.ids.contains($0.id) }

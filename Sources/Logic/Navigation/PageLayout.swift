@@ -55,6 +55,7 @@ public enum PageLayout: Equatable, Sendable {
 public enum PageToolbarAction: Equatable, Hashable, Sendable {
     case addMusic
     case refreshLibrary
+    case albumFilter
     case addAudiobooks
     case addPodcast
     case refreshPodcasts
@@ -103,7 +104,7 @@ extension SidebarItem {
         case .albums:
             return albumOpen
                 ? [.addMusic, .refreshLibrary, .backToAll(title: "All Albums")]
-                : [.addMusic, .refreshLibrary]
+                : [.addMusic, .refreshLibrary, .albumFilter]
         case .allPlaylists:
             return playlistFolderOpen ? [.backToAll(title: "All Playlists")] : []
         case .podcasts, .recentPodcasts:

@@ -7,20 +7,25 @@ import LibraryKit
 public final class ShownPage {
     private let session: LibrarySession, navigation: AppNavigation, sources: LibrarySources
     private let podcasts: PodcastController, subscriptions: SubscriptionController, appearance: ListAppearance
+    private let albumBrowser: AlbumBrowserPreferences?
     private let picked = ArtistSelectionCache(), episodes = PodcastRows(), searched = SearchCache()
     private var gridSearch = IncrementalSearch.albums
+    private var cachedRawAlbums: [AlbumInfo] = []
+    private var cachedBrowserOptions: AlbumBrowserOptions?
+    private var cachedArrangedAlbums: [AlbumInfo] = []
     private var cachedAlbumID: String?
     private var cachedAlbumList: [AlbumInfo] = []
     private var cachedOpenAlbum: AlbumInfo?
 
     init(session: LibrarySession, navigation: AppNavigation, sources: LibrarySources, podcasts: PodcastController,
-         subscriptions: SubscriptionController, appearance: ListAppearance) {
+         subscriptions: SubscriptionController, appearance: ListAppearance, albumBrowser: AlbumBrowserPreferences? = nil) {
         self.session = session
         self.navigation = navigation
         self.sources = sources
         self.podcasts = podcasts
         self.subscriptions = subscriptions
         self.appearance = appearance
+        self.albumBrowser = albumBrowser
     }
 
     private var page: SidebarItem { navigation.page }
@@ -107,11 +112,21 @@ public final class ShownPage {
 
     /// Filter once so the grid and its empty state always describe the same folder and search.
     public func musicGrid(matching search: String) -> (items: [AlbumInfo], cover: EmptyStateContent?) {
+        let rawSource: [AlbumInfo]
         let source: [AlbumInfo]
+        let favoritesOnly: Bool
         switch layout {
-        case .grid(.albums) where showsAlbumGrid: source = albums
-        case .grid(.playlists): source = playlists
-        default: return ([], nil)
+        case .grid(.albums) where showsAlbumGrid:
+            rawSource = albums
+            let options = albumBrowser?.options ?? AlbumBrowserOptions()
+            favoritesOnly = options.favoritesOnly
+            source = arrangedAlbums(from: rawSource, options: options)
+        case .grid(.playlists):
+            rawSource = playlists
+            source = rawSource
+            favoritesOnly = false
+        default:
+            return ([], nil)
         }
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let items = gridSearch.filter(source, query: query)
@@ -121,10 +136,27 @@ public final class ShownPage {
             return ([], EmptyStateContent(icon: "magnifyingglass", title: "No Results",
                                           message: "No \(subject) match “\(query)”."))
         }
-        if page == .albums { return ([], pane?.cover) }
+        if page == .albums {
+            if !rawSource.isEmpty && favoritesOnly {
+                return ([], EmptyStateContent(icon: "heart", title: "No Favorite Albums",
+                                              message: "Songs marked as favorites fill their album here."))
+            }
+            return ([], pane?.cover)
+        }
         if navigation.playlistFolder != nil { return ([], PlaylistKind.folder.emptyState) }
         return ([], EmptyStateContent(icon: "music.note.list", title: "No Playlists Yet",
                                       message: "Create a playlist or folder with + in the sidebar."))
+    }
+
+    private func arrangedAlbums(from raw: [AlbumInfo], options: AlbumBrowserOptions) -> [AlbumInfo] {
+        if cachedBrowserOptions == options, cachedRawAlbums.sameStorage(as: raw) {
+            return cachedArrangedAlbums
+        }
+        let arranged = options.arranging(raw)
+        cachedRawAlbums = raw
+        cachedBrowserOptions = options
+        cachedArrangedAlbums = arranged
+        return arranged
     }
 
     /// The album opened in the grid.

@@ -217,6 +217,19 @@ final class LibraryStorageTests: XCTestCase {
         choices.favoriteIcon = "star"; choices.hiddenTrackColumns = ["artist", "year"]
         let list = try decoder.decode(PortableSettings.self, from: JSONEncoder().encode(choices))
         XCTAssertEqual(list.favoriteIcon, "star"); XCTAssertEqual(list.hiddenTrackColumns, ["artist", "year"])
+        XCTAssertFalse(partial.albumFavoritesOnly)
+        XCTAssertEqual(partial.albumSortPrimary, "title")
+        XCTAssertEqual(partial.albumSortSecondary, "artist")
+        XCTAssertTrue(partial.albumSortAscending)
+        choices.albumFavoritesOnly = true
+        choices.albumSortPrimary = "rating"
+        choices.albumSortSecondary = "year"
+        choices.albumSortAscending = false
+        let browser = try decoder.decode(PortableSettings.self, from: JSONEncoder().encode(choices))
+        XCTAssertTrue(browser.albumFavoritesOnly)
+        XCTAssertEqual(browser.albumSortPrimary, "rating")
+        XCTAssertEqual(browser.albumSortSecondary, "year")
+        XCTAssertFalse(browser.albumSortAscending)
         let hosts = try decoder.decode(KnownHosts.self, from: Data(#"{"hosts":[{"id":"windows","name":"PC"},{"id":"linux"}]}"#.utf8))
         XCTAssertEqual(hosts.version, 1); XCTAssertTrue(hosts.hosts[0].sources.isEmpty); XCTAssertEqual(hosts.hosts[1].name, "linux")
         let cache = try decoder.decode(PortableLibraryCache.self, from: Data(#"{"tracks":[]}"#.utf8))

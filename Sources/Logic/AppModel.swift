@@ -10,6 +10,8 @@ public final class AppModel {
 
     /// What lists share: the favorite icon and the visible columns.
     public let appearance = ListAppearance()
+    /// Filter, sort and direction for the Albums grid.
+    public let albumBrowser = AlbumBrowserPreferences()
     public let settings = SettingsController()
     /// What the player says is being done.
     public let activity = PlayerActivityController()
@@ -62,7 +64,7 @@ public final class AppModel {
         metadata = MetadataEdits(session: session, organization: organization, activity: activity)
         sharing = LibrarySharing(plugins: plugins)
         subscriptions = SubscriptionController(session: session, services: plugins)
-        shown = ShownPage(session: session, navigation: navigation, sources: sources, podcasts: podcasts, subscriptions: subscriptions, appearance: appearance)
+        shown = ShownPage(session: session, navigation: navigation, sources: sources, podcasts: podcasts, subscriptions: subscriptions, appearance: appearance, albumBrowser: albumBrowser)
         selected = SelectedSongs(session: session, navigation: navigation, appearance: appearance, playback: playback, metadata: metadata)
         playlists = PlaylistActions(session: session, navigation: navigation, sources: sources, subscriptions: subscriptions, devices: devices)
 
@@ -70,6 +72,7 @@ public final class AppModel {
             player.load(settings, store: store)
             temporaryFiles.load(settings, store: store)
             appearance.load(settings, store: store)
+            albumBrowser.load(settings, store: store)
         }
         settings.onSetKeepMusicFoldersOrganized = { [organization] enabled in Task { await organization.setEnabled(enabled) } }
         settings.onUndoOrganization = { [organization] in Task { await organization.undoLastMoves() } }

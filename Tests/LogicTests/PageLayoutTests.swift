@@ -57,7 +57,7 @@ import XCTest
             XCTAssertEqual(page.toolbarActions(), [.addMusic, .refreshLibrary])
         }
 
-        XCTAssertEqual(SidebarItem.albums.toolbarActions(albumOpen: false), [.addMusic, .refreshLibrary])
+        XCTAssertEqual(SidebarItem.albums.toolbarActions(albumOpen: false), [.addMusic, .refreshLibrary, .albumFilter])
         XCTAssertEqual(SidebarItem.albums.toolbarActions(albumOpen: true),
                        [.addMusic, .refreshLibrary, .backToAll(title: "All Albums")])
 

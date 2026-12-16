@@ -18,6 +18,7 @@ public struct Track: Decodable {
     public var lyrics: String? = nil
     public var hasLyrics: Bool? = nil
     public var dateAdded: Date? = nil
+    public var rating: Int? = nil
     public var isFavorite: Bool? = nil
     public var section: MusicSection? = nil
     public var audioFingerprint: String? = nil
@@ -27,7 +28,7 @@ public struct Track: Decodable {
     init(id: String, title: String, path: String? = nil, artist: String? = nil, album: String? = nil,
                 albumArtist: String? = nil, year: Int? = nil, trackNumber: Int? = nil, discNumber: Int? = nil,
                 durationMs: Int? = nil, genre: String? = nil, artworkKey: String? = nil, lyrics: String? = nil,
-                hasLyrics: Bool? = nil, dateAdded: Date? = nil, isFavorite: Bool? = nil,
+                hasLyrics: Bool? = nil, dateAdded: Date? = nil, rating: Int? = nil, isFavorite: Bool? = nil,
                 section: MusicSection? = nil, audioFingerprint: String? = nil, isVideoSound: Bool? = nil) {
         self.isVideoSound = isVideoSound
         self.id = id
@@ -45,6 +46,7 @@ public struct Track: Decodable {
         self.lyrics = lyrics
         self.hasLyrics = hasLyrics
         self.dateAdded = dateAdded
+        self.rating = rating
         self.isFavorite = isFavorite
         self.section = section
         self.audioFingerprint = audioFingerprint
@@ -195,6 +197,7 @@ public struct AlbumInfo: Identifiable {
     public var artworkKey: String?
     public var rows: [TrackRow]
     public var durationMs: Int
+    public var rating: Int = 0
     public var artist: String = ""
     /// A service playlist's plug-in, whose symbol leads the details line.
     public var sourcePluginID: String? = nil
@@ -210,7 +213,7 @@ public struct AlbumInfo: Identifiable {
     public var placeholderSymbol: String? = nil
 
     public init(id: String, title: String, year: String, genre: String? = nil, section: MusicSection? = nil,
-                artworkKey: String? = nil, rows: [TrackRow], durationMs: Int, artist: String = "",
+                artworkKey: String? = nil, rows: [TrackRow], durationMs: Int, rating: Int = 0, artist: String = "",
                 sourcePluginID: String? = nil, notes: String? = nil, link: URL? = nil, ownerName: String? = nil,
                 ownerLink: URL? = nil, placeholderSymbol: String? = nil) {
         self.id = id
@@ -221,6 +224,7 @@ public struct AlbumInfo: Identifiable {
         self.artworkKey = artworkKey
         self.rows = rows
         self.durationMs = durationMs
+        self.rating = rating
         self.artist = artist
         self.sourcePluginID = sourcePluginID
         self.notes = notes

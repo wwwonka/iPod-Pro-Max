@@ -32,6 +32,23 @@ import AppLogic
         private var extra: CGFloat = -1
         /// Resting breathing room for master lists, while retaining the toolbar overscroll reach.
         var restingTopPadding: CGFloat = 0
+        /// Optional frosted bar pinned immediately below the toolbar, above the scroll view's resting content.
+        var headerBar: NSView? {
+            didSet {
+                guard oldValue !== headerBar else { return }
+                oldValue?.removeFromSuperview()
+                if let headerBar { addSubview(headerBar, positioned: .above, relativeTo: scroll) }
+                needsLayout = true
+                place()
+            }
+        }
+        var headerBarHeight: CGFloat = 0 {
+            didSet {
+                guard oldValue != headerBarHeight else { return }
+                needsLayout = true
+                place()
+            }
+        }
         /// A page shown over the list (an Album page): it gets the list's frame and toolbar inset.
         var overlay: NSView? { didSet { place() } }
         var onPlaceOverlay: ((NSView, CGFloat) -> Void)?
@@ -77,15 +94,21 @@ import AppLogic
             }
             let frame = NSRect(x: 0, y: isFlipped ? -reach.extend : 0, width: bounds.width, height: bounds.height + reach.extend)
             if scroll.frame != frame { scroll.frame = frame }
+            let barHeight = (headerBar != nil && !(headerBar?.isHidden ?? true)) ? headerBarHeight : 0
+            if let headerBar, barHeight > 0 {
+                let barY = isFlipped ? reach.inset : bounds.height + reach.extend - reach.inset - barHeight
+                let barFrame = NSRect(x: 0, y: barY, width: bounds.width, height: barHeight)
+                if headerBar.frame != barFrame { headerBar.frame = barFrame }
+            }
             defer {
                 if let overlay {
                     if overlay.frame != frame { overlay.frame = frame }
-                    onPlaceOverlay?(overlay, scroll.contentInsets.top)
+                    onPlaceOverlay?(overlay, max(0, scroll.contentInsets.top - barHeight))
                 }
                 ContentReflectionView.refreshToolbarMask()
                 FloatingScroller.attach(to: scroll)
             }
-            let contentTop = reach.inset + restingTopPadding
+            let contentTop = reach.inset + restingTopPadding + barHeight
             guard contentTop != extra else { return }
             let initialPlacement = extra < 0
             extra = contentTop
