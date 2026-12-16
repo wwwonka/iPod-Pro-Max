@@ -145,7 +145,7 @@ struct Sidebar: NSViewRepresentable {
                 coordinator.sections = Self.sections(devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: coordinator.media, sidebarOrder: sidebarOrder, hiddenEntries: hiddenSidebarEntries)
                 outline.reloadData()
                 outline.expandItem(nil, expandChildren: true)
-                (scroll as? PinnedScrollView)?.sectionDidReload()
+                (scroll as? PinnedScrollView)?.sectionDidReload(coordinator.media)
             }
         }
         // A swipe peeks at a neighbouring section: a second list built from the same data.

@@ -103,10 +103,11 @@ final class SidebarPageDots: NSView {
         CATransaction.commit()
     }
 
-    func blend(toward index: Int?, progress: CGFloat, animated: Bool = false) {
+    func blend(from current: Int, toward index: Int?, progress: CGFloat) {
+        self.current = current
         blendTarget = index.flatMap { dotLayers.indices.contains($0) ? $0 : nil }
         blendProgress = blendTarget == nil ? 0 : progress
-        updateDotColors(duration: animated ? SidebarSwipeStyle.dotBlendDuration : nil)
+        updateDotColors(duration: nil)
     }
 
     func select(_ index: Int) {

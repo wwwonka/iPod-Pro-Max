@@ -17,7 +17,7 @@ extension Sidebar {
         private let sectionSwipe = SidebarSectionSwipe()
 
         /// The list now shows the section a swipe switched to.
-        func sectionDidReload() { sectionSwipe.listDidReload(self) }
+        func sectionDidReload(_ media: SidebarItem) { sectionSwipe.listDidReload(media) }
 
         /// A peek list sends its scrolling to the sidebar's list, whose swipe moves both.
         weak var scrollOwner: PinnedScrollView?

@@ -2,47 +2,101 @@ import Testing
 @testable import AppLogic
 
 @Suite struct SidebarSwipeSessionTests {
-    @Test func axisLocksOnClearHorizontalOrVerticalMovement() {
-        var session = SidebarSwipeSession()
-        let tiny = session.trackAxis(absDeltaX: 3, absDeltaY: 1)
-        #expect(tiny.axis == .undecided && !tiny.becameHorizontal)
-
-        let horizontal = session.trackAxis(absDeltaX: 4, absDeltaY: 0)
-        #expect(horizontal.axis == .horizontal && horizontal.becameHorizontal)
-
-        var verticalSession = SidebarSwipeSession()
-        let vertical = verticalSession.trackAxis(absDeltaX: 2, absDeltaY: 5)
-        #expect(vertical.axis == .vertical && !vertical.becameHorizontal)
+    @Test func locksAxisAndKeepsSignedDeltasUntilTakeover() {
+        var s = SidebarSwipeSession()
+        #expect((s.move(dx: -2, dy: 1, time: 0, position: 80)) == false)
+        #expect((s.move(dx: 4, dy: 0, time: 0, position: 90)) == true)
+        #expect(s.position(width: 200, count: 3) == 92)
+        #expect((s.move(dx: 20, dy: 80, time: 0, position: 150)) == true)
+        #expect(s.position(width: 200, count: 3) == 112)
+        s.begin()
+        #expect((s.move(dx: 2, dy: 5, time: 0, position: 0)) == false)
+        #expect((s.move(dx: 50, dy: 0, time: 0, position: 0)) == false)
+        #expect(s.axis == .vertical)
     }
 
-    @Test func offsetAndRubberBandBehaveAtEndsAndMiddle() {
-        var session = SidebarSwipeSession()
-        session.addTravel(100)
-        #expect(session.step == 1)
-        #expect(session.offset(width: 200, hasTarget: true) == 85)
-
-        // With no target, offset is bounded by the rubber band maximum.
-        let band = session.offset(width: 200, hasTarget: false)
-        #expect(band > 0 && band < SidebarSwipeSession.rubberBandMax)
+    @Test func continuousTravelAndReversalAcrossPages() {
+        var s = SidebarSwipeSession()
+        s.move(dx: 240, dy: 0, time: 0, position: 0)
+        #expect(s.position(width: 200, count: 4) == 240)
+        s.move(dx: -240, dy: 0, time: 0, position: 0)
+        #expect(s.position(width: 200, count: 4) == 0)
+        s.move(dx: 251, dy: 0, time: 0, position: 0)
+        #expect(s.finish(from: 0, width: 200, count: 4, time: 0, cancelled: false) == 2)
     }
 
-    @Test func releaseSnapChecksShareOrFlickAndMatchingDirection() {
-        var session = SidebarSwipeSession()
-        #expect(session.shouldSnap(offset: 60, width: 200, direction: 1, hasTarget: true))
-        #expect(!session.shouldSnap(offset: 20, width: 200, direction: 1, hasTarget: true))
-        #expect(!session.shouldSnap(offset: 60, width: 200, direction: 1, hasTarget: false))
-        #expect(!session.shouldSnap(offset: -60, width: 200, direction: 1, hasTarget: true))
-
-        // A flick past half flickSpeed snaps even with small offset.
-        session.addTravel(7)
-        #expect(session.shouldSnap(offset: 10, width: 200, direction: 1, hasTarget: true))
+    @Test func edgesResistAndNeverLeaveTheRail() {
+        for (page, dx) in [(0, -100.0), (2, 100.0)] {
+            var s = SidebarSwipeSession()
+            let start = Double(page * 200)
+            s.move(dx: dx, dy: 0, time: 0, position: start)
+            let band = abs(s.position(width: 200, count: 3) - start)
+            #expect(band > 0 && band < SidebarSwipeSession.rubberBandMax)
+            #expect(s.finish(from: page, width: 200, count: 3, time: 0, cancelled: false) == page)
+        }
     }
 
-    @Test func beginResumesInterruptedSwipeUnlessSwapping() {
-        var session = SidebarSwipeSession()
-        session.begin(currentOffset: 85, isSwapping: false)
-        #expect(abs(session.travel - 100) < 0.001)
-        session.begin(currentOffset: 85, isSwapping: true)
-        #expect(session.travel == 0)
+    @Test func releaseThresholdAndFlick() {
+        for (travel, expected) in [(49.0, 0), (50.0, 1)] {
+            var s = SidebarSwipeSession()
+            s.move(dx: travel - 1, dy: 0, time: 0, position: 0)
+            s.move(dx: 1, dy: 0, time: 0, position: 0)
+            #expect(s.finish(from: 0, width: 200, count: 3, time: 0, cancelled: false) == expected)
+        }
+        var s = SidebarSwipeSession()
+        s.move(dx: 7, dy: 0, time: 0, position: 0)
+        #expect(s.finish(from: 0, width: 200, count: 3, time: 0, cancelled: false) == 1)
+    }
+
+    @Test func repeatedFlicksCatchEarlySpringAndReverse() {
+        var s = SidebarSwipeSession()
+        s.move(dx: 10, dy: 0, time: 0, position: 70)
+        #expect(s.position(width: 200, count: 4) == 80)
+        #expect(s.finish(from: 1, width: 200, count: 4, time: 0, cancelled: false) == 2)
+        #expect(s.consumesMomentum)
+        s.begin()
+        #expect(!s.consumesMomentum)
+        s.move(dx: -12, dy: 0, time: 0, position: 320)
+        #expect(s.position(width: 200, count: 4) == 308)
+        #expect(s.finish(from: 2, width: 200, count: 4, time: 0, cancelled: false) == 1)
+    }
+
+    @Test func cancellationReturnsToInterruptedDestination() {
+        var s = SidebarSwipeSession()
+        s.move(dx: -80, dy: 0, time: 0, position: 175)
+        #expect(s.finish(from: 1, width: 200, count: 3, time: 0, cancelled: true) == 1)
+        #expect(s.axis == .undecided)
+        s.begin()
+        s.move(dx: 3, dy: 0, time: 0, position: 100)
+        s.move(dx: 3, dy: 0, time: 0, position: 120)
+        #expect(s.finish(from: 1, width: 200, count: 3, time: 0, cancelled: false) == 1)
+    }
+
+    @Test func keepsEveryPageCrossedDuringInterruptedSnap() {
+        #expect(SidebarSwipeSession.pageRange(at: 80, width: 200, count: 4) == 0...1)
+        #expect(SidebarSwipeSession.pageRange(at: 80, width: 200, count: 4, through: 2) == 0...2)
+        #expect(SidebarSwipeSession.pageRange(at: 480, width: 200, count: 4, through: 1) == 1...3)
+        #expect(SidebarSwipeSession.pageRange(at: 200, width: 200, count: 4) == 1...1)
+        #expect(SidebarSwipeSession.pageRange(at: -8, width: 200, count: 4) == 0...0)
+        #expect(SidebarSwipeSession.pageRange(at: 608, width: 200, count: 4) == 3...3)
+    }
+
+    @Test func reversingAtAnEdgeRetracesTheRubberBand() {
+        var s = SidebarSwipeSession()
+        s.move(dx: -80, dy: 0, time: 0, position: 0)
+        let edge = s.position(width: 200, count: 2)
+        s.begin()
+        s.move(dx: 90, dy: 0, time: 0, position: edge)
+        #expect(abs(s.position(width: 200, count: 2) - 10) < 0.001)
+    }
+
+    @Test func flickUsesEventTimeAndExpiresWhenFingersPause() {
+        for (interval, delay, expected) in [(0.008, 0.01, 1), (0.025, 0.01, 0), (0.008, 0.2, 0)] {
+            var s = SidebarSwipeSession()
+            s.move(dx: 3, dy: 0, time: 0, position: 0)
+            s.move(dx: 4, dy: 0, time: interval, position: 0)
+            let page = s.finish(from: 0, width: 200, count: 3, time: interval + delay, cancelled: false)
+            #expect(page == expected)
+        }
     }
 }
