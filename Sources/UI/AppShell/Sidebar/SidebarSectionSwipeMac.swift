@@ -14,98 +14,113 @@ import QuartzCore
 @MainActor
 final class SidebarSectionSwipe {
     private var session = SidebarSwipeSession()
-    /// Once snapping, the rest of the gesture is ignored.
-    private var snapping = false
     private weak var scroll: Sidebar.PinnedScrollView?
-    private var peek: Sidebar.PinnedScrollView?
-    private var peekTarget: SidebarItem?
-    private var peekDirection: CGFloat = 0
-    /// Set while a page that snapped waits for the real list to show the same section.
-    private var swapTarget: SidebarItem?
+    private var pages: [Int: Sidebar.PinnedScrollView] = [:]
+    private var sections: [SidebarItem] = []
+    var isPresentingPages: Bool { !sections.isEmpty }
+    private var home = 0
+    private var destination = 0
+    private var generation = 0
+    private var settling = false
+    private var requestedSection: SidebarItem?
     private var dots: SidebarPageDots?
     private var hideDots: DispatchWorkItem?
     private let ghost = RailGhost()
-    /// A swipe toward the iPod fills the frame in as it goes.
-    private var fillingFrame = false
-
+    private var ghostRange: ClosedRange<Int>?
     private var rail: MediaRailView? { MediaRailDropBridge.shared.railView }
+    private var width: CGFloat { max(scroll?.bounds.width ?? 0, 1) }
 
-    /// True when the event belongs to a section swipe (and must not scroll the list).
+    /// The real outline remains on its original page until the entire strip lands.
+    /// The destination can already be several pages ahead after consecutive flicks.
+    private func startStrip() -> Bool {
+        if !sections.isEmpty { return true }
+        guard let rail, let position = rail.sectionPosition else { return false }
+        sections = rail.sections
+        home = position.index
+        destination = home
+        scroll?.wantsLayer = true
+        return true
+    }
+
+    private var position: CGFloat {
+        guard let layer = scroll?.layer else { return 0 }
+        let visible = settling ? layer.presentation() ?? layer : layer
+        return CGFloat(home) * width + visible.sublayerTransform.m41
+    }
+
+    enum WheelRoute {
+        case list, gesture, finishWithoutDelta, consume
+    }
+
+    /// Finger boundaries take precedence if AppKit also marks a momentum boundary.
+    /// Momentum never contributes to travel or initiates a second snap.
+    static func route(_ event: NSEvent, session: SidebarSwipeSession) -> WheelRoute {
+        let phase = event.phase
+        if !event.momentumPhase.isEmpty && phase.intersection([.began, .mayBegin]).isEmpty {
+            if phase.contains(.ended) || phase.contains(.cancelled) { return .finishWithoutDelta }
+            return session.consumesMomentum ? .consume : .list
+        }
+        return event.hasPreciseScrollingDeltas && !phase.isEmpty ? .gesture : .list
+    }
+
     func handle(_ event: NSEvent, in scroll: Sidebar.PinnedScrollView) -> Bool {
         self.scroll = scroll
-        // Mouse wheels never switch; the momentum after a sideways swipe is swallowed.
-        guard event.hasPreciseScrollingDeltas, event.momentumPhase.isEmpty else {
-            return session.axis == .horizontal && !event.momentumPhase.isEmpty
+        switch Self.route(event, session: session) {
+        case .consume: return true
+        case .list: return false
+        case .finishWithoutDelta:
+            guard session.axis == .horizontal else {
+                if session.consumesMomentum { return true }
+                session.begin()
+                return false
+            }
+            release(at: event.timestamp, cancelled: event.phase.contains(.cancelled))
+            return true
+        case .gesture: break
         }
-        if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
-            snapping = false
-            if swapTarget == nil { scroll.layer?.opacity = 1 }
-            session.begin(currentOffset: currentOffset(of: scroll), isSwapping: swapTarget != nil)
+        let phase = event.phase
+        let starts = phase.contains(.began) || phase.contains(.mayBegin)
+        if starts {
+            if session.axis == .horizontal { release(at: event.timestamp, cancelled: true) }
+            session.begin()
         }
-        let fingerDX = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
-        let tracked = session.trackAxis(absDeltaX: abs(event.scrollingDeltaX), absDeltaY: abs(event.scrollingDeltaY))
-        if tracked.becameHorizontal { showDots() }
-
-        let ended = event.phase.contains(.ended) || event.phase.contains(.cancelled)
-        guard tracked.axis == .horizontal else {
-            if ended { session.resetAxis() }
+        let cancelled = phase.contains(.cancelled)
+        let ended = cancelled || phase.contains(.ended)
+        let dx = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
+        let horizontal = session.axis == .horizontal
+        if !cancelled && (!ended || dx != 0) {
+            if session.move(dx: dx, dy: event.scrollingDeltaY, time: event.timestamp,
+                            position: startStrip() ? position : 0) {
+                guard !sections.isEmpty else { session.begin(); return false }
+                if !horizontal {
+                    generation += 1
+                    settling = false
+                    showDots()
+                }
+                drag()
+            }
+        }
+        guard session.axis == .horizontal else {
+            if ended { session.begin() }
             return false
         }
-        if ended {
-            session.resetAxis()
-            scheduleDotsHide()
-            guard !snapping, swapTarget == nil else { return true }
-            let width = max(scroll.bounds.width, 1)
-            let offset = currentOffset(of: scroll)
-            if let target = peekTarget,
-               session.shouldSnap(offset: offset, width: width, direction: peekDirection, hasTarget: true) {
-                snap(to: target)
-            } else {
-                springBack()
-            }
-            return true
-        }
-        // Until the real list has the new section (a few milliseconds), it can't be moved.
-        guard !snapping, swapTarget == nil else { return true }
-        session.addTravel(fingerDX)
-        guard session.travel != 0 else { return true }
-
-        let step = session.step
-        let target = rail?.section(steppedBy: step)
-        preparePeek(target, direction: CGFloat(step), beside: scroll)
-        let width = max(scroll.bounds.width, 1)
-        let offset = session.offset(width: width, hasTarget: target != nil)
-        place(offset)
-        rail?.previewSwipe(toward: target, step: step, progress: session.railProgress(offset: offset, width: width, hasTarget: target != nil))
-
-        let toIPod: Bool = { if case .device = target { return true }; return false }()
-        let snapProgress = session.snapProgress(offset: offset, width: width)
-        if toIPod || fillingFrame {
-            fillingFrame = toIPod
-            MacChrome.shared.previewFrameFill(toIPod ? snapProgress : 0)
-        }
-        if target != nil, let position = rail?.sectionPosition {
-            dots?.blend(toward: position.index + step, progress: snapProgress)
-        }
+        if ended { release(at: event.timestamp, cancelled: cancelled) }
         return true
+    }
+
+    private func release(at time: TimeInterval, cancelled: Bool) {
+        let target = session.finish(from: destination, width: width, count: sections.count,
+                                    time: time, cancelled: cancelled)
+        scheduleDotsHide()
+        settle(to: target)
     }
 
     // MARK: Pages
 
-    private func currentOffset(of scroll: NSScrollView) -> CGFloat {
-        guard let layer = scroll.layer else { return 0 }
-        return (layer.presentation() ?? layer).sublayerTransform.m41
-    }
-
-    /// The list of `target` beside the sidebar's, on the side the page comes from.
-    private func preparePeek(_ target: SidebarItem?, direction: CGFloat, beside scroll: Sidebar.PinnedScrollView) {
-        guard target != peekTarget || direction != peekDirection || peek == nil else { return }
-        peek?.removeFromSuperview()
-        peek = nil
-        peekTarget = target
-        peekDirection = direction
-        if case .device = target { return } // the iPod page has no sidebar
-        guard let target, let container = scroll.superview, let list = scroll.makePeek?(target) else { return }
+    private func page(_ index: Int) -> Sidebar.PinnedScrollView? {
+        if index == home { return scroll }
+        if let page = pages[index] { return page }
+        guard let scroll, let container = scroll.superview, let list = scroll.makePeek?(sections[index]) else { return nil }
         list.wantsLayer = true
         list.scrollOwner = scroll
         list.frame = scroll.frame
@@ -116,176 +131,150 @@ final class SidebarSectionSwipe {
         (list.documentView as? NSOutlineView)?.sizeLastColumnToFit()
         list.contentView.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
         list.reflectScrolledClipView(list.contentView)
-        peek = list
-        ghost.setIncoming(list)
+        pages[index] = list
+        return list
     }
 
-    private func place(_ offset: CGFloat) {
-        guard let scroll else { return }
-        scroll.wantsLayer = true
-        let width = scroll.bounds.width
+    /// Give every live list exactly the same displacement. During a spring, include
+    /// all pages it will cross, even when the next gesture started very early.
+    private func place(at x: CGFloat, through target: Int? = nil) {
+        let range = SidebarSwipeSession.pageRange(at: x, width: width, count: sections.count, through: target)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        scroll.layer?.removeAllAnimations()
-        scroll.layer?.sublayerTransform = CATransform3DMakeTranslation(offset, 0, 0)
-        peek?.layer?.removeAllAnimations()
-        peek?.layer?.sublayerTransform = CATransform3DMakeTranslation(offset - peekDirection * width, 0, 0)
-        if let rail {
-            if !ghost.isActive { ghost.begin(in: rail, showing: scroll) }
-            ghost.place(offset, direction: peek == nil ? 0 : peekDirection, page: scroll)
+        for index in pages.keys where !range.contains(index) {
+            pages.removeValue(forKey: index)?.removeFromSuperview()
         }
+        func move(_ view: NSView?, _ index: Int) {
+            guard let layer = view?.layer else { return }
+            layer.removeAnimation(forKey: "page")
+            layer.sublayerTransform = CATransform3DMakeTranslation(x - CGFloat(index) * width, 0, 0)
+        }
+        move(scroll, home)
+        for index in range where index != home { move(page(index), index) }
         CATransaction.commit()
     }
 
-    private func slide(_ layer: CALayer?, to x: CGFloat, snappy: Bool) {
-        guard let layer else { return }
-        let spring = pageSpring(from: (layer.presentation() ?? layer).sublayerTransform.m41, to: x, snappy: snappy)
-        layer.sublayerTransform = CATransform3DMakeTranslation(x, 0, 0)
-        layer.add(spring, forKey: "page")
+    private func drag() {
+        guard let scroll, let rail else { return }
+        let x = session.position(width: width, count: sections.count)
+        place(at: x)
+        let fraction = x / width
+        let base = min(max(Int(floor(fraction)), 0), sections.count - 1)
+        let step = fraction < 0 ? -1 : 1
+        let next = base + step
+        let target = sections.indices.contains(next) ? sections[next] : nil
+        let progress = abs(fraction - CGFloat(base))
+        rail.previewSwipe(from: sections[base], toward: target, step: step, progress: progress)
+        dots?.blend(from: base, toward: next, progress: progress)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let range = SidebarSwipeSession.pageRange(at: x, width: width, count: sections.count)
+        if ghostRange != range, let current = page(base) {
+            ghost.begin(in: rail, showing: current)
+            if range.contains(next) { ghost.setIncoming(page(next)) }
+            ghostRange = range
+        }
+        ghost.place(x - CGFloat(base) * width, direction: range.contains(next) ? CGFloat(step) : 0, page: scroll)
+        CATransaction.commit()
     }
 
-    private func pageSpring(from: CGFloat, to: CGFloat, snappy: Bool = true) -> CASpringAnimation {
-        let spring = CASpringAnimation(keyPath: "sublayerTransform.translation.x")
-        spring.damping = snappy ? SidebarSwipeStyle.pageSpringDamping : SidebarSwipeStyle.settleSpringDamping
-        spring.stiffness = snappy ? SidebarSwipeStyle.pageSpringStiffness : SidebarSwipeStyle.settleSpringStiffness
-        spring.fromValue = from
-        spring.toValue = to
-        spring.duration = min(spring.settlingDuration, SidebarSwipeStyle.pageSpringMaxDuration)
-        return spring
-    }
-
-    private func snap(to target: SidebarItem) {
-        guard let scroll, let rail, let layer = scroll.layer else { return }
-        snapping = true
+    private func settle(to index: Int) {
+        guard let scroll, let rail else { return }
+        let x = position
+        generation += 1
+        let expected = generation
+        let advancing = index != destination
+        destination = index
+        settling = true
         ghost.end()
-        rail.endSwipePreview(landingOn: target)
-        if let index = rail.sections.firstIndex(of: target) { dots?.select(index) }
-        if case .device = target {
-            fillingFrame = false
-            let offset = currentOffset(of: scroll)
-            let spring = pageSpring(from: offset, to: peekDirection * scroll.bounds.width)
-            layer.sublayerTransform = CATransform3DMakeTranslation(peekDirection * scroll.bounds.width, 0, 0)
-            layer.add(spring, forKey: "page")
-            hideDots?.cancel()
-            dots?.conceal()
-            MacChrome.shared.settleFrameFill(true)
-            DispatchQueue.main.asyncAfter(deadline: .now() + SidebarSwipeStyle.deviceSnapDelay) { [weak self] in
+        ghostRange = nil
+        dots?.select(index)
+        rail.endSwipePreview(landingOn: sections[index])
+        place(at: x, through: index)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self] in
+            guard let self, self.generation == expected else { return }
+            self.settling = false
+            let target = self.sections[index]
+            if index == self.home {
+                self.reset()
+            } else if rail.sections.contains(target) {
+                self.requestedSection = target
                 rail.selectSection(target)
-                DispatchQueue.main.async { MacChrome.shared.revealFilledPage() }
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                layer.removeAllAnimations()
-                layer.sublayerTransform = CATransform3DIdentity
-                CATransaction.commit()
-                self?.snapping = false
+            } else {
+                self.reset()
             }
+        }
+        func slide(_ view: NSView, _ page: Int) {
+            guard let layer = view.layer else { return }
+            let end = CGFloat(index - page) * width
+            let spring = CASpringAnimation(keyPath: "sublayerTransform.translation.x")
+            spring.damping = advancing ? SidebarSwipeStyle.pageSpringDamping : SidebarSwipeStyle.settleSpringDamping
+            spring.stiffness = advancing ? SidebarSwipeStyle.pageSpringStiffness : SidebarSwipeStyle.settleSpringStiffness
+            spring.fromValue = layer.sublayerTransform.m41
+            spring.toValue = end
+            spring.duration = min(spring.settlingDuration, SidebarSwipeStyle.pageSpringMaxDuration)
+            layer.sublayerTransform = CATransform3DMakeTranslation(end, 0, 0)
+            layer.add(spring, forKey: "page")
+        }
+        slide(scroll, home)
+        for (page, view) in pages { slide(view, page) }
+        CATransaction.commit()
+    }
+
+    /// An unrelated outline refresh must not finish a swipe. If another gesture has
+    /// already caught the landed page, rebase its coordinates without losing a delta.
+    func listDidReload(_ media: SidebarItem) {
+        guard !sections.isEmpty, sections[home] != media, let scroll else { return }
+        guard requestedSection == media, let index = sections.firstIndex(of: media) else {
+            // An explicit selection elsewhere takes precedence over a pending spring.
+            session.begin()
+            ghost.end()
+            ghostRange = nil
+            rail?.endSwipePreview(landingOn: media)
+            scheduleDotsHide()
+            reset()
             return
         }
-        let width = scroll.bounds.width
-        let offset = currentOffset(of: scroll)
-        if let host = scroll.superview?.layer, let rep = scroll.bitmapImageRepForCachingDisplay(in: scroll.bounds) {
-            scroll.cacheDisplay(in: scroll.bounds, to: rep)
-            let picture = CALayer()
-            picture.contents = rep.cgImage
-            picture.contentsScale = scroll.window?.backingScaleFactor ?? 2
-            picture.frame = scroll.frame
-            picture.transform = CATransform3DMakeTranslation(offset, 0, 0)
-            host.insertSublayer(picture, above: layer)
-            CATransaction.begin()
-            CATransaction.setCompletionBlock { picture.removeFromSuperlayer() }
-            let spring = pageSpring(from: offset, to: peekDirection * width)
-            picture.transform = CATransform3DMakeTranslation(peekDirection * width, 0, 0)
-            picture.add(spring, forKey: "page")
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 1
-            fade.toValue = 0
-            fade.duration = max(spring.duration, SidebarSwipeStyle.pictureFadeDuration)
-            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            picture.opacity = 0
-            picture.add(fade, forKey: "fade")
-            CATransaction.commit()
-        }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.removeAllAnimations()
-        layer.sublayerTransform = CATransform3DIdentity
-        // Hidden behind the peek until it holds the new section (with no peek, it simply stays).
-        layer.opacity = peek == nil ? 1 : 0
-        CATransaction.commit()
-        if let peekLayer = peek?.layer {
-            let spring = pageSpring(from: (peekLayer.presentation() ?? peekLayer).sublayerTransform.m41, to: 0)
-            peekLayer.sublayerTransform = CATransform3DIdentity
-            peekLayer.add(spring, forKey: "page")
-        }
-        swapTarget = target
-        rail.selectSection(target)
-        DispatchQueue.main.asyncAfter(deadline: .now() + SidebarSwipeStyle.swapTimeout) { [weak self] in self?.finishSwap() }
-    }
-
-    /// The sidebar's list now holds the new section.
-    func listDidReload(_ scroll: NSScrollView) {
-        guard swapTarget != nil else { return }
-        DispatchQueue.main.async { [weak self] in self?.finishSwap() }
-    }
-
-    /// Hands over from the peek to the real list, which follows the peek's very motion.
-    private func finishSwap() {
-        guard swapTarget != nil, let scroll, let layer = scroll.layer else { return }
-        swapTarget = nil
+        requestedSection = nil
+        let x = position
+        home = index
+        pages.removeValue(forKey: index)?.removeFromSuperview()
         scroll.contentView.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
         scroll.reflectScrolledClipView(scroll.contentView)
-        // Lay out and draw every row before showing so reused cells settle in the same frame.
-        let outline = scroll.documentView as? NSOutlineView
         scroll.layoutSubtreeIfNeeded()
-        outline?.layoutSubtreeIfNeeded()
-        outline?.enumerateAvailableRowViews { row, _ in
-            row.needsLayout = true
-            row.layoutSubtreeIfNeeded()
-            row.subviews.forEach { $0.layoutSubtreeIfNeeded() }
+        if session.axis == .horizontal {
+            place(at: x)
+        } else if settling {
+            generation += 1
+            settling = false
+            place(at: x)
+            settle(to: destination)
+        } else {
+            reset()
         }
-        scroll.displayIfNeeded()
+    }
+
+    private func reset() {
+        requestedSection = nil
+        generation += 1
+        settling = false
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.sublayerTransform = CATransform3DIdentity
-        if let motion = peek?.layer?.animation(forKey: "page") { layer.add(motion, forKey: "page") }
-        layer.opacity = 1
-        CATransaction.commit()
-        peek?.removeFromSuperview()
-        peek = nil
-        peekTarget = nil
-    }
-
-    private func springBack() {
-        guard let scroll else { return }
-        ghost.end()
-        rail?.endSwipePreview(landingOn: nil)
-        dots?.blend(toward: nil, progress: 0, animated: true)
-        if fillingFrame { fillingFrame = false; MacChrome.shared.settleFrameFill(false) }
-        let leaving = peek
-        let width = scroll.bounds.width
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { [weak self] in
-            guard let self, self.peek === leaving, self.session.axis != .horizontal else { return }
-            leaving?.removeFromSuperview()
-            self.peek = nil
-            self.peekTarget = nil
-        }
-        slide(scroll.layer, to: 0, snappy: false)
-        slide(leaving?.layer, to: -peekDirection * width, snappy: false)
+        scroll?.layer?.removeAnimation(forKey: "page")
+        scroll?.layer?.sublayerTransform = CATransform3DIdentity
+        pages.values.forEach { $0.removeFromSuperview() }
+        pages.removeAll()
+        sections = []
         CATransaction.commit()
     }
 
-    /// A click on the page dots: that section comes in as if it were the next page.
     func jump(to index: Int) {
-        guard swapTarget == nil, let scroll, let rail, let position = rail.sectionPosition,
-              rail.sections.indices.contains(index), index != position.index else { return }
-        let direction: CGFloat = index > position.index ? 1 : -1
-        let target = rail.sections[index]
-        peekTarget = nil
-        preparePeek(target, direction: direction, beside: scroll)
-        place(0)
-        scroll.layer?.displayIfNeeded()
-        snap(to: target)
+        guard session.axis != .horizontal, let position = rail?.sectionPosition,
+              index != (sections.isEmpty ? position.index : destination),
+              startStrip(), sections.indices.contains(index) else { return }
+        settle(to: index)
     }
 
     // MARK: Page dots

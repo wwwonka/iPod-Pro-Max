@@ -8,7 +8,7 @@ import SwiftCrossUI
 extension Sidebar {
     final class Coordinator: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         var sections: [Node] = []
-        var key: [String] = []
+        private var key: [String] = []
         var media: SidebarItem = .music
         var onSelect: (SidebarItem) -> Void = { _ in }
         var onEject: (SidebarItem) -> Void = { _ in }
@@ -34,6 +34,17 @@ extension Sidebar {
         var skipNextReload = false
         weak var outline: NSOutlineView?
         var isSyncingSelection = false
+
+        /// A playlist move has already refreshed this outline. Its one-shot exemption
+        /// cannot cover a different section, which must replace the swipe preview.
+        func needsReload(key newKey: [String], media newMedia: SidebarItem) -> Bool {
+            let changedSection = media != newMedia
+            guard changedSection || (newKey != key && !isReordering) else { return false }
+            key = newKey
+            media = newMedia
+            defer { skipNextReload = false }
+            return changedSection || !skipNextReload
+        }
 
         func findNode(for target: SidebarItem) -> Node? {
             func search(_ nodes: [Node]) -> Node? {

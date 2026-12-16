@@ -328,7 +328,6 @@ final class MediaRailView: NSView, NSMenuDelegate {
 
     // MARK: Selection & Swipe Integration
 
-    func section(steppedBy step: Int) -> SidebarItem? { model.section(steppedBy: step) }
     func selectSection(_ item: SidebarItem) {
         model.beginSelection(item)
         onSelect(item)
@@ -341,8 +340,8 @@ final class MediaRailView: NSView, NSMenuDelegate {
         return item.flatMap { item in buttons.first { $0.item == item } }
     }
 
-    func previewSwipe(toward target: SidebarItem?, step: Int, progress: CGFloat) {
-        guard let home = button(for: model.currentSection) else { return }
+    func previewSwipe(from source: SidebarItem, toward target: SidebarItem?, step: Int, progress: CGFloat) {
+        guard let home = button(for: source) else { return }
         swipePlate.preview(in: self, homeFrame: home.frame, targetFrame: button(for: target)?.frame,
                            step: step, progress: progress, buttons: buttons)
     }
@@ -351,7 +350,7 @@ final class MediaRailView: NSView, NSMenuDelegate {
         guard let home = button(for: model.currentSection) else { return }
         swipePlate.end(in: self, homeFrame: home.frame, targetFrame: button(for: item ?? model.currentSection)?.frame,
                        buttons: buttons) { [weak self] in
-            self?.model.pendingSection == nil
+            self?.model.pendingSection == nil && self?.model.currentSection == item
         }
     }
 

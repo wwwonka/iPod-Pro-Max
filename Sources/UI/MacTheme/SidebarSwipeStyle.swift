@@ -4,14 +4,11 @@ import Foundation
 public enum SidebarSwipeStyle {
     // Swipe & snap transitions
     public static let dotsLinger = 1.3
-    public static let pageSpringDamping = 26.0
-    public static let pageSpringStiffness = 360.0
-    public static let pageSpringMaxDuration = 0.55
-    public static let settleSpringDamping = 24.0
-    public static let settleSpringStiffness = 300.0
-    public static let pictureFadeDuration = 0.45
-    public static let swapTimeout = 0.5
-    public static let deviceSnapDelay = 0.28
+    public static let pageSpringDamping = 46.0
+    public static let pageSpringStiffness = 600.0
+    public static let pageSpringMaxDuration = 0.35
+    public static let settleSpringDamping = 40.0
+    public static let settleSpringStiffness = 480.0
 
     // Page dots pill
     public static let dotSize = 5.0
