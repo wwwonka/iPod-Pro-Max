@@ -80,13 +80,6 @@ import MacTheme
         needsDisplay = true
     }
     required init?(coder: NSCoder) { fatalError() }
-    override var intrinsicContentSize: NSSize {
-        let content = super.intrinsicContentSize
-        return NSSize(
-            width: max(AlbumPageStyle.buttonMinWidth, ceil(content.width) + AlbumPageStyle.buttonHorizontalPadding),
-            height: AlbumPageStyle.buttonHeight
-        )
-    }
     override var wantsUpdateLayer: Bool { true }
     /// Light resting shadow so action buttons stay crisp over light and glass headers.
     private static let restingShadow: Float = 0.08

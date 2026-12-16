@@ -33,10 +33,10 @@ typealias PageMetrics = AlbumPageStyle
         didSet { header.onDownload = onDownload }
     }
     var onRefresh: (() -> Void)? {
-        didSet { header.onRefresh = onRefresh }
+        didSet { header.onRefresh = onRefresh; needsLayout = true }
     }
     var onEdit: (() -> Void)? {
-        didSet { header.onEdit = onEdit }
+        didSet { header.onEdit = onEdit; needsLayout = true }
     }
     var emptyState: EmptyStateContent {
         get { emptyView.content }
@@ -139,6 +139,7 @@ typealias PageMetrics = AlbumPageStyle
     func refreshDownloads() {
         table.refreshDownloads()
         header.refreshDownload(onDownload == nil ? nil : downloadPhase())
+        if header.needsLayout { needsLayout = true }
     }
 
     func configurePlaylist(_ context: TrackTable.Coordinator) {
