@@ -2,6 +2,7 @@
 import AppKit
 import AppKitBackend
 import Foundation
+import MacTheme
 
 /// Shared frosted glass plate, tint, top/bottom hairlines and contact shadow used by both
 /// `TranslucentHeaderView` (track table column header) and `TranslucentPageHeaderBar` (Albums grid bar).
@@ -159,13 +160,12 @@ final class TranslucentHeaderView: NSTableHeaderView {
     }
 }
 
-/// Frosted sub-toolbar bar for grid/collection pages (e.g. Albums) with a centered title and trailing control.
+/// Frosted sub-toolbar bar for grid/collection pages (e.g. Albums) with a trailing control.
 @MainActor
 final class TranslucentPageHeaderBar: NSView {
     static let height: CGFloat = 28
 
     private var chrome: FrostedHeaderChrome!
-    private let titleLabel = NSTextField(labelWithString: "")
     private weak var targetScrollView: NSScrollView?
     var trailingControl: NSView? {
         didSet {
@@ -176,25 +176,10 @@ final class TranslucentPageHeaderBar: NSView {
         }
     }
 
-    var title: String = "" {
-        didSet {
-            guard oldValue != title else { return }
-            titleLabel.stringValue = title
-            needsLayout = true
-        }
-    }
-
-    init(title: String, scrollView: NSScrollView?, trailingControl: NSView? = nil) {
+    init(scrollView: NSScrollView?, trailingControl: NSView? = nil) {
         self.targetScrollView = scrollView
         super.init(frame: .zero)
         chrome = FrostedHeaderChrome(installingIn: self)
-        titleLabel.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
-        titleLabel.textColor = .labelColor
-        titleLabel.alignment = .center
-        titleLabel.lineBreakMode = .byTruncatingTail
-        addSubview(titleLabel)
-        self.title = title
-        titleLabel.stringValue = title
         if let trailingControl {
             self.trailingControl = trailingControl
             addSubview(trailingControl)
@@ -222,7 +207,7 @@ final class TranslucentPageHeaderBar: NSView {
         let trailingSize = trailingControl?.intrinsicContentSize ?? .zero
         let trailingWidth = trailingSize.width > 0 ? trailingSize.width : 36
         let trailingHeight = trailingSize.height > 0 ? trailingSize.height : 20
-        let horizontalInset: CGFloat = 10
+        let horizontalInset = AlbumGridStyle.headerTrailingInset
         if let trailingControl {
             trailingControl.frame = NSRect(
                 x: max(horizontalInset, bounds.width - horizontalInset - trailingWidth),
@@ -231,15 +216,6 @@ final class TranslucentPageHeaderBar: NSView {
                 height: trailingHeight
             )
         }
-        let sideClearance = horizontalInset + trailingWidth + 8
-        let titleHeight = ceil((titleLabel.font?.ascender ?? 12) - (titleLabel.font?.descender ?? -3)) + 2
-        let availableWidth = max(0, bounds.width - sideClearance * 2)
-        titleLabel.frame = NSRect(
-            x: sideClearance,
-            y: ((bounds.height - titleHeight) / 2).rounded(),
-            width: availableWidth,
-            height: titleHeight
-        )
     }
 }
 #endif

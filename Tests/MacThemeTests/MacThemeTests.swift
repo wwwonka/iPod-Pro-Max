@@ -208,3 +208,10 @@ import Testing
         #expect(PageDotsLayout.dotAlpha(lit: 1, hovered: false) == 1.0)
     }
 }
+
+@Suite struct AlbumGridStyleTests {
+    @Test func headerTrailingInsetIsNonNegativeAndTighterThanBefore() {
+        #expect(AlbumGridStyle.headerTrailingInset == 6)
+        #expect(AlbumGridStyle.headerTrailingInset >= 0)
+    }
+}

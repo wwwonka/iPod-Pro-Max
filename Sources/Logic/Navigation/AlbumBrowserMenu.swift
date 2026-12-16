@@ -41,7 +41,6 @@ public enum AlbumBrowserMenu {
 
     public static let buttonSymbol = "line.3.horizontal.decrease"
     public static let chevronSymbol = "chevron.down"
-    public static let headerTitle = "Albums"
 
     public static let coverSizePresets: [(title: String, size: Double)] = [
         ("Small 128", 128),

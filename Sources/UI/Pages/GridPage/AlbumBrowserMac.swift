@@ -32,7 +32,6 @@ struct AlbumBrowser: NSViewRepresentable {
             coordinator?.handleMenuChoice(choice)
         }
         let headerBar = TranslucentPageHeaderBar(
-            title: AlbumBrowserMenu.headerTitle,
             scrollView: host.scroll,
             trailingControl: filterButton
         )
