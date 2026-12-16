@@ -35,7 +35,8 @@ extension ContentView {
     @ViewBuilder
     func detailView(tableRows cachedTableRows: [TrackRow]?) -> some View {
         let shown = model.shown
-        if let library, let pane = shown.pane {
+        if let library, let list = shown.listPage {
+            let pane = list.pane
             let layout = shown.layout
             let actions = shown.toolbarActions
             // Opaque: on Windows the window itself is translucent, for the sidebar.
@@ -46,7 +47,7 @@ extension ContentView {
                     header(actions: actions, title: shown.title)
                 } else {
                     #if canImport(AppKitBackend)
-                    SearchAnchor(prompt: "Search", text: $search).frame(width: 1, height: 0)
+                    SearchAnchor(prompt: "Search", text: searchBinding).frame(width: 1, height: 0)
                     #endif
                 }
                 // On macOS the content is a panel floating over the window's glass.
@@ -61,28 +62,25 @@ extension ContentView {
                             // the clicks that pick an entry.
                             ZStack {
                                 #if canImport(AppKitBackend)
-                                if case .collection = layout,
-                                   let id = navigation.playlistID,
-                                   let playlist = library.playlists.first(where: { $0.id == id }) {
+                                // The collection draws above the same mounted table as every other cover.
+                                standardTrackTable(library, rows: cachedTableRows, active: list.standardTableActive, list: list)
+                                if let playlist = list.collection, let reorder = list.reorder, let favorite = list.toggleFavorite {
+                                    let id = playlist.id
                                     PlaylistPage(
                                         playlist: playlist, rows: cachedTableRows ?? [],
                                         hidingSearch: pane.search(search, hiding: cachedTableRows),
                                         artworkFolder: library.artworkFolder,
-                                        playlists: library.playlists, revision: subscriptions.playlists.revision,
+                                        playlists: list.playlists, revision: subscriptions.playlists.revision,
                                         onPlay: { model.play($0, in: $1) },
-                                        onToggleFavorite: { session.setFavorite($1, ids: $0) },
-                                        onAddToPlaylist: { session.addTracks($0, toPlaylist: $1) },
-                                        onRemoveFromPlaylist: { session.removeTracks($0, fromPlaylist: $1) },
-                                        onReorder: { session.reorderTracks($0, to: $1, inPlaylist: id) },
-                                        onSelection: { navigation.select(songs: $0) },
+                                        onToggleFavorite: favorite,
+                                        onAddToPlaylist: list.add, onRemoveFromPlaylist: list.remove,
+                                        onReorder: reorder, onSelection: list.select,
                                         onChangeCover: { pickCoverImage(forPlaylistID: id) },
                                         onRename: { session.renamePlaylist(id, to: $0) }
                                     )
-                                } else {
-                                    standardTrackTable(library, rows: cachedTableRows, pane: pane, shown: shown)
                                 }
                                 #else
-                                standardTrackTable(library, rows: cachedTableRows, pane: pane, shown: shown)
+                                standardTrackTable(library, rows: cachedTableRows, active: pane.tableActive, list: list)
                                 #endif
 
                                 ForEach(devices.all, id: \.id) { device in
@@ -270,24 +268,16 @@ extension ContentView {
         }
     }
 
-    private func standardTrackTable(_ library: Library, rows: [TrackRow]?, pane: DetailPane, shown: ShownPage) -> some View {
-        let videos = shown.usesVideoPlaylists
-        return TrackTable(
-            rows: rows, isActive: pane.tableActive,
+    private func standardTrackTable(_ library: Library, rows: [TrackRow]?, active: Bool, list: ListPage) -> some View {
+        TrackTable(
+            rows: rows, isActive: active,
             onPlay: { model.play($0, in: $1) },
             artworkFolder: library.artworkFolder,
-            playlists: videos ? library.videoPlaylists : library.playlists,
-            onAddToPlaylist: { videos ? session.addVideos($0, toPlaylist: $1) : session.addTracks($0, toPlaylist: $1) },
-            currentPlaylistID: shown.currentPlaylistID,
-            onRemoveFromPlaylist: { videos ? session.removeVideos($0, fromPlaylist: $1) : session.removeTracks($0, fromPlaylist: $1) },
-            onReorderPlaylist: videos ? nil : { ids, row in
-                if let playlist = navigation.playlistID { session.reorderTracks(ids, to: row, inPlaylist: playlist) }
-            },
-            onSelectionChange: { if shown.remembersPickedSongs { navigation.select(songs: $0) } },
-            viewKey: shown.tableViewKey, sortScope: shown.tableSortScope,
-            listKind: pane.listKind,
-            onToggleFavorite: shown.listsSongs ? { session.setFavorite($1, ids: $0) } : nil,
-            subscriptionPlaylistID: shown.subscriptionPlaylistID
+            playlists: list.playlists, onAddToPlaylist: list.add,
+            currentPlaylistID: list.currentPlaylistID, onRemoveFromPlaylist: list.remove,
+            onReorderPlaylist: list.reorder, onSelectionChange: list.select,
+            viewKey: list.viewKey, sortScope: list.sortScope, listKind: list.kind,
+            onToggleFavorite: list.toggleFavorite, subscriptionPlaylistID: list.subscriptionPlaylistID
         )
     }
 
@@ -298,7 +288,7 @@ extension ContentView {
             ForEach(actions, id: \.self) { action in
                 toolbarControl(action)
             }
-            SearchField(prompt: "Search", text: $search)
+            SearchField(prompt: "Search", text: searchBinding)
         }
     }
 

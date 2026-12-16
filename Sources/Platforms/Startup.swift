@@ -13,6 +13,7 @@ public func startInterface() {
     model.devices.renaming.requestApproval = DeviceRenameApprovalMac.requestApproval
     #endif
     #if canImport(AppKitBackend)
+    MacChrome.shared.observe(model)
     model.devices.cache.onForget = { MacVolumeIconLoader.shared.remove($0.mountPoint) }
     AppMenuMac.shared.install()
     #endif

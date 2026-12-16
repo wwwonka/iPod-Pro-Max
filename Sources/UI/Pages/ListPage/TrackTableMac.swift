@@ -92,6 +92,10 @@ struct TrackTable: NSViewRepresentable {
         host.refresh()
         let coordinator = context.coordinator
         defer { NativePlaybackReveal.apply() }
+        let resuming = !coordinator.isActive && isActive && coordinator.viewKey == viewKey
+        coordinator.setActive(isActive, in: scroll)
+        guard isActive else { return } // A cover must not change the retained list's sort or selection.
+        NativePlaybackReveal.active = coordinator
         coordinator.onPlay = onPlay
         coordinator.artworkFolder = artworkFolder
         coordinator.playlists = playlists
@@ -108,9 +112,12 @@ struct TrackTable: NSViewRepresentable {
         coordinator.listKind = listKind
         coordinator.subscriptionPlaylistID = subscriptionPlaylistID
         coordinator.removeTitle = removeTitle
-        coordinator.setActive(isActive, in: scroll)
-        if isActive { NativePlaybackReveal.active = coordinator }
         guard let table = scroll.documentView as? NSTableView else { return }
+        // Navigation clears its selection on departure. Reconnect it to the still-selected
+        // native rows on return, without reselecting or scrolling the table.
+        if resuming, !table.selectedRowIndexes.isEmpty {
+            coordinator.publishSelection(in: table)
+        }
         if listKindChanged || favoritesChanged {
             coordinator.applyColumns()
         }
@@ -152,11 +159,14 @@ struct TrackTable: NSViewRepresentable {
         var subscriptionPlaylistID: String?
         var removeTitle = "Remove from Playlist"
         private var canReorderPlaylist: Bool {
-            currentPlaylistID != nil && !sort.isSorted && onReorderPlaylist != nil
+            isActive && currentPlaylistID != nil && !sort.isSorted && onReorderPlaylist != nil
         }
         func tableViewSelectionDidChange(_ notification: Notification) {
-            guard let table = notification.object as? NSTableView else { return }
+            guard isActive, let table = notification.object as? NSTableView else { return }
             syncSelectionCards(in: table)
+            publishSelection(in: table)
+        }
+        func publishSelection(in table: NSTableView) {
             onSelectionChange(table.selectedRowIndexes.compactMap { rows.indices.contains($0) ? rows[$0].id : nil })
             (table as? MusicTrackTable)?.updateTrackInfoCommand()
         }
@@ -181,7 +191,7 @@ struct TrackTable: NSViewRepresentable {
 
         private var showsSyncCheckboxes: Bool {
             AppModel.shared.devices.selection.isConnected
-                && [.allSongs, .recentMusic, .favorites, .playlist, .album].contains(listKind)
+                && listKind.supportsSyncSelection
         }
 
         func toggleSync(row: Int) {
@@ -247,16 +257,7 @@ struct TrackTable: NSViewRepresentable {
             var changed = false
             for column in table.tableColumns {
                 guard let index = Int(column.identifier.rawValue), columns.indices.contains(index) else { continue }
-                let hide: Bool
-                if columns[index].id == "status" {
-                    hide = true  // The playlist page shows its songs' downloads itself.
-                } else if columns[index].id == "favorite" {
-                    hide = !showsFavorites
-                } else if columns[index].id == "sync" {
-                    hide = !showsSyncCheckboxes
-                } else {
-                    hide = !columns[index].locked && hidden.contains(columns[index].id)
-                }
+                let hide = !columns[index].isVisible(hidden: hidden, favorites: showsFavorites, sync: showsSyncCheckboxes)
                 if column.isHidden != hide { column.isHidden = hide; changed = true }
             }
             guard changed else { return }
@@ -270,7 +271,7 @@ struct TrackTable: NSViewRepresentable {
         func menuNeedsUpdate(_ menu: NSMenu) {
             menu.removeAllItems()
             let hidden = AppModel.shared.appearance.hiddenColumns(for: listKind)
-            for column in columns where column.id != "status" && column.id != "favorite" && column.id != "sync" {
+            for column in columns where column.sortKind != nil {
                 let item = NSMenuItem(title: column.menuTitle, action: #selector(toggleColumn(_:)), keyEquivalent: "")
                 item.target = self
                 item.representedObject = column.id
@@ -395,7 +396,7 @@ struct TrackTable: NSViewRepresentable {
         }
 
         func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
-            guard let index = Int(tableColumn.identifier.rawValue), columns.indices.contains(index), index != favoriteColumn, index != syncColumn else { return }
+            guard let index = Int(tableColumn.identifier.rawValue), columns.indices.contains(index), columns[index].sortKind != nil else { return }
             sort.clickHeader(index, inPlaylist: currentPlaylistID != nil)
             updateHeaderTitles(in: tableView)
             applySort(in: tableView)
@@ -407,11 +408,7 @@ struct TrackTable: NSViewRepresentable {
             let source = sourceRows
             guard let sortColumn = sort.column else { rows = source; table.reloadData(); return }
             let key = columns[sortColumn].value
-            let kind: TrackListSort.Kind = switch columns[sortColumn].id {
-            case "dateAdded": .date
-            case "time": .duration
-            default: .text
-            }
+            guard let kind = columns[sortColumn].sortKind else { return }
             let sort = sort
             Task { [weak self, weak table] in
                 let sorted = await Task.detached(priority: .userInitiated) {

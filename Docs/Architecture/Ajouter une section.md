@@ -2,7 +2,7 @@
 
 Toutes les décisions d'affichage et de barre d'outils d'une page vivent dans `AppLogic` (`Sources/Logic/Navigation/`), avec des `switch` exhaustifs sans `default`. La vue principale (`ContentView+Pages.swift`) ne teste jamais de nom de section : elle assemble les composants réutilisables à partir de ces réponses.
 
-> **Règle de performance** : `ContentView+Pages.swift` garde toujours le `TrackTable` natif monté à la même place dans le `ZStack` principal (seul `.collection` sur Mac le remplace par `PlaylistPage`). Détacher la `NSTableView` coûterait ~60 ms par clic dans la barre latérale ; une page sans tableau dessine par-dessus.
+> **Règle de performance** : `ContentView+Pages.swift` garde toujours le `TrackTable` natif monté à la même place dans le `ZStack` principal. Sur Mac, `PlaylistPage` se superpose au tableau désactivé, qui conserve ses lignes, son tri et sa sélection. Détacher la `NSTableView` coûterait ~60 ms par clic dans la barre latérale ; une page sans tableau dessine par-dessus.
 
 ## Étapes et fichiers à modifier
 
@@ -16,6 +16,7 @@ Toutes les décisions d'affichage et de barre d'outils d'une page vivent dans `A
    - `tableViewKey`, `tableSortScope` et `usesVideoPlaylists` : indiquer sous quelle clé `TrackTable` sauvegarde ses colonnes/tris et s'il agit sur les playlists vidéo.
 
 3. **Fournir le contenu, le titre et l'état vide** — [`Sources/Logic/Navigation/`](../../Sources/Logic/Navigation/)
+   - [`ListPage.swift`](../../Sources/Logic/Navigation/ListPage.swift) rassemble les clés de tri et de sélection, les commandes et la collection éventuelle. [`TrackColumn.swift`](../../Sources/Logic/Library/TrackColumn.swift) décrit les colonnes, leur visibilité et leur type de tri. Les largeurs restent dans `MacTheme/TrackColumnStyle.swift`.
    - [`DetailPane.swift`](../../Sources/Logic/Navigation/DetailPane.swift) : ajouter le cas dans `listKind`, `tableActive`, `rows` et `cover` (sans `default`).
    - [`PageTitle.swift`](../../Sources/Logic/Navigation/PageTitle.swift) et [`ShownPage.swift`](../../Sources/Logic/Navigation/ShownPage.swift) : renseigner le sous-titre et exposer les données nécessaires à l'affichage.
 

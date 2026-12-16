@@ -97,10 +97,21 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
     func startSelectionPlayback() { player.toggle() }
     @objc private func showPlayerQueue() { PlayerQueuePopover.shared.toggle(from: queueButton) }
 
-    func setPlaybackSelection(rows: [TrackRow], selectedIDs: [String], onStart: @escaping (TrackRow, [TrackRow]) -> Void) {
-        player.onStart = onStart
-        player.selectionRows = rows
-        player.selectedIDs = selectedIDs
+    private var pageObservers: [ChangeObservation] = []
+
+    func observe(_ model: AppModel) {
+        player.onStart = { model.play($0, in: $1) }
+        let update = { [weak self] in
+            guard let self else { return }
+            let available = model.shown.sidebarAvailable
+            if isSidebarAvailable != available { setSidebarAvailable(available) }
+            player.playbackSelection = model.shown.playbackSelection
+        }
+        let loadIcons = { model.devices.all.forEach { MacVolumeIconLoader.shared.prewarm($0.mountPoint) } }
+        pageObservers = [model.didChange.observe(update), model.podcasts.didChange.observe(update),
+                         model.devices.didChange.observe(loadIcons)]
+        update()
+        loadIcons()
     }
 
     // MARK: Window Glass & Traffic Lights
