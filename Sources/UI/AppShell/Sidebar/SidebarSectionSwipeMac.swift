@@ -48,7 +48,7 @@ final class SidebarSectionSwipe {
     private var position: CGFloat {
         guard let layer = scroll?.layer else { return 0 }
         let visible = settling ? layer.presentation() ?? layer : layer
-        return CGFloat(home) * width + visible.sublayerTransform.m41
+        return CGFloat(home) * width - visible.sublayerTransform.m41
     }
 
     enum WheelRoute {
@@ -66,12 +66,12 @@ final class SidebarSectionSwipe {
         return event.hasPreciseScrollingDeltas && !phase.isEmpty ? .gesture : .list
     }
 
-    /// AppKit already applies the user's Natural Scrolling preference to `scrollingDeltaX`
-    /// (`isDirectionInvertedFromDevice` is `true` when Natural Scrolling is on, `false` when off).
-    /// Pass `scrollingDeltaX` through unchanged so Natural Scrolling ON moves content with the
-    /// fingers and Natural Scrolling OFF moves content in the classic opposite direction.
+    /// AppKit has already applied Natural Scrolling to `scrollingDeltaX` (so
+    /// `isDirectionInvertedFromDevice` must not be applied again), and `NSScrollView` moves its
+    /// visible origin by `-scrollingDeltaX`. The rail position is that origin: negate, no more.
+    /// Fingers to the right: next section with Natural Scrolling off, previous with it on.
     static func horizontalDelta(for event: NSEvent) -> Double {
-        Double(event.scrollingDeltaX)
+        -Double(event.scrollingDeltaX)
     }
 
     func handle(_ event: NSEvent, in scroll: Sidebar.PinnedScrollView) -> Bool {
@@ -160,7 +160,8 @@ final class SidebarSectionSwipe {
         func move(_ view: NSView?, _ index: Int) {
             guard let layer = view?.layer else { return }
             layer.removeAnimation(forKey: "page")
-            layer.sublayerTransform = CATransform3DMakeTranslation(x - CGFloat(index) * width, 0, 0)
+            let offset = SidebarSwipeSession.pageOffset(index, at: x, width: width)
+            layer.sublayerTransform = CATransform3DMakeTranslation(offset, 0, 0)
         }
         move(scroll, home)
         for index in range where index != home { move(page(index), index) }
@@ -190,7 +191,7 @@ final class SidebarSectionSwipe {
             if range.contains(next) { ghost.setIncoming(page(next)) }
             ghostRange = range
         }
-        ghost.place((fraction - CGFloat(base)) * width, direction: range.contains(next) ? CGFloat(step) : 0, page: scroll)
+        ghost.place((CGFloat(base) - fraction) * width, direction: range.contains(next) ? CGFloat(step) : 0, page: scroll)
         CATransaction.commit()
     }
 
@@ -225,7 +226,7 @@ final class SidebarSectionSwipe {
         }
         func slide(_ view: NSView, _ page: Int) {
             guard let layer = view.layer else { return }
-            let end = CGFloat(index - page) * width
+            let end = CGFloat(SidebarSwipeSession.pageOffset(page, at: Double(index) * width, width: width))
             let spring = CASpringAnimation(keyPath: "sublayerTransform.translation.x")
             spring.damping = advancing ? SidebarSwipeStyle.pageSpringDamping : SidebarSwipeStyle.settleSpringDamping
             spring.stiffness = advancing ? SidebarSwipeStyle.pageSpringStiffness : SidebarSwipeStyle.settleSpringStiffness

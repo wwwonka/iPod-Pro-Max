@@ -73,27 +73,27 @@ import Testing
     }
 
     @Test func releaseThresholdAndFlick() {
-        for (travel, expected) in [(49.0, 0), (50.0, 1)] {
+        for (travel, expected) in [(99.0, 0), (100.0, 1)] {
             var s = SidebarSwipeSession()
             s.move(dx: travel - 1, dy: 0, time: 0, position: 0)
             s.move(dx: 1, dy: 0, time: 0, position: 0)
             #expect(s.finish(from: 0, width: 200, count: 3, time: 0, cancelled: false) == expected)
         }
         var s = SidebarSwipeSession()
-        s.move(dx: 7, dy: 0, time: 0, position: 0)
+        s.move(dx: 30, dy: 0, time: 0, position: 0)
         #expect(s.finish(from: 0, width: 200, count: 3, time: 0, cancelled: false) == 1)
     }
 
     @Test func repeatedFlicksCatchEarlySpringAndReverse() {
         var s = SidebarSwipeSession()
-        s.move(dx: 10, dy: 0, time: 0, position: 70)
-        #expect(s.position(width: 200, count: 4, page: 1) == 80)
+        s.move(dx: 30, dy: 0, time: 0, position: 70)
+        #expect(s.position(width: 200, count: 4, page: 1) == 100)
         #expect(s.finish(from: 1, width: 200, count: 4, time: 0, cancelled: false) == 2)
         #expect(s.consumesMomentum)
         s.begin()
         #expect(!s.consumesMomentum)
-        s.move(dx: -12, dy: 0, time: 0, position: 320)
-        #expect(s.position(width: 200, count: 4, page: 2) == 308)
+        s.move(dx: -30, dy: 0, time: 0, position: 320)
+        #expect(s.position(width: 200, count: 4, page: 2) == 290)
         #expect(s.finish(from: 2, width: 200, count: 4, time: 0, cancelled: false) == 1)
     }
 
@@ -127,10 +127,10 @@ import Testing
     }
 
     @Test func flickUsesEventTimeAndExpiresWhenFingersPause() {
-        for (interval, delay, expected) in [(0.008, 0.01, 1), (0.025, 0.01, 0), (0.008, 0.2, 0)] {
+        for (interval, delay, expected) in [(0.008, 0.01, 1), (0.03, 0.01, 0), (0.008, 0.2, 0)] {
             var s = SidebarSwipeSession()
-            s.move(dx: 3, dy: 0, time: 0, position: 0)
-            s.move(dx: 4, dy: 0, time: interval, position: 0)
+            s.move(dx: 15, dy: 0, time: 0, position: 0)
+            s.move(dx: 15, dy: 0, time: interval, position: 0)
             let page = s.finish(from: 0, width: 200, count: 3, time: interval + delay, cancelled: false)
             #expect(page == expected)
         }
@@ -178,5 +178,36 @@ import Testing
         s.move(dx: -300, dy: 0, time: 0.1, position: 310)
         let third = s.finish(from: second, width: 200, count: 4, time: 0.11, cancelled: false)
         #expect(third == 1)
+    }
+
+    /// Two samples `1/60` s apart: `travel` in all, the last one at `speed` points per second.
+    private func release(travel: Double, speed: Double, from page: Int = 1) -> Int {
+        var s = SidebarSwipeSession()
+        let last = speed / 60
+        s.move(dx: travel - last, dy: 0, time: 0, position: Double(page * 200))
+        s.move(dx: last, dy: 0, time: 1.0 / 60, position: Double(page * 200))
+        return s.finish(from: page, width: 200, count: 4, time: 1.0 / 60, cancelled: false)
+    }
+
+    @Test func underHalfAPageAtModerateSpeedReturns() {
+        for sign in [1.0, -1.0] {
+            #expect(release(travel: sign * 45, speed: sign * 300) == 1)
+            #expect(release(travel: sign * 99, speed: sign * 300) == 1)
+        }
+    }
+
+    @Test func flickNeedsBothSpeedAndDistanceAndTurnsOnePage() {
+        for (sign, next) in [(1.0, 2), (-1.0, 0)] {
+            #expect(release(travel: sign * 29, speed: sign * 560) == next)
+            #expect(release(travel: sign * 27, speed: sign * 900) == 1)
+            #expect(release(travel: sign * 60, speed: sign * 540) == 1)
+            #expect(release(travel: sign * 2_000, speed: sign * 20_000) == next)
+        }
+    }
+
+    @Test func nextPageSitsOnTheRight() {
+        #expect(SidebarSwipeSession.pageOffset(1, at: 0, width: 200) == 200)
+        #expect(SidebarSwipeSession.pageOffset(1, at: 200, width: 200) == 0)
+        #expect(SidebarSwipeSession.pageOffset(0, at: 50, width: 200) == -50)
     }
 }

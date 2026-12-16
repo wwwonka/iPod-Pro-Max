@@ -85,19 +85,18 @@ import Testing
             override var isDirectionInvertedFromDevice: Bool { stubInverted }
         }
 
-        // Natural Scrolling ON (isDirectionInvertedFromDevice == true):
-        // AppKit already inverted scrollingDeltaX (+12 for rightward finger swipe).
-        let natural = StubWheelEvent(deltaX: 12, inverted: true)
-        #expect(SidebarSectionSwipe.horizontalDelta(for: natural) == 12)
-
-        // Natural Scrolling OFF (isDirectionInvertedFromDevice == false):
-        // AppKit reports -12 for the same physical rightward swipe; keep it as -12.
-        let classic = StubWheelEvent(deltaX: -12, inverted: false)
-        #expect(SidebarSectionSwipe.horizontalDelta(for: classic) == -12)
+        // The same physical swipe to the right, as AppKit reports it under each setting.
+        // Off: a negative delta, toward the next section. On: positive, toward the previous one.
+        for (deltaX, inverted, expected) in [(-120.0, false, 2), (120.0, true, 0)] {
+            let event = StubWheelEvent(deltaX: deltaX, inverted: inverted)
+            var session = SidebarSwipeSession()
+            session.move(dx: SidebarSectionSwipe.horizontalDelta(for: event), dy: 0, time: 0, position: 200)
+            #expect(session.finish(from: 1, width: 200, count: 3, time: 0, cancelled: false) == expected)
+        }
 
         // Also verify with a CGEvent-backed NSEvent.
         let cgEvent = try wheel(phase: .changed)
-        #expect(SidebarSectionSwipe.horizontalDelta(for: cgEvent) == Double(cgEvent.scrollingDeltaX))
+        #expect(SidebarSectionSwipe.horizontalDelta(for: cgEvent) == -Double(cgEvent.scrollingDeltaX))
     }
 }
 #endif

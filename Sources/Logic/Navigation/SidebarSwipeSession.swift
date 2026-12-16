@@ -1,6 +1,8 @@
 import Foundation
 
-/// Finger movement and page coordinates are in points. Positive travel advances along the rail.
+/// Travel and page coordinates are in points. Positive travel advances along the rail: pages sit
+/// left to right like Launchpad's, the next one on the right. Each platform signs its scroll
+/// deltas so that the user's scrolling preference is respected.
 public struct SidebarSwipeSession: Equatable, Sendable {
     public enum Axis: Equatable, Sendable {
         case undecided, horizontal, vertical
@@ -10,9 +12,12 @@ public struct SidebarSwipeSession: Equatable, Sendable {
     public static let horizontalAxisSlope = 1.8
     public static let rubberBandMax = 16.0
     public static let rubberBandScale = 120.0
-    public static let releaseShare = 0.25
-    /// Six points per frame at 60 Hz, measured independently of the trackpad event rate.
-    public static let flickSpeed = 360.0
+    /// A slow drag turns the page only past half of it.
+    public static let releaseShare = 0.5
+    /// A flick turns it sooner, if it is both frank (points per second, measured independently
+    /// of the trackpad event rate) and long enough to be meant.
+    public static let flickSpeed = 550.0
+    public static let flickTravel = 28.0
     private static let flickLifetime = 0.08
 
     public private(set) var axis: Axis = .undecided
@@ -76,6 +81,11 @@ public struct SidebarSwipeSession: Equatable, Sendable {
         return bounded + Self.rubberBandMax * tanh((raw - bounded) / Self.rubberBandScale)
     }
 
+    /// Where page `index` is drawn when the rail is at `x`: positive is to the right.
+    public static func pageOffset(_ index: Int, at x: Double, width: Double) -> Double {
+        Double(index) * width - x
+    }
+
     /// Keep both partially visible pages, plus all pages crossed on the way to a snap.
     /// `within` leaves the elastic band past a gesture's bounds empty: no page is made for it.
     public static func pageRange(at x: Double, width: Double, count: Int, through target: Int? = nil,
@@ -99,7 +109,7 @@ public struct SidebarSwipeSession: Equatable, Sendable {
         let direction = travel.sign == .minus ? -1 : 1
         let recent = lastSample.map { time - $0 <= Self.flickLifetime } ?? false
         let advance = abs(travel) >= width * Self.releaseShare
-            || (recent && velocity * Double(direction) >= Self.flickSpeed)
+            || (recent && abs(travel) >= Self.flickTravel && velocity * Double(direction) >= Self.flickSpeed)
         guard advance else { return page }
         return min(max(0, page + direction), max(0, count - 1))
     }

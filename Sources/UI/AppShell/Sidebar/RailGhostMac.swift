@@ -61,7 +61,7 @@ final class RailGhost {
         let base = rail.convert(page.bounds, from: page)
         current.frame = base.offsetBy(dx: offset, dy: 0)
         incoming.isHidden = direction == 0
-        incoming.frame = base.offsetBy(dx: offset - direction * base.width, dy: 0)
+        incoming.frame = base.offsetBy(dx: offset + direction * base.width, dy: 0)
     }
 
     func detach() {
