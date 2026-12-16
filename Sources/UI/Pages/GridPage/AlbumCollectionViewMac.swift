@@ -205,11 +205,20 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
         super.viewDidMoveToWindow()
         guard let window else { return }
         if windowActivationObservers.isEmpty {
-            let names: [Notification.Name] = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, MacWindowLifecycle.visualActivationDidChange]
+            let names: [Notification.Name] = [
+                NSWindow.didBecomeKeyNotification,
+                NSWindow.didResignKeyNotification,
+                NSWindow.didEndLiveResizeNotification,
+                MacWindowLifecycle.visualActivationDidChange
+            ]
             windowActivationObservers = names.map { name in
                 NotificationCenter.default.addObserver(forName: name, object: name == MacWindowLifecycle.visualActivationDidChange ? nil : window, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated {
                         guard let self else { return }
+                        if name == NSWindow.didEndLiveResizeNotification {
+                            self.coordinator?.reflow(self, animated: false)
+                            return
+                        }
                         if name == NSWindow.didResignKeyNotification { self.coordinator?.finishZoom(interrupted: true) }
                         self.coordinator?.refreshSelectionRings(in: self)
                     }
@@ -341,8 +350,8 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
     override func setFrameSize(_ newSize: NSSize) {
         let oldWidth = frame.width
         super.setFrameSize(newSize)
-        guard abs(oldWidth - newSize.width) > 1, let coordinator else { return }
-        coordinator.reflow(self)
+        guard abs(oldWidth - newSize.width) > 0.01, let coordinator else { return }
+        coordinator.reflow(self, animated: false)
     }
 }
 #endif

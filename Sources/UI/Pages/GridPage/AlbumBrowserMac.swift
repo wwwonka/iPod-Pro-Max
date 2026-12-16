@@ -38,7 +38,7 @@ struct AlbumBrowser: NSViewRepresentable {
         collection.dataSource = coordinator; collection.delegate = coordinator
         let layout = NSCollectionViewFlowLayout()
         layout.itemSize = NSSize(width: AlbumArtworkStyle.defaultGridSize, height: AlbumArtworkStyle.defaultGridSize + AlbumArtworkStyle.gridCaption)
-        layout.minimumInteritemSpacing = AlbumGridStyle.initialSpacing; layout.minimumLineSpacing = AlbumGridStyle.initialSpacing
+        layout.minimumInteritemSpacing = AlbumArtworkStyle.gridGap; layout.minimumLineSpacing = AlbumArtworkStyle.gridGap
         layout.sectionInset = NSEdgeInsets(top: AlbumArtworkStyle.gridMargin, left: AlbumArtworkStyle.gridMargin, bottom: AlbumArtworkStyle.gridMargin, right: AlbumArtworkStyle.gridMargin)
         collection.collectionViewLayout = layout
         // Assigning the first layout switches NSCollectionView out of legacy mode and clears registrations.
@@ -77,7 +77,7 @@ struct AlbumBrowser: NSViewRepresentable {
         c.source = albums; c.query = query; c.folder = artworkFolder
         if !c.zoomActive { c.artworkSize = artworkSize }
         if changed { c.albums = query.isEmpty ? albums : c.filterAlbums(albums, query: query); c.refreshPage() }
-        c.reflow(collection, reload: changed)
+        c.reflow(collection, reload: changed, animated: collection.window?.inLiveResize != true)
     }
     @MainActor final class Coordinator: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout, NSDraggingSource {
         var source: [AlbumInfo] = []
@@ -271,7 +271,7 @@ struct AlbumBrowser: NSViewRepresentable {
                   abs(clamped - artworkSize) >= 0.1 || clamped == limits.lowerBound || clamped == limits.upperBound else { return }
             let previousColumns = columns
             artworkSize = clamped
-            reflow(collection)
+            reflow(collection, animated: false)
             needsZoomPrefetch = columns == previousColumns
             if columns != previousColumns {
                 covers.retain(in: collection)
@@ -291,22 +291,36 @@ struct AlbumBrowser: NSViewRepresentable {
                 if !isBatchAnimating { refreshHoverFromCursor(in: collectionView) }
             }
         }
-        @MainActor func reflow(_ collection: NSCollectionView, reload: Bool = false) {
-            let grid = AlbumGridLayout(width: Double(collection.bounds.width), artworkSize: artworkSize,
+        @MainActor func reflow(_ collection: NSCollectionView, reload: Bool = false, animated: Bool = false) {
+            let width = Double(collection.enclosingScrollView?.contentView.bounds.width ?? collection.bounds.width)
+            let grid = AlbumGridLayout(width: width, artworkSize: artworkSize,
                                        tall: artworkAspect, isAlbums: onOpen == nil && artworkAspect == 1)
+            let inLiveResize = collection.window?.inLiveResize == true
             let columnChanged = !reload && columns != 0 && grid.columns != columns
             if let layout = collection.collectionViewLayout as? NSCollectionViewFlowLayout {
-                // During a pinch the grid follows the fingers directly: nothing is held back
-                // behind an animation, so the size never stalls.
-                if !reload && isBatchAnimating && !zoomActive {
+                // During a pinch or live window resize the grid follows directly: nothing is held
+                // back behind an animation, so the layout never stalls or lags the window edge.
+                if !reload && isBatchAnimating && !zoomActive && !inLiveResize {
                     pendingReflowAfterBatch = true
                     return
                 }
+                let margin = AlbumArtworkStyle.gridMargin
+                let inset = NSEdgeInsets(top: margin, left: margin, bottom: margin, right: margin)
+                let targetSize = NSSize(width: grid.tileWidth, height: grid.tileHeight)
+                let metricsUnchanged = columns == grid.columns
+                    && abs(layout.itemSize.width - targetSize.width) < 0.01
+                    && abs(layout.itemSize.height - targetSize.height) < 0.01
+                    && abs(layout.minimumInteritemSpacing - grid.columnGap) < 0.01
+                    && abs(layout.minimumLineSpacing - grid.rowGap) < 0.01
+                    && abs(layout.sectionInset.left - inset.left) < 0.01
+                    && abs(layout.sectionInset.right - inset.right) < 0.01
+                if !reload && metricsUnchanged { return }
                 columns = grid.columns
-                layout.itemSize = NSSize(width: grid.tileWidth, height: grid.tileHeight)
+                layout.itemSize = targetSize
                 layout.minimumInteritemSpacing = grid.columnGap
                 layout.minimumLineSpacing = grid.rowGap
-                if columnChanged, collection.window != nil, !zoomActive {
+                layout.sectionInset = inset
+                if animated, columnChanged, collection.window != nil, !zoomActive, !inLiveResize {
                     let reflowTiming = CAMediaTimingFunction(controlPoints: Float(AlbumGridStyle.reflowCurve.0), Float(AlbumGridStyle.reflowCurve.1), Float(AlbumGridStyle.reflowCurve.2), Float(AlbumGridStyle.reflowCurve.3))
                     covers.retain(in: collection)
                     isBatchAnimating = true
@@ -321,7 +335,7 @@ struct AlbumBrowser: NSViewRepresentable {
                             self.isBatchAnimating = false
                             if self.pendingReflowAfterBatch {
                                 self.pendingReflowAfterBatch = false
-                                self.reflow(collection)
+                                self.reflow(collection, animated: false)
                             } else if !self.zoomActive {
                                 self.refreshHoverFromCursor(in: collection)
                             }
