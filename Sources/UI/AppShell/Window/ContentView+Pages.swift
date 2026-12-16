@@ -111,7 +111,7 @@ extension ContentView {
                                     if devices.shown == nil, let cover = pane.cover {
                                         EmptyState(cover)
                                     }
-                                } else if let cover = pane.cover, !Self.layoutDrawsOwnEmptyState(layout) {
+                                } else if !Self.layoutDrawsOwnEmptyState(layout), let cover = pane.cover {
                                     EmptyState(cover)
                                 }
                             }
@@ -218,23 +218,6 @@ extension ContentView {
     @ViewBuilder
     private func layoutOverlay(_ library: Library, layout: PageLayout, shown: ShownPage) -> some View {
         switch layout {
-        case .grid(.albums):
-            if shown.showsAlbumGrid {
-                GridPage(
-                    section: .albums, items: shown.albums, artworkFolder: library.artworkFolder, query: search,
-                    artworkSizes: gridArtworkSizes, store: portableLibrary?.store,
-                    action: .expand(onSelect: { navigation.open(album: $0) }, onPlay: { model.play($0, in: $1) }),
-                    onToggleFavorite: { session.setFavorite($1, ids: $0) },
-                    onArtworkSizesChange: { gridArtworkSizes = $0 }
-                )
-            }
-        case .grid(.playlists):
-            GridPage(
-                section: .playlists, items: shown.playlists, artworkFolder: library.artworkFolder, query: search,
-                artworkSizes: gridArtworkSizes, store: portableLibrary?.store,
-                action: .expand(onSelect: { navigation.open(gridPlaylist: $0) }, onPlay: { model.play($0, in: $1) }),
-                onArtworkSizesChange: { gridArtworkSizes = $0 }
-            )
         case .grid(.games):
             GamesView(
                 store: portableLibrary?.store, query: search, artworkSizes: gridArtworkSizes,
@@ -242,6 +225,27 @@ extension ContentView {
                 onAddFolder: { await model.sources.add(.games, folder: $0) },
                 onRemoveFolder: { await model.sources.remove($0) }
             )
+        case .grid(let kind):
+            if kind == .playlists || shown.showsAlbumGrid {
+                let grid = shown.musicGrid(matching: search)
+                ZStack {
+                    GridPage(
+                        section: kind, items: grid.items, artworkFolder: library.artworkFolder, query: "",
+                        artworkSizes: gridArtworkSizes, store: portableLibrary?.store,
+                        action: .expand(onSelect: { id in
+                            if kind == .playlists {
+                                search = ""
+                                navigation.open(gridPlaylist: id)
+                            } else {
+                                navigation.open(album: id)
+                            }
+                        }, onPlay: { model.play($0, in: $1) }),
+                        onToggleFavorite: kind == .albums ? { session.setFavorite($1, ids: $0) } : nil,
+                        onArtworkSizesChange: { gridArtworkSizes = $0 }
+                    )
+                    if let cover = grid.cover { EmptyState(cover) }
+                }
+            }
         case .browse(let options) where options.source == .libraryGroups:
             if let group = shown.artists {
                 ArtistDetail(
@@ -328,11 +332,11 @@ extension ContentView {
         }
     }
 
-    /// On the Mac, a collection page draws its empty state itself, under its header.
+    /// Music grids own their search results. Mac collections draw the state below the header.
     static func layoutDrawsOwnEmptyState(_ layout: PageLayout) -> Bool {
         #if canImport(AppKitBackend)
         if case .collection = layout { return true }
         #endif
-        return false
+        return layout == .grid(.albums) || layout == .grid(.playlists)
     }
 }

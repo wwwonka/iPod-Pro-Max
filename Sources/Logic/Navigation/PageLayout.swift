@@ -6,6 +6,15 @@ public enum PageLayout: Equatable, Sendable {
         case albums
         case playlists
         case games
+
+        /// Games only select on a single click. The album transition belongs to the native grid.
+        public func activate(_ id: String, onSelect: (String) -> Void, openAlbum: () -> Void) {
+            switch self {
+            case .albums: openAlbum()
+            case .playlists: onSelect(id)
+            case .games: break
+            }
+        }
     }
 
     public struct BrowseOptions: Equatable, Sendable {
