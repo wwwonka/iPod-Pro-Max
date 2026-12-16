@@ -1,5 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
+import MacTheme
 
 @MainActor func albumSymbol(_ name: String, size: CGFloat = 13, weight: NSFont.Weight = .semibold) -> NSImage? {
     guard #available(macOS 11, *) else { return nil }
@@ -30,6 +31,13 @@ import AppKit
         ])
     }
     required init?(coder: NSCoder) { fatalError() }
+    override var intrinsicContentSize: NSSize {
+        let content = super.intrinsicContentSize
+        return NSSize(
+            width: max(AlbumPageStyle.buttonMinWidth, ceil(content.width) + AlbumPageStyle.buttonHorizontalPadding),
+            height: AlbumPageStyle.buttonHeight
+        )
+    }
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
         let base = tint.withAlphaComponent(isHighlighted ? 0.7 : 1)
@@ -72,9 +80,16 @@ import AppKit
         needsDisplay = true
     }
     required init?(coder: NSCoder) { fatalError() }
+    override var intrinsicContentSize: NSSize {
+        let content = super.intrinsicContentSize
+        return NSSize(
+            width: max(AlbumPageStyle.buttonMinWidth, ceil(content.width) + AlbumPageStyle.buttonHorizontalPadding),
+            height: AlbumPageStyle.buttonHeight
+        )
+    }
     override var wantsUpdateLayer: Bool { true }
-    /// Raised like the album covers; pressing sinks the button (shadow fades), release lifts it.
-    private static let restingShadow: Float = 0.30
+    /// Light resting shadow so action buttons stay crisp over light and glass headers.
+    private static let restingShadow: Float = 0.08
     private var pressed = false
     override func highlight(_ flag: Bool) {
         super.highlight(flag)
@@ -131,7 +146,7 @@ final class LinkLabel: NSTextField {
         let storage = NSTextStorage(attributedString: attributedStringValue)
         let layout = NSLayoutManager(); storage.addLayoutManager(layout)
         let container = NSTextContainer(size: NSSize(width: rect.width, height: .greatestFiniteMagnitude))
-        container.lineFragmentPadding = 2; container.maximumNumberOfLines = 1
+        container.lineFragmentPadding = 2; container.maximumNumberOfLines = maximumNumberOfLines
         layout.addTextContainer(container)
         let local = NSPoint(x: point.x - rect.minX, y: isFlipped ? point.y - rect.minY : rect.maxY - point.y)
         var fraction: CGFloat = 0

@@ -84,6 +84,7 @@ final class AlbumTile: NSCollectionViewItem {
         }
         coverDrop.wantsLayer = true
         coverDrop.layer?.cornerRadius = cover.layer?.cornerRadius ?? 0
+        updateCoverBorder()
         playButton.frame = frames.play
         albumTitle.frame = frames.title
         artist.frame = frames.artist
@@ -190,6 +191,15 @@ final class AlbumTile: NSCollectionViewItem {
             playButton.alphaValue = target
         }
     }
+    private func updateCoverBorder() {
+        let scale = max(1.0, view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0)
+        cover.layer?.borderWidth = 1.0 / scale
+        let saved = NSAppearance.current
+        NSAppearance.current = view.effectiveAppearance
+        cover.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.10).cgColor
+        NSAppearance.current = saved
+    }
+
     private func currentRingColor() -> CGColor {
         let saved = NSAppearance.current
         NSAppearance.current = view.effectiveAppearance
@@ -237,6 +247,7 @@ final class AlbumTile: NSCollectionViewItem {
         accessibleView.onAppearanceChanged = { [weak self] in
             guard let self else { return }
             self.updateTileAppearance(animated: false)
+            self.updateCoverBorder()
             if !self.hasRealArtwork {
                 self.cover.image = self.fallbackArtwork
             }
@@ -256,6 +267,7 @@ final class AlbumTile: NSCollectionViewItem {
         shadow.layer?.shadowColor = NSColor.black.cgColor; shadow.layer?.shadowOpacity = AlbumGridStyle.gameShadowOpacity
         shadow.layer?.shadowRadius = AlbumGridStyle.gameShadowRadius; shadow.layer?.shadowOffset = CGSize(width: 0, height: AlbumGridStyle.gameShadowOffset)
         cover.wantsLayer = true; cover.layer?.cornerRadius = AlbumGridStyle.gameCornerRadius; cover.layer?.masksToBounds = true
+        updateCoverBorder()
         shadow.addSubview(cover)
         coverDrop.passesClicksThrough = true
         coverDrop.autoresizingMask = [.width, .height]
