@@ -110,4 +110,22 @@ final class AlbumBrowserOptionsTests: XCTestCase {
         let filtered = AlbumBrowserOptions(favoritesOnly: true).arranging([nonFav, fav])
         XCTAssertEqual(filtered.map(\.id), ["f"])
     }
+
+    func testPlaylistGridKeepsLibraryOrderByDefaultAndSortsBySongs() {
+        func list(_ title: String, _ songs: Int) -> AlbumInfo {
+            let rows = (0..<songs).map { TrackRow(id: "\(title)\($0)", title: "", artist: "", album: "", number: "", year: "", duration: "") }
+            return AlbumInfo(id: title, title: title, year: "", rows: rows, durationMs: 0)
+        }
+        let lists = [list("B", 1), list("C", 3), list("A", 2)]
+        var options = AlbumBrowserOptions.standard(for: .playlists)
+        XCTAssertEqual(options.arranging(lists).map(\.title), ["B", "C", "A"])
+        options.direction = .descending
+        XCTAssertEqual(options.arranging(lists).map(\.title), ["A", "C", "B"])
+        options.primary = .songs
+        XCTAssertEqual(options.arranging(lists).map(\.title), ["C", "A", "B"])
+        options.primary = .title
+        options.direction = .ascending
+        XCTAssertEqual(options.arranging(lists).map(\.title), ["A", "B", "C"])
+        XCTAssertEqual(AlbumBrowserOptions.standard(for: .games).primary, .title)
+    }
 }

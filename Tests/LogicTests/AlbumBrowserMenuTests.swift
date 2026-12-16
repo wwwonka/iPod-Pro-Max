@@ -66,4 +66,17 @@ final class AlbumBrowserMenuTests: XCTestCase {
         XCTAssertTrue(AlbumBrowserMenu.apply(.descending, to: &options))
         XCTAssertEqual(options.direction, .descending)
     }
+
+    func testPlaylistAndGameGridsShareTheMenuWithTheirOwnKeys() throws {
+        let playlists = AlbumBrowserMenu.items(kind: .playlists, options: .standard(for: .playlists), coverSize: 160)
+        XCTAssertEqual(playlists.map(\.title), ["All Playlists", "", "Sort Options", "Show View Options"])
+        XCTAssertEqual(playlists[2].children.map(\.title),
+                       ["Playlist Order", "Title", "Songs", "", "Title", "Songs", "", "Ascending", "Descending"])
+        XCTAssertTrue(playlists[2].children[0].checked)
+
+        let games = AlbumBrowserMenu.items(kind: .games, options: .standard(for: .games), coverSize: 224)
+        XCTAssertEqual(games.map(\.title), ["Sort Options", "Show View Options"])
+        XCTAssertEqual(games[0].children.map(\.title), ["Title", "", "Ascending", "Descending"])
+        XCTAssertEqual(games[1].children[0].children.filter(\.checked).map(\.title), ["Large 224"])
+    }
 }

@@ -24,10 +24,10 @@ final class AlbumFilterMenuTarget: NSObject {
         onChoice(box.choice)
     }
 
-    func buildMenu(options: AlbumBrowserOptions, coverSize: Double) -> NSMenu {
+    func buildMenu(kind: PageLayout.GridKind, options: AlbumBrowserOptions, coverSize: Double) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        populate(menu, with: AlbumBrowserMenu.items(options: options, coverSize: coverSize))
+        populate(menu, with: AlbumBrowserMenu.items(kind: kind, options: options, coverSize: coverSize))
         return menu
     }
 
@@ -53,11 +53,12 @@ final class AlbumFilterMenuTarget: NSObject {
     }
 }
 
-/// Compact `line.3.horizontal.decrease` + `chevron.down` button for the Albums frosted bar.
+/// Compact `line.3.horizontal.decrease` + `chevron.down` button of the grids' frosted bar.
 @MainActor
 final class AlbumFilterButtonMac: NSButton {
     var options = AlbumBrowserOptions() { didSet { updateTint() } }
     var coverSize: Double = 160
+    var kind: PageLayout.GridKind = .albums
     var onChoice: (AlbumBrowserMenu.Choice) -> Void = { _ in }
 
     private let iconView = NSImageView()
@@ -75,7 +76,7 @@ final class AlbumFilterButtonMac: NSButton {
         layer?.cornerRadius = 5
         setButtonType(.momentaryChange)
 
-        iconView.image = systemSymbol(AlbumBrowserMenu.buttonSymbol, description: "Filter and Sort Albums", pointSize: 13)
+        iconView.image = systemSymbol(AlbumBrowserMenu.buttonSymbol, description: "Filter and Sort", pointSize: 13)
         iconView.imageScaling = .scaleNone
         addSubview(iconView)
 
@@ -131,7 +132,7 @@ final class AlbumFilterButtonMac: NSButton {
 
     @objc private func openMenu() {
         menuTarget.onChoice = onChoice
-        let menu = menuTarget.buildMenu(options: options, coverSize: coverSize)
+        let menu = menuTarget.buildMenu(kind: kind, options: options, coverSize: coverSize)
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: isFlipped ? bounds.height + 4 : -4), in: self)
     }
 }

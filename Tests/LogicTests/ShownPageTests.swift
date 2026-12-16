@@ -152,6 +152,30 @@ final class ShownPageTests: XCTestCase {
         XCTAssertEqual(model.shown.pane?.cover, PlaylistKind.standard.emptyState)
     }
 
+    func testTheGridOfPlaylistsSortsAndKeepsItsStorageUntilSomethingChanges() async throws {
+        let zulu = playlist("Zulu", [ids[0]])
+        _ = playlist("Alpha", [ids[1], ids[2]])
+        _ = try await library.saved()
+        model.navigation.go(to: .allPlaylists)
+        let first = model.shown.musicGrid(matching: "").items
+        XCTAssertEqual(first.map(\.title), ["Zulu", "Alpha"])
+        XCTAssertTrue(model.shown.musicGrid(matching: "").items.sameStorage(as: first))
+        XCTAssertTrue(model.shown.playlists.sameStorage(as: model.shown.playlists))
+
+        var options = model.albumBrowser.options(for: .playlists)
+        options.primary = .title
+        model.albumBrowser.set(options, for: .playlists)
+        let sorted = model.shown.musicGrid(matching: "").items
+        XCTAssertEqual(sorted.map(\.title), ["Alpha", "Zulu"])
+        XCTAssertTrue(model.shown.musicGrid(matching: "").items.sameStorage(as: sorted))
+        XCTAssertEqual(model.albumBrowser.options, AlbumBrowserOptions(), "Albums keeps its own sort")
+        XCTAssertEqual(model.shown.musicGrid(matching: "zu").items.map(\.title), ["Zulu"])
+
+        model.session.addTracks([ids[1]], toPlaylist: zulu)
+        _ = try await library.saved()
+        XCTAssertEqual(model.shown.musicGrid(matching: "").items.last?.rows.count, 2)
+    }
+
     func testTheGridOfPlaylistsOpensFoldersAndPages() throws {
         let folder = model.session.createPlaylist(base: "Folder", isFolder: true), inside = playlist("Inside", [ids[1]])
         model.session.movePlaylist(inside, toFolder: folder, atIndex: nil)

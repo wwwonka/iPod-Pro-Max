@@ -1,8 +1,19 @@
 import Foundation
 
-/// Field an Albums grid is sorted by.
+/// Field a cover grid is sorted by.
 public enum AlbumSortKey: String, CaseIterable, Sendable {
     case title, artist, genre, year, rating
+    /// Playlist grids: number of songs, and the order kept in the library.
+    case songs, order
+
+    /// The keys a kind of grid can be sorted by, in menu order.
+    public static func keys(for kind: PageLayout.GridKind) -> [AlbumSortKey] {
+        switch kind {
+        case .albums: [.title, .artist, .genre, .year, .rating]
+        case .playlists: [.order, .title, .songs]
+        case .games: [.title]
+        }
+    }
 
     public var menuTitle: String {
         switch self {
@@ -11,11 +22,13 @@ public enum AlbumSortKey: String, CaseIterable, Sendable {
         case .genre: "Genre"
         case .year: "Year"
         case .rating: "Album Rating"
+        case .songs: "Songs"
+        case .order: "Playlist Order"
         }
     }
 }
 
-/// Direction of the Albums grid sort.
+/// Direction of a grid sort.
 public enum AlbumSortDirection: String, Sendable {
     case ascending, descending
 
@@ -24,7 +37,7 @@ public enum AlbumSortDirection: String, Sendable {
     }
 }
 
-/// Filter, primary/secondary sort and direction for the Albums grid, shared across all OSes.
+/// Filter, primary/secondary sort and direction of a cover grid, shared across all OSes.
 public struct AlbumBrowserOptions: Equatable, Sendable {
     public var favoritesOnly = false
     public var primary: AlbumSortKey = .title
@@ -43,6 +56,15 @@ public struct AlbumBrowserOptions: Equatable, Sendable {
         self.direction = direction
     }
 
+    /// How a grid is arranged before the user chooses: playlists and games as they were listed.
+    public static func standard(for kind: PageLayout.GridKind) -> AlbumBrowserOptions {
+        switch kind {
+        case .albums: AlbumBrowserOptions()
+        case .playlists: AlbumBrowserOptions(primary: .order, secondary: nil)
+        case .games: AlbumBrowserOptions(primary: .title, secondary: nil)
+        }
+    }
+
     /// An album counts as favorite when at least one of its songs is a favorite.
     public func isFavoriteAlbum(_ album: AlbumInfo) -> Bool {
         album.rows.contains(where: \.isFavorite)
@@ -52,6 +74,7 @@ public struct AlbumBrowserOptions: Equatable, Sendable {
     public func arranging(_ albums: [AlbumInfo]) -> [AlbumInfo] {
         let filtered = favoritesOnly ? albums.filter(isFavoriteAlbum) : albums
         return filtered.enumerated().sorted { a, b in
+            if primary == .order { return direction == .ascending ? a.offset < b.offset : a.offset > b.offset }
             if let decision = orderedBefore(a.element, b.element, by: primary) {
                 return decision
             }
@@ -77,7 +100,7 @@ public struct AlbumBrowserOptions: Equatable, Sendable {
 
     private func isMissing(_ album: AlbumInfo, key: AlbumSortKey) -> Bool {
         switch key {
-        case .title: false
+        case .title, .songs, .order: false
         case .artist: album.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .genre: (album.genre ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .year: Int(album.year) == nil
@@ -99,6 +122,10 @@ public struct AlbumBrowserOptions: Equatable, Sendable {
             return la == lb ? .orderedSame : (la < lb ? .orderedAscending : .orderedDescending)
         case .rating:
             return a.rating == b.rating ? .orderedSame : (a.rating < b.rating ? .orderedAscending : .orderedDescending)
+        case .songs:
+            return a.rows.count == b.rows.count ? .orderedSame : (a.rows.count < b.rows.count ? .orderedAscending : .orderedDescending)
+        case .order:
+            return .orderedSame
         }
     }
 }

@@ -54,7 +54,7 @@ import Testing
         let minMargin = AlbumArtworkStyle.gridMargin
         for width in 400...2000 {
             let w = Double(width)
-            let grid = AlbumGridLayout(width: w, artworkSize: 160, isAlbums: true)
+            let grid = AlbumGridLayout(width: w, artworkSize: 160)
             let occupied = Double(grid.columns) * grid.tileWidth + Double(grid.columns - 1) * grid.columnGap
             #expect(grid.tileWidth == 160)
             #expect(abs(2 * grid.margin + occupied - w) < 1e-6)
@@ -69,17 +69,17 @@ import Testing
         }
     }
     @Test func albumsResizeContinuouslyAcrossWidths() {
-        var prevWidth = AlbumGridLayout(width: 400, artworkSize: 160, isAlbums: true)
+        var prevWidth = AlbumGridLayout(width: 400, artworkSize: 160)
         for width in 401...2000 {
-            let grid = AlbumGridLayout(width: Double(width), artworkSize: 160, isAlbums: true)
+            let grid = AlbumGridLayout(width: Double(width), artworkSize: 160)
             #expect(grid.columns >= prevWidth.columns)
             #expect(grid.tileWidth == 160)
             prevWidth = grid
         }
-        var prevZoom = AlbumGridLayout(width: 1200, artworkSize: 96, isAlbums: true)
+        var prevZoom = AlbumGridLayout(width: 1200, artworkSize: 96)
         var s = 96.5
         while s <= 280.0 + 1e-9 {
-            let grid = AlbumGridLayout(width: 1200, artworkSize: s, isAlbums: true)
+            let grid = AlbumGridLayout(width: 1200, artworkSize: s)
             #expect(abs(grid.tileWidth - prevZoom.tileWidth) <= 0.5 + 1e-9)
             #expect(grid.tileWidth == s)
             prevZoom = grid
@@ -92,14 +92,14 @@ import Testing
         #expect(grid.margin == AlbumArtworkStyle.gridMargin)
         #expect(grid.tileHeight == 100 + AlbumArtworkStyle.gridCaption)
     }
-    @Test func gamesKeepFixedCoverSizeAndExpandGutters() {
+    @Test func gamesShareTheGeometryWithTheirOwnShapeAndCaption() {
         for width in [400.0, 800, 1000, 1400] {
-            let grid = AlbumGridLayout(width: width, artworkSize: 160, isAlbums: false)
-            let occupied = Double(grid.columns) * grid.tileWidth + Double(grid.columns - 1) * grid.columnGap
-            #expect(grid.tileWidth == 160)
-            #expect(grid.margin == AlbumArtworkStyle.gridMargin)
-            #expect(grid.columnGap >= grid.rowGap)
-            #expect(abs(occupied - (width - 2 * AlbumArtworkStyle.gridMargin)) < 0.001)
+            let albums = AlbumGridLayout(width: width, artworkSize: 160)
+            let games = AlbumGridLayout(width: width, artworkSize: 160, tall: 0.75,
+                                        caption: AlbumArtworkStyle.looseGridCaption)
+            #expect(games.columns == albums.columns && games.tileWidth == albums.tileWidth)
+            #expect(games.margin == albums.margin && games.columnGap == albums.columnGap)
+            #expect(games.tileHeight == 120 + AlbumArtworkStyle.looseGridCaption)
         }
     }
 }

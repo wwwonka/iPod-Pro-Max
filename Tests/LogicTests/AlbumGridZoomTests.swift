@@ -41,6 +41,12 @@ import Testing
         #expect(anchor.origin(coverY: 1010, height: 160, limits: -64...2000) == 800)
     }
 
+    @Test func aPinchStartedAtTheTopNeverSlidesTheFirstRowUnderTheBar() {
+        let anchor = AlbumGridZoom.Anchor(item: 7, pointerY: 300, originY: -80, coverY: 250, height: 160, atTop: true)
+        #expect(anchor.origin(coverY: 700, height: 280, limits: -80...2000) == -80)
+        #expect(anchor.origin(coverY: 24, height: 96, limits: -80...2000) == -80)
+    }
+
     @Test func gutterUsesNearestEdgeEvenInShortContent() {
         let anchor = AlbumGridZoom.Anchor(item: 0, pointerY: 200, originY: -50, coverY: 24, height: 160)
         #expect(anchor.origin(coverY: 24, height: 200, limits: -50...500) == -10)
