@@ -38,9 +38,13 @@ final class AlbumScrollView: NSScrollView {
         if wasAtTop { pinToTop() }
     }
 
+    /// Counts the user's own scrolling, which a deferred re-pin must never undo.
+    private(set) var userScrolls = 0
+
     override func tile() { keepingTop { super.tile() } }
     override func scrollWheel(with event: NSEvent) {
         if let grid = documentView as? AlbumCollectionView, !grid.shouldForwardScroll(event) { return }
+        userScrolls &+= 1
         super.scrollWheel(with: event)
     }
 

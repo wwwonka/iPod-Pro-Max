@@ -74,10 +74,10 @@ struct AlbumBrowser: NSViewRepresentable {
         }
         return scroll
     }
-    func updateNSView(_ host: UnderToolbarHost, context: Context) {
+    func updateNSView(_ host: UnderToolbarHost, context: Context) { update(host, coordinator: context.coordinator) }
+    func update(_ host: UnderToolbarHost, coordinator c: Coordinator) {
         let scroll = host.scroll
         host.refresh()
-        let c = context.coordinator
         if c.kind != kind { c.finishZoom(interrupted: true) }
         c.kind = kind
         c.onSelect = onSelect
@@ -99,7 +99,13 @@ struct AlbumBrowser: NSViewRepresentable {
         c.source = albums; c.query = query; c.folder = artworkFolder
         if !c.zoomActive { c.artworkSize = artworkSize }
         if changed { c.albums = query.isEmpty ? albums : c.filterAlbums(albums, query: query); c.refreshPage() }
+        let firstContent = !c.hasShownContent && !albums.isEmpty
         c.reflow(collection, reload: changed)
+        // A grid opens at its top, whatever AppKit did to the origin while it was still empty.
+        if firstContent {
+            c.hasShownContent = true
+            c.pinUnlessScrolled(collection)
+        }
     }
     @MainActor final class Coordinator: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout, NSDraggingSource {
         var source: [AlbumInfo] = []
@@ -168,6 +174,19 @@ struct AlbumBrowser: NSViewRepresentable {
         /// When the running column-change animation ends; 0 when none runs.
         private var wrapEnd: CFTimeInterval = 0
         private var wrapGeneration = 0
+        /// `userScrolls` of a grid resting at the top when the slide started; nil otherwise.
+        private var wrapPinnedAt: Int?
+        var hasShownContent = false
+        /// Pins the grid now and after AppKit's deferred layout, unless the user scrolls meanwhile.
+        @MainActor func pinUnlessScrolled(_ collection: NSCollectionView) {
+            guard let scroll = collection.enclosingScrollView as? AlbumScrollView else { return }
+            let scrolls = scroll.userScrolls
+            scroll.pinToTop()
+            DispatchQueue.main.async { [weak self, weak scroll] in
+                guard let self, let scroll, !self.zoomActive, scroll.userScrolls == scrolls else { return }
+                scroll.pinToTop()
+            }
+        }
         var isWrapping: Bool { CACurrentMediaTime() < wrapEnd }
         private weak var hoveredTile: AlbumTile?
         private var playbackSubscription: ChangeObservation?
@@ -343,6 +362,8 @@ struct AlbumBrowser: NSViewRepresentable {
             let grid = AlbumGridLayout(width: width, artworkSize: artworkSize, tall: artworkAspect,
                                        caption: compact ? AlbumArtworkStyle.gridCaption : AlbumArtworkStyle.looseGridCaption)
             let columnChanged = !reload && columns != 0 && grid.columns != columns
+            let scroll = collection.enclosingScrollView as? AlbumScrollView
+            let wasAtTop = scroll?.isAtTop == true
             if let layout = collection.collectionViewLayout as? NSCollectionViewFlowLayout {
                 let verticalMargin = AlbumArtworkStyle.gridMargin
                 let inset = NSEdgeInsets(top: verticalMargin, left: grid.margin, bottom: verticalMargin, right: grid.margin)
@@ -358,8 +379,6 @@ struct AlbumBrowser: NSViewRepresentable {
                     && abs(layout.sectionInset.right - inset.right) < 0.01
                     && (flow == nil || (flow?.gridColumns == grid.columns && abs((flow?.exactColumnGap ?? 0) - grid.columnGap) < 0.001))
                 if !reload && metricsUnchanged { return }
-                let scroll = collection.enclosingScrollView as? AlbumScrollView
-                let wasAtTop = scroll?.isAtTop == true
                 columns = grid.columns
                 flow?.gridColumns = grid.columns
                 flow?.exactColumnGap = grid.columnGap
@@ -377,7 +396,11 @@ struct AlbumBrowser: NSViewRepresentable {
                 if canAnimate && wrapEnd - now > 0.01 {
                     let curve = AlbumGridStyle.reflowCurve
                     let timing = CAMediaTimingFunction(controlPoints: Float(curve.0), Float(curve.1), Float(curve.2), Float(curve.3))
-                    if columnChanged { covers.retain(in: collection) }
+                    if columnChanged {
+                        covers.retain(in: collection)
+                        wrapPinnedAt = nil
+                    }
+                    if wasAtTop { wrapPinnedAt = scroll?.userScrolls }
                     wrapGeneration &+= 1
                     let generation = wrapGeneration
                     NSAnimationContext.runAnimationGroup({ context in
@@ -387,6 +410,12 @@ struct AlbumBrowser: NSViewRepresentable {
                     }, completionHandler: { [weak self, weak collection] in
                         Task { @MainActor [weak self, weak collection] in
                             guard let self, let collection, self.wrapGeneration == generation, !self.zoomActive else { return }
+                            // The batch resizes the document as it ends: a grid that no longer
+                            // fills the window must not settle under the bar.
+                            if let scroll = collection.enclosingScrollView as? AlbumScrollView,
+                               scroll.userScrolls == self.wrapPinnedAt {
+                                self.pinUnlessScrolled(collection)
+                            }
                             self.refreshHoverFromCursor(in: collection)
                         }
                     })
@@ -415,6 +444,9 @@ struct AlbumBrowser: NSViewRepresentable {
                 if zoomActive {
                     collection.layoutSubtreeIfNeeded()
                     restoreAnchor(in: collection)
+                } else if wasAtTop {
+                    collection.layoutSubtreeIfNeeded()
+                    pinUnlessScrolled(collection)
                 }
                 DispatchQueue.main.async { [weak self, weak collection] in
                     guard let self, let collection, self.revealGeneration == gen else { return }

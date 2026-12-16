@@ -39,6 +39,8 @@ public enum AlbumBrowserMenu {
         public static var separator: Item { Item(title: "", isSeparator: true) }
     }
 
+    /// Accessibility label of the button that opens the menu.
+    public static let buttonLabel = "Filter and Sort"
     public static let buttonSymbol = "line.3.horizontal.decrease"
     public static let chevronSymbol = "chevron.down"
 
@@ -60,12 +62,13 @@ public enum AlbumBrowserMenu {
         if secondaryKeys.count > 1 {
             sortChildren.append(.separator)
             sortChildren.append(contentsOf: secondaryKeys.map { key in
-                let sameAsPrimary = options.primary == key
+                // The library order never ties: under it a second key would change nothing.
+                let usable = options.primary != key && options.primary != .order
                 return Item(
                     title: key.menuTitle,
                     choice: .secondary(key),
-                    checked: !sameAsPrimary && options.secondary == key,
-                    enabled: !sameAsPrimary
+                    checked: usable && options.secondary == key,
+                    enabled: usable
                 )
             })
         }
@@ -108,7 +111,7 @@ public enum AlbumBrowserMenu {
             options.primary = key
             if options.secondary == key { options.secondary = nil }
         case .secondary(let key):
-            guard key != options.primary else { return false }
+            guard key != options.primary, options.primary != .order else { return false }
             options.secondary = key
         case .ascending:
             options.direction = .ascending

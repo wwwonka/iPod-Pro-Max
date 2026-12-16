@@ -76,7 +76,7 @@ final class AlbumFilterButtonMac: NSButton {
         layer?.cornerRadius = 5
         setButtonType(.momentaryChange)
 
-        iconView.image = systemSymbol(AlbumBrowserMenu.buttonSymbol, description: "Filter and Sort", pointSize: 13)
+        iconView.image = systemSymbol(AlbumBrowserMenu.buttonSymbol, description: AlbumBrowserMenu.buttonLabel, pointSize: 13)
         iconView.imageScaling = .scaleNone
         addSubview(iconView)
 

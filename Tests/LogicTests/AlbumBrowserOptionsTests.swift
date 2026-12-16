@@ -123,8 +123,10 @@ final class AlbumBrowserOptionsTests: XCTestCase {
         XCTAssertEqual(options.arranging(lists).map(\.title), ["A", "C", "B"])
         options.primary = .songs
         XCTAssertEqual(options.arranging(lists).map(\.title), ["C", "A", "B"])
-        options.primary = .title
         options.direction = .ascending
+        options.secondary = .title
+        XCTAssertEqual(options.arranging([list("D", 1), list("B", 1)]).map(\.title), ["B", "D"], "Ties follow the second key")
+        options.primary = .title
         XCTAssertEqual(options.arranging(lists).map(\.title), ["A", "B", "C"])
         XCTAssertEqual(AlbumBrowserOptions.standard(for: .games).primary, .title)
     }

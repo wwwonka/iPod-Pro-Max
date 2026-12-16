@@ -193,6 +193,52 @@ import Testing
         try expectFirstRowBelowBar(host, collection, "after the slide")
     }
 
+    /// What AppKit can leave behind: a document briefly as tall as the whole clip view, which lets
+    /// the origin settle at zero, under the bars. A fitting document would be clamped back at once.
+    private func driftUnderTheBar(_ host: UnderToolbarHost, _ collection: AlbumCollectionView) {
+        let clip = host.scroll.contentView
+        collection.setFrameSize(NSSize(width: collection.frame.width,
+                                       height: max(collection.frame.height, clip.bounds.height)))
+        clip.setBoundsOrigin(.zero)
+        #expect(clip.bounds.minY == 0, "the drift must be in place for the test to mean anything")
+    }
+
+    @Test func theFirstUpdateShowsTheGridBelowTheBar() async throws {
+        let (window, host, collection, coordinator) = makeHosted(albumCount: 0)
+        defer { window.close() }
+        driftUnderTheBar(host, collection)
+        AlbumBrowser(albums: makeAlbums(count: 60), artworkFolder: nil, query: "", onSelect: { _ in })
+            .update(host, coordinator: coordinator)
+        // And again before AppKit's deferred layout, now that the grid scrolls.
+        host.scroll.contentView.setBoundsOrigin(.zero)
+        #expect(host.scroll.contentView.bounds.minY == 0)
+        try await Task.sleep(for: .milliseconds(60))
+        settle(window)
+        try expectFirstRowBelowBar(host, collection, "first update")
+    }
+
+    @Test func wideningPastTheScrollableHeightKeepsTheFirstRowBelowTheBar() async throws {
+        let (window, host, collection, coordinator) = makeHosted(albumCount: 12)
+        defer { window.close() }
+        window.setContentSize(NSSize(width: 620, height: 700))
+        settle(window)
+        try await Task.sleep(for: .seconds(AlbumGridStyle.windowReflow + 0.1))
+        let room = host.scroll.contentView.bounds.height - host.scroll.contentInsets.top
+        func contentHeight() -> CGFloat { collection.collectionViewLayout?.collectionViewContentSize.height ?? 0 }
+        #expect(contentHeight() > room, "narrow: the grid scrolls")
+        try expectFirstRowBelowBar(host, collection, "narrow")
+        window.setContentSize(NSSize(width: 1500, height: 700))
+        window.contentView?.layoutSubtreeIfNeeded()
+        #expect(coordinator.isWrapping != NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        // What the ending batch can do as the document shrinks.
+        driftUnderTheBar(host, collection)
+        try await Task.sleep(for: .seconds(AlbumGridStyle.windowReflow + 0.2))
+        settle(window)
+        #expect(!coordinator.isWrapping)
+        #expect(contentHeight() < room, "wide: everything fits")
+        try expectFirstRowBelowBar(host, collection, "wide")
+    }
+
     @Test func aGridAnimatingItsColumnsIsReleasedWithItsPage() async throws {
         weak var released: AlbumBrowser.Coordinator?
         weak var releasedGrid: AlbumCollectionView?
