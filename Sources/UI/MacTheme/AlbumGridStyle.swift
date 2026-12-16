@@ -2,11 +2,11 @@ import Foundation
 
 /// Grid gestures, tile appearance, and finite transitions; the grid layout itself is in AlbumArtworkStyle.
 public enum AlbumGridStyle {
-    public static let initialSpacing: CGFloat = 20
+    public static let initialSpacing: CGFloat = AlbumArtworkStyle.gridGap
     public static let thumbnailPixels = 344
     public static let pinchSpeed = 1.35
-    public static let windowReflow = 0.14
-    public static let reflowCurve = (0.22, 1.0, 0.36, 1.0)
+    public static let windowReflow = 0.24
+    public static let reflowCurve = ViewTransitionTiming.curve
     public static let dragThreshold: CGFloat = 5
     public static let marqueeThreshold: CGFloat = 4
     public static let marqueeFill: CGFloat = 0.12
