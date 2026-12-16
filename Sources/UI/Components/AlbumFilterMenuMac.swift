@@ -133,7 +133,7 @@ final class AlbumFilterButtonMac: NSButton {
     @objc private func openMenu() {
         menuTarget.onChoice = onChoice
         let menu = menuTarget.buildMenu(options: options, coverSize: coverSize)
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height + 4), in: self)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: isFlipped ? bounds.height + 4 : -4), in: self)
     }
 }
 #endif
