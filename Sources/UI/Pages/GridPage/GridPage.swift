@@ -6,7 +6,7 @@ import LibraryKit
 
 /// What a click on a grid item does.
 enum GridAction {
-    /// Albums: a click opens the item's Album page; they can be played.
+    /// Music covers can be opened or played.
     case expand(onSelect: (String) -> Void, onPlay: (TrackRow, [TrackRow]) -> Void)
     /// Games: a click selects, a double-click opens the item.
     case open((String) -> Void)
@@ -15,7 +15,7 @@ enum GridAction {
 /// The cover grid of a section with everything every grid page shares: the pinch zoom and its
 /// saving per section, Cmd-A and drag (in `AlbumBrowser`). The page around it draws the background.
 struct GridPage: View {
-    var section: GridSection
+    var section: PageLayout.GridKind
     var items: [AlbumInfo]
     var artworkFolder: URL?
     var query: String
@@ -30,8 +30,16 @@ struct GridPage: View {
         browser
     }
 
+    private var style: GridSection {
+        switch section {
+        case .albums: .albums
+        case .playlists: .playlists
+        case .games: .games
+        }
+    }
+
     private var browser: AlbumBrowser {
-        let key = section.key
+        let key = style.key
         let commit: (Double) -> Void = { size in
             var sizes = artworkSizes; sizes[key] = size
             onArtworkSizesChange(sizes)
@@ -42,7 +50,7 @@ struct GridPage: View {
         case .open(let open): onSelect = { _ in }; onPlay = { _, _ in }; onOpen = open
         }
         var result = AlbumBrowser(albums: items, artworkFolder: artworkFolder, query: query, onSelect: onSelect,
-                            artworkSize: section.artworkSize(in: artworkSizes),
+                            artworkSize: style.artworkSize(in: artworkSizes),
                             onArtworkSize: { size in
                                 // AppKit resizes live during the pinch and reports the end in `onArtworkCommit`;
                                 // the other backends only report through this one.
@@ -52,8 +60,9 @@ struct GridPage: View {
                                 if let store { PortablePreferences.shared.change(in: store) { $0.gridArtworkSizes[key] = size } }
                             },
                             onArtworkCommit: commit, onPlay: onPlay,
-                            artworkAspect: section.artworkAspect, onOpen: onOpen)
+                            artworkAspect: style.artworkAspect, onOpen: onOpen)
         #if canImport(AppKitBackend)
+        result.kind = section
         result.onToggleFavorite = onToggleFavorite
         #endif
         return result

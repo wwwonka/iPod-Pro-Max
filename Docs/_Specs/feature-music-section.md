@@ -239,6 +239,8 @@ Faire de la grille d'albums une vue agréable à manipuler : un glisser élégan
 
 ## 6. Playlists
 
+Dans **All Playlists**, un clic sur un dossier affiche sa grille et un clic sur une playlist ouvre la même page que dans la barre latérale. Dans les grilles Albums et All Playlists, « No Results » indique qu’une recherche masque tout le contenu. Une grille déjà vide conserve son message propre, y compris dans un dossier.
+
 ### Objectifs
 
 Rendre la création de contenu accessible depuis la sidebar, et afficher les playlists dans le même format liste que le reste de la bibliothèque.

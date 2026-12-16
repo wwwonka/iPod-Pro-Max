@@ -8,6 +8,7 @@ public final class ShownPage {
     private let session: LibrarySession, navigation: AppNavigation, sources: LibrarySources
     private let podcasts: PodcastController, subscriptions: SubscriptionController, appearance: ListAppearance
     private let picked = ArtistSelectionCache(), episodes = PodcastRows(), searched = SearchCache()
+    private var gridSearch = IncrementalSearch.albums
     private var cachedAlbumID: String?
     private var cachedAlbumList: [AlbumInfo] = []
     private var cachedOpenAlbum: AlbumInfo?
@@ -86,6 +87,28 @@ public final class ShownPage {
     public var albums: [AlbumInfo] {
         guard let library = session.library else { return [] }
         return page.albumShelf.map { library.shelfAlbums[$0] ?? [] } ?? library.albums
+    }
+
+    /// Filter once so the grid and its empty state always describe the same folder and search.
+    public func musicGrid(matching search: String) -> (items: [AlbumInfo], cover: EmptyStateContent?) {
+        let source: [AlbumInfo]
+        switch layout {
+        case .grid(.albums) where showsAlbumGrid: source = albums
+        case .grid(.playlists): source = playlists
+        default: return ([], nil)
+        }
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let items = gridSearch.filter(source, query: query)
+        guard items.isEmpty else { return (items, nil) }
+        if !source.isEmpty {
+            let subject = page == .albums ? "albums" : "playlists or folders"
+            return ([], EmptyStateContent(icon: "magnifyingglass", title: "No Results",
+                                          message: "No \(subject) match “\(query)”."))
+        }
+        if page == .albums { return ([], pane?.cover) }
+        if navigation.playlistFolder != nil { return ([], PlaylistKind.folder.emptyState) }
+        return ([], EmptyStateContent(icon: "music.note.list", title: "No Playlists Yet",
+                                      message: "Create a playlist or folder with + in the sidebar."))
     }
 
     /// The album opened in the grid.

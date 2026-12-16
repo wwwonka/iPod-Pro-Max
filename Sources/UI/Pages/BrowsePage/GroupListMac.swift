@@ -315,17 +315,8 @@ import SwiftCrossUI
 
         /// True aspect-fill circle avatar: either cropped photo, gray mic disc, or stand mic for the all-items entry.
         final class GroupAvatarView: ImageDropView {
-            private static let allSymbol: NSImage? = {
-                guard #available(macOS 11, *) else { return nil }
-                return (NSImage(systemSymbolName: "microphone.dynamic.on.stand", accessibilityDescription: nil)
-                    ?? NSImage(systemSymbolName: "music.mic", accessibilityDescription: nil))?
-                    .withSymbolConfiguration(.init(pointSize: 20, weight: .regular))
-            }()
-            private static let fallbackSymbol: NSImage? = {
-                guard #available(macOS 11, *) else { return nil }
-                return NSImage(systemSymbolName: "music.mic", accessibilityDescription: nil)?
-                    .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
-            }()
+            private static let allSymbol = systemSymbol("microphone.dynamic.on.stand", pointSize: 20)
+            private static let fallbackSymbol = systemSymbol("mic", pointSize: 14)
 
             private let photoLayer = CALayer()
             private let glyph = NSImageView()

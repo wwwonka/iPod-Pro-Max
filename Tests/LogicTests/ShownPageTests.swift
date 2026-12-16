@@ -96,6 +96,62 @@ final class ShownPageTests: XCTestCase {
         XCTAssertEqual(model.shown.pane?.tableActive, false)
     }
 
+    func testGridActivationKeepsPlaylistNavigationSeparateFromAlbumPages() {
+        let id = playlist("Road trip")
+        model.navigation.go(to: .allPlaylists)
+        let select = model.navigation.open(gridPlaylist:)
+        var albumPages = 0
+        let cell = "playlist:" + id
+        PageLayout.GridKind.albums.activate(cell, onSelect: select) { albumPages += 1 }
+        PageLayout.GridKind.games.activate(cell, onSelect: select) { albumPages += 1 }
+        PageLayout.GridKind.playlists.activate("playlist:missing", onSelect: select) { albumPages += 1 }
+        XCTAssertEqual(model.navigation.page, .allPlaylists)
+        PageLayout.GridKind.playlists.activate(cell, onSelect: select) { albumPages += 1 }
+        XCTAssertEqual(model.navigation.page, .playlist(id))
+        XCTAssertEqual(albumPages, 1)
+        XCTAssertNil(model.navigation.album)
+        XCTAssertNil(model.navigation.playlistFolder)
+    }
+
+    func testEmptyAlbumsGridKeepsLibraryGuidanceDuringSearch() throws {
+        let empty = AppModel()
+        let fixture = try TestLibrary(in: empty)
+        defer { fixture.remove() }
+        try fixture.open([])
+        empty.navigation.go(to: .albums)
+        let grid = empty.shown.musicGrid(matching: "missing")
+        XCTAssertTrue(grid.items.isEmpty)
+        XCTAssertEqual(grid.cover?.title, "No Albums Yet")
+    }
+
+    func testMusicGridSearchUsesVisibleItemsAndClearsItsCover() {
+        model.navigation.go(to: .albums)
+        XCTAssertEqual(model.shown.musicGrid(matching: " bjork ").items.count, 1)
+        let missing = model.shown.musicGrid(matching: " missing ")
+        XCTAssertTrue(missing.items.isEmpty)
+        XCTAssertEqual(missing.cover?.message, "No albums match “missing”.")
+        XCTAssertNil(model.shown.musicGrid(matching: "  ").cover)
+        XCTAssertEqual(model.shown.pane?.tableActive, false)
+    }
+
+    func testEmptyPlaylistGridFolderAndPlaylistTakePrecedenceOverSearch() throws {
+        model.navigation.go(to: .allPlaylists)
+        XCTAssertEqual(model.shown.musicGrid(matching: "missing").cover?.title, "No Playlists Yet")
+        let folder = model.session.createPlaylist(base: "Folder", isFolder: true)
+        let empty = playlist("Empty")
+        XCTAssertEqual(model.shown.musicGrid(matching: "missing").cover?.title, "No Results")
+        let match = model.shown.musicGrid(matching: "Folder")
+        XCTAssertNil(match.cover)
+        model.navigation.open(gridPlaylist: try XCTUnwrap(match.items.first).id)
+        XCTAssertEqual(model.navigation.playlistFolder, folder)
+        XCTAssertEqual(model.shown.musicGrid(matching: "missing").cover, PlaylistKind.folder.emptyState)
+        model.navigation.closeDetail()
+        model.navigation.open(gridPlaylist: try XCTUnwrap(model.shown.musicGrid(matching: "Empty").items.first).id)
+        XCTAssertEqual(model.navigation.page, .playlist(empty))
+        XCTAssertNil(model.navigation.album)
+        XCTAssertEqual(model.shown.pane?.cover, PlaylistKind.standard.emptyState)
+    }
+
     func testTheGridOfPlaylistsOpensFoldersAndPages() throws {
         let folder = model.session.createPlaylist(base: "Folder", isFolder: true), inside = playlist("Inside", [ids[1]])
         model.session.movePlaylist(inside, toFolder: folder, atIndex: nil)

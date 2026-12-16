@@ -10,6 +10,7 @@ struct AlbumBrowser: NSViewRepresentable {
     var albums: [AlbumInfo]
     var artworkFolder: URL?
     var query: String
+    var kind: PageLayout.GridKind = .albums
     var onSelect: (String) -> Void
     var artworkSize: Double = AlbumArtworkStyle.defaultGridSize
     var onArtworkSize: (Double) -> Void = { _ in }
@@ -60,6 +61,8 @@ struct AlbumBrowser: NSViewRepresentable {
         let scroll = host.scroll
         host.refresh()
         let c = context.coordinator
+        c.kind = kind
+        c.onSelect = onSelect
         c.onOpen = onOpen; c.artworkAspect = artworkAspect
         c.onArtworkSize = onArtworkSize; c.onArtworkCommit = onArtworkCommit; c.onPlay = onPlay; c.onToggleFavorite = onToggleFavorite
         guard let collection = scroll.documentView as? AlbumCollectionView else { return }
@@ -67,12 +70,12 @@ struct AlbumBrowser: NSViewRepresentable {
         // An unrelated update must not restore the pre-gesture size over a live pinch.
         let sizeChanged = !c.zoomActive && abs(c.artworkSize - artworkSize) > 0.5
         defer {
-            if let id = NativePlaybackReveal.pendingAlbumID { c.revealPlaybackTrack(id, in: collection) }
+            if kind == .albums, let id = NativePlaybackReveal.pendingAlbumID { c.revealPlaybackTrack(id, in: collection) }
         }
         guard changed || sizeChanged else { return }
         c.source = albums; c.query = query; c.folder = artworkFolder
         if !c.zoomActive { c.artworkSize = artworkSize }
-        if changed { c.albums = c.filterAlbums(albums, query: query); c.refreshPage() }
+        if changed { c.albums = query.isEmpty ? albums : c.filterAlbums(albums, query: query); c.refreshPage() }
         c.reflow(collection, reload: changed)
     }
     @MainActor final class Coordinator: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout, NSDraggingSource {
@@ -90,6 +93,8 @@ struct AlbumBrowser: NSViewRepresentable {
         }
         var query = ""
         var folder: URL?
+        var kind: PageLayout.GridKind = .albums
+        var onSelect: (String) -> Void = { _ in }
         var onOpen: ((String) -> Void)?
         var artworkAspect = 1.0
         var onArtworkSize: (Double) -> Void = { _ in }
@@ -361,14 +366,15 @@ struct AlbumBrowser: NSViewRepresentable {
             if overlay.page?.album?.id != albums[index].id { openPage(index, in: collection, animated: false) }
             if overlay.page?.revealTrack(id) == true { NativePlaybackReveal.completeAlbum() }
         }
-        /// A click on a cover opens its Album page.
         @MainActor func activate(_ path: IndexPath, in collectionView: NSCollectionView) {
             let index = path.item
             guard albums.indices.contains(index) else { return }
             selection.activate(albums[index].id)
             collectionView.deselectAll(nil)
             updateVisibleSelection(in: collectionView)
-            openPage(index, in: collectionView, animated: true)
+            kind.activate(albums[index].id, onSelect: onSelect) {
+                openPage(index, in: collectionView, animated: true)
+            }
         }
 
         /// The tile's cover for album `index`, in the host's coordinates; nil when it isn't on screen.
