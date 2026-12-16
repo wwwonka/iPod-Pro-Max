@@ -42,8 +42,7 @@ import MacTheme
             if let panel = activePanels.removeValue(forKey: key) { parkPanel(panel) }
         }
         let side = ArtistLayoutMetrics.coverSide(for: table.bounds.width)
-        let currentTrackID = AppModel.shared.playback.track?.id
-        let isPlaying = AppModel.shared.playback.playing
+        let (currentTrackID, isPlaying) = c.playbackState()
         for albumIndex in minAlbum...maxAlbum {
             let section = c.albumSections[albumIndex]
             let headerRect = table.rect(ofRow: section.headerRow)
@@ -61,7 +60,7 @@ import MacTheme
             let panel: AlbumArtworkPanel
             let playAlbumAction: () -> Void = { [weak c] in
                 guard let c else { return }
-                if !AppModel.shared.playback.toggle(ifCurrentIn: section.album.rows) {
+                if !c.onTogglePlayback(section.album.rows) {
                     playTracksInOrder(section.album.rows, onPlay: c.onPlay)
                 }
             }

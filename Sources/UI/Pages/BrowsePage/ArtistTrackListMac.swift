@@ -30,10 +30,18 @@ struct ArtistTrackList: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> ArtistPageHostView {
         let table = ArtistQueueTable()
-        table.artistCoordinator = context.coordinator
-        context.coordinator.table = table
-        AppModel.shared.appearance.didChange.observe(context.coordinator) { [weak coordinator = context.coordinator] in
-            coordinator?.reloadVisibleSongs()
+        let c = context.coordinator
+        table.artistCoordinator = c
+        c.table = table
+        c.isFavorite = { AppModel.shared.appearance.isFavorite($0) }
+        c.onEnqueue = { AppModel.shared.playback.enqueue($0, covers: $1, next: false) }
+        c.playbackState = { (AppModel.shared.playback.track?.id, AppModel.shared.playback.playing) }
+        c.onTogglePlayback = { AppModel.shared.playback.toggle(ifCurrentIn: $0) }
+        AppModel.shared.appearance.didChange.observe(c) { [weak c] in
+            c?.reloadVisibleSongs()
+        }
+        AppModel.shared.playback.didChange.observe(table) { [weak table] in
+            table?.refreshPlaybackStates()
         }
         table.headerView = nil
         if #available(macOS 11, *) { table.style = .plain }
@@ -130,7 +138,7 @@ struct ArtistTrackList: NSViewRepresentable {
             },
             onEnqueue: { [weak c] in
                 guard let c else { return }
-                AppModel.shared.playback.enqueue(allTracks, covers: c.artworkFolder, next: false)
+                c.onEnqueue(allTracks, c.artworkFolder)
             },
             onChoosePhoto: { [weak c] in c?.onChoosePhoto() },
             onSend: { [weak c] device in c?.onSend(allIDs, device) }
