@@ -66,5 +66,38 @@ import Testing
         let plain = try wheel()
         #expect(SidebarSectionSwipe.route(plain, session: horizontal) == .list)
     }
+
+    @Test func horizontalDeltaRespectsSystemScrollingDirection() throws {
+        final class StubWheelEvent: NSEvent {
+            private let stubDeltaX: CGFloat
+            private let stubInverted: Bool
+
+            init(deltaX: CGFloat, inverted: Bool) {
+                self.stubDeltaX = deltaX
+                self.stubInverted = inverted
+                super.init()
+            }
+
+            @available(*, unavailable)
+            required init?(coder: NSCoder) { fatalError() }
+
+            override var scrollingDeltaX: CGFloat { stubDeltaX }
+            override var isDirectionInvertedFromDevice: Bool { stubInverted }
+        }
+
+        // Natural Scrolling ON (isDirectionInvertedFromDevice == true):
+        // AppKit already inverted scrollingDeltaX (+12 for rightward finger swipe).
+        let natural = StubWheelEvent(deltaX: 12, inverted: true)
+        #expect(SidebarSectionSwipe.horizontalDelta(for: natural) == 12)
+
+        // Natural Scrolling OFF (isDirectionInvertedFromDevice == false):
+        // AppKit reports -12 for the same physical rightward swipe; keep it as -12.
+        let classic = StubWheelEvent(deltaX: -12, inverted: false)
+        #expect(SidebarSectionSwipe.horizontalDelta(for: classic) == -12)
+
+        // Also verify with a CGEvent-backed NSEvent.
+        let cgEvent = try wheel(phase: .changed)
+        #expect(SidebarSectionSwipe.horizontalDelta(for: cgEvent) == Double(cgEvent.scrollingDeltaX))
+    }
 }
 #endif

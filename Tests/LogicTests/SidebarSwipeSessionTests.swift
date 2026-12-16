@@ -22,7 +22,7 @@ import Testing
         s.move(dx: -240, dy: 0, time: 0, position: 0)
         #expect(s.position(width: 200, count: 4) == 0)
         s.move(dx: 251, dy: 0, time: 0, position: 0)
-        #expect(s.finish(from: 0, width: 200, count: 4, time: 0, cancelled: false) == 2)
+        #expect(s.finish(from: 0, width: 200, count: 4, time: 0, cancelled: false) == 1)
     }
 
     @Test func edgesResistAndNeverLeaveTheRail() {
@@ -108,5 +108,39 @@ import Testing
             #expect(s.position(width: 200, count: 3) == 200)
             #expect(s.finish(from: 1, width: 200, count: 3, time: 0.01, cancelled: false) == 1)
         }
+    }
+
+    @Test func wideOrFastSwipeNeverSkipsMoreThanOnePagePerGesture() {
+        for (start, dx, expected) in [
+            (0, 600.0, 1),
+            (1, 600.0, 2),
+            (3, -600.0, 2),
+            (0, -600.0, 0),
+            (4, 600.0, 4),
+        ] {
+            var s = SidebarSwipeSession()
+            s.move(dx: 20, dy: 0, time: 0, position: Double(start * 200))
+            s.move(dx: dx - 20, dy: 0, time: 0.005, position: Double(start * 200))
+            #expect(s.finish(from: start, width: 200, count: 5, time: 0.008, cancelled: false) == expected)
+        }
+    }
+
+    @Test func consecutiveGesturesAdvanceOnePageAtATime() {
+        var s = SidebarSwipeSession()
+        s.move(dx: 400, dy: 0, time: 0, position: 0)
+        let first = s.finish(from: 0, width: 200, count: 4, time: 0.01, cancelled: false)
+        #expect(first == 1)
+
+        // Second distinct gesture catches the spring mid-flight from page 1 toward page 2.
+        s.begin()
+        s.move(dx: 250, dy: 0, time: 0.05, position: 90)
+        let second = s.finish(from: first, width: 200, count: 4, time: 0.06, cancelled: false)
+        #expect(second == 2)
+
+        // Third gesture reverses one page back.
+        s.begin()
+        s.move(dx: -300, dy: 0, time: 0.1, position: 310)
+        let third = s.finish(from: second, width: 200, count: 4, time: 0.11, cancelled: false)
+        #expect(third == 1)
     }
 }

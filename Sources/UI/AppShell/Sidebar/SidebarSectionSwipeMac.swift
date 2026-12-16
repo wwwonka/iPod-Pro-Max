@@ -4,13 +4,13 @@ import AppLogic
 import MacTheme
 import QuartzCore
 
-/// A two-finger horizontal swipe on the sidebar turns to the rail's next section (fingers to the
-/// right) or previous one (to the left), whatever the scrolling direction setting: what counts is
-/// where the fingers go. Like Launchpad's pages, the list follows the fingers with the
+/// A two-finger horizontal swipe on the sidebar turns between the rail's sections, following
+/// macOS's Natural Scrolling setting. Like Launchpad's pages, the list tracks 1:1 with the
 /// neighbouring section's real list beside it, so the user can peek; past a point (or with a
-/// flick) the new page snaps into place. Only then is the section selected, behind a page that
-/// already shows it, so nothing ever cuts. The rail's plate follows the fingers, and page dots
-/// rise at the bottom of the sidebar; they can be clicked, and fade away once the user settles.
+/// flick) the next or previous page snaps into place (at most one page per gesture). Only then
+/// is the section selected, behind a page that already shows it, so nothing ever cuts. The
+/// rail's plate follows the swipe, and page dots rise at the bottom of the sidebar; they can be
+/// clicked, and fade away once the user settles.
 @MainActor
 final class SidebarSectionSwipe {
     private var session = SidebarSwipeSession()
@@ -63,6 +63,14 @@ final class SidebarSectionSwipe {
         return event.hasPreciseScrollingDeltas && !phase.isEmpty ? .gesture : .list
     }
 
+    /// AppKit already applies the user's Natural Scrolling preference to `scrollingDeltaX`
+    /// (`isDirectionInvertedFromDevice` is `true` when Natural Scrolling is on, `false` when off).
+    /// Pass `scrollingDeltaX` through unchanged so Natural Scrolling ON moves content with the
+    /// fingers and Natural Scrolling OFF moves content in the classic opposite direction.
+    static func horizontalDelta(for event: NSEvent) -> Double {
+        Double(event.scrollingDeltaX)
+    }
+
     func handle(_ event: NSEvent, in scroll: Sidebar.PinnedScrollView) -> Bool {
         self.scroll = scroll
         switch Self.route(event, session: session) {
@@ -86,7 +94,7 @@ final class SidebarSectionSwipe {
         }
         let cancelled = phase.contains(.cancelled)
         let ended = cancelled || phase.contains(.ended)
-        let dx = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
+        let dx = Self.horizontalDelta(for: event)
         let horizontal = session.axis == .horizontal
         if !cancelled && (!ended || dx != 0) {
             if session.move(dx: dx, dy: event.scrollingDeltaY, time: event.timestamp,

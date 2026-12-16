@@ -69,8 +69,8 @@ public struct SidebarSwipeSession: Equatable, Sendable {
         return min(lower, target ?? lower)...max(upper, target ?? upper)
     }
 
-    /// Count each deliberate flick from the previous destination, even if its spring has
-    /// barely started. A longer drag can pass through any number of intermediate pages.
+    /// Count at most one page turn per gesture from `page`, even on a fast or wide drag.
+    /// A new gesture can interrupt the spring and turn one more page from that destination.
     public mutating func finish(from page: Int, width: Double, count: Int, time: TimeInterval, cancelled: Bool) -> Int {
         defer {
             let horizontal = axis == .horizontal
@@ -78,13 +78,11 @@ public struct SidebarSwipeSession: Equatable, Sendable {
             consumesMomentum = horizontal
         }
         guard !cancelled, axis == .horizontal, travel != 0 else { return page }
-        let distance = position(width: width, count: count) / width - Double(page)
         let direction = travel.sign == .minus ? -1 : 1
         let recent = lastSample.map { time - $0 <= Self.flickLifetime } ?? false
         let advance = abs(travel) >= width * Self.releaseShare
             || (recent && velocity * Double(direction) >= Self.flickSpeed)
         guard advance else { return page }
-        let steps = max(1, Int(floor(distance * Double(direction) + 1 - Self.releaseShare)))
-        return min(max(0, page + direction * steps), count - 1)
+        return min(max(0, page + direction), max(0, count - 1))
     }
 }
