@@ -4,6 +4,8 @@ import Foundation
 public enum AlbumArtworkStyle {
     public static let defaultGridSize = 160.0
     public static let gridCaption = 42.0
+    /// Tiles that are not albums (games) leave more room under the cover.
+    public static let looseGridCaption = 50.0
     public static let gridGap = 18.0
     public static let gridMargin = 24.0
     public static func cornerRadius(width: Double) -> Double { max(0, width) * (10.0 / 270.0) }
@@ -15,35 +17,30 @@ public enum AlbumArtworkStyle {
     public static let detailShadowOffset = -18.0
 }
 
-/// How a grid of covers fills this width. Albums keep fixed gutters and symmetric outer margins by
-/// expanding covers to absorb the remaining width; other grids (games) keep fixed cover size and
-/// expand the gutters.
+/// How a grid of covers fills this width, the same for every grid: covers keep the requested size
+/// (clamped only on very narrow windows) and leftover horizontal space is shared equally between the
+/// symmetric outer margins and the inter-column gutters.
 public struct AlbumGridLayout: Equatable {
     public var columns: Int
     public var tileWidth: Double
     public var tileHeight: Double
     public var columnGap: Double
     public var rowGap: Double
+    public var margin: Double
 
-    /// `tall` is the cover's height over its width. The grids that open something else than an album
-    /// (games) are a little looser.
-    public init(width: Double, artworkSize: Double, tall: Double = 1, isAlbums: Bool = true) {
-        let margin = AlbumArtworkStyle.gridMargin
-        let gap = isAlbums ? AlbumArtworkStyle.gridGap : 20.0
+    /// `tall` is the cover's height over its width; `caption` the room for the lines under it.
+    public init(width: Double, artworkSize: Double, tall: Double = 1,
+                caption: Double = AlbumArtworkStyle.gridCaption) {
+        let minMargin = AlbumArtworkStyle.gridMargin
+        let gap = AlbumArtworkStyle.gridGap
         rowGap = gap
-        let room = max(0, width - margin * 2)
+        let room = max(0, width - minMargin * 2)
         columns = max(1, Int((room + gap) / (max(1, artworkSize) + gap)))
-        if isAlbums, room > 0 {
-            let usable = room - Double(columns - 1) * gap
-            tileWidth = columns > 1 ? max(1, usable / Double(columns)) : max(1, room)
-        } else {
-            tileWidth = artworkSize
-        }
-        tileHeight = (tileWidth * tall).rounded() + (isAlbums ? AlbumArtworkStyle.gridCaption : 50)
-        if isAlbums {
-            columnGap = columns > 1 ? gap : 0
-        } else {
-            columnGap = room > 0 && columns > 1 ? max(gap, (room - Double(columns) * tileWidth) / Double(columns - 1)) : gap
-        }
+        tileWidth = min(artworkSize, max(1, room))
+        let remainder = max(0, room - Double(columns) * tileWidth - Double(columns - 1) * gap)
+        let extra = remainder / Double(columns + 1)
+        margin = minMargin + extra
+        columnGap = columns > 1 ? gap + extra : 0
+        tileHeight = (tileWidth * tall).rounded() + caption
     }
 }

@@ -78,6 +78,12 @@ struct PlaylistColumns {
     var onToggleFavorite: (([String], Bool) -> Void)?
     var onRowAdded: (NSTableRowView, Int) -> Void = { _, _ in }
     var onCancel: () -> Void = {}
+    /// The page moves a row scrolled to out from under its compact header.
+    var onScrolledToRow: (Int) -> Void = { _ in }
+    override func scrollRowToVisible(_ row: Int) {
+        super.scrollRowToVisible(row)
+        onScrolledToRow(row)
+    }
     private var songHoverRow = -1
     private var area: NSTrackingArea?
     private var dragPayload: String?

@@ -60,6 +60,11 @@ import MacTheme
     var transportViews: [NSView] { [play, shuffle] }
     var overflowView: NSView { more }
     var coverFrame: NSRect { AlbumPageStyle.coverFrame(width: bounds.width) }
+    var tint: NSColor { play.tint }
+    /// Where the lowest visible button ends, as last laid out.
+    var actionsBottom: CGFloat {
+        [play, shuffle, more, editButton, refreshButton, downloadButton].filter { !$0.isHidden }.map(\.frame.maxY).max() ?? 0
+    }
 
     override var isFlipped: Bool { true }
 
@@ -71,13 +76,19 @@ import MacTheme
         cover.wantsLayer = true
         cover.layer?.cornerRadius = AlbumPageStyle.coverRadius
         cover.layer?.masksToBounds = true
+        updateCoverBorder()
         coverShadow.addSubview(cover)
         title.font = .systemFont(ofSize: AlbumPageStyle.titleSize, weight: .bold)
+        title.maximumNumberOfLines = 2
         title.lineBreakMode = .byTruncatingTail
+        title.cell?.wraps = true
+        title.cell?.truncatesLastVisibleLine = true
         artist.font = .systemFont(ofSize: AlbumPageStyle.titleSize, weight: .regular)
+        artist.maximumNumberOfLines = 1
         artist.lineBreakMode = .byTruncatingTail
         details.font = .systemFont(ofSize: AlbumPageStyle.detailsSize, weight: .semibold)
         details.textColor = .secondaryLabelColor
+        details.maximumNumberOfLines = 1
         details.lineBreakMode = .byTruncatingTail
         notes.font = .systemFont(ofSize: AlbumPageStyle.notesSize)
         notes.textColor = .secondaryLabelColor
@@ -169,8 +180,53 @@ import MacTheme
         }
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateCoverBorder()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateCoverBorder()
+    }
+
+    private func updateCoverBorder() {
+        let scale = max(1.0, window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0)
+        cover.layer?.borderWidth = 1.0 / scale
+        let saved = NSAppearance.current
+        NSAppearance.current = effectiveAppearance
+        cover.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.10).cgColor
+        NSAppearance.current = saved
+    }
+
+    private func measuredHeight(_ field: NSTextField, width: CGFloat, empty: Bool) -> CGFloat {
+        guard !empty, width > 0 else { return 0 }
+        field.preferredMaxLayoutWidth = width
+        return ceil(field.sizeThatFits(NSSize(width: width, height: .greatestFiniteMagnitude)).height)
+    }
+
+    private func computeLayout(for width: CGFloat) -> AlbumPageHeaderLayout {
+        let coverRect = AlbumPageStyle.coverFrame(width: width)
+        let textX = coverRect.maxX + AlbumPageStyle.textGap
+        let textWidth = max(0, width - textX - AlbumPageStyle.rightMargin)
+        let titleEmpty = title.stringValue.isEmpty && title.attributedStringValue.length == 0
+        let artistEmpty = artist.stringValue.isEmpty && artist.attributedStringValue.length == 0
+        let visibleCircles = [more, editButton, refreshButton, downloadButton].filter { !$0.isHidden }
+        return AlbumPageHeaderLayout(
+            width: width,
+            titleHeight: measuredHeight(title, width: textWidth, empty: titleEmpty),
+            artistHeight: measuredHeight(artist, width: textWidth, empty: artistEmpty),
+            detailsHeight: measuredHeight(details, width: textWidth, empty: details.stringValue.isEmpty),
+            notesHeight: measuredHeight(notes, width: textWidth, empty: notes.isHidden || notes.stringValue.isEmpty),
+            playWidth: play.intrinsicContentSize.width,
+            shuffleWidth: shuffle.intrinsicContentSize.width,
+            playVisible: !play.isHidden,
+            circleCount: visibleCircles.count
+        )
+    }
+
     func fit(width: CGFloat) -> CGFloat {
-        let height = AlbumPageStyle.coverFrame(width: width).maxY
+        let height = computeLayout(for: width).headerHeight
         frame = NSRect(x: 0, y: 0, width: width, height: height)
         layoutSubtreeIfNeeded()
         return height
@@ -178,43 +234,30 @@ import MacTheme
 
     override func layout() {
         super.layout()
-        let width = bounds.width
-        let c = coverFrame
+        let headerLayout = computeLayout(for: bounds.width)
+        let c = headerLayout.cover
         coverShadow.frame = c
         cover.frame = coverShadow.bounds
         cover.layer?.cornerRadius = AlbumArtworkStyle.cornerRadius(width: c.width)
         cover.layer?.cornerCurve = .circular
+        updateCoverBorder()
         AlbumArtwork.styleShadow(coverShadow.layer, expanded: true, isPlaceholder: AlbumArtwork.isPlaceholder(cover.image))
-        let x = c.maxX + AlbumPageStyle.textGap
-        let textWidth = max(0, width - x - AlbumPageStyle.rightMargin - AlbumPageStyle.circleSize - AlbumPageStyle.textTrailingGap)
-        let baselineOffset = (c.height - AlbumPageStyle.coverMax) * AlbumPageStyle.baselineScale
-        func place(_ field: NSTextField, baseline: CGFloat) {
-            let font = field.font ?? .systemFont(ofSize: AlbumPageStyle.rowFontSize)
-            let height = ceil(font.ascender - font.descender + AlbumPageStyle.textInset)
-            field.frame = NSRect(x: x - AlbumPageStyle.textInset, y: (c.minY + baseline + baselineOffset - font.ascender - AlbumPageStyle.baselineInset).rounded(), width: textWidth, height: height)
-        }
-        place(title, baseline: AlbumPageStyle.titleBaseline)
-        place(artist, baseline: AlbumPageStyle.artistBaseline)
-        place(details, baseline: AlbumPageStyle.detailsBaseline)
-        if !notes.isHidden {
-            // Right under the last line shown (no empty details line in between).
-            let above = (details.stringValue.isEmpty ? artist : details).frame.maxY
-            let top = above + AlbumPageStyle.notesGap
-            let bottom = c.maxY - AlbumPageStyle.buttonSize.height - AlbumPageStyle.notesBottomGap
-            notes.preferredMaxLayoutWidth = textWidth
-            let fitted = min(max(0, bottom - top), ceil(notes.sizeThatFits(NSSize(width: textWidth, height: .greatestFiniteMagnitude)).height))
-            notes.frame = NSRect(x: x - AlbumPageStyle.textInset, y: top, width: textWidth, height: fitted)
-        }
-        let b = AlbumPageStyle.buttonSize
-        play.frame = NSRect(x: x, y: c.maxY - b.height, width: b.width, height: b.height)
-        shuffle.frame = NSRect(x: play.frame.maxX + AlbumPageStyle.buttonGap, y: c.maxY - b.height, width: b.width, height: b.height)
-        let circle = AlbumPageStyle.circleSize
-        more.frame = NSRect(x: width - AlbumPageStyle.rightMargin - circle, y: play.frame.midY - circle / 2, width: circle, height: circle)
+
+        title.preferredMaxLayoutWidth = headerLayout.textWidth
+        title.frame = headerLayout.title
+        artist.preferredMaxLayoutWidth = headerLayout.textWidth
+        artist.frame = headerLayout.artist
+        details.frame = headerLayout.details
+        notes.preferredMaxLayoutWidth = headerLayout.textWidth
+        notes.frame = headerLayout.notes
+
+        play.frame = headerLayout.play
+        shuffle.frame = headerLayout.shuffle
+
         // Right to left from "…": edit (pencil), refresh, then download, as Apple Music lines them up.
-        var nextX = more.frame.minX
-        for button in [editButton, refreshButton, downloadButton] where !button.isHidden {
-            nextX -= circle + AlbumPageStyle.buttonGap
-            button.frame = NSRect(x: nextX, y: more.frame.minY, width: circle, height: circle)
+        let visibleCircles = [more, editButton, refreshButton, downloadButton].filter { !$0.isHidden }
+        for (button, rect) in zip(visibleCircles, headerLayout.circles) {
+            button.frame = rect
         }
         downloadGlyph.frame = downloadButton.bounds
     }

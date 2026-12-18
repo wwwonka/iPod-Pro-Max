@@ -7,6 +7,15 @@ public enum PageLayout: Equatable, Sendable {
         case playlists
         case games
 
+        /// Key under which this grid saves its cover size and sort (same as `GridSection.key`).
+        public var settingsKey: String {
+            switch self {
+            case .albums: "albums"
+            case .playlists: "playlists"
+            case .games: "games"
+            }
+        }
+
         /// Games only select on a single click. The album transition belongs to the native grid.
         public func activate(_ id: String, onSelect: (String) -> Void, openAlbum: () -> Void) {
             switch self {

@@ -51,49 +51,55 @@ import Testing
     }
     @Test func albumsFillWidthWithSymmetricMarginsAndConstantGutter() {
         let gap = AlbumArtworkStyle.gridGap
-        let margin = AlbumArtworkStyle.gridMargin
+        let minMargin = AlbumArtworkStyle.gridMargin
         for width in 400...2000 {
             let w = Double(width)
-            let grid = AlbumGridLayout(width: w, artworkSize: 160, isAlbums: true)
+            let grid = AlbumGridLayout(width: w, artworkSize: 160)
             let occupied = Double(grid.columns) * grid.tileWidth + Double(grid.columns - 1) * grid.columnGap
-            #expect(abs(2 * margin + occupied - w) < 1e-6)
+            #expect(grid.tileWidth == 160)
+            #expect(abs(2 * grid.margin + occupied - w) < 1e-6)
+            #expect(grid.margin >= minMargin - 1e-9)
+            #expect(grid.margin <= minMargin + 178.0 / Double(grid.columns + 1) + 1e-6)
             if grid.columns > 1 {
-                #expect(grid.columnGap == gap)
-                #expect(grid.tileWidth >= 160)
-                #expect(grid.tileWidth < 160 + (160 + gap) / Double(grid.columns))
+                #expect(grid.columnGap >= gap - 1e-9)
+                #expect(abs((grid.columnGap - gap) - (grid.margin - minMargin)) < 1e-6)
             } else {
                 #expect(grid.columnGap == 0)
             }
         }
     }
     @Test func albumsResizeContinuouslyAcrossWidths() {
-        let gap = AlbumArtworkStyle.gridGap
-        var prev = AlbumGridLayout(width: 400, artworkSize: 160, isAlbums: true)
+        var prevWidth = AlbumGridLayout(width: 400, artworkSize: 160)
         for width in 401...2000 {
-            let grid = AlbumGridLayout(width: Double(width), artworkSize: 160, isAlbums: true)
-            if grid.columns == prev.columns {
-                #expect(grid.tileWidth >= prev.tileWidth)
-                #expect(grid.tileWidth - prev.tileWidth < 1.0)
-            } else {
-                #expect(grid.columns == prev.columns + 1)
-                #expect(grid.tileWidth >= 160 && grid.tileWidth < 160 + 1.0)
-                #expect(prev.tileWidth - grid.tileWidth < (160 + gap) / Double(prev.columns) + 1e-6)
-            }
-            prev = grid
+            let grid = AlbumGridLayout(width: Double(width), artworkSize: 160)
+            #expect(grid.columns >= prevWidth.columns)
+            #expect(grid.tileWidth == 160)
+            prevWidth = grid
+        }
+        var prevZoom = AlbumGridLayout(width: 1200, artworkSize: 96)
+        var s = 96.5
+        while s <= 280.0 + 1e-9 {
+            let grid = AlbumGridLayout(width: 1200, artworkSize: s)
+            #expect(abs(grid.tileWidth - prevZoom.tileWidth) <= 0.5 + 1e-9)
+            #expect(grid.tileWidth == s)
+            prevZoom = grid
+            s += 0.5
         }
     }
     @Test func aNarrowGridFillsItsOnlyColumn() {
         let grid = AlbumGridLayout(width: 148, artworkSize: 160)
         #expect(grid.columns == 1 && grid.tileWidth == 100 && grid.columnGap == 0)
+        #expect(grid.margin == AlbumArtworkStyle.gridMargin)
         #expect(grid.tileHeight == 100 + AlbumArtworkStyle.gridCaption)
     }
-    @Test func gamesKeepFixedCoverSizeAndExpandGutters() {
+    @Test func gamesShareTheGeometryWithTheirOwnShapeAndCaption() {
         for width in [400.0, 800, 1000, 1400] {
-            let grid = AlbumGridLayout(width: width, artworkSize: 160, isAlbums: false)
-            let occupied = Double(grid.columns) * grid.tileWidth + Double(grid.columns - 1) * grid.columnGap
-            #expect(grid.tileWidth == 160)
-            #expect(grid.columnGap >= grid.rowGap)
-            #expect(abs(occupied - (width - 2 * AlbumArtworkStyle.gridMargin)) < 0.001)
+            let albums = AlbumGridLayout(width: width, artworkSize: 160)
+            let games = AlbumGridLayout(width: width, artworkSize: 160, tall: 0.75,
+                                        caption: AlbumArtworkStyle.looseGridCaption)
+            #expect(games.columns == albums.columns && games.tileWidth == albums.tileWidth)
+            #expect(games.margin == albums.margin && games.columnGap == albums.columnGap)
+            #expect(games.tileHeight == 120 + AlbumArtworkStyle.looseGridCaption)
         }
     }
 }
@@ -206,5 +212,12 @@ import Testing
         #expect(PageDotsLayout.litAmount(index: 0, current: 1, blendTarget: 2, blendProgress: 0.4) == 0)
         #expect(PageDotsLayout.dotAlpha(lit: 0, hovered: true) == SidebarSwipeStyle.hoveredDotAlpha)
         #expect(PageDotsLayout.dotAlpha(lit: 1, hovered: false) == 1.0)
+    }
+}
+
+@Suite struct AlbumGridStyleTests {
+    @Test func headerTrailingInsetIsNonNegativeAndTighterThanBefore() {
+        #expect(AlbumGridStyle.headerTrailingInset == 6)
+        #expect(AlbumGridStyle.headerTrailingInset >= 0)
     }
 }

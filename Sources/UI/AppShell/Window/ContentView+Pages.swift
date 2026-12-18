@@ -221,7 +221,9 @@ extension ContentView {
                 store: portableLibrary?.store, query: search, artworkSizes: gridArtworkSizes,
                 onArtworkSizesChange: { gridArtworkSizes = $0 },
                 onAddFolder: { await model.sources.add(.games, folder: $0) },
-                onRemoveFolder: { await model.sources.remove($0) }
+                onRemoveFolder: { await model.sources.remove($0) },
+                browserOptions: albumBrowser.value.options(for: .games),
+                onBrowserOptionsChange: { AppModel.shared.albumBrowser.set($0, for: .games) }
             )
         case .grid(let kind):
             if kind == .playlists || shown.showsAlbumGrid {
@@ -239,13 +241,13 @@ extension ContentView {
                             }
                         }, onPlay: { model.play($0, in: $1) }),
                         onToggleFavorite: kind == .albums ? { session.setFavorite($1, ids: $0) } : nil,
-                        browserOptions: albumBrowser.value.options,
-                        onBrowserOptionsChange: { AppModel.shared.albumBrowser.set($0) },
+                        browserOptions: albumBrowser.value.options(for: kind),
+                        onBrowserOptionsChange: { AppModel.shared.albumBrowser.set($0, for: kind) },
                         onArtworkSizesChange: { gridArtworkSizes = $0 }
                     )
                     if let cover = grid.cover {
                         #if canImport(AppKitBackend)
-                        EmptyState(cover).padding(.top, kind == .albums ? Int(TranslucentPageHeaderBar.height) : 0)
+                        EmptyState(cover).padding(.top, Int(TranslucentPageHeaderBar.height))
                         #else
                         EmptyState(cover)
                         #endif

@@ -185,6 +185,13 @@ public enum AlbumShelf: CaseIterable {
 
 /// One album of an artist, with its songs in disc and track order.
 public struct AlbumInfo: Identifiable {
+    /// Whether a grid would draw, search, sort and play `other` exactly like this one.
+    func showsSameCell(as other: AlbumInfo) -> Bool {
+        id == other.id && title == other.title && artist == other.artist && artworkKey == other.artworkKey
+            && sourcePluginID == other.sourcePluginID && placeholderSymbol == other.placeholderSymbol
+            && rows == other.rows
+    }
+
     /// The group of an artist's videos, which are on no album: shown on their page, not among the albums.
     static let videosID = "\u{1}Videos"
 

@@ -67,8 +67,11 @@ import AppLogic
         override func setFrameSize(_ newSize: NSSize) { super.setFrameSize(newSize); place() }
         override func setFrameOrigin(_ newOrigin: NSPoint) { super.setFrameOrigin(newOrigin); place() }
         private var resizeObserver: NSObjectProtocol?
+
+        deinit { if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) } }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            if let resizeObserver = resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
             resizeObserver = watchWindowGeometry(of: self) { [weak self] in self?.place() }
             place()
         }

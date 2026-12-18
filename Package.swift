@@ -21,10 +21,12 @@ import PackageDescription
 let macTheme = [
     "AlbumArtworkStyle.swift",
     "AlbumGridStyle.swift",
+    "AlbumPageHeaderLayout.swift",
     "AlbumPageStyle.swift",
     "AlbumTileLayout.swift",
     "ArtistLayoutMetrics.swift",
     "ArtworkGeometry.swift",
+    "CompactHeaderStyle.swift",
     "DownloadGlyphStyle.swift",
     "GridSection.swift",
     "MediaRailStyle.swift",

@@ -4,7 +4,6 @@ import AppKitBackend
 import AppLogic
 import Foundation
 import MacTheme
-import SwiftCrossUI
 
 final class SelectionMarqueeView: NSView {
     override init(frame frameRect: NSRect) {
@@ -22,13 +21,71 @@ final class SelectionMarqueeView: NSView {
 /// Pinches that land on the scroll view itself (margins, scroller, an overlay without its own
 /// handling) still zoom the grid instead of being dropped by NSScrollView.
 final class AlbumScrollView: NSScrollView {
+    /// Resting at the top, the first row just below the bars (or rubber-banding past it).
+    var isAtTop: Bool { contentView.bounds.minY <= -contentView.contentInsets.top + 0.5 }
+
+    /// Brings the first row back below the bars after a change of size or layout moved it under them.
+    func pinToTop() {
+        let top = -contentView.contentInsets.top
+        guard contentView.bounds.minY > top + 0.5 else { return }
+        contentView.scroll(to: NSPoint(x: contentView.bounds.minX, y: top))
+        reflectScrolledClipView(contentView)
+    }
+
+    func keepingTop(_ change: () -> Void) {
+        let wasAtTop = isAtTop
+        change()
+        if wasAtTop { pinToTop() }
+    }
+
+    /// Counts the user's own scrolling, which a deferred re-pin must never undo.
+    private(set) var userScrolls = 0
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        // Scroller drags, AppKit's own or the floating one, never reach `scrollWheel`.
+        NotificationCenter.default.addObserver(self, selector: #selector(userScrolled),
+                                               name: NSScrollView.didLiveScrollNotification, object: self)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func userScrolled() { userScrolls &+= 1 }
+
+    override func tile() { keepingTop { super.tile() } }
     override func scrollWheel(with event: NSEvent) {
         if let grid = documentView as? AlbumCollectionView, !grid.shouldForwardScroll(event) { return }
+        userScrolls &+= 1
         super.scrollWheel(with: event)
     }
 
     override func magnify(with event: NSEvent) {
         if let grid = documentView as? AlbumCollectionView { grid.magnify(with: event) } else { super.magnify(with: event) }
+    }
+}
+
+final class AlbumGridFlowLayout: NSCollectionViewFlowLayout {
+    var gridColumns: Int = 1
+    var exactColumnGap: CGFloat = AlbumArtworkStyle.gridGap
+
+    override func layoutAttributesForElements(in rect: NSRect) -> [NSCollectionViewLayoutAttributes] {
+        super.layoutAttributesForElements(in: rect).map { alignItem($0) }
+    }
+
+    override func layoutAttributesForItem(at indexPath: IndexPath) -> NSCollectionViewLayoutAttributes? {
+        guard let attributes = super.layoutAttributesForItem(at: indexPath) else { return nil }
+        return alignItem(attributes)
+    }
+
+    private func alignItem(_ attributes: NSCollectionViewLayoutAttributes) -> NSCollectionViewLayoutAttributes {
+        guard attributes.representedElementCategory == .item,
+              let indexPath = attributes.indexPath,
+              gridColumns > 0,
+              let copy = attributes.copy() as? NSCollectionViewLayoutAttributes else {
+            return attributes
+        }
+        let column = indexPath.item % gridColumns
+        let gap = gridColumns > 1 ? exactColumnGap : 0
+        copy.frame.origin.x = sectionInset.left + CGFloat(column) * (itemSize.width + gap)
+        return copy
     }
 }
 
@@ -99,7 +156,7 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
         guard let coordinator else { return nil }
         let point = convert(event.locationInWindow, from: nil)
         let hitID = indexPathForItem(at: point).flatMap { coordinator.albumID(at: $0) }
-        if hitID == nil, coordinator.kind == .albums {
+        if hitID == nil {
             return coordinator.backgroundMenu()
         }
         if coordinator.selection.prepareMenu(at: hitID) {
@@ -220,7 +277,7 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
                     MainActor.assumeIsolated {
                         guard let self else { return }
                         if name == NSWindow.didEndLiveResizeNotification {
-                            self.coordinator?.reflow(self, animated: false)
+                            self.coordinator?.reflow(self)
                             return
                         }
                         if name == NSWindow.didResignKeyNotification { self.coordinator?.finishZoom(interrupted: true) }
@@ -353,9 +410,15 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
     }
     override func setFrameSize(_ newSize: NSSize) {
         let oldWidth = frame.width
-        super.setFrameSize(newSize)
-        guard abs(oldWidth - newSize.width) > 0.01, let coordinator else { return }
-        coordinator.reflow(self, animated: false)
+        keepingTop {
+            super.setFrameSize(newSize)
+            guard abs(oldWidth - newSize.width) > 0.01, let coordinator else { return }
+            coordinator.reflow(self)
+        }
+    }
+    override func layout() { keepingTop { super.layout() } }
+    private func keepingTop(_ change: () -> Void) {
+        if let scroll = enclosingScrollView as? AlbumScrollView { scroll.keepingTop(change) } else { change() }
     }
 }
 #endif

@@ -1,9 +1,9 @@
 import Foundation
 
-/// Platform-neutral specification of the Apple Music-style Albums filter/sort/view options menu.
+/// Platform-neutral specification of the Apple Music-style filter/sort/view options menu of the cover grids.
 public enum AlbumBrowserMenu {
     public enum Choice: Equatable, Sendable {
-        case allAlbums
+        case showAll
         case onlyFavorites
         case primary(AlbumSortKey)
         case secondary(AlbumSortKey)
@@ -39,9 +39,10 @@ public enum AlbumBrowserMenu {
         public static var separator: Item { Item(title: "", isSeparator: true) }
     }
 
+    /// Accessibility label of the button that opens the menu.
+    public static let buttonLabel = "Filter and Sort"
     public static let buttonSymbol = "line.3.horizontal.decrease"
     public static let chevronSymbol = "chevron.down"
-    public static let headerTitle = "Albums"
 
     public static let coverSizePresets: [(title: String, size: Double)] = [
         ("Small 128", 128),
@@ -50,20 +51,27 @@ public enum AlbumBrowserMenu {
         ("Extra Large 280", 280),
     ]
 
-    public static func items(options: AlbumBrowserOptions, coverSize: Double) -> [Item] {
-        var sortChildren: [Item] = AlbumSortKey.allCases.map { key in
+    public static func items(kind: PageLayout.GridKind = .albums, options: AlbumBrowserOptions,
+                             coverSize: Double) -> [Item] {
+        let keys = AlbumSortKey.keys(for: kind)
+        var sortChildren: [Item] = keys.map { key in
             Item(title: key.menuTitle, choice: .primary(key), checked: options.primary == key)
         }
-        sortChildren.append(.separator)
-        sortChildren.append(contentsOf: AlbumSortKey.allCases.map { key in
-            let sameAsPrimary = options.primary == key
-            return Item(
-                title: key.menuTitle,
-                choice: .secondary(key),
-                checked: !sameAsPrimary && options.secondary == key,
-                enabled: !sameAsPrimary
-            )
-        })
+        // The library order never ties, so it is not offered as a tie-breaker.
+        let secondaryKeys = keys.filter { $0 != .order }
+        if secondaryKeys.count > 1 {
+            sortChildren.append(.separator)
+            sortChildren.append(contentsOf: secondaryKeys.map { key in
+                // The library order never ties: under it a second key would change nothing.
+                let usable = options.primary != key && options.primary != .order
+                return Item(
+                    title: key.menuTitle,
+                    choice: .secondary(key),
+                    checked: usable && options.secondary == key,
+                    enabled: usable
+                )
+            })
+        }
         sortChildren.append(.separator)
         sortChildren.append(Item(title: AlbumSortDirection.ascending.menuTitle, choice: .ascending, checked: options.direction == .ascending))
         sortChildren.append(Item(title: AlbumSortDirection.descending.menuTitle, choice: .descending, checked: options.direction == .descending))
@@ -72,10 +80,17 @@ public enum AlbumBrowserMenu {
             Item(title: preset.title, choice: .coverSize(preset.size), checked: abs(coverSize - preset.size) < 0.5)
         }
 
-        return [
-            Item(title: "All Albums", choice: .allAlbums, checked: !options.favoritesOnly),
-            Item(title: "Only Favorites", choice: .onlyFavorites, checked: options.favoritesOnly),
-            .separator,
+        let filters: [Item] = switch kind {
+        case .albums:
+            [Item(title: "All Albums", choice: .showAll, checked: !options.favoritesOnly),
+             Item(title: "Only Favorites", choice: .onlyFavorites, checked: options.favoritesOnly),
+             .separator]
+        case .playlists:
+            [Item(title: "All Playlists", choice: .showAll, checked: true), .separator]
+        case .games:
+            []
+        }
+        return filters + [
             Item(title: "Sort Options", children: sortChildren),
             Item(title: "Show View Options", children: [
                 Item(title: "Cover Size", children: coverItems),
@@ -88,7 +103,7 @@ public enum AlbumBrowserMenu {
     public static func apply(_ choice: Choice, to options: inout AlbumBrowserOptions) -> Bool {
         let before = options
         switch choice {
-        case .allAlbums:
+        case .showAll:
             options.favoritesOnly = false
         case .onlyFavorites:
             options.favoritesOnly = true
@@ -96,7 +111,7 @@ public enum AlbumBrowserMenu {
             options.primary = key
             if options.secondary == key { options.secondary = nil }
         case .secondary(let key):
-            guard key != options.primary else { return false }
+            guard key != options.primary, options.primary != .order else { return false }
             options.secondary = key
         case .ascending:
             options.direction = .ascending

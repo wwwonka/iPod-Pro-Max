@@ -10,7 +10,7 @@ public struct AlbumTileLayout {
     public let artist: CGRect
 
     public init(size: CGSize, compact: Bool) {
-        let caption = compact ? AlbumArtworkStyle.gridCaption : 50
+        let caption = compact ? AlbumArtworkStyle.gridCaption : AlbumArtworkStyle.looseGridCaption
         let slot = CGRect(x: 0, y: caption, width: size.width, height: max(0, size.height - caption))
         shadow = compact ? slot : slot.insetBy(dx: 3, dy: 3)
         selection = compact ? slot.insetBy(dx: -3, dy: -3) : slot

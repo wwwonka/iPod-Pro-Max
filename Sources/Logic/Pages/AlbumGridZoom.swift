@@ -9,7 +9,13 @@ public struct AlbumGridZoom {
         private let fraction: Double
         private let viewportY: Double
 
-        public init(item: Int, pointerY: Double, originY: Double, coverY: Double, height: Double) {
+        /// The gesture began with the grid resting at its top: it stays there, so the first row
+        /// never slides under the bar above.
+        private let atTop: Bool
+
+        public init(item: Int, pointerY: Double, originY: Double, coverY: Double, height: Double,
+                    atTop: Bool = false) {
+            self.atTop = atTop
             self.item = item
             let offset = min(max(0, pointerY - coverY), height)
             fraction = offset / max(1, height)
@@ -17,6 +23,7 @@ public struct AlbumGridZoom {
         }
 
         public func origin(coverY: Double, height: Double, limits: ClosedRange<Double>) -> Double {
+            if atTop { return limits.lowerBound }
             let target = coverY + height * fraction - viewportY
             return min(limits.upperBound, max(limits.lowerBound, target))
         }

@@ -33,10 +33,10 @@ typealias PageMetrics = AlbumPageStyle
         didSet { header.onDownload = onDownload }
     }
     var onRefresh: (() -> Void)? {
-        didSet { header.onRefresh = onRefresh }
+        didSet { header.onRefresh = onRefresh; needsLayout = true }
     }
     var onEdit: (() -> Void)? {
-        didSet { header.onEdit = onEdit }
+        didSet { header.onEdit = onEdit; needsLayout = true }
     }
     var emptyState: EmptyStateContent {
         get { emptyView.content }
@@ -58,7 +58,12 @@ typealias PageMetrics = AlbumPageStyle
     private let content = PageContent()
     let table = SongTable()
     let footer = NSTextField(labelWithString: "")
-    private let columnHeader = PlaylistColumnHeader()
+    let columnHeader = PlaylistColumnHeader()
+    /// Between an album's header and its first song.
+    private let rule = NSBox()
+    /// Takes over under the toolbar once the header's buttons have scrolled away.
+    private(set) lazy var compactHeader = CompactPageHeaderView(scrollView: scroll)
+    private var compactThreshold: CGFloat = 0
     private let emptyView = PlaylistEmptyStateView()
     /// The song list, for the transitions.
     var songList: NSView { table }
@@ -103,20 +108,24 @@ typealias PageMetrics = AlbumPageStyle
             self.onCollectionMenu?(menu)
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.maxY + 4), in: anchor)
         }
+        rule.boxType = .custom
+        rule.borderWidth = 0
+        rule.fillColor = NSColor.labelColor.withAlphaComponent(CompactHeaderStyle.ruleOpacity)
         footer.font = .systemFont(ofSize: AlbumPageStyle.footerSize, weight: .semibold)
         footer.textColor = .secondaryLabelColor
         footer.lineBreakMode = .byTruncatingTail
         emptyView.isHidden = true
-        for view in [header, table, footer, emptyView] as [NSView] { content.addSubview(view) }
+        for view in [header, rule, table, footer, emptyView] as [NSView] { content.addSubview(view) }
         table.onRowAdded = { [weak self] view, row in self?.rowAdded(view, row) }
         table.onCancel = { [weak self] in self?.onCancel() }
+        table.onScrolledToRow = { [weak self] row in self?.uncover(row) }
         scroll.documentView = content
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.automaticallyAdjustsContentInsets = false
         addSubview(scroll)
         scrollObserver = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.table.refreshHover(); self?.scheduleVisibleSongs() }
+            MainActor.assumeIsolated { self?.updateCompactHeader(); self?.table.refreshHover(); self?.scheduleVisibleSongs() }
         }
         scroll.contentView.postsBoundsChangedNotifications = true
         ContentReflectionView.register(scroll, includesToolbar: true)
@@ -127,6 +136,11 @@ typealias PageMetrics = AlbumPageStyle
         backButton.toolTip = AlbumPageText.back
         backButton.target = self; backButton.action = #selector(goBack)
         addSubview(backButton)
+        compactHeader.onBack = { [weak self] in self?.onBack() }
+        compactHeader.onPlay = { [weak self] in self?.header.onPlay() }
+        compactHeader.onShuffle = { [weak self] in self?.header.onShuffle() }
+        compactHeader.onMore = { [weak self] anchor in self?.header.onMore(anchor) }
+        addSubview(compactHeader)
         AppModel.shared.appearance.didChange.observe(self) { [weak self] in self?.table.refreshFavorites() }
         backdrop.refreshAppearance()
     }
@@ -139,6 +153,7 @@ typealias PageMetrics = AlbumPageStyle
     func refreshDownloads() {
         table.refreshDownloads()
         header.refreshDownload(onDownload == nil ? nil : downloadPhase())
+        if header.needsLayout { needsLayout = true }
     }
 
     func configurePlaylist(_ context: TrackTable.Coordinator) {
@@ -149,6 +164,8 @@ typealias PageMetrics = AlbumPageStyle
             table.playlistMode = true
             header.playlistMode = true
             content.addSubview(columnHeader)
+            compactHeader.showColumns()
+            rule.isHidden = true
             needsLayout = true
         }
         backButton.isHidden = true
@@ -172,12 +189,53 @@ typealias PageMetrics = AlbumPageStyle
         header.show(album, words: words, image: image, sameAlbum: sameAlbum)
         table.show(album.rows)
         let empty = isEmptyPlaylist
-        for view: NSView in [columnHeader, footer, table] { view.isHidden = empty }
+        for view: NSView in [footer, table] { view.isHidden = empty }
         header.setPlayHidden(empty)
         emptyView.isHidden = !empty
         footer.stringValue = words.footer
-        if !sameAlbum { backdrop.showArtwork(album, folder: folder) }
+        compactHeader.configure(title: album.title, subtitle: album.sourcePluginID == nil ? album.artist : words.artist,
+                                tint: header.tint, showsBack: !table.playlistMode, showsTransport: !empty)
+        if !sameAlbum {
+            backdrop.showArtwork(album, folder: folder)
+            // Another album or playlist starts from the top, without the compact header.
+            setCompactShown(false)
+            scrollTo(offset: 0)
+        }
+        columnHeader.isHidden = empty || !compactHeader.isHidden
         needsLayout = true
+    }
+
+    /// How far the page is scrolled from its top.
+    private var scrollOffset: CGFloat { scroll.contentView.bounds.minY + scroll.contentInsets.top }
+
+    private func scrollTo(offset: CGFloat) {
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: offset - scroll.contentInsets.top))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    private func updateCompactHeader() {
+        let maxOffset = content.frame.height - scroll.contentView.bounds.height + scroll.contentInsets.top
+        setCompactShown(!isEmptyPlaylist && CompactHeaderStyle.isVisible(
+            offset: scrollOffset, threshold: compactThreshold, maxOffset: maxOffset, wasVisible: !compactHeader.isHidden))
+    }
+
+    /// Views change only when the state does.
+    private func setCompactShown(_ shown: Bool) {
+        guard shown == compactHeader.isHidden else { return }
+        compactHeader.setShown(shown)
+        columnHeader.isHidden = shown || isEmptyPlaylist
+        if !table.playlistMode { backButton.isHidden = shown }
+    }
+
+    /// A row scrolled to (revealed, or reached with the arrows) doesn't stay under the compact header.
+    private func uncover(_ row: Int) {
+        guard row >= 0, row < table.numberOfRows else { return }
+        updateCompactHeader()
+        guard !compactHeader.isHidden,
+              let offset = CompactHeaderStyle.offsetRevealing(
+                rowTop: content.convert(table.rect(ofRow: row), from: table).minY,
+                offset: scrollOffset, covered: compactHeader.barHeight) else { return }
+        scrollTo(offset: offset)
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -203,6 +261,8 @@ typealias PageMetrics = AlbumPageStyle
         }
         scroll.layoutSubtreeIfNeeded()
         layoutContent()
+        compactHeader.frame = NSRect(x: 0, y: topInset, width: scroll.contentView.bounds.width, height: compactHeader.barHeight)
+        updateCompactHeader()
         scheduleVisibleSongs()
         ContentReflectionView.refreshToolbarMask()
     }
@@ -214,7 +274,12 @@ typealias PageMetrics = AlbumPageStyle
         if table.playlistMode {
             columnHeader.frame = NSRect(x: 0, y: listTop, width: width, height: AlbumPageStyle.headerHeight)
             listTop += AlbumPageStyle.headerHeight + AlbumPageStyle.columnHeaderGap
+        } else {
+            rule.frame = NSRect(x: AlbumPageStyle.margin, y: headerHeight + (AlbumPageStyle.listGap / 2).rounded(),
+                                width: max(0, width - AlbumPageStyle.margin - AlbumPageStyle.rightMargin), height: CompactHeaderStyle.ruleHeight)
         }
+        compactThreshold = CompactHeaderStyle.threshold(buttonsBottom: header.actionsBottom,
+                                                        columnsTop: table.playlistMode ? columnHeader.frame.minY : nil)
         let listHeight = CGFloat(table.numberOfRows) * AlbumPageStyle.rowHeight
         table.tableColumns.first?.width = width
         table.frame = NSRect(x: 0, y: listTop, width: width, height: listHeight)
@@ -237,6 +302,7 @@ typealias PageMetrics = AlbumPageStyle
         table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
         table.tableViewSelectionDidChange(Notification(name: NSTableView.selectionDidChangeNotification))
         table.window?.makeFirstResponder(table)
+        layoutSubtreeIfNeeded()
         table.layoutSubtreeIfNeeded()
         table.scrollRowToVisible(index)
         return true

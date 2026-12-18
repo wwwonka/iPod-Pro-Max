@@ -13,6 +13,14 @@ import XCTest
         .videoPlaylist("vpl-1"),
     ]
 
+    func testEveryGridKindSavesUnderItsOwnKeyAndOffersSortKeys() {
+        let kinds: [PageLayout.GridKind] = [.albums, .playlists, .games]
+        XCTAssertEqual(kinds.map(\.settingsKey), ["albums", "playlists", "games"])
+        for kind in kinds {
+            XCTAssertTrue(AlbumSortKey.keys(for: kind).contains(AlbumBrowserOptions.standard(for: kind).primary))
+        }
+    }
+
     func testEverySidebarItemMapsToExpectedLayout() {
         XCTAssertEqual(SidebarItem.music.layout, .list)
         XCTAssertEqual(SidebarItem.recentMusic.layout, .list)

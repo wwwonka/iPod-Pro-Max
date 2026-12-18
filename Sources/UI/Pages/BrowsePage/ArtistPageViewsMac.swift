@@ -24,7 +24,6 @@ extension ArtistTrackList {
         private var hoveredRow = -1
         private var trackingArea: NSTrackingArea?
         private var scrollObserver: NSObjectProtocol?
-        private var playbackToken: ChangeObservation?
         private lazy var playing = SongPlaybackFollower(self) { [weak self] row in
             guard let self, let c = self.artistCoordinator, let song = c.songs.song(at: row),
                   let cell = self.view(atColumn: 0, row: row, makeIfNecessary: false) as? ArtistSongCell else { return nil }
@@ -35,12 +34,6 @@ extension ArtistTrackList {
         private lazy var menus = SongRowMenu()
         private var lastCoverSide: CGFloat = ArtistLayoutMetrics.minCoverSide
         private weak var pageHost: ArtistPageHostView?
-
-        override init(frame frameRect: NSRect) {
-            super.init(frame: frameRect)
-            playbackToken = AppModel.shared.playback.didChange.observe { [weak self] in self?.refreshPlaybackStates() }
-        }
-        required init?(coder: NSCoder) { fatalError() }
 
         deinit {
             if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
@@ -142,9 +135,9 @@ extension ArtistTrackList {
 
         func refreshPlaybackStates() {
             playing.refresh()
-            let playback = AppModel.shared.playback
+            let (trackID, isPlaying) = artistCoordinator?.playbackState() ?? (nil, false)
             for (_, panel) in albumPanels.activePanels {
-                panel.refreshPlayback(trackID: playback.track?.id, playing: playback.playing, animated: true)
+                panel.refreshPlayback(trackID: trackID, playing: isPlaying, animated: true)
             }
         }
 
@@ -230,7 +223,7 @@ extension ArtistTrackList {
 
         private func playRow(_ index: Int) {
             guard let c = artistCoordinator, let row = c.songs.song(at: index), row.path != nil else { return }
-            if AppModel.shared.playback.toggle(ifCurrentIn: [row]) { return }
+            if c.onTogglePlayback([row]) { return }
             c.onPlay(row, c.songs.tracks)
         }
 

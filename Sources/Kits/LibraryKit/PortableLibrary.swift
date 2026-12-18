@@ -242,6 +242,18 @@ public struct PortableLibraryCache: Codable, Equatable, Sendable {
     }
 }
 
+/// The saved sort of a cover grid other than Albums.
+public struct GridSortSetting: Codable, Equatable, Sendable {
+    public var primary: String
+    public var secondary: String
+    public var ascending: Bool
+    public init(primary: String, secondary: String, ascending: Bool) {
+        self.primary = primary
+        self.secondary = secondary
+        self.ascending = ascending
+    }
+}
+
 public struct PortableSettings: Codable, Equatable, Sendable {
     public var version = 1
     public var syncArtwork = true
@@ -275,6 +287,8 @@ public struct PortableSettings: Codable, Equatable, Sendable {
     public var albumSortPrimary = "title"
     public var albumSortSecondary = "artist"
     public var albumSortAscending = true
+    /// Sort of the other cover grids, by their `gridArtworkSizes` key.
+    public var gridSorts: [String: GridSortSetting] = [:]
     /// Plug-in quality policy (`Settings → Plug-ins → Downloads`).
     public var preferredFormats: [String]?
     public var minimumBitrateKbps: Int?
@@ -283,7 +297,7 @@ public struct PortableSettings: Codable, Equatable, Sendable {
     public init() {}
     private enum CodingKeys: String, CodingKey {
         case version, syncArtwork, musicViewMode, sidebarWidth, lastTab, sectionTabs, sidebarOpen, gridArtworkSizes, favoriteIcon, hiddenTrackColumns, hiddenTrackColumnsByList, sidebarOrder, hiddenSidebarEntries, listWidths
-        case albumFavoritesOnly, albumSortPrimary, albumSortSecondary, albumSortAscending
+        case albumFavoritesOnly, albumSortPrimary, albumSortSecondary, albumSortAscending, gridSorts
         case temporaryCacheLimitMB, clearSpectrumOnExit, clearWaveformsOnExit, playerLCDMode, playerShowsRemaining
         case preferredFormats, minimumBitrateKbps, acceptYouTubeFallback, simultaneousDownloads
     }
@@ -318,6 +332,7 @@ public struct PortableSettings: Codable, Equatable, Sendable {
         albumSortPrimary = try values.decodeIfPresent(String.self, forKey: .albumSortPrimary) ?? "title"
         albumSortSecondary = try values.decodeIfPresent(String.self, forKey: .albumSortSecondary) ?? "artist"
         albumSortAscending = try values.decodeIfPresent(Bool.self, forKey: .albumSortAscending) ?? true
+        gridSorts = try values.decodeIfPresent([String: GridSortSetting].self, forKey: .gridSorts) ?? [:]
         preferredFormats = try values.decodeIfPresent([String].self, forKey: .preferredFormats)
         minimumBitrateKbps = try values.decodeIfPresent(Int.self, forKey: .minimumBitrateKbps)
         acceptYouTubeFallback = try values.decodeIfPresent(Bool.self, forKey: .acceptYouTubeFallback)

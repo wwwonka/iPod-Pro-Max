@@ -24,24 +24,23 @@ struct AlbumBrowser: NSViewRepresentable {
     var browserOptions = AlbumBrowserOptions()
     var onBrowserOptionsChange: (AlbumBrowserOptions) -> Void = { _ in }
     func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeNSView(context: Context) -> UnderToolbarHost {
-        let host = UnderToolbarHost(Self.makeScroll(coordinator: context.coordinator))
-        context.coordinator.host = host
+    func makeNSView(context: Context) -> UnderToolbarHost { Self.makeHost(coordinator: context.coordinator) }
+    /// Every cover grid: the list under the toolbar, with the frosted bar and its sort button.
+    static func makeHost(coordinator: Coordinator) -> UnderToolbarHost {
+        let host = UnderToolbarHost(makeScroll(coordinator: coordinator))
+        coordinator.host = host
         let filterButton = AlbumFilterButtonMac()
-        filterButton.onChoice = { [weak coordinator = context.coordinator] choice in
+        filterButton.onChoice = { [weak coordinator] choice in
             coordinator?.handleMenuChoice(choice)
         }
         let headerBar = TranslucentPageHeaderBar(
-            title: AlbumBrowserMenu.headerTitle,
             scrollView: host.scroll,
             trailingControl: filterButton
         )
-        context.coordinator.filterButton = filterButton
-        context.coordinator.headerBar = headerBar
-        if kind == .albums {
-            host.headerBar = headerBar
-            host.headerBarHeight = TranslucentPageHeaderBar.height
-        }
+        coordinator.filterButton = filterButton
+        coordinator.headerBar = headerBar
+        host.headerBar = headerBar
+        host.headerBarHeight = TranslucentPageHeaderBar.height
         host.onPlaceOverlay = { overlay, inset in (overlay as? AlbumPageView)?.topInset = inset }
         return host
     }
@@ -53,9 +52,9 @@ struct AlbumBrowser: NSViewRepresentable {
         collection.isSelectable = true
         collection.setDraggingSourceOperationMask(.copy, forLocal: true)
         collection.dataSource = coordinator; collection.delegate = coordinator
-        let layout = NSCollectionViewFlowLayout()
+        let layout = AlbumGridFlowLayout()
         layout.itemSize = NSSize(width: AlbumArtworkStyle.defaultGridSize, height: AlbumArtworkStyle.defaultGridSize + AlbumArtworkStyle.gridCaption)
-        layout.minimumInteritemSpacing = AlbumArtworkStyle.gridGap; layout.minimumLineSpacing = AlbumArtworkStyle.gridGap
+        layout.minimumInteritemSpacing = max(0, AlbumArtworkStyle.gridGap - 0.01); layout.minimumLineSpacing = AlbumArtworkStyle.gridGap
         layout.sectionInset = NSEdgeInsets(top: AlbumArtworkStyle.gridMargin, left: AlbumArtworkStyle.gridMargin, bottom: AlbumArtworkStyle.gridMargin, right: AlbumArtworkStyle.gridMargin)
         collection.collectionViewLayout = layout
         // Assigning the first layout switches NSCollectionView out of legacy mode and clears registrations.
@@ -63,6 +62,7 @@ struct AlbumBrowser: NSViewRepresentable {
         let scroll = AlbumScrollView(); scroll.documentView = collection
         scroll.hasVerticalScroller = true; scroll.drawsBackground = false
         scroll.contentView.postsBoundsChangedNotifications = true
+        if let scrollObserver = coordinator.scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
         coordinator.scrollObserver = NotificationCenter.default.addObserver(
             forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: nil
         ) { [weak coordinator, weak collection] _ in
@@ -74,10 +74,10 @@ struct AlbumBrowser: NSViewRepresentable {
         }
         return scroll
     }
-    func updateNSView(_ host: UnderToolbarHost, context: Context) {
+    func updateNSView(_ host: UnderToolbarHost, context: Context) { update(host, coordinator: context.coordinator) }
+    func update(_ host: UnderToolbarHost, coordinator c: Coordinator) {
         let scroll = host.scroll
         host.refresh()
-        let c = context.coordinator
         if c.kind != kind { c.finishZoom(interrupted: true) }
         c.kind = kind
         c.onSelect = onSelect
@@ -87,16 +87,7 @@ struct AlbumBrowser: NSViewRepresentable {
         c.onBrowserOptionsChange = onBrowserOptionsChange
         c.filterButton?.options = browserOptions
         c.filterButton?.coverSize = artworkSize
-        if kind == .albums {
-            if host.headerBar !== c.headerBar {
-                host.headerBar = c.headerBar
-                host.headerBarHeight = TranslucentPageHeaderBar.height
-            }
-            c.headerBar?.isHidden = false
-        } else if host.headerBar != nil {
-            host.headerBar = nil
-            host.headerBarHeight = 0
-        }
+        c.filterButton?.kind = kind
         guard let collection = scroll.documentView as? AlbumCollectionView else { return }
         let changed = !c.source.sameStorage(as: albums) || c.query != query || c.folder != artworkFolder
         // An unrelated update must not restore the pre-gesture size over a live pinch.
@@ -108,7 +99,13 @@ struct AlbumBrowser: NSViewRepresentable {
         c.source = albums; c.query = query; c.folder = artworkFolder
         if !c.zoomActive { c.artworkSize = artworkSize }
         if changed { c.albums = query.isEmpty ? albums : c.filterAlbums(albums, query: query); c.refreshPage() }
-        c.reflow(collection, reload: changed, animated: collection.window?.inLiveResize != true)
+        let firstContent = !c.hasShownContent && !albums.isEmpty
+        c.reflow(collection, reload: changed)
+        // A grid opens at its top, whatever AppKit did to the origin while it was still empty.
+        if firstContent {
+            c.hasShownContent = true
+            c.pinUnlessScrolled(collection)
+        }
     }
     @MainActor final class Coordinator: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout, NSDraggingSource {
         var source: [AlbumInfo] = []
@@ -160,9 +157,8 @@ struct AlbumBrowser: NSViewRepresentable {
                 onBrowserOptionsChange(next)
             }
         }
-        @MainActor func backgroundMenu() -> NSMenu? {
-            guard kind == .albums else { return nil }
-            return backgroundMenuTarget.buildMenu(options: browserOptions, coverSize: artworkSize)
+        @MainActor func backgroundMenu() -> NSMenu {
+            backgroundMenuTarget.buildMenu(kind: kind, options: browserOptions, coverSize: artworkSize)
         }
         let overlay = AlbumPageOverlay()
         var selection = AlbumSelection()
@@ -175,8 +171,23 @@ struct AlbumBrowser: NSViewRepresentable {
         private var revealedAlbumIDs: Set<String> = []
         private var scrollRevealArmed = false
         private var revealGeneration = 0
-        private var isBatchAnimating = false
-        private var pendingReflowAfterBatch = false
+        /// When the running column-change animation ends; 0 when none runs.
+        private var wrapEnd: CFTimeInterval = 0
+        private var wrapGeneration = 0
+        /// `userScrolls` of a grid resting at the top when the slide started; nil otherwise.
+        private var wrapPinnedAt: Int?
+        var hasShownContent = false
+        /// Pins the grid now and after AppKit's deferred layout, unless the user scrolls meanwhile.
+        @MainActor func pinUnlessScrolled(_ collection: NSCollectionView) {
+            guard let scroll = collection.enclosingScrollView as? AlbumScrollView else { return }
+            let scrolls = scroll.userScrolls
+            scroll.pinToTop()
+            DispatchQueue.main.async { [weak self, weak scroll] in
+                guard let self, let scroll, !self.zoomActive, scroll.userScrolls == scrolls else { return }
+                scroll.pinToTop()
+            }
+        }
+        var isWrapping: Bool { CACurrentMediaTime() < wrapEnd }
         private weak var hoveredTile: AlbumTile?
         private var playbackSubscription: ChangeObservation?
         private var currentPlayingTrackID: String?
@@ -268,7 +279,8 @@ struct AlbumBrowser: NSViewRepresentable {
                 guard distance < nearest else { continue }
                 nearest = distance
                 result = .init(item: index, pointerY: point.y, originY: clip.bounds.minY,
-                               coverY: cover.minY, height: cover.height)
+                               coverY: cover.minY, height: cover.height,
+                               atTop: (collection.enclosingScrollView as? AlbumScrollView)?.isAtTop == true)
                 if distance == 0 { break }
             }
             return result
@@ -324,7 +336,7 @@ struct AlbumBrowser: NSViewRepresentable {
                   abs(clamped - artworkSize) >= 0.1 || clamped == limits.lowerBound || clamped == limits.upperBound else { return }
             let previousColumns = columns
             artworkSize = clamped
-            reflow(collection, animated: false)
+            reflow(collection)
             needsZoomPrefetch = columns == previousColumns
             if columns != previousColumns {
                 covers.retain(in: collection)
@@ -341,57 +353,70 @@ struct AlbumBrowser: NSViewRepresentable {
             if let size { onArtworkCommit(size) }
             if let collectionView {
                 if shouldPrefetch { prefetchCovers(around: collectionView) }
-                if !isBatchAnimating { refreshHoverFromCursor(in: collectionView) }
+                if !isWrapping { refreshHoverFromCursor(in: collectionView) }
             }
         }
-        @MainActor func reflow(_ collection: NSCollectionView, reload: Bool = false, animated: Bool = false) {
+        @MainActor func reflow(_ collection: NSCollectionView, reload: Bool = false) {
             let width = Double(collection.enclosingScrollView?.contentView.bounds.width ?? collection.bounds.width)
-            let grid = AlbumGridLayout(width: width, artworkSize: artworkSize,
-                                       tall: artworkAspect, isAlbums: onOpen == nil && artworkAspect == 1)
-            let inLiveResize = collection.window?.inLiveResize == true
+            let compact = onOpen == nil && artworkAspect == 1
+            let grid = AlbumGridLayout(width: width, artworkSize: artworkSize, tall: artworkAspect,
+                                       caption: compact ? AlbumArtworkStyle.gridCaption : AlbumArtworkStyle.looseGridCaption)
             let columnChanged = !reload && columns != 0 && grid.columns != columns
+            let scroll = collection.enclosingScrollView as? AlbumScrollView
+            let wasAtTop = scroll?.isAtTop == true
             if let layout = collection.collectionViewLayout as? NSCollectionViewFlowLayout {
-                // During a pinch or live window resize the grid follows directly: nothing is held
-                // back behind an animation, so the layout never stalls or lags the window edge.
-                if !reload && isBatchAnimating && !zoomActive && !inLiveResize {
-                    pendingReflowAfterBatch = true
-                    return
-                }
-                let margin = AlbumArtworkStyle.gridMargin
-                let inset = NSEdgeInsets(top: margin, left: margin, bottom: margin, right: margin)
+                let verticalMargin = AlbumArtworkStyle.gridMargin
+                let inset = NSEdgeInsets(top: verticalMargin, left: grid.margin, bottom: verticalMargin, right: grid.margin)
                 let targetSize = NSSize(width: grid.tileWidth, height: grid.tileHeight)
+                let targetSpacing = max(0, grid.columnGap - 0.01)
+                let flow = layout as? AlbumGridFlowLayout
                 let metricsUnchanged = columns == grid.columns
                     && abs(layout.itemSize.width - targetSize.width) < 0.01
                     && abs(layout.itemSize.height - targetSize.height) < 0.01
-                    && abs(layout.minimumInteritemSpacing - grid.columnGap) < 0.01
+                    && abs(layout.minimumInteritemSpacing - targetSpacing) < 0.01
                     && abs(layout.minimumLineSpacing - grid.rowGap) < 0.01
                     && abs(layout.sectionInset.left - inset.left) < 0.01
                     && abs(layout.sectionInset.right - inset.right) < 0.01
+                    && (flow == nil || (flow?.gridColumns == grid.columns && abs((flow?.exactColumnGap ?? 0) - grid.columnGap) < 0.001))
                 if !reload && metricsUnchanged { return }
                 columns = grid.columns
+                flow?.gridColumns = grid.columns
+                flow?.exactColumnGap = grid.columnGap
                 layout.itemSize = targetSize
-                layout.minimumInteritemSpacing = grid.columnGap
+                layout.minimumInteritemSpacing = targetSpacing
                 layout.minimumLineSpacing = grid.rowGap
                 layout.sectionInset = inset
-                if animated, columnChanged, collection.window != nil, !zoomActive, !inLiveResize {
-                    let reflowTiming = CAMediaTimingFunction(controlPoints: Float(AlbumGridStyle.reflowCurve.0), Float(AlbumGridStyle.reflowCurve.1), Float(AlbumGridStyle.reflowCurve.2), Float(AlbumGridStyle.reflowCurve.3))
-                    covers.retain(in: collection)
-                    isBatchAnimating = true
-                    pendingReflowAfterBatch = false
+                // A cover changing rows slides there, as in Launchpad, window resize included. Resize
+                // steps arriving meanwhile retarget the same animation for the time it has left, so
+                // the margins keep following the window and nothing waits.
+                let canAnimate = !reload && !zoomActive && collection.window != nil
+                    && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                let now = CACurrentMediaTime()
+                if !canAnimate { wrapEnd = 0 } else if columnChanged { wrapEnd = now + AlbumGridStyle.windowReflow }
+                if canAnimate && wrapEnd - now > 0.01 {
+                    let curve = AlbumGridStyle.reflowCurve
+                    let timing = CAMediaTimingFunction(controlPoints: Float(curve.0), Float(curve.1), Float(curve.2), Float(curve.3))
+                    if columnChanged {
+                        covers.retain(in: collection)
+                        wrapPinnedAt = nil
+                    }
+                    if wasAtTop { wrapPinnedAt = scroll?.userScrolls }
+                    wrapGeneration &+= 1
+                    let generation = wrapGeneration
                     NSAnimationContext.runAnimationGroup({ context in
-                        context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : AlbumGridStyle.windowReflow
-                        context.timingFunction = reflowTiming
+                        context.duration = wrapEnd - now
+                        context.timingFunction = timing
                         collection.animator().performBatchUpdates(nil)
                     }, completionHandler: { [weak self, weak collection] in
                         Task { @MainActor [weak self, weak collection] in
-                            guard let self, let collection else { return }
-                            self.isBatchAnimating = false
-                            if self.pendingReflowAfterBatch {
-                                self.pendingReflowAfterBatch = false
-                                self.reflow(collection, animated: false)
-                            } else if !self.zoomActive {
-                                self.refreshHoverFromCursor(in: collection)
+                            guard let self, let collection, self.wrapGeneration == generation, !self.zoomActive else { return }
+                            // The batch resizes the document as it ends: a grid that no longer
+                            // fills the window must not settle under the bar.
+                            if let scroll = collection.enclosingScrollView as? AlbumScrollView,
+                               scroll.userScrolls == self.wrapPinnedAt {
+                                self.pinUnlessScrolled(collection)
                             }
+                            self.refreshHoverFromCursor(in: collection)
                         }
                     })
                 } else {
@@ -404,12 +429,12 @@ struct AlbumBrowser: NSViewRepresentable {
                     }
                     CATransaction.commit()
                 }
+                if wasAtTop && (!zoomActive || zoom.anchor == nil) { scroll?.pinToTop() }
             } else {
                 columns = grid.columns
             }
             if reload {
-                isBatchAnimating = false
-                pendingReflowAfterBatch = false
+                wrapEnd = 0
                 covers.retain(in: collection)
                 revealGeneration &+= 1
                 let gen = revealGeneration
@@ -419,6 +444,9 @@ struct AlbumBrowser: NSViewRepresentable {
                 if zoomActive {
                     collection.layoutSubtreeIfNeeded()
                     restoreAnchor(in: collection)
+                } else if wasAtTop {
+                    collection.layoutSubtreeIfNeeded()
+                    pinUnlessScrolled(collection)
                 }
                 DispatchQueue.main.async { [weak self, weak collection] in
                     guard let self, let collection, self.revealGeneration == gen else { return }
@@ -446,6 +474,8 @@ struct AlbumBrowser: NSViewRepresentable {
         }
 
         var scrollObserver: NSObjectProtocol?
+
+        deinit { if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) } }
 
         /// Tiles coming into view as the user scrolls rise into place.
         @MainActor func revealEntering(in collection: NSCollectionView) {

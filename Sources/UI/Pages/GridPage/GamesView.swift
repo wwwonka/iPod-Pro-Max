@@ -11,6 +11,8 @@ struct GamesView: View {
     var onArtworkSizesChange: ([String: Double]) -> Void
     var onAddFolder: (URL) async -> Bool
     var onRemoveFolder: (UUID) async -> Bool
+    var browserOptions: AlbumBrowserOptions
+    var onBrowserOptionsChange: (AlbumBrowserOptions) -> Void
     @Environment(\.chooseFile) private var chooseFile
     @State private var watched = Watched(GameBrowser(
         load: { await GameCatalog.shared.load($0, refresh: $1) },
@@ -37,8 +39,9 @@ struct GamesView: View {
             if catalog.games.isEmpty {
                 EmptyState(icon: "gamecontroller", title: browser.emptyTitle, message: GameBrowser.emptyMessage)
             } else {
-                GridPage(section: .games, items: catalog.games, artworkFolder: catalog.artworkFolder, query: query,
+                GridPage(section: .games, items: browser.games(arranged: browserOptions), artworkFolder: catalog.artworkFolder, query: query,
                          artworkSizes: artworkSizes, store: store, action: .open { id in openInstructions(id) },
+                         browserOptions: browserOptions, onBrowserOptionsChange: onBrowserOptionsChange,
                          onArtworkSizesChange: onArtworkSizesChange)
             }
         }

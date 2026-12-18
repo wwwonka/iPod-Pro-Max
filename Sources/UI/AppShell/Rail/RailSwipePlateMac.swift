@@ -67,7 +67,15 @@ final class RailSwipePlate {
     }
 
     func handBackIfReady(buttons: [RailButton], canHandBack: () -> Bool) {
-        guard landed, canHandBack(), let plate = layer else { return }
+        guard landed, canHandBack() else { return }
+        cancel(buttons: buttons)
+    }
+
+    func cancel(buttons: [RailButton]) {
+        guard let plate = layer else { return }
+        generation += 1
+        landed = false
+        plate.removeAnimation(forKey: "glide")
         layer = nil
         buttons.forEach { $0.plateHidden = false }
         plate.removeFromSuperlayer()

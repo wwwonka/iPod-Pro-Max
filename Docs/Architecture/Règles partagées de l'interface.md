@@ -15,5 +15,18 @@ Depuis le 2026-11-27, les décisions de l'interface ne sont plus prises dans les
 - **Ces modules sont appelés à chaque événement** : mouvement du pointeur, avancée de la lecture, rafraîchissement. Ils restent en O(1) ou O(lignes), sans allocation inutile et sans accès disque.
 - **Les tests passent par l'interface du module**, sans fenêtre : `swift test --filter "PlaylistEdits|SidebarRules|PlayerLCDPresentation|PlayerHeaderRules|PlaybackClock"`.
 
+## Où placer chaque morceau d'interface
+
+| Ce qu'on écrit | Emplacement | Nom |
+|---|---|---|
+| Décision, texte, état, spécification de menu | `Sources/Logic/<zone>/` | sans suffixe, testé dans `Tests/LogicTests` |
+| Valeur visuelle et géométrie pure | `Sources/UI/MacTheme/` (ajouté à `macTheme` dans `Package.swift`) | sans suffixe, testé dans `Tests/MacThemeTests` |
+| Vue AppKit d'une seule partie | `UI/AppShell`, `UI/Pages/<Page>` près de la partie | `XxxMac.swift` |
+| Composant réutilisé par au moins deux pages | `UI/Components/` | `XxxMac.swift` |
+| Outil de dessin générique (verre, ombres, hôtes de défilement) | `Platforms/Mac/Rendering/` | `XxxMac.swift` |
+| Lien avec l'OS | `Platforms/Mac/System/` | `XxxMac.swift` |
+
+- **SwiftCrossUI** : l’extraction du bouton existant dans `AlbumFilterButton.swift` conserve son import sans ajouter de nouvel usage de SwiftCrossUI. Le nombre de fichiers de `Sources/` qui l’importent passe de 91 à 89. Un nouveau composant reçoit données et closures, sans `AppModel.shared` ni `SidebarItem`.
+
 ## Ce dont PlaybackController dépend dans l'app
 `PlaybackController` est dans `AppLogic`. `AppModel` lui donne ce dont il a besoin au lancement. Seul `PlaybackController.host` le relie au reste de l'app ; ce qui appartient à la fenêtre y est branché par elle. Ses essais sont dans `Tests/LogicTests/PlaybackControllerTests.swift`.

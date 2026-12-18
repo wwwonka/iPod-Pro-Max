@@ -16,6 +16,11 @@ extension Sidebar {
         var peekCoordinator: Sidebar.Coordinator?
         private let sectionSwipe = SidebarSectionSwipe()
 
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { sectionSwipe.detach() }
+        }
+
         /// The list now shows the section a swipe switched to.
         func sectionDidReload(_ media: SidebarItem) { sectionSwipe.listDidReload(media) }
 
@@ -64,10 +69,13 @@ extension Sidebar {
         }
 
         private var resizeObserver: NSObjectProtocol?
+
+        deinit { if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) } }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if window != nil { MainActor.assumeIsolated { MacChrome.shared.sidebarHierarchyDidChange() } }
             // The list's reach under the toolbar follows the window's size, not only this view's.
+            if let resizeObserver = resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
             resizeObserver = MainActor.assumeIsolated {
                 watchWindowGeometry(of: self) { [weak self] in
                     guard let self else { return }

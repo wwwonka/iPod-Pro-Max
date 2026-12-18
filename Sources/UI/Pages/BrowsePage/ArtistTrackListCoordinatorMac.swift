@@ -37,6 +37,10 @@ extension ArtistTrackList {
         var onChoosePhoto: () -> Void = {}
         var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
         var onToggleFavorite: (([String], Bool) -> Void)?
+        var isFavorite: (TrackRow) -> Bool = { _ in false }
+        var onEnqueue: ([TrackRow], URL?) -> Void = { _, _ in }
+        var playbackState: () -> (trackID: String?, playing: Bool) = { (nil, false) }
+        var onTogglePlayback: ([TrackRow]) -> Bool = { _ in false }
         weak var table: NSTableView?
 
         func selectedSongIDs(_ table: NSTableView) -> [String] {
@@ -48,7 +52,7 @@ extension ArtistTrackList {
         func toggleFavorite(row: Int) {
             guard let table, let onToggleFavorite else { return }
             guard let change = songs.favoriteChange(at: row, selected: table.selectedRowIndexes,
-                                                    isFavorite: AppModel.shared.appearance.isFavorite) else { return }
+                                                    isFavorite: isFavorite) else { return }
             onToggleFavorite(change.ids, change.value)
         }
 
@@ -65,7 +69,7 @@ extension ArtistTrackList {
         private func showFavorite(_ song: TrackRow, in cell: ArtistSongCell) {
             cell.favorite.isHidden = onToggleFavorite == nil || song.path == nil
             guard !cell.favorite.isHidden else { return }
-            cell.favorite.show(AppModel.shared.appearance.isFavorite(song)) { [weak self, weak cell] in
+            cell.favorite.show(isFavorite(song)) { [weak self, weak cell] in
                 guard let self, let cell, let table = self.table else { return }
                 self.toggleFavorite(row: table.row(for: cell))
             }
@@ -167,7 +171,7 @@ extension ArtistTrackList {
                     },
                     onEnqueue: { [weak self] in
                         guard let self else { return }
-                        AppModel.shared.playback.enqueue(album.rows, covers: self.artworkFolder, next: false)
+                        self.onEnqueue(album.rows, self.artworkFolder)
                     },
                     onSend: { [weak self] device in
                         self?.onSend(album.rows.map(\.id), device)
@@ -181,9 +185,9 @@ extension ArtistTrackList {
                 cell.contentCard.isCard = songs.songIndex(at: row) % 2 == 0
                 applySelection(cell, at: row, in: tableView)
                 cell.hovered = false
-                let player = AppModel.shared.playback
-                cell.lead.isCurrent = player.isCurrent(song)
-                cell.lead.isPlaying = player.playing && cell.lead.isCurrent
+                let (currentTrackID, isPlaying) = playbackState()
+                cell.lead.isCurrent = currentTrackID != nil && currentTrackID == song.id
+                cell.lead.isPlaying = isPlaying && cell.lead.isCurrent
                 cell.show(song)
                 cell.onMore = { [weak tableView, weak cell] button in
                     guard let queueTable = tableView as? ArtistQueueTable, let cell else { return }

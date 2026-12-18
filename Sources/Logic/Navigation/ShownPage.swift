@@ -13,6 +13,10 @@ public final class ShownPage {
     private var cachedRawAlbums: [AlbumInfo] = []
     private var cachedBrowserOptions: AlbumBrowserOptions?
     private var cachedArrangedAlbums: [AlbumInfo] = []
+    private var cachedPlaylists: [AlbumInfo] = []
+    private var cachedRawPlaylists: [AlbumInfo] = []
+    private var cachedPlaylistOptions: AlbumBrowserOptions?
+    private var cachedArrangedPlaylists: [AlbumInfo] = []
     private var cachedAlbumID: String?
     private var cachedAlbumList: [AlbumInfo] = []
     private var cachedOpenAlbum: AlbumInfo?
@@ -123,7 +127,7 @@ public final class ShownPage {
             source = arrangedAlbums(from: rawSource, options: options)
         case .grid(.playlists):
             rawSource = playlists
-            source = rawSource
+            source = arrangedPlaylists(from: rawSource)
             favoritesOnly = false
         default:
             return ([], nil)
@@ -159,6 +163,17 @@ public final class ShownPage {
         return arranged
     }
 
+    private func arrangedPlaylists(from raw: [AlbumInfo]) -> [AlbumInfo] {
+        let options = albumBrowser?.options(for: .playlists) ?? .standard(for: .playlists)
+        if cachedPlaylistOptions == options, cachedRawPlaylists.sameStorage(as: raw) {
+            return cachedArrangedPlaylists
+        }
+        cachedRawPlaylists = raw
+        cachedPlaylistOptions = options
+        cachedArrangedPlaylists = options.arranging(raw)
+        return cachedArrangedPlaylists
+    }
+
     /// The album opened in the grid.
     public var openAlbum: AlbumInfo? {
         guard let id = navigation.album else { return nil }
@@ -174,8 +189,12 @@ public final class ShownPage {
     }
 
     /// The playlists and folders of the All Playlists grid: those of the folder open in it, or the top ones.
+    /// The same array is returned while nothing shown changes, so the grid neither reloads nor
+    /// rebuilds its search keys.
     public var playlists: [AlbumInfo] {
-        session.library.map { subscriptions.playlists.grid(of: navigation.playlistFolder, in: $0) } ?? []
+        let fresh = session.library.map { subscriptions.playlists.grid(of: navigation.playlistFolder, in: $0) } ?? []
+        if !fresh.elementsEqual(cachedPlaylists, by: { $0.showsSameCell(as: $1) }) { cachedPlaylists = fresh }
+        return cachedPlaylists
     }
 
     /// In a Browse page: the artists picked, as one, with their albums.

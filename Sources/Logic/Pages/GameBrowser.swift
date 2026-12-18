@@ -16,6 +16,19 @@ import LibraryKit
         self.instructions = instructions
     }
 
+    private var arrangedSource: [AlbumInfo] = []
+    private var arrangedOptions: AlbumBrowserOptions?
+    private var arranged: [AlbumInfo] = []
+
+    /// The games in the grid's order; the same array until the folders or the sort change.
+    public func games(arranged options: AlbumBrowserOptions) -> [AlbumInfo] {
+        if arrangedOptions == options, arrangedSource.sameStorage(as: catalog.games) { return arranged }
+        arrangedSource = catalog.games
+        arrangedOptions = options
+        arranged = options.arranging(catalog.games)
+        return arranged
+    }
+
     public var summary: String {
         let count = catalog.games.count
         return count == 0 ? "No games" : "\(count) game\(count == 1 ? "" : "s")"
