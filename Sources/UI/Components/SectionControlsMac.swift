@@ -89,6 +89,17 @@ final class SectionFilterFieldMac: NSView {
         override func draw(withFrame frame: NSRect, in controlView: NSView) {
             drawInterior(withFrame: frame, in: controlView)
         }
+        /// Centred on the loupe's line.
+        override func searchTextRect(forBounds rect: NSRect) -> NSRect {
+            super.searchTextRect(forBounds: rect).offsetBy(dx: 0, dy: SectionControlsStyle.fieldTextOffset)
+        }
+        // Without a bezel AppKit edits over the loupe: keep the text where it is drawn.
+        override func edit(withFrame rect: NSRect, in controlView: NSView, editor: NSText, delegate: Any?, event: NSEvent?) {
+            super.edit(withFrame: searchTextRect(forBounds: rect), in: controlView, editor: editor, delegate: delegate, event: event)
+        }
+        override func select(withFrame rect: NSRect, in controlView: NSView, editor: NSText, delegate: Any?, start: Int, length: Int) {
+            super.select(withFrame: searchTextRect(forBounds: rect), in: controlView, editor: editor, delegate: delegate, start: start, length: length)
+        }
     }
     private final class Surface: NSSearchField {
         private let nativeCell = NSSearchFieldCell(textCell: "")
@@ -101,6 +112,7 @@ final class SectionFilterFieldMac: NSView {
             nativeCell.controlSize = .small
             nativeCell.searchButtonCell = nil
             nativeCell.cancelButtonCell = nil
+            nativeCell.placeholderString = " " // empty would draw the system's "Search"
         }
         required init?(coder: NSCoder) { fatalError() }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -152,7 +164,7 @@ final class SectionFilterFieldMac: NSView {
         field.controlSize = .small
         field.font = .systemFont(ofSize: SectionControlsStyle.fieldFontSize)
         field.focusRingType = .none
-        field.placeholderString = ""
+        field.placeholderString = " " // `placeholder` draws ours
         field.setAccessibilityLabel(SectionFilter.label)
         field.sendsSearchStringImmediately = true
         surface.wantsLayer = true
@@ -171,7 +183,7 @@ final class SectionFilterFieldMac: NSView {
         super.layout()
         field.frame = NSRect(x: 0, y: 0, width: bounds.width, height: SectionControlsStyle.fieldHeight)
         surface.frame = field.frame
-        placeholder.frame = NSRect(x: SectionControlsStyle.fieldIconWidth, y: 2,
+        placeholder.frame = NSRect(x: SectionControlsStyle.placeholderX, y: 2,
                                    width: max(0, bounds.width - 40), height: 15)
     }
 }
