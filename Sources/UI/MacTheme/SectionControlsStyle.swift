@@ -5,9 +5,13 @@ import CoreGraphics
 
 /// A section's `[counter] [☰ ⌄] [🔍 Filter]`: sizes, corners and motion.
 public enum SectionControlsStyle {
-    /// Insets from the panel; its right edge is three points inside the page.
+    /// From the top of the page.
     public static let inset: CGFloat = 8
-    public static let trailingInset: CGFloat = 9
+    /// From a page's right edge to the window's: the 3 pt panel margin, less the point by which the
+    /// split view's content is wider than the window.
+    public static let pageRightGap: CGFloat = 2
+    /// From the page's right edge: the loupe's highlight, and the open field, end where the toolbar's search does.
+    public static let trailingInset = CGFloat(WindowChromeMetrics.searchFieldRightGap) - pageRightGap
     public static let height: CGFloat = 18
     /// Every corner but the one that follows the panel's.
     public static let radius: CGFloat = 3

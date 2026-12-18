@@ -18,6 +18,8 @@ public enum WindowChromeMetrics {
     public static let searchFieldTrailing = 182.0
     public static let searchFieldY = 10.0
     public static let searchFieldWidth = 170.0
+    /// From the search field's visible right edge to the window's.
+    public static let searchFieldRightGap = searchFieldTrailing - searchFieldWidth
     public static let searchFieldHeight = 24.0
     public static let searchButtonTrailing = 51.0
     public static let searchButtonY = 9.0

@@ -138,7 +138,7 @@ import SwiftCrossUI
         // In the pane's own top right corner, not at the content's margin. No panel corner here.
         let size = section.intrinsicContentSize
         let inset = SectionControlsStyle.inset
-        section.frame = NSRect(x: bounds.width - 3 - SectionControlsStyle.trailingInset - size.width, y: inset, width: size.width, height: size.height)
+        section.frame = NSRect(x: bounds.width - SectionControlsStyle.trailingInset - size.width, y: inset, width: size.width, height: size.height)
     }
 
     @objc private func playClicked() { onPlay() }

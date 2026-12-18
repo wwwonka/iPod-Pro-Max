@@ -171,26 +171,28 @@ import Testing
         return controls
     }
 
-    @Test func theLoupeSitsFivePointsFromThePanelsTopAndRightAndFollowsItsCorner() throws {
+    @Test func theLoupesHighlightEndsWhereTheToolbarSearchDoes() throws {
         let (window, host, _, coordinator) = makeHosted(albumCount: 4, kind: .playlists)
         defer { window.close() }
         let bar = try #require(host.headerBar)
+        // The toolbar's search field, as MacChrome places it, in the bar's coordinates.
+        let windowWidth = bar.bounds.width + SectionControlsStyle.pageRightGap
+        let searchRight = floor(windowWidth - CGFloat(WindowChromeMetrics.searchFieldTrailing)) + CGFloat(WindowChromeMetrics.searchFieldWidth)
         for counter in [nil, "104 songs"] {
             let controls = try showControls(host, coordinator, counter: counter)
             let loupe = bar.convert(controls.loupe.bounds, from: controls.loupe)
-            #expect(loupe.minY == 5 && loupe.height == 18)
-            #expect(bar.bounds.width - loupe.maxX == 5)
+            #expect(loupe.minY == 8 && loupe.height == 18 && loupe.width == 18)
+            #expect(loupe.maxX == searchRight, "its highlight fills its bounds")
             let menu = bar.convert(controls.menuButton.bounds, from: controls.menuButton)
-            #expect(loupe.minX - menu.maxX == 2)
-            #expect(controls.loupe.corners == SectionControlsStyle.corners(inTopRightPanelCorner: true,
-                                                                         panelRadius: CGFloat(floatingPanelRadius)))
+            #expect(loupe.minX - menu.maxX == 16)
+            #expect(controls.loupe.corners == SectionControlsStyle.corners(inTopRightPanelCorner: false, panelRadius: 0))
             #expect(controls.menuButton.corners.topRight == 3)
         }
         let controls = try showControls(host, coordinator)
         controls.openFilter()
         bar.layoutSubtreeIfNeeded()
         controls.layoutSubtreeIfNeeded()
-        #expect(bar.bounds.width - bar.convert(controls.filterView.bounds, from: controls.filterView).maxX == 5)
+        #expect(bar.convert(controls.filterView.bounds, from: controls.filterView).maxX == searchRight, "opening keeps the edge")
         #expect(controls.filterView.inTopRightPanelCorner)
     }
 

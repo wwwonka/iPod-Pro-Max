@@ -225,8 +225,10 @@ import Testing
 }
 
 @Suite struct AlbumGridStyleTests {
-    @Test func theSectionControlsSitFivePointsFromThePanelAndFillTheBar() {
-        #expect(AlbumGridStyle.headerTrailingInset == 9)
+    @Test func theSectionControlsEndWhereTheToolbarSearchDoes() {
+        #expect(AlbumGridStyle.headerTrailingInset == 10)
+        #expect(SectionControlsStyle.trailingInset + SectionControlsStyle.pageRightGap == 12)
+        #expect(WindowChromeMetrics.searchFieldRightGap == 12)
         #expect(SectionControlsStyle.inset == 8)
         #expect(SectionControlsStyle.height == 18)
     }
