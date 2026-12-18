@@ -59,7 +59,7 @@ import Testing
             page.controls.field.stringValue = "Song"
             page.controls.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
             page.layoutSubtreeIfNeeded()
-            #expect(page.controls.frame.minY == inset + 5)
+            #expect(page.controls.frame.minY == inset + 8)
             let threshold = page.header.actionsBottom
             for offset in [0, 5, 6, 20, threshold / 2, threshold - 1, threshold + 1, threshold - 2, 0] {
                 scroll(page, to: offset)
@@ -73,7 +73,8 @@ import Testing
                     #expect(page.controls.frame.maxX <= page.compactHeader.play.frame.minX)
                     #expect(page.compactHeader.title.frame.maxX <= page.controls.frame.minX)
                 } else {
-                    #expect(page.controls.frame.minY == inset + 5)
+                    #expect(page.controls.frame.minY == inset + 8)
+                    #expect(page.bounds.width - page.controls.frame.maxX == 10, "the toolbar search's edge")
                 }
             }
             page.table.handleEscape()
@@ -107,7 +108,7 @@ import Testing
             page.layoutSubtreeIfNeeded()
             #expect(page.table.rows.count == 1)
             #expect(page.compactHeader.isHidden)
-            #expect(page.controls.frame.minY == inset + 5)
+            #expect(page.controls.frame.minY == inset + 8)
             #expect(!page.controls.isHiddenOrHasHiddenAncestor && page.controls.isOpen)
             #expect(page.controls.isReachable)
             #expect(window.firstResponder === editor)
