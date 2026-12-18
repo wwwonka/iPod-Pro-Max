@@ -151,8 +151,8 @@ import AppLogic
         page.layoutSubtreeIfNeeded()
         page.scroll.scrollerStyle = .legacy
         page.scroll.tile()
-        precondition(abs((page.scroll.verticalScroller?.frame.minY ?? -1) - page.topInset - CGFloat(ScrollerTrackStyle.cornerInset)) < 0.5,
-                     "The Album scrollbar must start just below the toolbar, clear of the panel's corner")
+        precondition(abs((page.scroll.verticalScroller?.frame.minY ?? -1) - page.topInset - CGFloat(ScrollerTrackStyle.topBand)) < 0.5,
+                     "The Album scrollbar must start under the top band below the toolbar")
         window.orderOut(nil)
         log("PASS: list/grid and Album scrollbars begin immediately below the toolbar")
     }

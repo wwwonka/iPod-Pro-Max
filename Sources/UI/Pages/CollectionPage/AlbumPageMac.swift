@@ -225,12 +225,11 @@ typealias PageMetrics = AlbumPageStyle
         updateScrollerInsets()
     }
 
-    /// The native scroller's track: under the compact header while it shows, clear of the panel's
-    /// corners otherwise. `contentInsets` already offsets it below the toolbar.
+    /// The native scroller's track: under the compact header while it shows, under the top band
+    /// otherwise, down to the panel's bottom right (the panel's mask rounds it). `contentInsets` already offsets it below the toolbar.
     private func updateScrollerInsets() {
-        let corner = CGFloat(ScrollerTrackStyle.cornerInset)
-        let insets = NSEdgeInsets(top: compactHeader.isHidden ? corner : compactHeader.barHeight,
-                                  left: 0, bottom: corner, right: CGFloat(ScrollerTrackStyle.edgeInset))
+        let top = compactHeader.isHidden ? CGFloat(ScrollerTrackStyle.topBand) : compactHeader.barHeight
+        let insets = NSEdgeInsets(top: top, left: 0, bottom: 0, right: CGFloat(ScrollerTrackStyle.edgeInset))
         if !NSEdgeInsetsEqual(scroll.scrollerInsets, insets) { scroll.scrollerInsets = insets }
     }
 

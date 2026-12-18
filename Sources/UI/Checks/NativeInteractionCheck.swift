@@ -2,6 +2,7 @@
 #if canImport(AppKitBackend)
 import AppKit
 import AppLogic
+import MacTheme
 import iPodKit
 import LibraryKit
 
@@ -437,9 +438,9 @@ private func checkSongListAppearance() {
     let artistHost = ArtistTrackList.ArtistPageHostView(scroll: artistScroll)
     artistHost.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
     artistHost.layoutSubtreeIfNeeded()
-    precondition(artistScroll.frame == artistHost.bounds && artistScroll.scrollerInsets.top == 0, "Artist scrollbar spans to section top")
+    precondition(artistScroll.frame == artistHost.bounds && artistScroll.scrollerInsets.top == 0, "Artist scroll view fills its page")
     if let scroller = artistScroll.verticalScroller, !scroller.isHidden {
-        precondition(abs(scroller.frame.minY) < 0.5, "Artist vertical scroller starts at y = 0 even with top contentInset")
+        precondition(abs(scroller.frame.minY - CGFloat(ScrollerTrackStyle.topBand)) < 0.5, "Artist vertical scroller starts under the top band, whatever the top contentInset")
     }
     precondition(artistScroll.contentView.layer?.mask is CAGradientLayer, "Clip view carries soft top fade mask")
 

@@ -15,7 +15,7 @@ import Testing
     private var panelTop: CGFloat { size.height - CGFloat(titleBarHeight) }
     private var panelBottom: CGFloat { CGFloat(floatingPanelMargin) }
     private let edge = CGFloat(ScrollerTrackStyle.edgeInset)
-    private let corner = CGFloat(ScrollerTrackStyle.cornerInset)
+    private let band = CGFloat(ScrollerTrackStyle.topBand)
 
     private func makeWindow() -> (NSWindow, NSView) {
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .fullSizeContentView],
@@ -69,7 +69,7 @@ import Testing
         #expect(abs(rect.maxY - headerRect.minY) < 0.5)
         #expect(rect.maxY < panelTop)
         #expect(abs(rect.maxX - (panelRight - edge)) < 0.5)
-        #expect(abs(rect.minY - (panelBottom + corner)) < 0.5)
+        #expect(abs(rect.minY - panelBottom) < 0.5)
     }
 
     @Test func gridTrackStopsExactlyUnderTheFrostedBar() throws {
@@ -83,7 +83,7 @@ import Testing
         #expect(TranslucentPageHeaderBar.height == 28)
         #expect(abs(rect.maxY - (panelTop - 28)) < 0.5)
         #expect(abs(rect.maxX - (panelRight - edge)) < 0.5)
-        #expect(abs(rect.minY - (panelBottom + corner)) < 0.5)
+        #expect(abs(rect.minY - panelBottom) < 0.5)
     }
 
     @Test func artistsPanesEachKeepTheirOwnScrollbar() throws {
@@ -107,16 +107,78 @@ import Testing
 
         let leftTrack = try track(of: left)
         #expect(abs(leftTrack.maxX - (divider - edge)) < 0.5)
-        #expect(abs(leftTrack.maxY - (panelTop - corner)) < 0.5)
-        #expect(abs(leftTrack.minY - (panelBottom + corner)) < 0.5)
+        #expect(abs(leftTrack.maxY - panelTop) < 0.5)
+        #expect(abs(leftTrack.minY - panelBottom) < 0.5)
 
         let scroller = try #require(scroll.verticalScroller)
         #expect(!scroller.isHidden && scroller.isEnabled)
         let rightTrack = scroller.convert(scroller.bounds, to: nil)
         #expect(rightTrack.minX > divider + 1)
         #expect(abs(rightTrack.maxX - (panelRight - edge)) < 0.5)
-        #expect(abs(rightTrack.maxY - (panelTop - ArtistLayoutMetrics.stickyHeaderHeight)) < 0.5)
-        #expect(abs(rightTrack.minY - (panelBottom + corner)) < 0.5)
+        #expect(abs(rightTrack.maxY - (panelTop - band)) < 0.5)
+        #expect(abs(rightTrack.minY - panelBottom) < 0.5)
+        #expect(scroll.layer?.cornerRadius == CGFloat(floatingPanelRadius) && scroll.layer?.masksToBounds == true)
+    }
+
+    /// Paints the whole overlay through its mask, then looks for paint outside the rounded panel.
+    @Test(arguments: [13.0, 23.0]) func thePanelMaskPaintsNothingOutsideTheRoundedPanel(_ radius: Double) throws {
+        // An overlay flush with the panel's right edge, taller than the panel at both ends.
+        let (width, height) = (16, 120)
+        let panel = CGRect(x: -200, y: 10, width: 216, height: 100)
+        let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                             space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setShouldAntialias(false)
+        context.addPath(ScrollerTrackStyle.panelMask(panel: panel, radius: radius))
+        context.clip()
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        // The panel grown by one point, concentric: room for the pixels its edge only touches.
+        let rounded = CGPath(roundedRect: panel.insetBy(dx: -1, dy: -1), cornerWidth: radius + 1, cornerHeight: radius + 1, transform: nil)
+        var painted = 0, outside = 0
+        for row in 0..<height {
+            for x in 0..<width where pixels[(row * width + x) * 4 + 3] > 0 {
+                painted += 1
+                // Bitmap rows run top to bottom.
+                if !rounded.contains(CGPoint(x: Double(x) + 0.5, y: Double(height - row) - 0.5)) { outside += 1 }
+            }
+        }
+        #expect(painted > 0)
+        #expect(outside == 0)
+        // Both corners are cut; the thumb's column stays whole between them.
+        #expect(pixels[((height - 11) * width + width - 1) * 4 + 3] == 0)
+        #expect(pixels[(10 * width + width - 1) * 4 + 3] == 0)
+        #expect(pixels[(height / 2 * width + width - 1) * 4 + 3] == 255)
+    }
+
+    @Test func theFloatingScrollbarIsMaskedByThePanel() throws {
+        let (window, root) = makeWindow()
+        defer { window.close() }
+        let list = host(legacyScroll(Flipped(frame: NSRect(x: 0, y: 0, width: 780, height: 3000))),
+                        x: 0, width: panelRight, in: root)
+        _ = try track(of: list)
+        let overlay = try #require(FloatingScroller.overlay(for: list.scroll))
+        let mask = try #require(overlay.layer?.mask as? CAShapeLayer)
+        let path = try #require(mask.path)
+        func painted(_ point: NSPoint) -> Bool { path.contains(overlay.convert(point, from: nil)) }
+        #expect(!painted(NSPoint(x: panelRight - 0.5, y: panelBottom + 0.5)))
+        #expect(!painted(NSPoint(x: panelRight - 0.5, y: panelTop - 0.5)))
+        #expect(painted(NSPoint(x: panelRight - 0.5, y: (panelTop + panelBottom) / 2)))
+        #expect(painted(NSPoint(x: panelRight - 8, y: panelBottom + CGFloat(floatingPanelRadius))))
+    }
+
+    @Test func theFloatingScrollbarLetsTheColumnEdgeKeepThePointer() throws {
+        let (window, root) = makeWindow()
+        defer { window.close() }
+        let divider: CGFloat = 250
+        let left = host(legacyScroll(Flipped(frame: NSRect(x: 0, y: 0, width: 230, height: 3000))),
+                        x: 0, width: divider, in: root)
+        let grabber = ColumnResizeGrabber(frame: NSRect(x: divider - 4, y: panelBottom, width: 9, height: panelTop - panelBottom))
+        root.addSubview(grabber)
+        let rect = try track(of: left)
+        #expect(root.hitTest(NSPoint(x: divider - 2, y: rect.midY)) === grabber)
+        let thumb = root.hitTest(NSPoint(x: divider - 10, y: rect.midY))
+        #expect(thumb is NSScroller)
     }
 
     private func album(_ count: Int) -> AlbumInfo {
@@ -188,8 +250,8 @@ import Testing
             return page.convert(scroller.bounds, from: scroller) // flipped: y grows downward
         }
         let resting = try track()
-        #expect(abs(resting.minY - (44 + corner)) < 0.5)
-        #expect(abs(resting.maxY - (680 - corner)) < 0.5)
+        #expect(abs(resting.minY - (44 + band)) < 0.5)
+        #expect(abs(resting.maxY - 680) < 0.5)
         #expect(abs(resting.maxX - (800 - edge)) < 0.5)
 
         page.scroll.contentView.scroll(to: NSPoint(x: 0, y: 900))

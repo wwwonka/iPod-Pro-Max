@@ -2,6 +2,9 @@
 import AppKit
 import MacTheme
 
+/// A grab target under a floating scrollbar that keeps the pointer: a column's resize edge.
+@MainActor protocol ScrollerYieldingView: NSView {}
+
 /// Keeps AppKit's scroller interaction/autohide above the pane's rounded content mask.
 /// The original scroll view still owns document geometry, wheel scrolling and its gutter.
 @MainActor final class FloatingScroller {
@@ -17,6 +20,8 @@ import MacTheme
     private weak var hiddenScroller: NSScroller?
     private var previousMask: CALayer?
     private let invisible = CALayer()
+    /// The scrollbar floats over the window, outside the panel's own mask: it rounds its corners itself.
+    private let panelMask = CAShapeLayer()
     let overlay = ScrollerView()
     private let document = Document()
     private var observers: [NSObjectProtocol] = []
@@ -36,6 +41,8 @@ import MacTheme
         override func scrollWheel(with event: NSEvent) { source?.scrollWheel(with: event) }
         override func hitTest(_ point: NSPoint) -> NSView? {
             guard let hit = super.hitTest(point) else { return nil }
+            let yields = superview?.subviews.contains { $0 !== self && !($0 is ScrollerView) && $0.hitTest(point) is ScrollerYieldingView }
+            if yields == true { return nil }
             var view: NSView? = hit
             while let candidate = view, candidate !== self {
                 if candidate is NSScroller { return hit }
@@ -55,6 +62,7 @@ import MacTheme
         overlay.hasHorizontalScroller = false
         overlay.automaticallyAdjustsContentInsets = false
         overlay.documentView = document
+        overlay.wantsLayer = true
         overlay.contentView.postsBoundsChangedNotifications = true
         scroll.postsFrameChangedNotifications = true
         scroll.contentView.postsBoundsChangedNotifications = true
@@ -150,6 +158,7 @@ import MacTheme
         if overlay.autohidesScrollers != source.autohidesScrollers { overlay.autohidesScrollers = source.autohidesScrollers; retile = true }
         if overlay.frame != frame { overlay.frame = frame; retile = true }
         if retile { overlay.tile() }
+        maskToPanel(pane)
         let height = overlay.contentView.bounds.height
         let portion = max(0.000001, min(1, native.knobProportion))
         let size = NSSize(width: max(1, overlay.contentView.bounds.width), height: max(height, height / portion))
@@ -157,6 +166,16 @@ import MacTheme
         let travel = max(0, size.height - height)
         overlay.contentView.scroll(to: NSPoint(x: 0, y: travel * CGFloat(native.doubleValue)))
         overlay.reflectScrolledClipView(overlay.contentView)
+    }
+    /// `pane` is the content panel in window coordinates.
+    private func maskToPanel(_ pane: NSRect) {
+        guard let layer = overlay.layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if layer.mask !== panelMask { layer.mask = panelMask }
+        panelMask.frame = overlay.bounds
+        panelMask.path = ScrollerTrackStyle.panelMask(panel: overlay.convert(pane, from: nil), radius: Double(floatingPanelRadius))
     }
     /// A page shown over the list has its own scrollbar; this one floats above it, so it steps aside.
     private func isCovered(_ source: NSScrollView) -> Bool {

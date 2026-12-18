@@ -303,7 +303,7 @@ import iPodKit
     FloatingScroller.attach(to: source)
     let overlay = FloatingScroller.overlay(for: source)!
     precondition(overlay.superview === window.contentView && pane.layer?.mask === mask, "Scroller must be outside the unchanged rounded content mask")
-    precondition(abs(overlay.frame.maxY - (400 - CGFloat(titleBarHeight) - CGFloat(ScrollerTrackStyle.cornerInset))) < 1, "Scroller must start below the toolbar, clear of the panel corner")
+    precondition(abs(overlay.frame.maxY - (400 - CGFloat(titleBarHeight))) < 1, "Scroller must start right below the toolbar")
     precondition(abs(overlay.verticalScroller!.knobProportion - source.verticalScroller!.knobProportion) < 0.01)
     let travel = overlay.documentView!.frame.height - overlay.contentView.bounds.height
     overlay.contentView.scroll(to: NSPoint(x: 0, y: travel / 2))

@@ -9,12 +9,12 @@ extension ArtistTrackList {
         override func tile() {
             super.tile()
             if let scroller = verticalScroller, !scroller.isHidden {
-                // Under the sticky heading, clear of the panel's rounded corner (flipped: y grows downward).
-                let top = ArtistLayoutMetrics.stickyHeaderHeight
+                // Under the top band, down to the pane's bottom right (flipped: y grows downward).
+                let top = CGFloat(ScrollerTrackStyle.topBand)
                 var f = scroller.frame
                 f.origin.x = bounds.maxX - f.width - CGFloat(ScrollerTrackStyle.edgeInset)
                 f.origin.y = top
-                f.size.height = max(0, bounds.height - top - CGFloat(ScrollerTrackStyle.cornerInset))
+                f.size.height = max(0, bounds.height - top)
                 if f != scroller.frame { scroller.frame = f }
             }
         }
@@ -64,7 +64,17 @@ extension ArtistTrackList {
             CATransaction.commit()
             scroll.layoutSubtreeIfNeeded()
             syncClipMask()
+            roundPanelCorner()
             header.contentWidth = scroll.contentView.bounds.width
+        }
+
+        /// The native scrollbar reaches the pane's bottom right, which is the panel's rounded corner.
+        private func roundPanelCorner() {
+            scroll.wantsLayer = true
+            guard let layer = scroll.layer else { return }
+            layer.cornerRadius = CGFloat(floatingPanelRadius)
+            layer.maskedCorners = layer.contentsAreFlipped() ? .layerMaxXMaxYCorner : .layerMaxXMinYCorner
+            layer.masksToBounds = true
         }
 
         override func mouseDown(with event: NSEvent) {
