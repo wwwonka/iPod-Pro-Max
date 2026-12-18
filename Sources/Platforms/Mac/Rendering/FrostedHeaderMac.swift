@@ -129,10 +129,12 @@ final class TranslucentPageHeaderBar: NSView {
         let trailingHeight = trailingSize.height > 0 ? trailingSize.height : 20
         let horizontalInset = AlbumGridStyle.headerTrailingInset
         if let trailingControl {
+            // The control's width varies (a counter, an open field): its right edge stays put.
+            let width = min(trailingWidth, max(0, bounds.width - horizontalInset * 2))
             trailingControl.frame = NSRect(
-                x: max(horizontalInset, bounds.width - horizontalInset - trailingWidth),
+                x: max(horizontalInset, bounds.width - horizontalInset - width),
                 y: ((bounds.height - trailingHeight) / 2).rounded(),
-                width: trailingWidth,
+                width: width,
                 height: trailingHeight
             )
         }

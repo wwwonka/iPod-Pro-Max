@@ -65,6 +65,79 @@ import XCTest
         XCTAssertEqual(model.navigation.sectionFilter.query(in: model.navigation.pageScope), "")
     }
 
+    func testAlbumsGridHoldsTheMatchingSongsAndCountsThem() async throws {
+        let model = AppModel()
+        let fixture = try TestLibrary(in: model)
+        defer { fixture.remove() }
+        var one = LibraryTrack(path: "1.m4a", title: "One", artist: "A", album: "Alpha", genre: "Jazz", fileExtension: "m4a")
+        one.composer = "Ravel"
+        let two = LibraryTrack(path: "2.m4a", title: "Two", artist: "A", album: "Alpha", genre: "Rock", fileExtension: "m4a")
+        let three = LibraryTrack(path: "3.m4a", title: "Three", artist: "B", album: "Beta", genre: "Rock", fileExtension: "m4a")
+        let cache = PortableLibraryCache(tracks: [one, two, three])
+        try fixture.store.register(name: "Test")
+        try fixture.store.save(cache)
+        fixture.session.install(LoadedPortableLibrary(store: fixture.store, cache: cache, configured: true),
+                                indexed: Library.portable(cache, source: ""))
+        let navigation = model.navigation
+        navigation.go(to: .albums)
+        model.albumBrowser.set(AlbumBrowserOptions())
+        let all = model.shown.musicGrid(matching: "")
+        XCTAssertNil(all.counter)
+        XCTAssertEqual(all.items.map { $0.rows.count }, [2, 1])
+
+        navigation.filter("ravel", in: navigation.pageScope)
+        let ravel = model.shown.musicGrid(matching: "")
+        XCTAssertEqual(ravel.items.map(\.title), ["Alpha"])
+        XCTAssertEqual(ravel.items.first?.rows.map(\.title), ["One"], "only what matches plays")
+        XCTAssertEqual(ravel.counter, "1 song")
+        XCTAssertTrue(model.shown.musicGrid(matching: "").items.sameStorage(as: ravel.items), "no reload on a redraw")
+        XCTAssertEqual(model.shown.albums.first { $0.title == "Alpha" }?.rows.count, 2, "the page keeps the whole album")
+
+        navigation.filter("rock", in: navigation.pageScope)
+        XCTAssertEqual(model.shown.musicGrid(matching: "").counter, "2 songs")
+        XCTAssertEqual(model.shown.musicGrid(matching: "beta").items.map(\.title), ["Beta"], "the window's search applies too")
+        XCTAssertEqual(model.shown.musicGrid(matching: "beta").counter, "1 song")
+
+        navigation.filter("zzz", in: navigation.pageScope)
+        let none = model.shown.musicGrid(matching: "")
+        XCTAssertTrue(none.items.isEmpty)
+        XCTAssertEqual(none.counter, "No items")
+        XCTAssertEqual(none.cover?.message, "No albums match “zzz”.")
+
+        navigation.filter("", in: navigation.pageScope)
+        model.albumBrowser.set(AlbumBrowserOptions(favoritesOnly: true))
+        XCTAssertEqual(model.shown.musicGrid(matching: "").counter, "No items")
+        model.session.setFavorite(true, ids: [two.id.uuidString])
+        _ = try await fixture.saved()
+        XCTAssertEqual(model.shown.musicGrid(matching: "").counter, "2 songs")
+        _ = try await fixture.saved()
+    }
+
+    func testPlaylistsGridFiltersByNameAndCountsWhatItShows() async throws {
+        let model = AppModel()
+        let fixture = try TestLibrary(in: model)
+        defer { fixture.remove() }
+        try fixture.open(["A"])
+        _ = model.session.createPlaylist(base: "Road Trip")
+        _ = model.session.createPlaylist(base: "Sleep")
+        let folder = model.session.createPlaylist(base: "Folder", isFolder: true)
+        let navigation = model.navigation
+        navigation.go(to: .allPlaylists)
+        XCTAssertNil(model.shown.musicGrid(matching: "").counter)
+        navigation.filter("road", in: navigation.pageScope)
+        XCTAssertEqual(model.shown.musicGrid(matching: "").items.map(\.title), ["Road Trip"])
+        XCTAssertEqual(model.shown.musicGrid(matching: "").counter, "1 playlist")
+        navigation.filter("zzz", in: navigation.pageScope)
+        XCTAssertEqual(model.shown.musicGrid(matching: "").counter, "No items")
+        XCTAssertEqual(model.shown.musicGrid(matching: "").cover?.message, "No playlists or folders match “zzz”.")
+        navigation.open(playlistFolder: folder)
+        XCTAssertEqual(navigation.sectionFilter.text(in: navigation.pageScope), "", "a folder is another grid")
+        navigation.filter("x", in: navigation.pageScope)
+        navigation.closeDetail()
+        XCTAssertEqual(navigation.sectionFilter.text(in: navigation.pageScope), "")
+        _ = try await fixture.saved()
+    }
+
     func testFilterFindsGenreAndComposerAndFollowsRescansAndEdits() throws {
         var fugue = LibraryTrack.song("Fugue", artist: "Glenn", album: "Keys", genre: "Baroque")
         fugue.composer = "Jöhann Bach"

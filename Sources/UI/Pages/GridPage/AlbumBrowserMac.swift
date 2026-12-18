@@ -23,23 +23,33 @@ struct AlbumBrowser: NSViewRepresentable {
     var onOpen: ((String) -> Void)? = nil
     var browserOptions = AlbumBrowserOptions()
     var onBrowserOptionsChange: (AlbumBrowserOptions) -> Void = { _ in }
+    /// The bar's counter and `Filter` field.
+    var sectionControls: SectionControls? = nil
+    var emptyCover: EmptyStateContent? = nil
+    /// The albums with all their songs, when `albums` holds only the filtered ones: a page shows those.
+    var pageAlbums: [AlbumInfo]? = nil
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> UnderToolbarHost { Self.makeHost(coordinator: context.coordinator) }
     /// Every cover grid: the list under the toolbar, with the frosted bar and its sort button.
     static func makeHost(coordinator: Coordinator) -> UnderToolbarHost {
         let host = UnderToolbarHost(makeScroll(coordinator: coordinator))
         coordinator.host = host
-        let filterButton = AlbumFilterButtonMac()
-        filterButton.onChoice = { [weak coordinator] choice in
+        let controls = SectionControlsMac()
+        controls.panelRadius = CGFloat(floatingPanelRadius)
+        controls.menuButton.onChoice = { [weak coordinator] choice in
             coordinator?.handleMenuChoice(choice)
         }
         let headerBar = TranslucentPageHeaderBar(
             scrollView: host.scroll,
-            trailingControl: filterButton
+            trailingControl: controls
         )
-        coordinator.filterButton = filterButton
+        coordinator.sectionControls = controls
+        coordinator.filterButton = controls.menuButton
         coordinator.headerBar = headerBar
         host.headerBar = headerBar
+        host.onPlaceHeader = { [weak controls] atPanelTop in
+            if controls?.inTopRightPanelCorner != atPanelTop { controls?.inTopRightPanelCorner = atPanelTop }
+        }
         host.headerBarHeight = TranslucentPageHeaderBar.height
         host.onPlaceOverlay = { overlay, inset in (overlay as? AlbumPageView)?.topInset = inset }
         return host
@@ -88,10 +98,17 @@ struct AlbumBrowser: NSViewRepresentable {
         c.filterButton?.options = browserOptions
         c.filterButton?.coverSize = artworkSize
         c.filterButton?.kind = kind
+        if let sectionControls { c.sectionControls?.show(sectionControls) }
+        c.showEmpty(emptyCover, in: host)
+        let full = pageAlbums ?? []
+        let pagesChanged = !c.pageAlbums.sameStorage(as: full)
+        c.pageAlbums = full
         guard let collection = scroll.documentView as? AlbumCollectionView else { return }
         let changed = !c.source.sameStorage(as: albums) || c.query != query || c.folder != artworkFolder
         // An unrelated update must not restore the pre-gesture size over a live pinch.
         let sizeChanged = !c.zoomActive && abs(c.artworkSize - artworkSize) > 0.5
+        // A song the filter hides changed: the open page shows it.
+        if pagesChanged && !changed { c.refreshPage() }
         defer {
             if kind == .albums, let id = NativePlaybackReveal.pendingAlbumID { c.revealPlaybackTrack(id, in: collection) }
         }
@@ -141,6 +158,16 @@ struct AlbumBrowser: NSViewRepresentable {
         weak var host: UnderToolbarHost?
         var headerBar: TranslucentPageHeaderBar?
         var filterButton: AlbumFilterButtonMac?
+        var sectionControls: SectionControlsMac?
+        var pageAlbums: [AlbumInfo] = []
+        /// The album with all its songs: what its page shows, and what editing its details changes.
+        func pageAlbum(_ album: AlbumInfo) -> AlbumInfo { pageAlbums.first { $0.id == album.id } ?? album }
+        @MainActor func showEmpty(_ content: EmptyStateContent?, in host: UnderToolbarHost) {
+            guard let content else { host.emptyCover = nil; return }
+            let cover = host.emptyCover as? GridEmptyCover ?? GridEmptyCover()
+            cover.content = content
+            host.emptyCover = cover
+        }
         var browserOptions = AlbumBrowserOptions()
         var onBrowserOptionsChange: (AlbumBrowserOptions) -> Void = { _ in }
         private lazy var backgroundMenuTarget = AlbumFilterMenuTarget { [weak self] choice in
@@ -573,7 +600,8 @@ struct AlbumBrowser: NSViewRepresentable {
                 isPlaying: AppModel.shared.playback.isPlaying(oneOf: album.rows),
                 interactionBlocked: interactionBlocked,
                 draggingHidden: draggedTileIDs.contains(album.id),
-                retained: url.flatMap { covers.retained($0) }
+                retained: url.flatMap { covers.retained($0) },
+                coverRows: pageAlbums.isEmpty ? nil : pageAlbum(album).rows
             )
             tile.setCoverHidden(overlay.page?.album?.id == album.id)
             return tile
@@ -609,7 +637,7 @@ struct AlbumBrowser: NSViewRepresentable {
         @MainActor func openPage(_ index: Int, in collection: NSCollectionView, animated: Bool) {
             guard let host, !overlay.transitioning, albums.indices.contains(index), let scroll = collection.enclosingScrollView else { return }
             finishZoom(interrupted: true)
-            overlay.open(albums[index], in: host, grid: scroll, source: tileCover(index, in: collection), folder: folder,
+            overlay.open(pageAlbum(albums[index]), in: host, grid: scroll, source: tileCover(index, in: collection), folder: folder,
                          onPlay: onPlay, onToggleFavorite: onToggleFavorite, animated: animated) { [weak self, weak collection] in
                 guard let self, let collection else { return }
                 self.closePage(in: collection)
@@ -635,7 +663,7 @@ struct AlbumBrowser: NSViewRepresentable {
         @MainActor func refreshPage() {
             guard let page = overlay.page, let album = page.album else { return }
             if let fresh = albums.first(where: { $0.id == album.id }) {
-                page.show(fresh, image: page.cover.image, folder: folder, onPlay: onPlay, onToggleFavorite: onToggleFavorite)
+                page.show(pageAlbum(fresh), image: page.cover.image, folder: folder, onPlay: onPlay, onToggleFavorite: onToggleFavorite)
             } else {
                 if let collectionView { cancelPage(in: collectionView) }
             }

@@ -25,6 +25,10 @@ struct GridPage: View {
     var onToggleFavorite: (([String], Bool) -> Void)? = nil
     var browserOptions = AlbumBrowserOptions()
     var onBrowserOptionsChange: (AlbumBrowserOptions) -> Void = { _ in }
+    var sectionControls: SectionControls? = nil
+    /// Drawn by the Mac grid under its bar; other backends draw theirs over the grid.
+    var emptyCover: EmptyStateContent? = nil
+    var pageAlbums: [AlbumInfo]? = nil
     /// Keeps the app's copy of the sizes current once a pinch ends.
     var onArtworkSizesChange: ([String: Double]) -> Void
 
@@ -68,6 +72,9 @@ struct GridPage: View {
         result.onToggleFavorite = onToggleFavorite
         result.browserOptions = browserOptions
         result.onBrowserOptionsChange = onBrowserOptionsChange
+        result.sectionControls = sectionControls
+        result.emptyCover = emptyCover
+        result.pageAlbums = pageAlbums
         #endif
         return result
     }

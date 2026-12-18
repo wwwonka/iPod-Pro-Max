@@ -62,6 +62,18 @@ final class SubscriptionTests: XCTestCase {
 
     // MARK: Subscribing
 
+    func testAGridCellCarriesItsDescriptionForTheFilter() async throws {
+        let id = try await subscribe()
+        let playlists = subscriptions.playlists
+        let entry = try XCTUnwrap(playlists[id])
+        let before = playlists.grid(of: nil, in: try XCTUnwrap(test.session.library))
+        playlists.update(entry.id, songs: .reset) { $0.description = "Chansons d’été" }
+        let cell = try XCTUnwrap(playlists.grid(of: nil, in: try XCTUnwrap(test.session.library)).first)
+        XCTAssertEqual(cell.notes, "Chansons d’été")
+        XCTAssertFalse(cell.showsSameCell(as: try XCTUnwrap(before.first)), "a new description is a new cell")
+        XCTAssertTrue(FastSearch.containsUTF8(FastSearch.playlistKey(cell), needle: FastSearch.fold("ÉTÉ")))
+    }
+
     func testDownloadIndicatorFollowsCompleteAndMissingLibraryMatches() async throws {
         let id = try await subscribe()
         let playlists = subscriptions.playlists

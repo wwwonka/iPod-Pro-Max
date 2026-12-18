@@ -138,7 +138,7 @@ import Testing
         let (window, host, collection, coordinator) = makeHosted(albumCount: 60, kind: kind)
         defer { window.close() }
         #expect(host.headerBar === coordinator.headerBar)
-        #expect(host.headerBar?.subviews.contains { $0 === coordinator.filterButton } == true)
+        #expect(host.headerBar?.subviews.contains { $0 === coordinator.sectionControls } == true)
         try expectFirstRowBelowBar(host, collection, "at rest")
         for size in [NSSize(width: 1000, height: 420), NSSize(width: 1000, height: 900),
                      NSSize(width: 620, height: 900), NSSize(width: 1500, height: 500)] {
@@ -162,14 +162,70 @@ import Testing
         coordinator.magnify(by: 0, phase: .ended, at: point, in: collection)
     }
 
-    @Test func theSortButtonIsFivePointsFromThePanelsTopAndRight() throws {
+    private func showControls(_ host: UnderToolbarHost, _ coordinator: AlbumBrowser.Coordinator, counter: String? = nil) throws -> SectionControlsMac {
+        let controls = try #require(coordinator.sectionControls)
+        controls.show(SectionControls(scope: .page("albums"), counter: counter, text: "", onText: { _ in }))
+        let bar = try #require(host.headerBar)
+        bar.layoutSubtreeIfNeeded()
+        controls.layoutSubtreeIfNeeded()
+        return controls
+    }
+
+    @Test func theLoupeSitsFivePointsFromThePanelsTopAndRightAndFollowsItsCorner() throws {
         let (window, host, _, coordinator) = makeHosted(albumCount: 4, kind: .playlists)
         defer { window.close() }
         let bar = try #require(host.headerBar)
+        for counter in [nil, "104 songs"] {
+            let controls = try showControls(host, coordinator, counter: counter)
+            let loupe = bar.convert(controls.loupe.bounds, from: controls.loupe)
+            #expect(loupe.minY == 5 && loupe.height == 18)
+            #expect(bar.bounds.width - loupe.maxX == 5)
+            let menu = bar.convert(controls.menuButton.bounds, from: controls.menuButton)
+            #expect(loupe.minX - menu.maxX == 2)
+            #expect(controls.loupe.corners.topRight == CGFloat(floatingPanelRadius) - 5)
+            #expect(controls.menuButton.corners.topRight == 3)
+        }
+        let controls = try showControls(host, coordinator)
+        controls.openFilter()
         bar.layoutSubtreeIfNeeded()
-        let button = try #require(coordinator.filterButton)
-        #expect(button.frame.minY == 5)
-        #expect(bar.bounds.width - button.frame.maxX == 5)
+        controls.layoutSubtreeIfNeeded()
+        #expect(bar.bounds.width - bar.convert(controls.filterView.bounds, from: controls.filterView).maxX == 5)
+        #expect(controls.filterView.inTopRightPanelCorner)
+    }
+
+    @Test func anEmptyFilteredGridLeavesItsControlsClickable() throws {
+        let (window, host, _, coordinator) = makeHosted(albumCount: 0)
+        defer { window.close() }
+        coordinator.showEmpty(.noResults("albums", "zzz"), in: host)
+        settle(window)
+        let cover = try #require(host.emptyCover)
+        let bar = try #require(host.headerBar)
+        #expect(cover.convert(cover.bounds, to: nil).maxY <= bar.convert(bar.bounds, to: nil).minY + 0.5)
+        let controls = try showControls(host, coordinator, counter: "No items")
+        #expect(controls.isReachable)
+        coordinator.showEmpty(nil, in: host)
+        #expect(host.emptyCover == nil && cover.superview == nil)
+    }
+
+    @Test func aFilteredGridPlaysItsRowsAndOpensTheWholeAlbum() throws {
+        let (window, host, collection, coordinator) = makeHosted(albumCount: 0)
+        defer { window.close() }
+        let rows = ["One", "Two"].map { TrackRow(id: $0, title: $0, artist: "A", album: "Alpha", number: "", year: "", duration: "", path: "/\($0)") }
+        let whole = AlbumInfo(id: "alpha", title: "Alpha", year: "", rows: rows, durationMs: 0, artist: "A")
+        var kept = whole
+        kept.rows = [rows[1]]
+        var played: [[String]] = []
+        var browser = AlbumBrowser(albums: [kept], artworkFolder: nil, query: "", onSelect: { _ in },
+                                   onPlay: { _, queue in played.append(queue.map(\.id)) })
+        browser.pageAlbums = [whole]
+        browser.update(host, coordinator: coordinator)
+        settle(window)
+        coordinator.playAlbum(at: IndexPath(item: 0, section: 0))
+        #expect(played == [["Two"]])
+        coordinator.openPage(0, in: collection, animated: false)
+        #expect(coordinator.overlay.page?.album?.rows.map(\.id) == ["One", "Two"])
+        #expect(coordinator.sectionControls?.isReachable == false, "the page covers the bar")
+        coordinator.cancelPage(in: collection)
     }
 
     @Test func aFastPinchAcrossColumnsKeepsSizingWhileCoversGlide() throws {

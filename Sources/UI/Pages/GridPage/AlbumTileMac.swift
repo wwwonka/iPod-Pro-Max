@@ -290,12 +290,14 @@ final class AlbumTile: NSCollectionViewItem {
         isPlaying: Bool = false,
         interactionBlocked: Bool = false,
         draggingHidden: Bool = false,
-        retained: NSImage? = nil
+        retained: NSImage? = nil,
+        coverRows: [TrackRow]? = nil
     ) {
         _ = view
         let previousURL = albumID == album.id && hasRealArtwork ? artworkURL : nil
         albumID = album.id; task?.cancel()
-        let rows = album.rows
+        // A dropped cover is for the whole album, filtered grid or not.
+        let rows = coverRows ?? album.rows
         coverDrop.onImageDrop = rows.isEmpty ? nil : { [weak self] file in
             let id = album.id
             ImageDrop.setAlbumCover(file, rows: rows) { image in

@@ -50,6 +50,17 @@ import AppLogic
                 place()
             }
         }
+        /// What the list says when it has nothing, below the bar so that its controls stay usable.
+        var emptyCover: NSView? {
+            didSet {
+                guard oldValue !== emptyCover else { return }
+                oldValue?.removeFromSuperview()
+                if let emptyCover { addSubview(emptyCover, positioned: .above, relativeTo: scroll) }
+                place()
+            }
+        }
+        /// Told, when placing the bar, whether the list starts at the top of the panel, under the toolbar.
+        var onPlaceHeader: ((Bool) -> Void)?
         /// A page shown over the list (an Album page): it gets the list's frame and toolbar inset.
         var overlay: NSView? { didSet { place() } }
         var onPlaceOverlay: ((NSView, CGFloat) -> Void)?
@@ -103,6 +114,13 @@ import AppLogic
                 let barY = isFlipped ? reach.inset : bounds.height + reach.extend - reach.inset - barHeight
                 let barFrame = NSRect(x: 0, y: barY, width: bounds.width, height: barHeight)
                 if headerBar.frame != barFrame { headerBar.frame = barFrame }
+            }
+            onPlaceHeader?(reach.inset > 0)
+            if let emptyCover {
+                let below = reach.inset + barHeight
+                let coverFrame = NSRect(x: 0, y: isFlipped ? below - reach.extend : 0, width: bounds.width,
+                                        height: max(0, bounds.height + reach.extend - below))
+                if emptyCover.frame != coverFrame { emptyCover.frame = coverFrame }
             }
             defer {
                 if let overlay {

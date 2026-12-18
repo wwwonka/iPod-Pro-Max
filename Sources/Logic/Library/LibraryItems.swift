@@ -193,7 +193,7 @@ public struct AlbumInfo: Identifiable {
     func showsSameCell(as other: AlbumInfo) -> Bool {
         id == other.id && title == other.title && artist == other.artist && artworkKey == other.artworkKey
             && sourcePluginID == other.sourcePluginID && placeholderSymbol == other.placeholderSymbol
-            && rows == other.rows
+            && notes == other.notes && rows == other.rows
     }
 
     /// The group of an artist's videos, which are on no album: shown on their page, not among the albums.

@@ -24,6 +24,11 @@ public enum FastSearch {
         rowKey(row) + "\0" + fold(albumArtist ?? "") + "\0" + fold(genre ?? "") + "\0" + fold(composer ?? "")
     }
 
+    /// A playlist's name and description, for the All Playlists grid's filter.
+    public static func playlistKey(_ playlist: AlbumInfo) -> String {
+        fold(playlist.title) + "\0" + fold(playlist.notes ?? "")
+    }
+
     public static func albumKey(_ album: AlbumInfo) -> String {
         fold(album.title) + "\0" + fold(album.artist)
     }

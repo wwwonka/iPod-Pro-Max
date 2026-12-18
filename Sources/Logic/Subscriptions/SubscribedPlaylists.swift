@@ -204,7 +204,7 @@ public final class SubscribedPlaylists {
             return AlbumInfo(id: Self.gridPrefix + playlist.id, title: playlist.name, year: "", genre: nil,
                              artworkKey: coverKey(of: playlist, songs: songs, artwork: library.artworkFolder), rows: songs, durationMs: 0,
                              artist: playlist.isFolder ? "Playlist Folder" : (entry?.owner ?? ""),
-                             sourcePluginID: entry?.sourcePluginID,
+                             sourcePluginID: entry?.sourcePluginID, notes: entry?.description,
                              placeholderSymbol: PlaylistArtwork.symbol(isFolder: playlist.isFolder))
         }
     }

@@ -144,11 +144,16 @@ public final class AppNavigation {
         place.album = album
         didChange.send()
     }
-    public func open(playlistFolder: String?) { place.playlistFolder = playlistFolder; didChange.send() }
+    public func open(playlistFolder: String?) {
+        // A folder is another grid: it starts unfiltered.
+        if playlistFolder != place.playlistFolder { sectionFilter.reset() }
+        place.playlistFolder = playlistFolder
+        didChange.send()
+    }
     /// Closes any item or folder opened inside the current grid page.
     public func closeDetail() {
         guard place.album != nil || place.playlistFolder != nil else { return }
-        sectionFilter.resetDetails()
+        if place.playlistFolder != nil { sectionFilter.reset() } else { sectionFilter.resetDetails() }
         place.album = nil
         place.playlistFolder = nil
         didChange.send()

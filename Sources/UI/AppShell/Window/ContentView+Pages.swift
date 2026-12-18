@@ -223,11 +223,18 @@ extension ContentView {
                 onAddFolder: { await model.sources.add(.games, folder: $0) },
                 onRemoveFolder: { await model.sources.remove($0) },
                 browserOptions: albumBrowser.value.options(for: .games),
-                onBrowserOptionsChange: { AppModel.shared.albumBrowser.set($0, for: .games) }
+                onBrowserOptionsChange: { AppModel.shared.albumBrowser.set($0, for: .games) },
+                scope: navigation.pageScope,
+                filter: navigation.sectionFilter.text(in: navigation.pageScope),
+                onFilter: { [navigation, scope = navigation.pageScope] in navigation.filter($0, in: scope) }
             )
         case .grid(let kind):
             if kind == .playlists || shown.showsAlbumGrid {
                 let grid = shown.musicGrid(matching: search)
+                let scope = navigation.pageScope
+                let controls = SectionControls(scope: scope, counter: grid.counter,
+                                               text: navigation.sectionFilter.text(in: scope),
+                                               onText: { [navigation] in navigation.filter($0, in: scope) })
                 ZStack {
                     GridPage(
                         section: kind, items: grid.items, artworkFolder: library.artworkFolder, query: "",
@@ -243,15 +250,16 @@ extension ContentView {
                         onToggleFavorite: kind == .albums ? { session.setFavorite($1, ids: $0) } : nil,
                         browserOptions: albumBrowser.value.options(for: kind),
                         onBrowserOptionsChange: { AppModel.shared.albumBrowser.set($0, for: kind) },
+                        sectionControls: controls,
+                        emptyCover: grid.cover,
+                        pageAlbums: kind == .albums ? shown.albums : nil,
                         onArtworkSizesChange: { gridArtworkSizes = $0 }
                     )
+                    #if !canImport(AppKitBackend)
                     if let cover = grid.cover {
-                        #if canImport(AppKitBackend)
-                        EmptyState(cover).padding(.top, Int(TranslucentPageHeaderBar.height))
-                        #else
                         EmptyState(cover)
-                        #endif
                     }
+                    #endif
                 }
             }
         case .browse(let options) where options.source == .libraryGroups:

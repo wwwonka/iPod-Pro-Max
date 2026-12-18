@@ -38,6 +38,27 @@ import Testing
         withExtendedLifetime(observation) {}
     }
 
+    @Test func theSectionFilterFindsGamesByTitleAndCountsThem() async throws {
+        let library = try TestLibrary()
+        defer { library.remove() }
+        let games = ["Vortex", "Klondike", "iQuiz"].map { AlbumInfo(id: $0, title: $0, year: "", rows: [], durationMs: 0, artist: "Apple") }
+        let browser = GameBrowser(load: { _, _ in .init(games: games) }, instructions: { _ in nil })
+        await browser.refresh(library.store)
+        let options = AlbumBrowserOptions.standard(for: .games)
+        let all = browser.grid(arranged: options, filter: "", search: "")
+        #expect(all.items.count == 3 && all.counter == nil && all.cover == nil)
+        let one = browser.grid(arranged: options, filter: "VOR", search: "")
+        #expect(one.items.map(\.title) == ["Vortex"] && one.counter == "1 game")
+        #expect(browser.grid(arranged: options, filter: "VOR", search: "").items.sameStorage(as: one.items))
+        let publisher = browser.grid(arranged: options, filter: "apple", search: "")
+        #expect(publisher.items.isEmpty && publisher.counter == "No items", "titles only")
+        #expect(publisher.cover?.message == "No games match “apple”.")
+        let searched = browser.grid(arranged: options, filter: "", search: "klon")
+        #expect(searched.items.map(\.title) == ["Klondike"] && searched.counter == nil, "the window's search has no counter")
+        let both = browser.grid(arranged: options, filter: "o", search: "klon")
+        #expect(both.counter == "1 game")
+    }
+
     @Test func openingInstructionsClearsThePreviousMessage() async {
         let page = URL(fileURLWithPath: "/preview/index.html")
         let browser = GameBrowser(load: { _, _ in .init() }, instructions: { _ in page })
