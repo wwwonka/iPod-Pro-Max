@@ -228,7 +228,16 @@ struct PlaylistColumns {
                 return
             }
         }
+        if clicked < 0 || point.x < PageMetrics.margin || point.x >= bounds.width - PageMetrics.rightMargin {
+            focusAndClearSelection()
+            return
+        }
         super.mouseDown(with: event)
+    }
+
+    func focusAndClearSelection() {
+        window?.makeFirstResponder(self)
+        if !selectedRowIndexes.isEmpty { deselectAll(nil) }
     }
     @objc private func playClicked() { play(clickedRow) }
     private func play(_ index: Int) {
@@ -274,10 +283,16 @@ struct PlaylistColumns {
         if !selectedRowIndexes.contains(clicked) { selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false) }
         return songMenu()
     }
+    func collectionMenu() -> NSMenu {
+        if coordinator != nil {
+            return menuForRow(0, targets: IndexSet(rows.indices)) ?? NSMenu()
+        }
+        return songMenu(songs: rows)
+    }
+
     func songMenu(songs: [TrackRow]? = nil) -> NSMenu {
         let targets = songs ?? selectedSongs()
         if coordinator != nil, !rows.isEmpty {
-            if songs?.count == rows.count { selectAll(nil) }
             return menuForRow(selectedRowIndexes.first ?? 0) ?? NSMenu()
         }
         return rowMenu.make(

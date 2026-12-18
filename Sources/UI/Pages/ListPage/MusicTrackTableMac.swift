@@ -202,13 +202,16 @@ class MusicTrackTable: NSTableView {
     override func menu(for event: NSEvent) -> NSMenu? {
         menuForRow(row(at: convert(event.locationInWindow, from: nil)))
     }
-    func menuForRow(_ clicked: Int) -> NSMenu? {
+    func menuForRow(_ clicked: Int, targets: IndexSet? = nil) -> NSMenu? {
         guard let coordinator, coordinator.isActive, coordinator.rows.indices.contains(clicked) else { return nil }
         let clickedRow = coordinator.rows[clicked]
         let phase = clickedRow.path == nil ? downloadPhase(clickedRow) : nil
         if clickedRow.path == nil && phase == nil { return nil }
-        if !selectedRowIndexes.contains(clicked) { selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false) }
-        let rows = selectedRowIndexes.compactMap { coordinator.rows.indices.contains($0) ? coordinator.rows[$0] : nil }
+        if targets == nil, !selectedRowIndexes.contains(clicked) {
+            selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false)
+        }
+        let indexes = targets ?? selectedRowIndexes
+        let rows = indexes.compactMap { coordinator.rows.indices.contains($0) ? coordinator.rows[$0] : nil }
         let choices = SongMenu.playlistChoices(coordinator.playlists, excluding: coordinator.currentPlaylistID) { id in
             AppModel.shared.subscriptions.playlists[id]?.sourceName
         }
@@ -224,21 +227,21 @@ class MusicTrackTable: NSTableView {
             ),
             actions: .init(
                 play: { [weak self] _ in
-                    guard let coordinator = self?.coordinator, coordinator.rows.indices.contains(self?.selectedRow ?? -1),
-                          let selectedRow = self?.selectedRow else { return }
+                    guard let coordinator = self?.coordinator, let selectedRow = indexes.first,
+                          coordinator.rows.indices.contains(selectedRow) else { return }
                     coordinator.onPlay(coordinator.rows[selectedRow], coordinator.rows)
                 },
                 addToPlaylist: { [weak self] ids, playlist in
                     self?.coordinator?.onAddToPlaylist(ids, playlist)
                 },
-                removeFromPlaylist: { [weak self] in self?.removeFromPlaylist() },
+                removeFromPlaylist: { [weak self] in self?.removeFromPlaylist(indexes) },
                 download: { [weak self] stops in
                     guard let self, let rows = self.coordinator?.rows else { return }
-                    for row in self.selectedRowIndexes where rows.indices.contains(row) && self.downloadPhase(rows[row])?.isUnderWay == stops {
+                    for row in indexes where rows.indices.contains(row) && self.downloadPhase(rows[row])?.isUnderWay == stops {
                         self.onDownload(rows[row])
                     }
                 },
-                trackInfo: { [weak self] _ in self?.showTrackInfo() }
+                trackInfo: { [weak self] _ in self?.showTrackInfo(indexes) }
             )
         )
     }
@@ -269,10 +272,10 @@ class MusicTrackTable: NSTableView {
         }
     }
 
-    @objc private func removeFromPlaylist() {
+    private func removeFromPlaylist(_ targets: IndexSet? = nil) {
         guard let coordinator, let playlist = coordinator.currentPlaylistID else { return }
         let isSubscribed = coordinator.subscriptionPlaylistID != nil
-        let ids = selectedRowIndexes.compactMap { row -> String? in
+        let ids = (targets ?? selectedRowIndexes).compactMap { row -> String? in
             guard coordinator.rows.indices.contains(row) else { return nil }
             // Use the per-position occurrence key on subscribed playlists so duplicate songs don't get bulk-deleted.
             return isSubscribed ? (coordinator.rows[row].subscriptionKey ?? coordinator.rows[row].id) : coordinator.rows[row].id
@@ -280,9 +283,9 @@ class MusicTrackTable: NSTableView {
         coordinator.onRemoveFromPlaylist(ids, playlist)
     }
 
-    @objc private func showTrackInfo() {
+    private func showTrackInfo(_ targets: IndexSet? = nil) {
         guard let coordinator, coordinator.isActive else { return }
-        let indices = selectedRowIndexes.filter { coordinator.rows.indices.contains($0) }.sorted()
+        let indices = (targets ?? selectedRowIndexes).filter { coordinator.rows.indices.contains($0) }.sorted()
         guard !indices.isEmpty else { return }
         if indices.count == 1 {
             MetadataEditorController.shared.open(rows: coordinator.rows, index: indices[0])

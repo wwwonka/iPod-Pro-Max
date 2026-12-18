@@ -37,6 +37,62 @@ import Testing
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
     }
 
+    @Test func collectionMenuPreservesEmptyAndPartialSelections() {
+        for playlist in [false, true] {
+            let coordinator = TrackTable.Coordinator()
+            coordinator.rows = songs(4)
+            let page = makePage(count: 4, playlist: playlist, coordinator: coordinator)
+            withExtendedLifetime(coordinator) {
+                for selection in [IndexSet(), IndexSet([1, 3])] {
+                    page.table.selectRowIndexes(selection, byExtendingSelection: false)
+                    let menu = page.collectionMenu()
+                    #expect(menu.numberOfItems > 0)
+                    #expect(page.table.selectedRowIndexes == selection)
+                }
+            }
+        }
+    }
+
+    @Test func playlistHeaderActionTargetsAllSongsWithoutSelectingThem() throws {
+        let coordinator = TrackTable.Coordinator()
+        coordinator.rows = songs(4)
+        coordinator.currentPlaylistID = "fixture"
+        var removed: [String] = []
+        coordinator.onRemoveFromPlaylist = { ids, _ in removed = ids }
+        let page = makePage(count: 4, playlist: true, coordinator: coordinator)
+        page.table.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+        let menu = page.collectionMenu()
+        let index = menu.indexOfItem(withTitle: coordinator.removeTitle)
+        try #require(index >= 0)
+        menu.performActionForItem(at: index)
+        #expect(removed == coordinator.rows.map(\.id))
+        #expect(page.table.selectedRowIndexes == IndexSet(integer: 2))
+    }
+
+    @Test func backgroundClicksClearSelectionWithoutCancelling() throws {
+        for playlist in [false, true] {
+            let page = makePage(count: 2, playlist: playlist)
+            var cancelled = false
+            page.onCancel = { cancelled = true }
+            let table = page.table
+            let below = table.convert(NSPoint(x: 300, y: table.bounds.maxY + 50), to: nil)
+            let margin = table.convert(NSPoint(x: 1, y: table.rect(ofRow: 0).midY), to: nil)
+            let header = page.header.convert(NSPoint(x: 2, y: 2), to: nil)
+            for point in [below, margin, header] {
+                let event = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point,
+                    modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                    eventNumber: 1, clickCount: 1, pressure: 1))
+                let target = try #require(page.hitTest(point))
+                table.selectAll(nil)
+                #expect(table.numberOfSelectedRows == 2)
+                target.mouseDown(with: event)
+                #expect(table.selectedRowIndexes.isEmpty)
+                target.mouseDown(with: event)
+                #expect(!cancelled)
+            }
+        }
+    }
+
     @Test func albumShowsAndHidesTheBarWithHysteresis() {
         let page = makePage()
         let threshold = page.header.actionsBottom

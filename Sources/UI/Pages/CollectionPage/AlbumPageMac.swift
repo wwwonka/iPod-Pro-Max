@@ -104,8 +104,7 @@ typealias PageMetrics = AlbumPageStyle
         }
         header.onMore = { [weak self] anchor in
             guard let self else { return }
-            let menu = self.table.songMenu(songs: self.album?.rows ?? [])
-            self.onCollectionMenu?(menu)
+            let menu = self.collectionMenu()
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.maxY + 4), in: anchor)
         }
         rule.boxType = .custom
@@ -154,6 +153,12 @@ typealias PageMetrics = AlbumPageStyle
         table.refreshDownloads()
         header.refreshDownload(onDownload == nil ? nil : downloadPhase())
         if header.needsLayout { needsLayout = true }
+    }
+
+    func collectionMenu() -> NSMenu {
+        let menu = table.collectionMenu()
+        onCollectionMenu?(menu)
+        return menu
     }
 
     func configurePlaylist(_ context: TrackTable.Coordinator) {
@@ -354,7 +359,10 @@ typealias PageMetrics = AlbumPageStyle
     }
 
     // The grid underneath takes nothing while the page is open: no clicks, scrolls or drags.
-    override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(table) }
+    override func mouseDown(with event: NSEvent) {
+        guard !header.coverFrame.contains(header.convert(event.locationInWindow, from: nil)) else { return }
+        table.focusAndClearSelection()
+    }
     override func mouseDragged(with event: NSEvent) {}
     override func mouseUp(with event: NSEvent) {}
     override func rightMouseDown(with event: NSEvent) {}
