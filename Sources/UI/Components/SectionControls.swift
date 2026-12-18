@@ -5,6 +5,7 @@ struct SectionControls {
     var scope: SectionScope
     var counter: String?
     var text: String
+    var resetRevision: UInt64 = 0
     var onText: (String) -> Void
 }
 

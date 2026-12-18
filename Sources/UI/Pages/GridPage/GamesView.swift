@@ -16,6 +16,7 @@ struct GamesView: View {
     var scope: SectionScope
     /// The section filter's text.
     var filter: String
+    var filterRevision: UInt64 = 0
     var onFilter: (String) -> Void
     @Environment(\.chooseFile) private var chooseFile
     @State private var watched = Watched(GameBrowser(
@@ -57,7 +58,7 @@ struct GamesView: View {
         return GridPage(section: .games, items: grid.items, artworkFolder: catalog.artworkFolder, query: "",
                         artworkSizes: artworkSizes, store: store, action: .open { id in openInstructions(id) },
                         browserOptions: browserOptions, onBrowserOptionsChange: onBrowserOptionsChange,
-                        sectionControls: SectionControls(scope: scope, counter: grid.counter, text: filter, onText: onFilter),
+                        sectionControls: SectionControls(scope: scope, counter: grid.counter, text: filter, resetRevision: filterRevision, onText: onFilter),
                         emptyCover: grid.cover, onArtworkSizesChange: onArtworkSizesChange)
     }
 

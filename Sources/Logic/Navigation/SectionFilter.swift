@@ -21,6 +21,7 @@ public struct SectionFilter: Equatable, Sendable {
 
     public func collection(in scope: SectionScope) -> CollectionOptions {
         var options = orders[scope] ?? CollectionOptions()
+        options.filterRevision = revision(in: scope)
         options.text = text(in: scope)
         options.favoritesOnly = favoritesOnly(in: scope)
         return options
@@ -33,6 +34,16 @@ public struct SectionFilter: Equatable, Sendable {
         options.text = ""
         options.favoritesOnly = false
         orders[scope] = options.key == .order ? nil : options
+    }
+
+    private var resetSequence: UInt64 = 0
+    private var allReset: UInt64 = 0
+    private var scopeResets: [SectionScope: UInt64] = [:]
+    public func revision(in scope: SectionScope) -> UInt64 { max(allReset, scopeResets[scope] ?? 0) }
+    public mutating func resetText(in scope: SectionScope) {
+        resetSequence &+= 1
+        scopeResets[scope] = resetSequence
+        texts[scope] = nil
     }
 
     private var texts: [SectionScope: String] = [:]
@@ -62,13 +73,16 @@ public struct SectionFilter: Equatable, Sendable {
     }
 
     mutating func clear(_ scope: SectionScope) {
-        texts[scope] = nil
+        resetText(in: scope)
         favorites.remove(scope)
         orders[scope] = nil
     }
 
     /// Another page is shown: every section starts unfiltered again.
     public mutating func reset() {
+        resetSequence &+= 1
+        allReset = resetSequence
+        scopeResets = [:]
         orders = [:]
         texts = [:]
         favorites = []
@@ -76,6 +90,8 @@ public struct SectionFilter: Equatable, Sendable {
 
     /// An album page is closed: the grid behind keeps its filter.
     public mutating func resetDetails() {
+        let details = Set(texts.keys).union(orders.keys).union(favorites).union(scopeResets.keys).filter { $0.isDetail }
+        for scope in details { resetText(in: scope) }
         orders = orders.filter { !$0.key.isDetail }
         texts = texts.filter { !$0.key.isDetail }
         favorites = favorites.filter { !$0.isDetail }

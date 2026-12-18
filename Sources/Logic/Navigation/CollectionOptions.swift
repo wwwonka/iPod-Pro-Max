@@ -3,6 +3,7 @@ import Foundation
 /// The table inside an album or playlist. Original order is always the exact source order.
 public struct CollectionOptions: Equatable, Sendable {
     public enum Key: String, Sendable { case order, title = "Title", artist = "Artist", time = "Time", rating = "Rating" }
+    public var filterRevision: UInt64 = 0
     public var text = ""
     public var favoritesOnly = false
     public private(set) var key = Key.order

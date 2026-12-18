@@ -46,7 +46,7 @@
     public func revealHiddenTrack(_ id: String) -> Bool {
         guard let source, source.rows.contains(where: { $0.id == id }) else { return false }
         let scope = SectionScope.album(source.id)
-        filters.value.setText("", in: scope)
+        filters.value.resetText(in: scope)
         filters.value.setFavoritesOnly(false, in: scope)
         return true
     }

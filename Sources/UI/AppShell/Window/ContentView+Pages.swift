@@ -23,7 +23,7 @@ extension ContentView {
     private func sectionControls(_ counter: String?) -> SectionControls {
         let scope = navigation.pageScope
         return SectionControls(scope: scope, counter: counter, text: navigation.sectionFilter.text(in: scope),
-                               onText: { [navigation] in navigation.filter($0, in: scope) })
+                               resetRevision: navigation.sectionFilter.revision(in: scope), onText: { [navigation] in navigation.filter($0, in: scope) })
     }
 
     /// The edge of a list column: on the Mac a 1 pt black line that resizes the column when dragged.
@@ -237,6 +237,7 @@ extension ContentView {
                 onBrowserOptionsChange: { AppModel.shared.albumBrowser.set($0, for: .games) },
                 scope: navigation.pageScope,
                 filter: navigation.sectionFilter.text(in: navigation.pageScope),
+                filterRevision: navigation.sectionFilter.revision(in: navigation.pageScope),
                 onFilter: { [navigation, scope = navigation.pageScope] in navigation.filter($0, in: scope) }
             )
         case .grid(let kind):

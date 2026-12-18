@@ -110,6 +110,11 @@ final class SectionFilterFieldMac: NSView {
     }
     final class Field: NSSearchField {
         var onEndEditing: () -> Void = {}
+        var onWillFocus: () -> Void = {}
+        override func becomeFirstResponder() -> Bool {
+            onWillFocus()
+            return super.becomeFirstResponder()
+        }
         override func textDidEndEditing(_ notification: Notification) {
             super.textDidEndEditing(notification)
             onEndEditing()
@@ -154,6 +159,8 @@ final class SectionFilterFieldMac: NSView {
         placeholder.wantsLayer = true
         placeholder.font = field.font
         placeholder.textColor = .placeholderTextColor
+        surface.setAccessibilityElement(false)
+        placeholder.setAccessibilityElement(false)
         addSubview(surface)
         addSubview(field)
         addSubview(placeholder)
@@ -179,7 +186,8 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
     let counterClip = NSView()
     let counterLabel = NSTextField(labelWithString: "")
     private var onText: (String) -> Void = { _ in }
-    private var scope: SectionScope?
+    private var session = SectionFilterSession()
+    private var releasingFocus = false
     private(set) var isOpen = false
     /// Nil while the counter is hidden, or fading out.
     private(set) var counterText: String?
@@ -209,7 +217,14 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
         counterClip.isHidden = true
         filterView.isHidden = true
         filterView.field.delegate = self
-        filterView.field.onEndEditing = { [weak self] in self?.editingEnded() }
+        filterView.field.onEndEditing = { [weak self] in self?.apply(.blurred) }
+        filterView.field.onWillFocus = { [weak self] in
+            guard let self else { return }
+            if !self.session.focused { self.previousResponder = self.window?.firstResponder }
+            self.apply(.focused)
+        }
+        filterView.field.target = self
+        filterView.field.action = #selector(searchAction)
         loupe.target = self
         loupe.action = #selector(openFilter)
         for view in [counterClip, menuButton, loupe, filterView] as [NSView] { addSubview(view) }
@@ -258,26 +273,47 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
 
     func show(_ controls: SectionControls) {
         onText = controls.onText
-        if scope != controls.scope { leave(); scope = controls.scope }
+        if session.scope != controls.scope {
+            counterGeneration &+= 1
+            counterText = nil
+            clearCounter()
+        }
         setCounter(controls.counter)
-        // A keystroke not delivered yet is newer than the page's text.
-        guard delivery == nil else { return }
-        if field.stringValue != controls.text { field.stringValue = controls.text }
-        filterView.updatePlaceholder()
-        if !field.stringValue.isEmpty { setOpen(true) } else if field.currentEditor() == nil { setOpen(false) }
+        apply(.update(scope: controls.scope, text: controls.text, revision: controls.resetRevision))
     }
 
-    /// Another section: nothing typed or counted for the last one stays.
-    private func leave() {
-        guard scope != nil else { return }
-        delivery?.cancel()
-        delivery = nil
-        field.stringValue = ""
-        if field.currentEditor() != nil { window?.makeFirstResponder(nil) }
-        setOpen(false)
-        counterGeneration &+= 1
-        counterText = nil
-        clearCounter()
+    private func apply(_ event: SectionFilterSession.Event) {
+        let effects = session.handle(event)
+        for effect in effects {
+            switch effect {
+            case .cancel:
+                delivery?.cancel()
+                delivery = nil
+            case let .schedule(token, delay):
+                let work = DispatchWorkItem { [weak self] in
+                    MainActor.assumeIsolated { self?.apply(.elapsed(token)) }
+                }
+                delivery = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+            case let .deliver(token, text):
+                guard token.scope == session.scope else { continue }
+                delivery = nil
+                onText(text)
+            case .focus:
+                if field.currentEditor() == nil, window?.firstResponder !== field { previousResponder = window?.firstResponder }
+                window?.makeFirstResponder(field)
+            case let .releaseFocus(restore):
+                if field.currentEditor() != nil {
+                    let responder = restore && (previousResponder as? NSView)?.window === window ? previousResponder : nil
+                    releasingFocus = true
+                    window?.makeFirstResponder(responder)
+                    releasingFocus = false
+                }
+            }
+        }
+        if field.stringValue != session.text { field.stringValue = session.text }
+        filterView.updatePlaceholder()
+        setOpen(session.isOpen)
     }
 
     // MARK: Counter
@@ -398,52 +434,33 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
     }
 
     @objc func openFilter() {
-        if field.currentEditor() == nil { previousResponder = window?.firstResponder }
+        // Layout before taking focus, so the native field editor has its full width immediately.
         setOpen(true)
         superview?.layoutSubtreeIfNeeded()
         layoutSubtreeIfNeeded()
-        window?.makeFirstResponder(field)
+        apply(.activate)
     }
 
-    /// Escape: empties and closes the field, and gives the keyboard back.
-    func dismissFilter() {
-        delivery?.cancel()
-        delivery = nil
-        field.stringValue = ""
-        onText("")
-        window?.makeFirstResponder((previousResponder as? NSView)?.window === window ? previousResponder : nil)
-        setOpen(false)
-    }
+    func dismissFilter() { apply(.dismiss) }
 
-    private func editingEnded() {
-        if field.stringValue.isEmpty { setOpen(false) }
-    }
-
-    private func deliver() {
-        delivery?.cancel()
-        delivery = nil
-        onText(field.stringValue)
+    @objc private func searchAction() {
+        guard !releasingFocus else { return }
+        apply(field.stringValue.isEmpty ? .clear : .submit)
     }
 
     func controlTextDidChange(_ notification: Notification) {
-        filterView.updatePlaceholder()
-        delivery?.cancel()
         let typed = NSApplication.shared.currentEvent?.type == .keyDown
-        guard let delay = PlayerHeaderRules.Search.filterDelay(text: field.stringValue, typed: typed) else { return deliver() }
-        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.deliver() } }
-        delivery = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        let composing = (field.currentEditor() as? NSTextView)?.hasMarkedText() ?? false
+        apply(.changed(field.stringValue, typed: typed, composing: composing))
     }
 
-    /// The field has the keyboard, so it takes Escape before anything behind it (an album page closing).
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        // Escape reaches a field editor as `complete:`, Command-period as `cancelOperation:`.
-        if commandSelector == #selector(NSResponder.cancelOperation(_:)) || commandSelector == #selector(NSResponder.complete(_:)) {
-            dismissFilter()
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if selector == #selector(NSResponder.cancelOperation(_:)) || selector == #selector(NSResponder.complete(_:)) {
+            apply(.dismiss)
             return true
         }
-        if commandSelector == #selector(NSResponder.insertNewline(_:)) {
-            deliver()
+        if selector == #selector(NSResponder.insertNewline(_:)) {
+            apply(.submit)
             return true
         }
         return false

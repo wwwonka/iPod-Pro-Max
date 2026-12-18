@@ -56,7 +56,7 @@ typealias PageMetrics = AlbumPageStyle
     func showControls(scope: SectionScope, options: CollectionOptions, count: Int,
                       onText: @escaping (String) -> Void, onChoice: @escaping (AlbumBrowserMenu.Choice) -> Void) {
         let counter = SectionCounter.shown(count, .songs, query: options.query, favoritesOnly: options.favoritesOnly)
-        controls.show(.init(scope: scope, counter: counter, text: options.text, onText: onText))
+        controls.show(.init(scope: scope, counter: counter, text: options.text, resetRevision: options.filterRevision, onText: onText))
         controls.menuButton.options.favoritesOnly = options.favoritesOnly
         controls.menuButton.trackItems = { options.menu(playlist: scope.isPlaylist) }
         controls.menuButton.onChoice = onChoice
