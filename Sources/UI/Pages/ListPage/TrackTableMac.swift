@@ -3,6 +3,7 @@ import AppKit
 import AppKitBackend
 import AppLogic
 import Foundation
+import MacTheme
 import MediaKit
 import SubscriptionKit
 import SwiftCrossUI
@@ -34,12 +35,9 @@ struct TrackTable: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> UnderToolbarHost {
-        let table = MusicTrackTable()
-        table.coordinator = context.coordinator
-        table.target = context.coordinator
-        table.doubleAction = #selector(Coordinator.playSelected(_:))
+    static func configure(_ table: MusicTrackTable) {
         if #available(macOS 11, *) { table.style = .inset }
+        table.intercellSpacing.width = TrackTableGeometry.spacing
         table.backgroundColor = .clear
         table.usesAlternatingRowBackgroundColors = false
         table.gridStyleMask = []
@@ -53,6 +51,7 @@ struct TrackTable: NSViewRepresentable {
         for (i, column) in columns.enumerated() {
             let c = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("\(i)"))
             c.title = column.title
+            c.minWidth = 0
             if i == syncColumn || i == favoriteColumn {
                 c.minWidth = column.width
                 c.maxWidth = column.width
@@ -61,6 +60,14 @@ struct TrackTable: NSViewRepresentable {
             table.addTableColumn(c)
         }
         table.headerView = TranslucentHeaderView()
+    }
+
+    func makeNSView(context: Context) -> UnderToolbarHost {
+        let table = MusicTrackTable()
+        table.coordinator = context.coordinator
+        table.target = context.coordinator
+        table.doubleAction = #selector(Coordinator.playSelected(_:))
+        Self.configure(table)
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
         // Right-click anywhere on the header: which columns to show.
@@ -571,6 +578,7 @@ struct TrackTable: NSViewRepresentable {
                 ? AppModel.shared.appearance.favoriteIcon.filledCharacter + "  " + value : value
             cell.label.textColor = isUnavailable ? .secondaryLabelColor : .labelColor
             guard isTitle else { return cell }
+            cell.table = tableView
             cell.setLyrics(rowModel.hasLyrics)
             cell.showCover(rowModel.artworkKey.flatMap { artworkFolder?.appendingPathComponent($0 + ".jpg", isDirectory: false) },
                            of: rowModel, isShown: showsArtwork)

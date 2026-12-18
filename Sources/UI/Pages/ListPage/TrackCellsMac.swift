@@ -3,6 +3,7 @@ import AppKit
 import AppKitBackend
 import AppLogic
 import Foundation
+import MacTheme
 
 /// Trailing favorite column cell: holds only the centered `FavoriteButton`.
 final class FavoriteTrackCell: NSTableCellView {
@@ -17,7 +18,8 @@ final class FavoriteTrackCell: NSTableCellView {
     required init?(coder: NSCoder) { fatalError() }
     override func layout() {
         super.layout()
-        favorite.frame = NSRect(x: ((bounds.width - 16) / 2).rounded(), y: ((bounds.height - 16) / 2).rounded(), width: 16, height: 16)
+        let size = TrackTableGeometry.controlSize
+        favorite.frame = NSRect(x: (bounds.width - size) / 2, y: (bounds.height - size) / 2, width: size, height: size)
     }
 }
 
@@ -40,8 +42,8 @@ final class SyncTrackCell: NSTableCellView {
     }
     override func layout() {
         super.layout()
-        let w: CGFloat = 16
-        let h: CGFloat = 16
+        let w = TrackTableGeometry.controlSize
+        let h = w
         checkbox.frame = NSRect(x: ((bounds.width - w) / 2).rounded(), y: ((bounds.height - h) / 2).rounded(), width: w, height: h)
     }
 }
@@ -52,6 +54,15 @@ final class CenteredTrackCell: NSTableCellView {
     private static let lyricsImage = systemSymbol("quote.bubble", pointSize: 12)
     let label = NSTextField(labelWithString: "")
     private var lyrics: NSImageView?
+    weak var table: NSTableView?
+    // The first visible column has extra .inset padding, including after reordering.
+    private var coverInset: CGFloat {
+        guard let table else { return 0 }
+        let index = table.column(for: self)
+        guard index >= 0, let header = table.headerView else { return 0 }
+        return max(0, header.headerRect(ofColumn: index).minX + TrackTableGeometry.headerPadding
+                   - convert(bounds, to: table).minX)
+    }
     /// The cover, with ▶ and the bars as on every page of songs.
     private(set) var lead: SongLead?
     override init(frame: NSRect) {
@@ -87,8 +98,9 @@ final class CenteredTrackCell: NSTableCellView {
     override func layout() {
         super.layout()
         let reservesSpace = lead?.isHidden == false
-        let start: CGFloat = reservesSpace ? 42 : 0
-        lead?.frame = NSRect(x: 2, y: (bounds.height - 32) / 2, width: 32, height: 32)
+        let inset = reservesSpace ? coverInset : 0
+        let start: CGFloat = reservesSpace ? inset + 40 : 0
+        lead?.frame = NSRect(x: inset, y: (bounds.height - 32) / 2, width: 32, height: 32)
         label.frame = NSRect(x: start, y: (bounds.height - 18) / 2, width: max(0, bounds.width - start - (reservesSpace ? 20 : 2)), height: 18)
         lyrics?.frame = NSRect(x: max(0, bounds.width - 16), y: (bounds.height - 14) / 2, width: 14, height: 14)
     }

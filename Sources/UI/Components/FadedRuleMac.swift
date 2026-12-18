@@ -11,8 +11,8 @@ final class FadedRule: NSView {
         return [clear, color, color, clear]
     }
 
-    static func vertical(dark: Bool) -> NSGradient? {
-        NSGradient(colors: colors(dark: dark), atLocations: locations.map { CGFloat($0.doubleValue) }, colorSpace: .deviceRGB)
+    static func header(color: NSColor) -> NSGradient? {
+        NSGradient(starting: color.withAlphaComponent(0), ending: color)
     }
 
     private let gradient = CAGradientLayer()

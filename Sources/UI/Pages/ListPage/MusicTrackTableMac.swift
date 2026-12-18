@@ -3,11 +3,12 @@ import AppKit
 import AppKitBackend
 import AppLogic
 import Foundation
+import MacTheme
 
 /// Translucent rounded card/selection row backed by the shared `SongCard`.
 final class RoundedTrackRowView: NSTableRowView {
     private lazy var card = SongCard { [weak self] width in
-        let inset: CGFloat = self?.fillsFullRow == true ? 0 : 6
+        let inset: CGFloat = self?.fillsFullRow == true ? 0 : TrackTableGeometry.cardInset
         return (inset, width - inset)
     }
     var isCard = false { didSet { if isCard != oldValue { syncCardState() } } }
@@ -306,25 +307,25 @@ final class TrackScrollView: NSScrollView {
             guard !column.isHidden, let index = Int(column.identifier.rawValue), columns.indices.contains(index) else { return nil }
             return (column, columns[index])
         }
-        let spacing = table.intercellSpacing.width * CGFloat(max(0, shown.count - 1))
-        let fixed = shown.filter { $0.spec.width >= 1 }.reduce(0) { $0 + $1.spec.width }
-        let flexible = max(0, contentView.bounds.width - spacing - fixed - 20).rounded(.down)
-        // The shares of the flexible columns left on screen, so they still fill the width.
-        let shares = shown.filter { $0.spec.width < 1 }.reduce(0) { $0 + $1.spec.width }
-        // Rounding each flexible column down separately leaves up to a few points over, which moved the
-        // fixed columns behind them (Year, Time) at every width: the last flexible one takes the exact rest.
-        let lastFlexible = shown.last { $0.spec.width < 1 }?.spec.id
-        var used: CGFloat = 0
-        for (column, spec) in shown {
-            if spec.width >= 1 {
-                column.width = spec.width
-            } else if spec.id == lastFlexible {
-                column.width = max(0, flexible - used)
-            } else {
-                let width = (flexible * spec.width / max(shares, 0.01)).rounded(.down)
-                column.width = width
-                used += width
-            }
+        guard let first = table.tableColumns.firstIndex(where: { !$0.isHidden }),
+              let last = table.tableColumns.lastIndex(where: { !$0.isHidden }) else { return }
+        // AppKit includes the intercell gaps and extra .inset edge padding in column rects.
+        let chrome = table.rect(ofColumn: first).minX + table.rect(ofColumn: last).maxX
+            - shown.reduce(0) { $0 + $1.column.width }
+        let available = max(0, contentView.bounds.width - chrome)
+        let controls = shown.filter { $0.spec.sortKind == nil }.reduce(0) { $0 + $1.spec.width }
+        let text = shown.filter { $0.spec.sortKind != nil }
+        let budget = max(0, available - controls)
+        let fixed = text.filter { $0.spec.width >= 1 }.reduce(0) { $0 + $1.spec.width }
+        let shares = text.filter { $0.spec.width < 1 }.reduce(0) { $0 + $1.spec.width }
+        let scale = min(1, budget / max(1, fixed + 100))
+        let flexible = budget - fixed * scale
+        var used = 0.0
+        for (column, spec) in text {
+            let width = spec.width >= 1 ? spec.width * scale : flexible * spec.width / shares
+            let next = used + width
+            column.width = next.rounded() - used.rounded()
+            used = next
         }
     }
 }

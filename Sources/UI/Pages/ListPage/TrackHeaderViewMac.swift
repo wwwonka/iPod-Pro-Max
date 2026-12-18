@@ -1,12 +1,14 @@
 #if canImport(AppKitBackend)
 import AppKit
 import Foundation
+import MacTheme
 
 /// Translucent table column header matching the frosted surface instead of an opaque system bar.
 final class TranslucentHeaderView: NSTableHeaderView {
     static func divider(in rect: NSRect, firstVisible: Bool) -> NSRect? {
         guard !firstVisible else { return nil }
-        return NSRect(x: rect.minX, y: rect.minY + 2, width: 1, height: max(0, rect.height - 4))
+        let height = min(rect.height, TrackTableGeometry.dividerHeight)
+        return NSRect(x: rect.minX, y: rect.maxY - height, width: 1, height: height)
     }
 
     private final class HeaderLabelsView: NSView {
@@ -17,7 +19,7 @@ final class TranslucentHeaderView: NSTableHeaderView {
             let count = table.tableColumns.count
             let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let dividerColor = NSColor.labelColor.withAlphaComponent(isDark ? 0.12 : 0.10)
-            let rule = FadedRule.vertical(dark: isDark)
+            let rule = FadedRule.header(color: dividerColor)
             let first = table.tableColumns.firstIndex { !$0.isHidden }
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingTail
@@ -27,13 +29,17 @@ final class TranslucentHeaderView: NSTableHeaderView {
                 let rect = header.headerRect(ofColumn: col)
                 guard !rect.isEmpty, rect.intersects(dirtyRect) else { continue }
                 if let divider = TranslucentHeaderView.divider(in: rect, firstVisible: col == first) {
-                    rule?.draw(in: divider, angle: 90)
+                    NSGraphicsContext.saveGraphicsState()
+                    divider.clip()
+                    rule?.draw(from: NSPoint(x: divider.midX, y: divider.minY),
+                               to: NSPoint(x: divider.midX, y: divider.maxY), options: [])
+                    NSGraphicsContext.restoreGraphicsState()
                 }
                 if let index = Int(tableColumn.identifier.rawValue), columns.indices.contains(index),
                    columns[index].id == "favorite" || columns[index].id == "sync" {
                     continue
                 }
-                let padded = rect.insetBy(dx: 6, dy: 0)
+                let padded = rect.insetBy(dx: TrackTableGeometry.headerPadding, dy: 0)
                 let font = tableColumn.headerCell.font ?? NSFont.systemFont(ofSize: 11, weight: .medium)
                 let textHeight = ceil(font.ascender - font.descender)
                 paragraph.alignment = (Int(tableColumn.identifier.rawValue).flatMap { columns.indices.contains($0) ? columns[$0].id : nil } == "time") ? .right : .left

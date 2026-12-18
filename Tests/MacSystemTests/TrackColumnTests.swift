@@ -33,9 +33,67 @@ import Testing
         let first = shown.first === table.tableColumns[titleColumn]
         #expect(TranslucentHeaderView.divider(in: title, firstVisible: first)?.minX == title.minX)
         #expect(TranslucentHeaderView.divider(in: title, firstVisible: true) == nil)
+        let divider = try #require(TranslucentHeaderView.divider(in: title, firstVisible: false))
+        #expect(divider.height == 16 && divider.maxY == title.maxY)
+        let gradient = try #require(FadedRule.header(color: .black))
+        #expect(gradient.interpolatedColor(atLocation: 0).alphaComponent == 0)
+        #expect(gradient.interpolatedColor(atLocation: 1).alphaComponent == 1)
         let colors = FadedRule.colors(dark: false)
         #expect(colors.first?.alphaComponent == 0 && colors.last?.alphaComponent == 0)
         #expect(colors[1].alphaComponent > 0)
+    }
+
+    private func fixture(kind: TrackListKind, favorites: Bool) -> (TrackScrollView, MusicTrackTable, TrackTable.Coordinator) {
+        let table = MusicTrackTable()
+        TrackTable.configure(table)
+        let coordinator = TrackTable.Coordinator()
+        coordinator.table = table
+        coordinator.listKind = kind
+        coordinator.showsFavorites = favorites
+        coordinator.rows = [song]
+        table.coordinator = coordinator
+        table.dataSource = coordinator
+        table.delegate = coordinator
+        coordinator.applyColumns()
+        let scroll = TrackScrollView(frame: NSRect(x: 0, y: 0, width: 800, height: 200))
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        table.reloadData()
+        return (scroll, table, coordinator)
+    }
+
+    @Test(arguments: [TrackListKind.allSongs, .ipod], [true, false])
+    func geometry(kind: TrackListKind, favorites: Bool) throws {
+        let (scroll, table, coordinator) = fixture(kind: kind, favorites: favorites)
+        defer { withExtendedLifetime(coordinator) {} }
+        for style in [NSScroller.Style.overlay, .legacy] {
+            scroll.scrollerStyle = style
+            for width in [800, 241, 1201, 497] {
+                scroll.setFrameSize(NSSize(width: width, height: 200))
+                scroll.tile()
+                table.layoutSubtreeIfNeeded()
+                #expect(table.frame.width <= scroll.contentView.bounds.width)
+                let row = try #require(table.rowView(atRow: 0, makeIfNecessary: true))
+                row.layoutSubtreeIfNeeded()
+                let card = try #require(row.subviews.compactMap { $0 as? SongCard }.first).cardRect
+                let title = try #require(table.headerView?.headerRect(ofColumn: titleColumn))
+                let cell = try #require(table.view(atColumn: titleColumn, row: 0, makeIfNecessary: true) as? CenteredTrackCell)
+                cell.layoutSubtreeIfNeeded()
+                let lead = try #require(cell.lead)
+                #expect(lead.frame.minX >= 0)
+                #expect(lead.convert(lead.bounds, to: table).minX == title.minX + 6)
+                if kind.supportsSyncSelection {
+                    #expect(title.minX - card.minX == 23)
+                    if favorites {
+                        let sync = try #require(table.view(atColumn: syncColumn, row: 0, makeIfNecessary: true) as? SyncTrackCell)
+                        let fav = try #require(table.view(atColumn: favoriteColumn, row: 0, makeIfNecessary: true) as? FavoriteTrackCell)
+                        let left = sync.convert(sync.checkbox.frame, to: row).minX - card.minX
+                        let right = card.maxX - fav.convert(fav.favorite.frame, to: row).maxX
+                        #expect(left == 4 && left == right)
+                    }
+                }
+            }
+        }
     }
 
     @Test func tableFavoriteFollowsRowAndReuse() throws {
