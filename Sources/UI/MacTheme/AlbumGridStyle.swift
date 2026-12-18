@@ -6,27 +6,11 @@ import CoreGraphics
 /// Grid gestures, tile appearance, and finite transitions; the grid layout itself is in AlbumArtworkStyle.
 public enum AlbumGridStyle {
     public static let initialSpacing: CGFloat = AlbumArtworkStyle.gridGap
-    /// The bar's button sits this far from the top and the right of the panel.
-    public static let headerTrailingInset: CGFloat = 4
-    public static let headerControlRadius: CGFloat = 5
+    /// The bar's controls sit this far from the top and the right of the panel.
+    public static let headerTrailingInset: CGFloat = SectionControlsStyle.inset
     /// A changed column count during a pinch: covers glide to their new place.
     public static let pinchReflow = 0.2
 
-    #if canImport(CoreGraphics)
-    /// A highlight whose top right corner follows the panel's: same centre, so the gap stays even.
-    /// `rect` has its origin at the top left (y grows downward).
-    public static func headerHighlight(in rect: CGRect, panelRadius: CGFloat) -> CGPath {
-        let small = headerControlRadius, large = max(small, panelRadius - headerTrailingInset)
-        let path = CGMutablePath()
-        path.move(to: CGPoint(x: rect.minX + small, y: rect.minY))
-        path.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.minY), tangent2End: CGPoint(x: rect.maxX, y: rect.maxY), radius: large)
-        path.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.maxY), tangent2End: CGPoint(x: rect.minX, y: rect.maxY), radius: small)
-        path.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.maxY), tangent2End: CGPoint(x: rect.minX, y: rect.minY), radius: small)
-        path.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.minY), tangent2End: CGPoint(x: rect.maxX, y: rect.minY), radius: small)
-        path.closeSubpath()
-        return path
-    }
-    #endif
     public static let thumbnailPixels = 344
     public static let pinchSpeed = 1.35
     public static let windowReflow = 0.24

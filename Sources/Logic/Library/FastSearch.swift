@@ -19,6 +19,11 @@ public enum FastSearch {
         fold(row.title) + "\0" + fold(row.artist) + "\0" + fold(row.album)
     }
 
+    /// `rowKey` with what only a section's filter also looks through.
+    public static func filterKey(_ row: TrackRow, albumArtist: String?, genre: String?, composer: String?) -> String {
+        rowKey(row) + "\0" + fold(albumArtist ?? "") + "\0" + fold(genre ?? "") + "\0" + fold(composer ?? "")
+    }
+
     public static func albumKey(_ album: AlbumInfo) -> String {
         fold(album.title) + "\0" + fold(album.artist)
     }

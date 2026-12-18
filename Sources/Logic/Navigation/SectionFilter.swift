@@ -1,0 +1,56 @@
+import Foundation
+
+/// Where a section's `Filter` applies: a page of the sidebar, or the album or playlist opened in it.
+public enum SectionScope: Hashable, Sendable {
+    case page(String)
+    case album(String)
+    case playlist(String)
+
+    var isDetail: Bool { if case .page = self { false } else { true } }
+}
+
+/// What each section is filtered by: the text of its `Filter` field and, on an album or playlist page,
+/// its `Only Favorites` (a grid or Browse view keeps its own with its sort options). Distinct from the
+/// window's search, and never saved.
+public struct SectionFilter: Equatable, Sendable {
+    public static let label = "Filter"
+    public static let clearLabel = "Clear Filter"
+
+    private var texts: [SectionScope: String] = [:]
+    private var favorites: Set<SectionScope> = []
+
+    public init() {}
+
+    /// The text as typed, spaces included.
+    public func text(in scope: SectionScope) -> String { texts[scope] ?? "" }
+    /// The text to look for: empty when it is only spaces.
+    public func query(in scope: SectionScope) -> String { text(in: scope).trimmingCharacters(in: .whitespacesAndNewlines) }
+    public func favoritesOnly(in scope: SectionScope) -> Bool { favorites.contains(scope) }
+
+    /// Returns whether anything changed.
+    @discardableResult
+    public mutating func setText(_ text: String, in scope: SectionScope) -> Bool {
+        guard text != self.text(in: scope) else { return false }
+        texts[scope] = text.isEmpty ? nil : text
+        return true
+    }
+
+    @discardableResult
+    public mutating func setFavoritesOnly(_ on: Bool, in scope: SectionScope) -> Bool {
+        guard on != favoritesOnly(in: scope) else { return false }
+        if on { favorites.insert(scope) } else { favorites.remove(scope) }
+        return true
+    }
+
+    /// Another page is shown: every section starts unfiltered again.
+    public mutating func reset() {
+        texts = [:]
+        favorites = []
+    }
+
+    /// An album page is closed: the grid behind keeps its filter.
+    public mutating func resetDetails() {
+        texts = texts.filter { !$0.key.isDetail }
+        favorites = favorites.filter { !$0.isDetail }
+    }
+}

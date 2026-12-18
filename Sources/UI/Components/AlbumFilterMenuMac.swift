@@ -58,36 +58,30 @@ final class AlbumFilterMenuTarget: NSObject {
     }
 }
 
-/// Compact `line.3.horizontal.decrease` + `chevron.down` button of the grids' frosted bar.
+/// Compact `line.3.horizontal.decrease` + `chevron.down` button of a section's controls.
 @MainActor
-final class AlbumFilterButtonMac: NSButton {
+final class AlbumFilterButtonMac: SectionBarButtonMac {
     var options = AlbumBrowserOptions() { didSet { updateTint() } }
     var browseTitle: String?
     var coverSize: Double = 160
     var kind: PageLayout.GridKind = .albums
     var onChoice: (AlbumBrowserMenu.Choice) -> Void = { _ in }
 
-    private let iconView = NSImageView()
-    private let chevronView = NSImageView()
+    let iconView = NSImageView()
+    let chevronView = NSImageView()
     private let menuTarget = AlbumFilterMenuTarget { _ in }
-    private var hovered = false
-    private var trackingAreaRef: NSTrackingArea?
 
     init() {
-        super.init(frame: NSRect(x: 0, y: 0, width: 34, height: 20))
-        isBordered = false
-        title = ""
-        imagePosition = .noImage
-        setButtonType(.momentaryChange)
-
-        iconView.image = systemSymbol(AlbumBrowserMenu.buttonSymbol, description: AlbumBrowserMenu.buttonLabel, pointSize: 13)
+        super.init(width: SectionControlsStyle.menuWidth)
+        iconView.image = systemSymbol(AlbumBrowserMenu.buttonSymbol, description: AlbumBrowserMenu.buttonLabel, pointSize: SectionControlsStyle.menuSymbolSize)
         iconView.imageScaling = .scaleNone
         addSubview(iconView)
 
-        chevronView.image = systemSymbol(AlbumBrowserMenu.chevronSymbol, description: nil, pointSize: 8)
+        chevronView.image = systemSymbol(AlbumBrowserMenu.chevronSymbol, description: nil, pointSize: SectionControlsStyle.chevronSymbolSize)
         chevronView.imageScaling = .scaleNone
         addSubview(chevronView)
 
+        setAccessibilityLabel(AlbumBrowserMenu.buttonLabel)
         target = self
         action = #selector(openMenu)
         updateTint()
@@ -95,44 +89,13 @@ final class AlbumFilterButtonMac: NSButton {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override var intrinsicContentSize: NSSize { NSSize(width: 34, height: 20) }
-    override var isFlipped: Bool { true }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let alpha: CGFloat = isHighlighted ? 0.16 : hovered ? 0.09 : 0
-        guard alpha > 0, let context = NSGraphicsContext.current?.cgContext else { return }
-        context.addPath(AlbumGridStyle.headerHighlight(in: bounds, panelRadius: CGFloat(floatingPanelRadius)))
-        context.setFillColor(NSColor.labelColor.withAlphaComponent(alpha).cgColor)
-        context.fillPath()
-    }
-
     override func layout() {
         super.layout()
-        iconView.frame = NSRect(x: 4, y: 0, width: 17, height: bounds.height)
-        chevronView.frame = NSRect(x: 21, y: -1, width: 10, height: bounds.height)
+        iconView.frame = SectionControlsStyle.menuIcon
+        chevronView.frame = SectionControlsStyle.menuChevron
     }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
-        addTrackingArea(area)
-        trackingAreaRef = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        hovered = true
-        updateTint()
-        needsDisplay = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hovered = false
-        updateTint()
-        needsDisplay = true
-    }
-
-    private func updateTint() {
+    override func updateTint() {
         let tint: NSColor = options.favoritesOnly ? .controlAccentColor : (hovered ? .labelColor : .secondaryLabelColor)
         iconView.contentTintColor = tint
         chevronView.contentTintColor = tint

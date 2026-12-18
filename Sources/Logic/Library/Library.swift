@@ -33,6 +33,8 @@ public struct Library {
     public var videoRowsByCategory: [VideoCategory: [TrackRow]] = [:]
     public var rowsByVideoPlaylist: [String: [TrackRow]] = [:]
     public var trackIDs: Set<String> = []
+    /// What a section's `Filter` looks through, by song id: folded once while indexing.
+    public var filterIndex: [String: FilterEntry] = [:]
     public var loadMs: Int
     public var indexMs: Int
     public var favoriteRows: [TrackRow] = []
@@ -100,7 +102,7 @@ public struct Library {
         let tracks = cache.tracks.filter { $0.kind == nil || $0.kind == .song }.map {
             Track(id: $0.id.uuidString, title: $0.title, path: $0.path, artist: $0.artist, album: $0.album,
                   albumArtist: $0.albumArtist, year: $0.year, trackNumber: $0.trackNumber,
-                  discNumber: $0.discNumber, durationMs: $0.durationMs, genre: $0.genre, artworkKey: $0.artworkKey, lyrics: $0.lyrics, hasLyrics: $0.hasLyrics, dateAdded: $0.dateAdded, rating: $0.rating, isFavorite: $0.isFavorite, section: $0.section, audioFingerprint: $0.audioFingerprint, isVideoSound: $0.isVideoSound)
+                  discNumber: $0.discNumber, durationMs: $0.durationMs, genre: $0.genre, artworkKey: $0.artworkKey, lyrics: $0.lyrics, hasLyrics: $0.hasLyrics, dateAdded: $0.dateAdded, rating: $0.rating, isFavorite: $0.isFavorite, section: $0.section, audioFingerprint: $0.audioFingerprint, isVideoSound: $0.isVideoSound, composer: $0.composer)
         }
         let playlists = cache.playlists.map {
             PlaylistInfo(
@@ -177,6 +179,7 @@ public struct Library {
             copy.trackNumber = edited.trackNumber > 0 ? edited.trackNumber : nil
             copy.discNumber = edited.discNumber > 0 ? edited.discNumber : nil
             copy.genre = edited.genre
+            copy.composer = edited.composer
             copy.section = edited.section
             copy.lyrics = edited.lyrics
             copy.hasLyrics = edited.hasLyrics
@@ -297,6 +300,8 @@ public struct Library {
         var tracksByArtist: [String: [Track]] = [:]
         var byID: [String: TrackRow] = [:]
         byID.reserveCapacity(sorted.count)
+        var filterIndex: [String: FilterEntry] = [:]
+        filterIndex.reserveCapacity(sorted.count)
         for t in sorted {
             let row = TrackRow(
                 id: t.id, title: t.title,
@@ -307,6 +312,8 @@ public struct Library {
                 duration: formatDuration(t.durationMs ?? 0), path: t.path, lyrics: t.lyrics, hasLyrics: t.hasLyrics ?? false, artworkKey: t.artworkKey, dateAdded: t.dateAdded, isFavorite: t.isFavorite ?? false
             )
             byID[t.id] = row
+            filterIndex[t.id] = FilterEntry(words: FastSearch.filterKey(row, albumArtist: t.albumArtist, genre: t.genre, composer: t.composer),
+                                            durationMs: t.durationMs ?? 0)
             if !unlisted.isEmpty {
                 songs.append(row)
                 if unlisted.contains(t.id) { continue }
@@ -340,6 +347,7 @@ public struct Library {
                        loadMs: 0, indexMs: 0)
         library.songRows = songs
         library.unlistedIDs = unlisted
+        library.filterIndex = filterIndex
         if let refs = document.favoriteReferences, !refs.isEmpty {
             let refIDs = Set(refs.map(\.id))
             library.favoriteRows = refs.compactMap { byID[$0.id] }.filter(\.isFavorite)

@@ -1,0 +1,182 @@
+#if os(macOS)
+import AppKit
+import AppLogic
+import MacTheme
+import Testing
+@testable import AppUI
+
+@MainActor @Suite struct SectionControlsMacTests {
+    private final class Flipped: NSView { override var isFlipped: Bool { true } }
+    private final class Focusable: NSView { override var acceptsFirstResponder: Bool { true } }
+
+    private struct Host {
+        let window: NSWindow
+        let controls: SectionControlsMac
+        let other: NSView
+    }
+
+    private func makeHost() -> Host {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let root = Flipped(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        window.contentView = root
+        let controls = SectionControlsMac(frame: NSRect(x: 45, y: 5, width: 350, height: 18))
+        let other = Focusable(frame: NSRect(x: 0, y: 100, width: 100, height: 50))
+        root.addSubview(controls)
+        root.addSubview(other)
+        root.layoutSubtreeIfNeeded()
+        return Host(window: window, controls: controls, other: other)
+    }
+
+    private func show(_ controls: SectionControlsMac, counter: String? = nil, text: String = "",
+                      scope: SectionScope = .page("albums"), onText: @escaping (String) -> Void = { _ in }) {
+        controls.show(SectionControls(scope: scope, counter: counter, text: text, onText: onText))
+        controls.superview?.layoutSubtreeIfNeeded()
+        controls.layoutSubtreeIfNeeded()
+    }
+
+    /// The inked part of `view`, in points, between two x positions.
+    private func ink(_ view: NSView, from: CGFloat, to: CGFloat) throws -> CGRect {
+        let scale = 8
+        let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width) * scale,
+                                                pixelsHigh: Int(view.bounds.height) * scale, bitsPerSample: 8, samplesPerPixel: 4,
+                                                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        rep.size = view.bounds.size
+        view.cacheDisplay(in: view.bounds, to: rep)
+        var box = CGRect.null
+        for y in 0..<rep.pixelsHigh {
+            for x in Int(from * CGFloat(scale))..<min(rep.pixelsWide, Int(to * CGFloat(scale)))
+            where (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.3 {
+                box = box.union(CGRect(x: CGFloat(x) / CGFloat(scale), y: CGFloat(y) / CGFloat(scale),
+                                       width: 1 / CGFloat(scale), height: 1 / CGFloat(scale)))
+            }
+        }
+        #expect(!box.isNull)
+        return box
+    }
+
+    @Test func theChevronSharesTheCentreLineAndTheSidesMatch() throws {
+        let button = AlbumFilterButtonMac()
+        button.frame = NSRect(origin: .zero, size: button.intrinsicContentSize)
+        button.layoutSubtreeIfNeeded()
+        #expect(button.frame.height == 18)
+        let split: CGFloat = 19.25
+        let lines = try ink(button, from: 0, to: split), chevron = try ink(button, from: split, to: button.bounds.width)
+        #expect(abs(lines.midY - chevron.midY) <= 0.5)
+        #expect(abs(lines.midY - button.bounds.midY) <= 0.5)
+        #expect(abs(lines.minX - (button.bounds.width - chevron.maxX)) <= 0.5)
+    }
+
+    @Test(arguments: ["104 songs", "No items", "1 song", "12345 playlists"])
+    func theCounterIsNeverClipped(_ text: String) throws {
+        let host = makeHost()
+        defer { host.window.close() }
+        show(host.controls, counter: text)
+        let label = host.controls.counterLabel
+        let cell = try #require(label.cell)
+        #expect(label.stringValue == text)
+        #expect(label.frame.width >= cell.cellSize.width)
+        #expect(cell.expansionFrame(withFrame: label.bounds, in: label).isEmpty)
+        #expect(host.controls.counterClip.bounds.contains(label.frame))
+        #expect(host.controls.counterClip.frame.maxX == host.controls.menuButton.frame.minX, "it comes out of the button's edge")
+        #expect(host.controls.counterClip.frame.minX >= 0)
+    }
+
+    @Test func theCounterSlidesInOnceAndOnlyFadesOut() async throws {
+        let host = makeHost()
+        defer { host.window.close() }
+        show(host.controls, counter: "104 songs")
+        let layer = try #require(host.controls.counterLabel.layer)
+        let slide = try #require(layer.animation(forKey: "entrance") as? CABasicAnimation)
+        #expect(slide.keyPath == "transform.translation.x")
+        #expect(slide.duration == 0.25)
+        #expect((slide.fromValue as? CGFloat ?? 0) > 0, "from the right, behind the button")
+
+        layer.removeAllAnimations()
+        show(host.controls, counter: "3 songs", text: "a")
+        #expect(layer.animation(forKey: "entrance") == nil, "already there: no new entrance")
+
+        let frame = host.controls.counterLabel.frame
+        show(host.controls)
+        #expect(host.controls.counterText == nil)
+        #expect(!host.controls.counterClip.isHidden && host.controls.counterLabel.stringValue == "3 songs")
+        #expect(host.controls.counterLabel.frame == frame, "no retraction")
+        #expect(layer.animation(forKey: "entrance") == nil)
+        try await Task.sleep(for: .seconds(SectionControlsStyle.counterFade + 0.3))
+        #expect(host.controls.counterClip.isHidden)
+        #expect(SectionControlsStyle.counterFade == 0.35)
+    }
+
+    @Test func theLoupeTakesClicksAndTheCounterDoesNot() throws {
+        let host = makeHost()
+        defer { host.window.close() }
+        show(host.controls, counter: "No items")
+        let root = try #require(host.window.contentView)
+        func hit(_ view: NSView, _ x: CGFloat, _ y: CGFloat) -> NSView? {
+            root.hitTest(view.convert(NSPoint(x: x, y: y), to: root.superview))
+        }
+        let loupe = host.controls.loupe
+        #expect(loupe.frame.maxX == host.controls.bounds.width)
+        for point in [(1.0, 1.0), (11, 9), (21, 17)] { #expect(hit(loupe, point.0, point.1) === loupe) }
+        #expect(hit(host.controls.menuButton, 10, 9) === host.controls.menuButton)
+        #expect(hit(host.controls.counterClip, 5, 9) === root)
+    }
+
+    @Test func theFieldOpensTakesTheTextAndEscapeEmptiesIt() throws {
+        let host = makeHost()
+        defer { host.window.close() }
+        var texts: [String] = []
+        show(host.controls) { texts.append($0) }
+        #expect(host.window.makeFirstResponder(host.other))
+        host.controls.loupe.performClick(nil)
+        #expect(host.controls.isOpen && host.controls.loupe.isHidden)
+        let editor = try #require(host.controls.field.currentEditor() as? NSTextView)
+        #expect(host.window.firstResponder === editor)
+        #expect(host.controls.filterView.frame.width == SectionControlsStyle.fieldWidth)
+        editor.insertText("bjork", replacementRange: NSRange(location: 0, length: 0))
+        #expect(texts == ["bjork"])
+        #expect(!host.controls.filterView.clearButton.isHidden)
+        editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        #expect(texts == ["bjork", ""])
+        #expect(!host.controls.isOpen && host.controls.field.stringValue.isEmpty)
+        #expect(host.window.firstResponder === host.other, "the keyboard goes back")
+    }
+
+    @Test func anEmptyFieldClosesWhenTheKeyboardLeavesAndAFilledOneStays() throws {
+        let host = makeHost()
+        defer { host.window.close() }
+        show(host.controls)
+        host.controls.openFilter()
+        #expect(host.window.makeFirstResponder(host.other))
+        #expect(!host.controls.isOpen)
+
+        show(host.controls, text: "abc")
+        #expect(host.controls.isOpen && host.controls.field.stringValue == "abc")
+        host.controls.openFilter()
+        #expect(host.window.makeFirstResponder(host.other))
+        #expect(host.controls.isOpen)
+
+        // Another section: nothing of this one stays.
+        show(host.controls, scope: .page("games"))
+        #expect(!host.controls.isOpen && host.controls.field.stringValue.isEmpty)
+    }
+
+    @Test func optionCommandFOpensTheFilterInFront() throws {
+        let host = makeHost()
+        defer { host.window.close() }
+        show(host.controls)
+        func key(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+            try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                          windowNumber: host.window.windowNumber, context: nil, characters: "f",
+                                          charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3))
+        }
+        #expect(!host.controls.handleShortcut(try key(.command)), "⌘F stays the window's search")
+        let cover = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        host.window.contentView?.addSubview(cover)
+        #expect(!host.controls.handleShortcut(try key([.command, .option])), "an album page is over it")
+        cover.removeFromSuperview()
+        #expect(host.controls.handleShortcut(try key([.command, .option])))
+        #expect(host.controls.isOpen && host.controls.field.currentEditor() != nil)
+    }
+}
+#endif

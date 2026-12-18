@@ -225,26 +225,35 @@ import Testing
 }
 
 @Suite struct AlbumGridStyleTests {
-    @Test func headerTrailingInsetIsNonNegativeAndTighterThanBefore() {
-        #expect(AlbumGridStyle.headerTrailingInset == 4)
-        #expect(AlbumGridStyle.headerTrailingInset >= 0)
+    @Test func theSectionControlsSitFivePointsFromThePanelAndFillTheBar() {
+        #expect(AlbumGridStyle.headerTrailingInset == 5)
+        #expect(SectionControlsStyle.inset * 2 + SectionControlsStyle.height == 28)
+        #expect(SectionControlsStyle.height == 18)
+    }
+
+    @Test(arguments: [(CGFloat(13), CGFloat(8)), (23, 18)])
+    func onlyTheCornerInThePanelCornerFollowsIt(panel: CGFloat, large: CGFloat) {
+        let attached = SectionControlsStyle.corners(inTopRightPanelCorner: true, panelRadius: panel)
+        #expect(attached == .init(topLeft: 3, topRight: large, bottomRight: 3, bottomLeft: 3))
+        let free = SectionControlsStyle.corners(inTopRightPanelCorner: false, panelRadius: panel)
+        #expect(free == .init(topLeft: 3, topRight: 3, bottomRight: 3, bottomLeft: 3))
     }
 
     @Test func theHighlightTopRightCornerIsConcentricWithThePanel() {
-        let rect = CGRect(x: 0, y: 0, width: 34, height: 20)
-        let path = AlbumGridStyle.headerHighlight(in: rect, panelRadius: 13)
-        // Panel corner: centre 13 pt in from the top and right edges. The highlight sits 4 pt in,
-        // so its 9 pt arc shares that centre and the gap stays 4 pt along the whole curve.
-        let centre = CGPoint(x: rect.maxX - 9, y: rect.minY + 9)
+        let rect = CGRect(x: 0, y: 0, width: 22, height: 18)
+        let path = SectionControlsStyle.path(in: rect, corners: SectionControlsStyle.corners(inTopRightPanelCorner: true, panelRadius: 13))
+        // Panel corner: centre 13 pt in from the top and right edges. The highlight sits 5 pt in,
+        // so its 8 pt arc shares that centre and the gap stays 5 pt along the whole curve.
+        let centre = CGPoint(x: rect.maxX - 8, y: rect.minY + 8)
         for degrees in stride(from: 5.0, through: 85, by: 10) {
             let angle = degrees * .pi / 180
             func point(_ radius: Double) -> CGPoint { CGPoint(x: centre.x + radius * cos(angle), y: centre.y - radius * sin(angle)) }
-            #expect(path.contains(point(8.9)))
-            #expect(!path.contains(point(9.1)))
+            #expect(path.contains(point(7.9)))
+            #expect(!path.contains(point(8.1)))
         }
         // The three other corners keep the small radius.
-        for corner in [CGPoint(x: 2, y: 2), CGPoint(x: 2, y: 18), CGPoint(x: 32, y: 18)] { #expect(path.contains(corner)) }
-        #expect(!path.contains(CGPoint(x: 0.5, y: 0.5)))
+        for corner in [CGPoint(x: 1.5, y: 1.5), CGPoint(x: 1.5, y: 16.5), CGPoint(x: 20.5, y: 16.5)] { #expect(path.contains(corner)) }
+        #expect(!path.contains(CGPoint(x: 0.3, y: 0.3)))
         #expect(abs(path.boundingBoxOfPath.width - rect.width) < 0.001 && abs(path.boundingBoxOfPath.height - rect.height) < 0.001)
     }
 }

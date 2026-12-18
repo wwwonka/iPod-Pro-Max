@@ -24,13 +24,16 @@ public struct Track: Decodable {
     public var audioFingerprint: String? = nil
     /// `LibraryTrack.isVideoSound`.
     var isVideoSound: Bool? = nil
+    var composer: String? = nil
 
     init(id: String, title: String, path: String? = nil, artist: String? = nil, album: String? = nil,
                 albumArtist: String? = nil, year: Int? = nil, trackNumber: Int? = nil, discNumber: Int? = nil,
                 durationMs: Int? = nil, genre: String? = nil, artworkKey: String? = nil, lyrics: String? = nil,
                 hasLyrics: Bool? = nil, dateAdded: Date? = nil, rating: Int? = nil, isFavorite: Bool? = nil,
-                section: MusicSection? = nil, audioFingerprint: String? = nil, isVideoSound: Bool? = nil) {
+                section: MusicSection? = nil, audioFingerprint: String? = nil, isVideoSound: Bool? = nil,
+                composer: String? = nil) {
         self.isVideoSound = isVideoSound
+        self.composer = composer
         self.id = id
         self.title = title
         self.path = path

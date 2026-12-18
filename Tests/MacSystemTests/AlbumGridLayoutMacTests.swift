@@ -162,14 +162,14 @@ import Testing
         coordinator.magnify(by: 0, phase: .ended, at: point, in: collection)
     }
 
-    @Test func theSortButtonIsFourPointsFromThePanelsTopAndRight() throws {
+    @Test func theSortButtonIsFivePointsFromThePanelsTopAndRight() throws {
         let (window, host, _, coordinator) = makeHosted(albumCount: 4, kind: .playlists)
         defer { window.close() }
         let bar = try #require(host.headerBar)
         bar.layoutSubtreeIfNeeded()
         let button = try #require(coordinator.filterButton)
-        #expect(button.frame.minY == 4)
-        #expect(bar.bounds.width - button.frame.maxX == 4)
+        #expect(button.frame.minY == 5)
+        #expect(bar.bounds.width - button.frame.maxX == 5)
     }
 
     @Test func aFastPinchAcrossColumnsKeepsSizingWhileCoversGlide() throws {

@@ -37,6 +37,7 @@ let macTheme = [
     "PlayerLCDLayout.swift",
     "PlayerLCDStyle.swift",
     "PlayerQueueStyle.swift",
+    "SectionControlsStyle.swift",
     "SidebarOutlineStyle.swift",
     "SidebarSwipeStyle.swift",
     "SymbolDrawingStyle.swift",
