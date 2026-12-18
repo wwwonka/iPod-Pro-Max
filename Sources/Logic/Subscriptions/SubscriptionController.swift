@@ -208,26 +208,20 @@ public final class SubscriptionController {
 
     public nonisolated static let keepUnofficialOutTitle = "Keep unofficial tracks out of library"
 
-    /// Whether this playlist keeps them out. Nil when it isn't offered.
+    /// Whether this playlist keeps them out. Nil when the option isn't shown: its service doesn't
+    /// identify them, unless the option is already on, which must stay possible to turn off.
     public func keepsUnofficialOut(_ playlistID: String) -> Bool? {
         guard let entry = playlists[playlistID] else { return nil }
-        let on = entry.excludesUnofficialTracks == true
-        return on || services.plugin(entry.sourcePluginID)?.manifest?.identifiesUnofficialTracks == true ? on : nil
+        if entry.excludesUnofficialTracks == true { return true }
+        return services.plugin(entry.sourcePluginID)?.manifest?.identifiesUnofficialTracks == true ? false : nil
     }
 
     public func setKeepsUnofficialOut(_ on: Bool, of playlistID: String) {
         guard let current = playlists[playlistID],
               let entry = playlists.update(current.id, { $0.excludesUnofficialTracks = on }) else { return }
-        let unlisted = entry.unlistedTrackIDs
-        session.write("subscription") { cache in
-            if let index = cache.playlists.firstIndex(where: { $0.id == entry.playlistID }) {
-                cache.playlists[index].unlistedTrackIDs = unlisted
-            }
-        }
-        // Songs saved before the service said which are official: ask it now. A sync under way will.
-        if on, !playlists.isSyncing(playlistID), entry.tracks.contains(where: { $0.trackRef.authenticity == nil }) {
-            sync.start(entry.id, .automatic)
-        }
+        sync.writeUnlisted(of: entry)
+        // Songs saved before the service said which are official.
+        if on { sync.backfillAuthenticity(of: entry.id) }
     }
 
     // MARK: Leaving (`SUB-16`)

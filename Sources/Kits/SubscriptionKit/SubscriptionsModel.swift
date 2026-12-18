@@ -184,6 +184,16 @@ public struct SubscriptionEntry: Identifiable, Codable, Hashable, Sendable {
 }
 
 extension SubscriptionEntry {
+    /// Takes what the service now says of each song's authenticity, and nothing else.
+    public mutating func learnAuthenticity(from refs: [TrackRef]) {
+        let known = Dictionary(refs.compactMap { ref in ref.authenticity.map { (ref.sourceID, $0) } },
+                               uniquingKeysWith: { first, _ in first })
+        for index in tracks.indices {
+            let id = tracks[index].trackRef.sourceID
+            if !id.isEmpty, let authenticity = known[id] { tracks[index].trackRef.authenticity = authenticity }
+        }
+    }
+
     /// The songs its playlist keeps out of the library: those only known here as unofficial.
     public var unlistedTrackIDs: [UUID]? {
         guard excludesUnofficialTracks == true else { return nil }

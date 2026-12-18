@@ -82,7 +82,7 @@ public actor SubscriptionEngine {
             let manifest = await host.playlistManifest(pluginID: entry.sourcePluginID)
             apply(fetched.playlist, manifest: manifest, to: &entry)
             // Songs already here learn it too, even when the playlist itself hasn't changed.
-            backfillAuthenticity(from: fetched.tracks, to: &entry)
+            entry.learnAuthenticity(from: fetched.tracks)
         }
         await cacheCover(for: &entry, artworkDir: artworkDir, cache: artworkCache)
 
@@ -150,15 +150,6 @@ public actor SubscriptionEngine {
         if let artURL = playlist.artworkURL, entry.artworkURL != artURL {
             entry.artworkURL = artURL
             entry.artworkKey = nil
-        }
-    }
-
-    private func backfillAuthenticity(from refs: [TrackRef], to entry: inout SubscriptionEntry) {
-        let known = Dictionary(refs.compactMap { ref in ref.authenticity.map { (ref.sourceID, $0) } },
-                               uniquingKeysWith: { first, _ in first })
-        for index in entry.tracks.indices {
-            let id = entry.tracks[index].trackRef.sourceID
-            if !id.isEmpty, let authenticity = known[id] { entry.tracks[index].trackRef.authenticity = authenticity }
         }
     }
 

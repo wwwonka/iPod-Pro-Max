@@ -91,6 +91,9 @@ public enum FolderImporter {
                         track?.lastPlayed = old.lastPlayed
                         track?.dateAdded = old.dateAdded
                         track?.syncEnabled = old.syncEnabled
+                        // Which plug-in brought the file is not in its tags.
+                        track?.sourcePluginID = old.sourcePluginID
+                        track?.sourceTrackID = old.sourceTrackID
                     }
                     return (index, track)
                 }

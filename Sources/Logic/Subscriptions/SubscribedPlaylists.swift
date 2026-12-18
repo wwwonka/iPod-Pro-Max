@@ -19,6 +19,8 @@ public final class SubscribedPlaylists {
     private(set) var store: PortableLibraryStore?
     private var states: [UUID: [String: SubscribedTrackState]] = [:]
     private var activities: [UUID: Int] = [:]
+    /// Nothing happens to this playlist any more.
+    var onIdle: (UUID) -> Void = { _ in }
     private var downloads: [UUID: (active: Int, total: Int)] = [:]
     /// Songs just downloaded, shown until the library lists them.
     private var readySongs: [UUID: LibraryTrack] = [:]
@@ -330,12 +332,14 @@ public final class SubscribedPlaylists {
         let left = (activities[id] ?? 1) - 1
         activities[id] = left > 0 ? left : nil
         announce()
+        if left <= 0 { onIdle(id) }
     }
 
     func endAllActivity(_ id: UUID) {
         activities[id] = nil
         downloads[id] = nil
         announce()
+        onIdle(id)
     }
 
     func addReadySongs(_ songs: [LibraryTrack], replacing replaced: some Sequence<UUID> = []) {

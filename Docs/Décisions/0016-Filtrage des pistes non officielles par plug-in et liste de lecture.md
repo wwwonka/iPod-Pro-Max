@@ -9,7 +9,9 @@
   - une piste est hors bibliothèque si elle a été apportée par un plug-in (`sourcePluginID`), qu'une playlist la déclare non listée, et qu'aucune autre playlist ne la contient sans cette réserve. Les fichiers de l'utilisateur ne sont donc jamais masqués ;
   - hors bibliothèque, elle quitte Songs, Recently Added, Albums, Artists, Soundtracks, Classical, les compteurs et la recherche de la bibliothèque. Elle reste dans ses playlists (jouable, téléchargeable, synchronisée sur l'iPod avec elles) et dans Favorites ;
   - la règle est enregistrée dans `library.json` (`unlistedTrackIDs` de chaque playlist) : elle vaut dès le lancement et suit les modifications de playlists, sans attendre `subscriptions.json` ;
-  - un rafraîchissement complète l'`authenticity` des entrées déjà là, même quand la `revision` de la playlist n'a pas changé. Cocher l'option en lance un si des entrées ne la connaissent pas.
+  - un rafraîchissement complète l'`authenticity` des entrées déjà là, même quand la `revision` de la playlist n'a pas changé. Cocher l'option relit la playlist (sans rien télécharger) si des entrées ne la connaissent pas ; si une activité est en cours sur la playlist, la relecture attend sa fin ;
+  - l'option n'est montrée que si le plug-in déclare la capacité, sauf si elle est déjà cochée (plug-in remplacé ou retiré), pour rester décochable ;
+  - `sourcePluginID` et `sourceTrackID` ne sont pas dans les tags : un rescan de dossier les reprend de la piste connue.
 - **Conséquences** :
   - une piste retirée de la playlist abonnée, ou dont l'abonnement est quitté en gardant la musique, réapparaît dans la bibliothèque : une piste gardée n'est jamais invisible partout ;
   - le choix d'un iPod « Entire library » envoie aussi ces pistes, puisqu'il envoie les playlists ;
