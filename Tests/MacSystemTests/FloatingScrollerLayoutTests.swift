@@ -54,6 +54,29 @@ import Testing
         return overlay.convert(overlay.bounds, to: nil)
     }
 
+    @Test func reusedListMovesBothHeaderAndScroller() throws {
+        let (window, root) = makeWindow()
+        defer { window.close() }
+        let table = NSTableView()
+        table.addTableColumn(NSTableColumn(identifier: .init("2")))
+        let header = TranslucentHeaderView()
+        table.headerView = header
+        table.frame = NSRect(x: 0, y: 0, width: 780, height: 3000)
+        let list = host(legacyScroll(table), x: 0, width: panelRight, in: root)
+        let coordinator = TrackTable.Coordinator()
+        let controls = TrackControls(section: .init(scope: .page("songs"), text: "", onText: { _ in }),
+                                     favoritesOnly: false, onFavorites: { _ in })
+        let initial = try track(of: list)
+        for kind in TrackListKind.allCases {
+            coordinator.updateBar(in: list, kind: kind, controls: controls)
+            let rect = try track(of: list)
+            #expect((list.headerBar != nil) == kind.showsListControls)
+            #expect(list.headerBar?.subviews.contains { $0 is NSTextField } != true)
+            #expect(abs(rect.maxY - header.convert(header.bounds, to: nil).minY) < 0.5)
+            #expect(abs(initial.maxY - rect.maxY - (kind.showsListControls ? 28 : 0)) < 0.5)
+        }
+    }
+
     @Test func listTrackStartsUnderTheColumnHeader() throws {
         let (window, root) = makeWindow()
         defer { window.close() }

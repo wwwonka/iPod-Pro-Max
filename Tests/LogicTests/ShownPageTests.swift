@@ -43,6 +43,26 @@ final class ShownPageTests: XCTestCase {
         XCTAssertEqual(model.shown.openAlbum?.rows.count, 3)
     }
 
+    func testListFilterKeepsIdentityAndPlaybackRows() async throws {
+        let nav = model.navigation
+        nav.go(to: .music)
+        let key = model.shown.tableViewKey
+        model.session.setFavorite(true, ids: [ids[1]])
+        _ = try await library.saved()
+        nav.filterFavoritesOnly(true, in: nav.sectionScope)
+        nav.filter("pop", in: nav.sectionScope)
+        let rows = try XCTUnwrap(model.shown.visibleRows)
+        XCTAssertEqual(rows.map(\.title), ["B"])
+        XCTAssertTrue(rows.sameStorage(as: try XCTUnwrap(model.shown.visibleRows)))
+        nav.select(songs: ids)
+        XCTAssertEqual(model.shown.playbackSelection?.rows, rows)
+        XCTAssertEqual(model.shown.trackCounter(rows.count), "1 song")
+        nav.filter("missing", in: nav.sectionScope)
+        XCTAssertEqual(model.shown.visibleRows, [])
+        XCTAssertEqual(model.shown.trackCounter(0), "No items")
+        XCTAssertEqual(model.shown.tableViewKey, key)
+    }
+
     func testTheSearchNarrowsTheTable() {
         model.navigation.go(to: .music)
         XCTAssertEqual(model.shown.rows(matching: " bjork ")?.map(\.title), ["A", "B", "C"])

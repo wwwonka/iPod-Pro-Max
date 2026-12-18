@@ -301,6 +301,13 @@ extension ContentView {
         }
     }
 
+    private func trackControls(_ count: Int) -> TrackControls {
+        let scope = navigation.sectionScope
+        return TrackControls(section: sectionControls(model.shown.trackCounter(count)),
+                             favoritesOnly: navigation.sectionFilter.favoritesOnly(in: scope),
+                             onFavorites: { [navigation] in navigation.filterFavoritesOnly($0, in: scope) })
+    }
+
     private func standardTrackTable(_ library: Library, rows: [TrackRow]?, active: Bool, list: ListPage) -> some View {
         TrackTable(
             rows: rows, isActive: active,
@@ -310,6 +317,7 @@ extension ContentView {
             currentPlaylistID: list.currentPlaylistID, onRemoveFromPlaylist: list.remove,
             onReorderPlaylist: list.reorder, onSelectionChange: list.select,
             viewKey: list.viewKey, sortScope: list.sortScope, listKind: list.kind,
+            trackControls: list.kind.showsListControls && rows != nil ? trackControls(rows?.count ?? 0) : nil,
             onToggleFavorite: list.toggleFavorite, subscriptionPlaylistID: list.subscriptionPlaylistID
         )
     }

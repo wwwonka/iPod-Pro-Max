@@ -3,6 +3,18 @@ import Testing
 @testable import AppLogic
 
 @Suite struct TrackListSortTests {
+    @Test func menuAndHeadersShareDirection() {
+        var sort = TrackListSort()
+        sort.apply(.trackColumn(2))
+        #expect(sort.title("Title", column: 2) == "Title ↑")
+        sort.clickHeader(2, inPlaylist: false)
+        #expect(!sort.ascending)
+        sort.apply(.ascending)
+        #expect(sort.ascending)
+        sort.choose(column: nil, ascending: false)
+        #expect(sort == TrackListSort())
+    }
+
     @Test func widthAllocationAndNeighborCompensation() {
         let layout = TrackColumnLayout([
             .init(id: "title", limits: 80 ... 2000, weight: 0.5),

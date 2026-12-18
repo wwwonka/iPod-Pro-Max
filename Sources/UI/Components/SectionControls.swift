@@ -7,3 +7,9 @@ struct SectionControls {
     var text: String
     var onText: (String) -> Void
 }
+
+struct TrackControls {
+    var section: SectionControls
+    var favoritesOnly: Bool
+    var onFavorites: (Bool) -> Void
+}

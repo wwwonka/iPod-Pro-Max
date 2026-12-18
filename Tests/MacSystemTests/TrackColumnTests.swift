@@ -6,6 +6,10 @@ import Testing
 
 @MainActor
 @Suite struct TrackColumnTests {
+    @Test func onlySongListsHaveSectionControls() {
+        #expect(TrackListKind.allCases.filter(\.showsListControls) == [.allSongs, .recentMusic, .favorites])
+    }
+
     private final class DragHeader: NSTableHeaderView {
         var dragging = -1
         override var resizedColumn: Int { dragging }

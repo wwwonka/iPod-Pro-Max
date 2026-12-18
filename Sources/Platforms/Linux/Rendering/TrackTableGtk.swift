@@ -27,6 +27,7 @@ struct TrackTable: GtkWidgetRepresentable {
     var viewKey = ""
     var sortScope = ""
     var listKind: TrackListKind = .allSongs
+    var trackControls: TrackControls? = nil
     /// nil hides the favorite icon (lists of things that can't be favorites).
     var onToggleFavorite: (([String], Bool) -> Void)?
     /// Non-nil on subscribed playlists (`SUB-6`): shows the Status column and enables retry.

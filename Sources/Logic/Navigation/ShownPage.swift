@@ -11,6 +11,9 @@ public final class ShownPage {
     private let picked = ArtistSelectionCache(), episodes = PodcastRows(), searched = SearchCache()
     private var gridSearch = IncrementalSearch.albums
     private var playlistFilter = IncrementalSearch<AlbumInfo>(words: FastSearch.playlistKey)
+    private var trackNarrowing = SectionNarrowing<[TrackRow]>()
+    private var favoriteSource: [TrackRow] = []
+    private var favoriteResult: [TrackRow] = []
     private var albumNarrowing = SectionNarrowing<[AlbumInfo]>()
     private var browseNarrowing = SectionNarrowing<BrowseIndex>()
     private(set) var songTotal = SongTotal()
@@ -110,7 +113,29 @@ public final class ShownPage {
 
     /// The table's songs that match the search; nil when the page has no table.
     public func rows(matching search: String) -> [TrackRow]? {
-        pane?.rows.map { searched.filter($0, query: search.trimmingCharacters(in: .whitespaces)) }
+        guard let pane, var rows = pane.rows else { return nil }
+        if pane.listKind.showsListControls, let library = session.library {
+            let scope = navigation.sectionScope
+            if navigation.sectionFilter.favoritesOnly(in: scope) {
+                if !favoriteSource.sameStorage(as: rows) {
+                    favoriteSource = rows
+                    favoriteResult = rows.filter(\.isFavorite)
+                }
+                rows = favoriteResult
+            }
+            let query = navigation.sectionFilter.query(in: scope)
+            rows = trackNarrowing.filter(rows, revision: session.revision, query: query,
+                                         same: { $0.sameStorage(as: $1) }) { candidates in
+                library.filterMatch(query).map { candidates.filter($0) } ?? candidates
+            }
+        }
+        return searched.filter(rows, query: search.trimmingCharacters(in: .whitespaces))
+    }
+
+    public func trackCounter(_ count: Int) -> String? {
+        let scope = navigation.sectionScope
+        return SectionCounter.shown(count, .songs, query: navigation.sectionFilter.query(in: scope),
+                                    favoritesOnly: navigation.sectionFilter.favoritesOnly(in: scope))
     }
 
     /// The albums of the page: all of them, or its shelf's.

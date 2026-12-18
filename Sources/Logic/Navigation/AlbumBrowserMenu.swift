@@ -5,6 +5,7 @@ public enum AlbumBrowserMenu {
     public enum Choice: Equatable, Sendable {
         case showAll
         case onlyFavorites
+        case trackColumn(Int)
         case primary(AlbumSortKey)
         case secondary(AlbumSortKey)
         case ascending
@@ -52,6 +53,24 @@ public enum AlbumBrowserMenu {
         ("Large 224", 224),
         ("Extra Large 280", 280),
     ]
+
+    public static func trackItems(kind: TrackListKind, favoritesOnly: Bool, sort: TrackListSort,
+                                  visible: Set<Int>) -> [Item] {
+        let keys = trackColumns.indices.compactMap { index -> Item? in
+            guard visible.contains(index), trackColumns[index].sortKind != nil else { return nil }
+            return Item(title: trackColumns[index].menuTitle, choice: .trackColumn(index), checked: sort.column == index)
+        }
+        let directions: [Item] = [
+            .separator,
+            Item(title: "Ascending", choice: .ascending, checked: sort.ascending, enabled: sort.isSorted),
+            Item(title: "Descending", choice: .descending, checked: !sort.ascending, enabled: sort.isSorted)
+        ]
+        let filters: [Item] = kind == .favorites
+            ? [Item(title: "All Favorites", choice: .showAll, checked: true)]
+            : [Item(title: "All Songs", choice: .showAll, checked: !favoritesOnly),
+               Item(title: "Only Favorites", choice: .onlyFavorites, checked: favoritesOnly)]
+        return filters + [.separator, Item(title: "Sort Options", children: keys + directions)]
+    }
 
     public static func browseItems(allTitle: String, options: AlbumBrowserOptions) -> [Item] {
         let keys: [AlbumSortKey] = [.title, .genre, .year, .rating]
@@ -136,7 +155,7 @@ public enum AlbumBrowserMenu {
             options.direction = .ascending
         case .descending:
             options.direction = .descending
-        case .coverSize:
+        case .coverSize, .trackColumn:
             return false
         }
         return options != before

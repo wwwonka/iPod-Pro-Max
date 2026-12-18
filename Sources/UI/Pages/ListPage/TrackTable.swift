@@ -55,6 +55,7 @@ func favoriteSymbol(_ favorite: Bool) -> String {
         var viewKey = ""
         var sortScope = ""
         var listKind: TrackListKind = .allSongs
+        var trackControls: TrackControls? = nil
         var onToggleFavorite: (([String], Bool) -> Void)?
         var subscriptionPlaylistID: String? = nil
         var subscriptionStates: [String: SubscribedTrackState] = [:]

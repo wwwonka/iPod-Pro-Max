@@ -26,6 +26,7 @@ struct TrackTable: NSViewRepresentable {
     var sortScope = ""
     /// Which list is displayed, controlling default columns and per-list column toggles.
     var listKind: TrackListKind = .allSongs
+    var trackControls: TrackControls? = nil
     /// nil hides the favorite icon (lists of things that can't be favorites).
     var onToggleFavorite: (([String], Bool) -> Void)?
     /// Set on subscribed playlists, whose songs are known by their place there.
@@ -104,6 +105,7 @@ struct TrackTable: NSViewRepresentable {
         let scroll = host.scroll
         host.refresh()
         let coordinator = context.coordinator
+        coordinator.updateBar(in: host, kind: listKind, controls: trackControls)
         guard isActive else {
             coordinator.suspend(in: scroll)
             return
@@ -379,7 +381,42 @@ struct TrackTable: NSViewRepresentable {
             updateHeaderTitles(in: table)
             if deferReload { invalidateSort() } else { applySort(in: table) }
         }
-        /// Column, direction and header clicks: shared (`TrackListSort`, tested in iPodKit).
+        /// Build the menu from the live headers so a click needs no extra render.
+        func updateBar(in host: UnderToolbarHost, kind: TrackListKind, controls: TrackControls?) {
+            guard kind.showsListControls, let controls else {
+                host.headerBar = nil
+                host.headerBarHeight = 0
+                host.onPlaceHeader = nil
+                return
+            }
+            let bar = host.headerBar as? TranslucentPageHeaderBar
+            let view = bar?.trailingControl as? SectionControlsMac ?? SectionControlsMac()
+            if bar == nil {
+                view.panelRadius = CGFloat(floatingPanelRadius)
+                host.onPlaceHeader = { [weak view] in view?.inTopRightPanelCorner = $0 }
+                host.headerBarHeight = TranslucentPageHeaderBar.height
+                host.headerBar = TranslucentPageHeaderBar(scrollView: host.scroll, trailingControl: view)
+            }
+            view.show(controls.section)
+            view.menuButton.options.favoritesOnly = controls.favoritesOnly
+            view.menuButton.trackItems = { [weak self] in
+                guard let self, let table else { return [] }
+                let visible = table.tableColumns.compactMap { $0.isHidden ? nil : Int($0.identifier.rawValue) }
+                return AlbumBrowserMenu.trackItems(kind: kind, favoritesOnly: controls.favoritesOnly,
+                                                   sort: sort, visible: Set(visible))
+            }
+            view.menuButton.onChoice = { [weak self] choice in
+                guard let self, let table, listKind == kind else { return }
+                if choice == .onlyFavorites || choice == .showAll {
+                    controls.onFavorites(choice == .onlyFavorites)
+                } else {
+                    sort.apply(choice)
+                    updateHeaderTitles(in: table)
+                    applySort(in: table)
+                }
+            }
+        }
+
         private var sort = TrackListSort()
         private func updateHeaderTitles(in table: NSTableView) {
             for column in table.tableColumns {

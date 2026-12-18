@@ -62,6 +62,7 @@ final class AlbumFilterMenuTarget: NSObject {
 @MainActor
 final class AlbumFilterButtonMac: SectionBarButtonMac {
     var options = AlbumBrowserOptions() { didSet { updateTint() } }
+    var trackItems: (() -> [AlbumBrowserMenu.Item])?
     var browseTitle: String?
     var coverSize: Double = 160
     var kind: PageLayout.GridKind = .albums
@@ -103,7 +104,8 @@ final class AlbumFilterButtonMac: SectionBarButtonMac {
 
     @objc private func openMenu() {
         menuTarget.onChoice = onChoice
-        let menu = browseTitle.map { menuTarget.buildMenu(AlbumBrowserMenu.browseItems(allTitle: $0, options: options)) }
+        let menu = trackItems.map { menuTarget.buildMenu($0()) }
+            ?? browseTitle.map { menuTarget.buildMenu(AlbumBrowserMenu.browseItems(allTitle: $0, options: options)) }
             ?? menuTarget.buildMenu(kind: kind, options: options, coverSize: coverSize)
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height + 4), in: self)
     }
