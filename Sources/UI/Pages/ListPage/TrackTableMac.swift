@@ -383,6 +383,13 @@ struct TrackTable: NSViewRepresentable {
         }
         /// Build the menu from the live headers so a click needs no extra render.
         func updateBar(in host: UnderToolbarHost, kind: TrackListKind, controls: TrackControls?) {
+            if kind.showsListControls, let empty = controls?.empty {
+                let cover = host.emptyCover as? GridEmptyCover ?? GridEmptyCover()
+                cover.content = empty
+                host.emptyCover = cover
+            } else {
+                host.emptyCover = nil
+            }
             guard kind.showsListControls, let controls else {
                 host.headerBar = nil
                 host.headerBarHeight = 0

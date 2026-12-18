@@ -27,7 +27,7 @@ struct AlbumBrowser: NSViewRepresentable {
     var sectionControls: SectionControls? = nil
     var emptyCover: EmptyStateContent? = nil
     /// The albums with all their songs, when `albums` holds only the filtered ones: a page shows those.
-    var albumLibrary: Library? = nil
+    var makeAlbumDetail: @MainActor () -> AlbumDetail = { AlbumDetail() }
     var pageAlbums: [AlbumInfo]? = nil
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> UnderToolbarHost { Self.makeHost(coordinator: context.coordinator) }
@@ -103,7 +103,7 @@ struct AlbumBrowser: NSViewRepresentable {
         c.showEmpty(emptyCover, in: host)
         let full = pageAlbums ?? []
         let pagesChanged = !c.pageAlbums.sameStorage(as: full)
-        c.overlay.library = albumLibrary
+        c.overlay.makeAlbumDetail = makeAlbumDetail
         c.pageAlbums = full
         guard let collection = scroll.documentView as? AlbumCollectionView else { return }
         let changed = !c.source.sameStorage(as: albums) || c.query != query || c.folder != artworkFolder
@@ -622,7 +622,7 @@ struct AlbumBrowser: NSViewRepresentable {
             activate(path, in: collectionView)
         }
         @MainActor func revealPlaybackTrack(_ id: String, in collection: NSCollectionView) {
-            guard let index = albums.firstIndex(where: { $0.rows.contains(where: { $0.id == id }) }) else { return }
+            guard let index = albums.firstIndex(where: { pageAlbum($0).rows.contains(where: { $0.id == id }) }) else { return }
             if overlay.page?.album?.id != albums[index].id { openPage(index, in: collection, animated: false) }
             if overlay.page?.revealTrack(id) == true { NativePlaybackReveal.completeAlbum() }
         }

@@ -48,15 +48,19 @@ import Testing
             page.layoutSubtreeIfNeeded()
             #expect(page.controls.frame.minY == inset + 5)
             let threshold = page.header.actionsBottom
-            for offset in [threshold - 1, threshold + 1, threshold - 2, 0] {
+            for offset in [0, 5, 6, 20, threshold / 2, threshold - 1, threshold + 1, threshold - 2, 0] {
                 scroll(page, to: offset)
                 page.layoutSubtreeIfNeeded()
+                #expect(!page.controls.isHiddenOrHasHiddenAncestor)
+                #expect(page.controls.frame.minY >= inset)
+                #expect(page.controls.frame.maxY <= inset + CompactHeaderStyle.height)
+                #expect(page.controls.isOpen)
                 if !page.compactHeader.isHidden {
                     #expect(page.controls.frame.midY == inset + 28)
                     #expect(page.controls.frame.maxX <= page.compactHeader.play.frame.minX)
                     #expect(page.compactHeader.title.frame.maxX <= page.controls.frame.minX)
-                } else if !page.controls.isHidden {
-                    #expect(page.controls.frame.maxY <= page.header.convert(page.header.coverFrame, to: page).minY)
+                } else {
+                    #expect(page.controls.frame.minY == inset + 5)
                 }
             }
             page.table.handleEscape()
@@ -64,6 +68,53 @@ import Testing
             page.table.handleEscape()
             #expect(cancelled)
         }
+    }
+
+    @Test func typingFromCompactKeepsFilterVisibleWhenThePageShrinks() throws {
+        for playlist in [false, true] {
+            let page = makePage(playlist: playlist)
+            let window = NSWindow(contentRect: page.bounds, styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.contentView = page
+            page.layoutSubtreeIfNeeded()
+            scroll(page, to: 20)
+            #expect(page.controls.isReachable)
+            scroll(page, to: page.header.actionsBottom + 40)
+            #expect(!page.compactHeader.isHidden)
+            let field = page.controls.field
+            page.controls.openFilter()
+            let editor = try #require(field.currentEditor() as? NSTextView)
+            #expect(page.controls.isReachable)
+            editor.insertText("Song 59", replacementRange: NSRange(location: 0, length: 0))
+            if playlist {
+                // Playlist rows are supplied by ShownPage through PlaylistPage.
+                page.show(album("a", 1), image: nil, folder: nil, onPlay: { _, _ in })
+            }
+            page.layoutSubtreeIfNeeded()
+            #expect(page.table.rows.count == 1)
+            #expect(page.compactHeader.isHidden)
+            #expect(page.controls.frame.minY == inset + 5)
+            #expect(!page.controls.isHiddenOrHasHiddenAncestor && page.controls.isOpen)
+            #expect(page.controls.isReachable)
+            #expect(window.firstResponder === editor)
+            #expect(page.controls.field === field && field.stringValue == "Song 59")
+        }
+    }
+
+    @Test func revealingHiddenSongClearsAlbumFiltersButKeepsSort() {
+        let page = makePage()
+        page.controls.menuButton.onChoice(.collection(.title))
+        page.controls.menuButton.onChoice(.descending)
+        page.controls.menuButton.onChoice(.onlyFavorites)
+        page.layoutSubtreeIfNeeded()
+        #expect(page.table.rows.isEmpty)
+        #expect(!page.controls.isHiddenOrHasHiddenAncestor)
+        #expect(!page.revealTrack("absent"))
+        guard page.revealTrack("s1") else { Issue.record("Hidden song was not revealed"); return }
+        #expect(page.table.rows.first?.id == "s59")
+        #expect(page.table.rows[page.table.selectedRow].id == "s1")
+        #expect(page.controls.counterText == nil)
     }
 
     @Test func albumFilterDrivesPlaybackAndEmptyState() {

@@ -44,9 +44,8 @@ typealias PageMetrics = AlbumPageStyle
     }
     private var isEmptyCollection: Bool { album?.rows.isEmpty == true }
     let controls = SectionControlsMac()
-    var albumLibrary: Library?
-    private var albumOptions = CollectionOptions()
-    private var sourceAlbum: AlbumInfo?
+    var albumDetail = AlbumDetail()
+    private lazy var controlsBar = TranslucentPageHeaderBar(scrollView: scroll)
 
     func dismissFilterIfNeeded() -> Bool {
         guard controls.isOpen || !controls.field.stringValue.isEmpty else { return false }
@@ -64,7 +63,7 @@ typealias PageMetrics = AlbumPageStyle
     }
 
     private func refreshAlbum() {
-        guard let sourceAlbum else { return }
+        guard let sourceAlbum = albumDetail.source else { return }
         show(sourceAlbum, image: cover.image, folder: table.folder, onPlay: onPlay,
              onToggleFavorite: table.onToggleFavorite)
     }
@@ -160,6 +159,8 @@ typealias PageMetrics = AlbumPageStyle
         backButton.setAccessibilityLabel(AlbumPageText.back)
         backButton.toolTip = AlbumPageText.back
         backButton.target = self; backButton.action = #selector(goBack)
+        controlsBar.isHidden = true
+        addSubview(controlsBar)
         addSubview(backButton)
         compactHeader.onBack = { [weak self] in self?.onBack() }
         compactHeader.onPlay = { [weak self] in self?.header.onPlay() }
@@ -218,13 +219,12 @@ typealias PageMetrics = AlbumPageStyle
         let sameAlbum = self.album?.id == album.id
         var album = album
         if !table.playlistMode {
-            sourceAlbum = album
-            if !sameAlbum { albumOptions = CollectionOptions() }
-            album = albumOptions.album(album, library: albumLibrary)
-            if let empty = albumOptions.emptyState { emptyState = empty }
-            showControls(scope: .album(album.id), options: albumOptions, count: album.rows.count,
-                         onText: { [weak self] in self?.albumOptions.text = $0; self?.refreshAlbum() },
-                         onChoice: { [weak self] in self?.albumOptions.apply($0); self?.refreshAlbum() })
+            let detail = albumDetail.show(album)
+            album = detail.album
+            if let empty = detail.options.emptyState { emptyState = empty }
+            showControls(scope: .album(album.id), options: detail.options, count: album.rows.count,
+                         onText: { [weak self] in self?.albumDetail.filter($0); self?.refreshAlbum() },
+                         onChoice: { [weak self] in self?.albumDetail.choose($0); self?.refreshAlbum() })
         }
         self.album = album; self.onPlay = onPlay
         table.folder = folder; table.onPlay = onPlay; table.onToggleFavorite = onToggleFavorite
@@ -270,11 +270,12 @@ typealias PageMetrics = AlbumPageStyle
         let width = controls.intrinsicContentSize.width
         let compact = !compactHeader.isHidden
         let frame = compact ? compactHeader.controlsFrame(preferred: width) : header.controlsFrame(preferred: width)
-        let target = (compact ? compactHeader as NSView : header).convert(frame, to: self)
+        let target = frame.offsetBy(dx: 0, dy: topInset)
         if controls.frame != target { controls.frame = target }
-        let hidden = !compact && target.minY < topInset
-        if controls.isHidden != hidden { controls.isHidden = hidden }
-        let corner = !compact && scrollOffset <= 0
+        // A pinned plate separates the controls from the title and actions as they scroll underneath.
+        let hidePlate = compact || scrollOffset <= 0
+        if controlsBar.isHidden != hidePlate { controlsBar.isHidden = hidePlate }
+        let corner = !compact
         if controls.inTopRightPanelCorner != corner { controls.inTopRightPanelCorner = corner }
     }
 
@@ -327,6 +328,8 @@ typealias PageMetrics = AlbumPageStyle
         }
         scroll.layoutSubtreeIfNeeded()
         layoutContent()
+        controlsBar.frame = NSRect(x: 0, y: topInset, width: scroll.contentView.bounds.width,
+                                   height: TranslucentPageHeaderBar.height)
         compactHeader.frame = NSRect(x: 0, y: topInset, width: scroll.contentView.bounds.width, height: compactHeader.barHeight)
         updateCompactHeader()
         scheduleVisibleSongs()
@@ -364,7 +367,12 @@ typealias PageMetrics = AlbumPageStyle
     }
 
     @discardableResult func revealTrack(_ id: String) -> Bool {
-        guard let index = table.rows.firstIndex(where: { $0.id == id }) else { return false }
+        var index = table.rows.firstIndex(where: { $0.id == id })
+        if index == nil, !table.playlistMode, albumDetail.revealHiddenTrack(id) {
+            refreshAlbum()
+            index = table.rows.firstIndex(where: { $0.id == id })
+        }
+        guard let index else { return false }
         table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
         table.tableViewSelectionDidChange(Notification(name: NSTableView.selectionDidChangeNotification))
         table.window?.makeFirstResponder(table)

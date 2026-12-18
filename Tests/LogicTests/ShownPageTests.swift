@@ -59,6 +59,7 @@ final class ShownPageTests: XCTestCase {
         XCTAssertEqual(model.shown.trackCounter(rows.count), "1 song")
         nav.filter("missing", in: nav.sectionScope)
         XCTAssertEqual(model.shown.visibleRows, [])
+        XCTAssertEqual(model.shown.filteredListEmptyState?.title, "No Results")
         XCTAssertEqual(model.shown.trackCounter(0), "No items")
         XCTAssertEqual(model.shown.tableViewKey, key)
     }
@@ -285,6 +286,58 @@ final class ShownPageTests: XCTestCase {
     }
 
     // MARK: Playlists
+
+    func testAlbumOverlaySharesSectionStateAndKeepsGridFilter() throws {
+        let nav = model.navigation
+        nav.go(to: .albums)
+        nav.filter("grid", in: nav.pageScope)
+        let detail = model.shown.makeAlbumDetail()
+        let album = try XCTUnwrap(model.shown.albums.first)
+        let scope = SectionScope.album(album.id)
+        _ = detail.show(album)
+        detail.filter("pop")
+        detail.choose(.collection(.title))
+        detail.choose(.descending)
+        XCTAssertEqual(nav.sectionFilter.text(in: scope), "pop")
+        XCTAssertEqual(detail.show(album).album.rows.map(\.title), ["C", "B", "A"])
+        detail.filter("missing")
+        XCTAssertTrue(detail.show(album).album.rows.isEmpty)
+        XCTAssertTrue(detail.revealHiddenTrack(ids[1]))
+        XCTAssertEqual(nav.sectionFilter.collection(in: scope).key, .title)
+        detail.close()
+        XCTAssertEqual(nav.sectionFilter.collection(in: scope), CollectionOptions())
+        XCTAssertEqual(nav.sectionFilter.text(in: nav.pageScope), "grid")
+    }
+
+    func testPlaylistCoverAndFolderCacheUseOriginalRows() throws {
+        var indexed = try XCTUnwrap(model.session.library)
+        var rows = indexed.allRows
+        rows[0].artworkKey = "first"
+        rows[2].artworkKey = "last"
+        let folder = PlaylistInfo(id: "folder", name: "Folder", trackIDs: [], isFolder: true)
+        let mix = PlaylistInfo(id: "mix", name: "Mix", trackIDs: ids, parentID: folder.id)
+        indexed.playlists = [folder, mix]
+        indexed.rowsByPlaylist[mix.id] = rows
+        model.session.library = indexed
+        let nav = model.navigation
+        nav.go(to: .playlist(mix.id))
+        nav.chooseCollection(.collection(.title), in: nav.sectionScope)
+        nav.chooseCollection(.descending, in: nav.sectionScope)
+        XCTAssertEqual(model.shown.visibleRows?.first?.artworkKey, "last")
+        XCTAssertEqual(model.shown.playlistCover(mix)?.lastPathComponent, "first.jpg")
+        nav.filter("missing", in: nav.sectionScope)
+        XCTAssertEqual(model.shown.visibleRows, [])
+        XCTAssertEqual(model.shown.playlistCover(mix)?.lastPathComponent, "first.jpg")
+        nav.go(to: .playlist(folder.id))
+        XCTAssertNil(model.shown.playlistCover(folder))
+        let first = try XCTUnwrap(model.shown.visibleRows)
+        XCTAssertEqual(first.map(\.number), ["1", "2", "3"])
+        XCTAssertTrue(first.sameStorage(as: try XCTUnwrap(model.shown.visibleRows)))
+        indexed.rowsByPlaylist[mix.id] = [rows[2]]
+        model.session.library = indexed
+        XCTAssertEqual(model.shown.visibleRows?.map(\.title), ["C"])
+        XCTAssertEqual(model.shown.playlistCover(mix)?.lastPathComponent, "last.jpg")
+    }
 
     func testPlaylistOrderAndDelayedDragUnderFilters() async throws {
         let id = playlist("Mix", ids)

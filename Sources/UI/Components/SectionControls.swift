@@ -11,5 +11,6 @@ struct SectionControls {
 struct TrackControls {
     var section: SectionControls
     var favoritesOnly: Bool
+    var empty: EmptyStateContent? = nil
     var onFavorites: (Bool) -> Void
 }

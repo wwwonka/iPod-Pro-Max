@@ -21,6 +21,29 @@ public final class ShownPage {
     private var cachedRawAlbums: [AlbumInfo] = []
     private var cachedBrowserOptions: AlbumBrowserOptions?
     private var cachedArrangedAlbums: [AlbumInfo] = []
+    private var cachedCover: (key: PlaylistSources, url: URL?)?
+    private var cachedFolder: (key: PlaylistSources, rows: [TrackRow])?
+
+    public func playlistCover(_ playlist: PlaylistInfo) -> URL? {
+        guard let library = session.library else { return nil }
+        let key = PlaylistSources(library: session.revision, subscriptions: subscriptions.playlists.revision,
+                                  covers: PlaylistCovers.shared.revision, folder: playlist.id)
+        if let cachedCover, cachedCover.key == key { return cachedCover.url }
+        let url = subscriptions.playlists.pageCover(of: playlist, in: library)
+        cachedCover = (key, url)
+        return url
+    }
+
+    private func folderRows(_ id: String, library: Library) -> [TrackRow] {
+        let key = PlaylistSources(library: session.revision, subscriptions: subscriptions.playlists.revision,
+                                  covers: 0, folder: id)
+        if let cachedFolder, cachedFolder.key == key { return cachedFolder.rows }
+        let rows = DetailPane.folderRows(id, library: library) { [subscriptions] in
+            subscriptions.playlists.rows(for: $0, library: library)
+        }
+        cachedFolder = (key, rows)
+        return rows
+    }
     private var cachedPlaylists: [AlbumInfo] = []
     private var cachedPlaylistSources: PlaylistSources?
     private var cachedRawPlaylists: [AlbumInfo] = []
@@ -42,6 +65,10 @@ public final class ShownPage {
     }
 
     private var page: SidebarItem { navigation.page }
+
+    public func makeAlbumDetail() -> AlbumDetail {
+        AlbumDetail(navigation: navigation, session: session)
+    }
 
     public var sidebarAvailable: Bool { !navigation.isDevicePage }
     public var visibleRows: [TrackRow]? { rows(matching: navigation.search) }
@@ -107,6 +134,7 @@ public final class ShownPage {
             recentPodcastRows: { [self] in episodes.latest(of: podcasts.shows, revision: podcasts.contentRevision) },
             audiobookRows: sources.audiobookRows, scanning: sources.scanning,
             artistSelected: artists != nil, favoriteIcon: appearance.favoriteIcon.rawValue,
+            folderRows: { [self] in folderRows($0, library: library) },
             subscribedRows: { [subscriptions] in subscriptions.playlists.rows(for: $0, library: library) },
             isSubscribed: { [subscriptions] in subscriptions.playlists[$0] != nil },
             subscriptionIsEmpty: { [subscriptions] in subscriptions.playlists[$0]?.tracks.isEmpty == true })
@@ -146,6 +174,14 @@ public final class ShownPage {
         let sorted = options.sorted(rows, index: library.filterIndex)
         sortedTracks = (rows, session.revision, options, sorted)
         return sorted
+    }
+
+    public var filteredListEmptyState: EmptyStateContent? {
+        guard let pane, pane.listKind.showsListControls, pane.tableActive else { return nil }
+        let options = navigation.sectionFilter.collection(in: navigation.sectionScope)
+        if let empty = options.emptyState { return empty }
+        let search = navigation.search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return search.isEmpty ? nil : .noResults("songs", search)
     }
 
     public func trackCounter(_ count: Int) -> String? {

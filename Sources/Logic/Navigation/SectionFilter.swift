@@ -61,6 +61,12 @@ public struct SectionFilter: Equatable, Sendable {
         return true
     }
 
+    mutating func clear(_ scope: SectionScope) {
+        texts[scope] = nil
+        favorites.remove(scope)
+        orders[scope] = nil
+    }
+
     /// Another page is shown: every section starts unfiltered again.
     public mutating func reset() {
         orders = [:]
@@ -74,4 +80,9 @@ public struct SectionFilter: Equatable, Sendable {
         texts = texts.filter { !$0.key.isDetail }
         favorites = favorites.filter { !$0.isDetail }
     }
+}
+
+/// Shared by navigation and a detail presented above a still-mounted grid.
+@MainActor final class SectionFilterStore {
+    var value = SectionFilter()
 }

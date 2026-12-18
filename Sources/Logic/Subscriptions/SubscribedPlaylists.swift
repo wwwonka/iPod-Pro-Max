@@ -215,13 +215,28 @@ public final class SubscribedPlaylists {
     }
     private nonisolated static let gridPrefix = "playlist:"
 
+    /// A folder has its own artwork only. Song artwork always follows the original playlist order.
+    private func fallbackKey(of playlist: PlaylistInfo, songs: [TrackRow]) -> String? {
+        playlist.isFolder ? nil : songs.first { $0.artworkKey != nil }?.artworkKey
+    }
+
+    func pageCover(of playlist: PlaylistInfo, in library: Library) -> URL? {
+        let artwork = library.artworkFolder
+        if let own = coverURL(of: playlist.id) ?? PlaylistCovers.shared.url(for: playlist.id, artworkFolder: artwork) {
+            return own
+        }
+        guard !playlist.isFolder, let key = fallbackKey(of: playlist, songs: rows(for: playlist, library: library))
+        else { return nil }
+        return artwork?.appendingPathComponent(key + ".jpg")
+    }
+
     /// The grid finds covers by a key under the artwork folder: the playlist's own, else its first song's.
     private func coverKey(of playlist: PlaylistInfo, songs: [TrackRow], artwork: URL?) -> String? {
         let own = coverURL(of: playlist.id) ?? PlaylistCovers.shared.url(for: playlist.id, artworkFolder: artwork)
         if let own = own?.standardizedFileURL, let base = artwork?.standardizedFileURL.path, own.path.hasPrefix(base + "/") {
             return String(own.deletingPathExtension().path.dropFirst(base.count + 1))
         }
-        return playlist.isFolder ? nil : songs.first { $0.artworkKey != nil }?.artworkKey
+        return fallbackKey(of: playlist, songs: songs)
     }
 
     // MARK: Changing

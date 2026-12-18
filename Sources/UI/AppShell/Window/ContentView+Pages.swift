@@ -76,6 +76,7 @@ extension ContentView {
                                     PlaylistPage(
                                         playlist: playlist, rows: cachedTableRows ?? [],
                                         hidingSearch: pane.search(search, hiding: cachedTableRows),
+                                        coverURL: shown.playlistCover(playlist),
                                         artworkFolder: library.artworkFolder,
                                         playlists: list.playlists, revision: subscriptions.playlists.revision,
                                         onPlay: { model.play($0, in: $1) },
@@ -259,7 +260,7 @@ extension ContentView {
                         onBrowserOptionsChange: { AppModel.shared.albumBrowser.set($0, for: kind) },
                         sectionControls: controls,
                         emptyCover: grid.cover,
-                        albumLibrary: kind == .albums ? library : nil,
+                        makeAlbumDetail: shown.makeAlbumDetail,
                         pageAlbums: kind == .albums ? shown.wholeAlbums : nil,
                         onArtworkSizesChange: { gridArtworkSizes = $0 }
                     )
@@ -309,6 +310,7 @@ extension ContentView {
         let scope = navigation.sectionScope
         return TrackControls(section: sectionControls(model.shown.trackCounter(count)),
                              favoritesOnly: navigation.sectionFilter.favoritesOnly(in: scope),
+                             empty: count == 0 ? model.shown.filteredListEmptyState : nil,
                              onFavorites: { [navigation] in navigation.filterFavoritesOnly($0, in: scope) })
     }
 

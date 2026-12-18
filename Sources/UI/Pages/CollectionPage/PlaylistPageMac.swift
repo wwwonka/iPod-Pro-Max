@@ -12,6 +12,7 @@ struct PlaylistPage: NSViewRepresentable {
     var rows: [TrackRow]
     /// The search that hides all of the playlist's songs, if one does.
     var hidingSearch: String?
+    var coverURL: URL?
     var artworkFolder: URL?
     var playlists: [PlaylistInfo]
     var revision: Int
@@ -62,9 +63,6 @@ struct PlaylistPage: NSViewRepresentable {
         c.playlistID = playlist.id; c.onChangeCover = onChangeCover
         // A folder shows its own cover or the folder symbol; a playlist falls back to its first song.
         let isFolder = playlist.isFolder
-        let ownCover = PlaylistCovers.shared.url(for: playlist.id, artworkFolder: artworkFolder)
-        let coverURL = subscriptions.playlists.coverURL(of: playlist.id) ?? ownCover
-            ?? (isFolder ? nil : rows.first(where: { $0.artworkKey != nil })?.artworkKey.flatMap { artworkFolder?.appendingPathComponent($0 + ".jpg") })
         c.isFolder = isFolder; c.artworkFolder = artworkFolder
         // The same empty state as the other sections, drawn inside the page under its header.
         view.emptyState = options.emptyState ?? PlaylistKind(isFolder: isFolder, isSubscribed: subscription != nil).emptyState(search: hidingSearch)
