@@ -33,9 +33,7 @@ import SwiftCrossUI
         coverShadow.clipsToBounds = false
         coverView.wantsLayer = true
         coverView.layer?.masksToBounds = true
-        coverLayer.contentsGravity = .resizeAspectFill
-        coverLayer.masksToBounds = true
-        if #available(macOS 10.15, *) { coverLayer.cornerCurve = .circular }
+        coverLayer.contentsGravity = .resizeAspect
         coverView.layer?.addSublayer(coverLayer)
         coverShadow.addSubview(coverView)
 
@@ -123,12 +121,17 @@ import SwiftCrossUI
         return NSRect(x: 0, y: 0, width: bounds.width, height: bounds.width).contains(local)
     }
 
-    private func setCoverImage(_ image: NSImage, isPlaceholder: Bool) {
+    private func layoutCoverImage() {
+        coverLayer.frame = ArtworkGeometry.fittedRect(image: displayedCoverImage?.size ?? .zero, in: coverView.bounds)
+        coverLayer.contentsScale = window?.backingScaleFactor ?? 2
+    }
+
+    func setCoverImage(_ image: NSImage, isPlaceholder: Bool) {
         isShowingPlaceholder = isPlaceholder
         displayedCoverImage = image
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        coverLayer.contentsScale = window?.backingScaleFactor ?? 2
+        layoutCoverImage()
         coverLayer.contents = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
         CATransaction.commit()
         AlbumArtwork.styleShadow(coverShadow.layer, expanded: false, isPlaceholder: isPlaceholder)
@@ -154,9 +157,7 @@ import SwiftCrossUI
         let radius = AlbumArtworkStyle.cornerRadius(width: side)
         coverView.layer?.cornerRadius = radius
         if #available(macOS 10.15, *) { coverView.layer?.cornerCurve = .circular }
-        coverLayer.frame = coverView.bounds
-        coverLayer.cornerRadius = radius
-        coverLayer.contentsScale = window?.backingScaleFactor ?? 2
+        layoutCoverImage()
         AlbumArtwork.styleShadow(coverShadow.layer, expanded: false, isPlaceholder: isShowingPlaceholder)
 
         let btnSize = min(64, max(46, (side * 0.28).rounded()))

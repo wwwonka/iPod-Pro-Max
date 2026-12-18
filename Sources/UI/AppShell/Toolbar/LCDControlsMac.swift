@@ -1,5 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
+import MacTheme
 
 @MainActor final class LCDModeButton: ToolbarPlaybackButton {
     override func hitTest(_ point: NSPoint) -> NSView? { alphaValue < 0.99 || !isEnabled ? nil : super.hitTest(point) }
@@ -136,9 +137,7 @@ import AppKit
         guard let image, image.size.width > 0, image.size.height > 0 else { return }
         NSGraphicsContext.saveGraphicsState(); defer { NSGraphicsContext.restoreGraphicsState() }
         NSBezierPath(rect: bounds).addClip()
-        let scale = max(bounds.width / image.size.width, bounds.height / image.size.height)
-        let rect = NSRect(x: (bounds.width - image.size.width * scale) / 2, y: (bounds.height - image.size.height * scale) / 2,
-                          width: image.size.width * scale, height: image.size.height * scale)
+        let rect = ArtworkGeometry.fittedRect(image: image.size, in: bounds)
         image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 }

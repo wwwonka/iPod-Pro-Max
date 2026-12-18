@@ -34,6 +34,15 @@ import Testing
 }
 
 @Suite struct ArtworkGeometryTests {
+    @Test func wholeThumbnailIsCenteredInItsSlot() {
+        let slot = CGRect(x: 5, y: 7, width: 160, height: 160)
+        #expect(ArtworkGeometry.fittedRect(image: CGSize(width: 16, height: 9), in: slot)
+                == CGRect(x: 5, y: 42, width: 160, height: 90))
+        #expect(ArtworkGeometry.fittedRect(image: CGSize(width: 900, height: 1600), in: slot)
+                == CGRect(x: 40, y: 7, width: 90, height: 160))
+        #expect(ArtworkGeometry.fittedRect(image: CGSize(width: 80, height: 80), in: slot) == slot)
+    }
+
     @Test func portraitAndLandscapeKeepTheirAspect() {
         #expect(ArtworkGeometry.fittedWidthFraction(imageWidth: 100, imageHeight: 200) == 0.5)
         #expect(ArtworkGeometry.fittedWidthFraction(imageWidth: 200, imageHeight: 100) == 1)
