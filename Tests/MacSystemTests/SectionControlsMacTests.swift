@@ -142,6 +142,42 @@ import Testing
         #expect(host.window.firstResponder === host.other, "the keyboard goes back")
     }
 
+    @Test func theSameLoupeTravelsFromPlaceToPlaceWithoutACorrectionAtTheEnd() throws {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let host = makeHost()
+        defer { host.window.close() }
+        show(host.controls)
+        let controls = host.controls
+        func x(_ view: NSView) -> CGFloat { controls.convert(view.frame, to: nil).minX }
+        func slide(_ view: NSView) throws -> CABasicAnimation {
+            try #require(view.layer?.animation(forKey: "filterSlide") as? CABasicAnimation)
+        }
+        let closed = (glyph: x(controls.glyph), menu: x(controls.menuButton))
+        #expect(closed.glyph == x(controls.loupe))
+        controls.openFilter()
+        controls.layoutSubtreeIfNeeded()
+        let open = (glyph: x(controls.glyph), menu: x(controls.menuButton))
+        for (view, travel) in [(controls.glyph, closed.glyph - open.glyph), (controls.menuButton, closed.menu - open.menu)] as [(NSView, CGFloat)] {
+            let animation = try slide(view)
+            #expect(animation.keyPath == "transform.translation.x")
+            #expect(animation.fromValue as? CGFloat == travel && animation.toValue as? CGFloat == 0)
+        }
+        #expect((controls.filterView.field.cell as? NSSearchFieldCell)?.searchButtonCell == nil, "one loupe")
+        let glyph = controls.glyph
+        controls.dismissFilter()
+        controls.layoutSubtreeIfNeeded()
+        #expect(controls.glyph === glyph && x(glyph) == closed.glyph && !glyph.isHidden)
+        #expect(try slide(glyph).toValue as? CGFloat == 0)
+        let place = controls.superview!.convert(NSPoint(x: controls.loupe.bounds.midX, y: controls.loupe.bounds.midY), from: controls.loupe)
+        #expect(controls.hitTest(place) === controls.loupe, "the closing field takes no clicks")
+        #expect(controls.isReachable)
+        // Clicked again before the end.
+        controls.openFilter()
+        controls.layoutSubtreeIfNeeded()
+        #expect(controls.isOpen && !controls.filterView.isHidden && x(glyph) == open.glyph)
+        #expect(try slide(glyph).toValue as? CGFloat == 0)
+    }
+
     @Test func openNativeFieldCanDrawItsSurface() throws {
         let host = makeHost()
         defer { host.window.close() }

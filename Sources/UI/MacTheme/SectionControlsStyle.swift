@@ -27,11 +27,12 @@ public enum SectionControlsStyle {
     public static let loupeWidth: CGFloat = 18
     public static let fieldWidth: CGFloat = 150
     public static let fieldSymbolSize = 11.0
-    /// The loupe and the clear button inside the open field.
-    public static let fieldIconWidth: CGFloat = 20
+    /// The loupe's 18 pt frame inside the open field.
+    public static let fieldGlyphX: CGFloat = 4
     public static let fieldFontSize: CGFloat = 11
     /// Lines the typed text up with the loupe, and `Filter` with the typed text.
     public static let fieldTextOffset: CGFloat = 2
+    public static let fieldTextX: CGFloat = 25
     public static let placeholderX: CGFloat = 24
     public static let fieldBorder: CGFloat = 1
     public static let fieldFill: CGFloat = 0.10

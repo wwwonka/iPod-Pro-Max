@@ -59,27 +59,33 @@ class SectionBarButtonMac: NSButton {
     }
 }
 
-/// The closed `Filter`: a loupe.
+/// The loupe, the same one open and closed. It takes no clicks: the button or the field below does.
+@MainActor
+final class SectionLoupeGlyphMac: NSImageView {
+    init() {
+        super.init(frame: .zero)
+        image = systemSymbol("magnifyingglass", pointSize: SectionControlsStyle.fieldSymbolSize)
+        imageScaling = .scaleNone
+        wantsLayer = true
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// The closed `Filter`: the button under the loupe.
 @MainActor
 final class SectionLoupeButtonMac: SectionBarButtonMac {
-    private let iconView = NSImageView()
+    var onTint: () -> Void = {}
 
     init() {
         super.init(width: SectionControlsStyle.loupeWidth)
-        iconView.image = systemSymbol("magnifyingglass", description: SectionFilter.label, pointSize: SectionControlsStyle.fieldSymbolSize)
-        iconView.imageScaling = .scaleNone
-        addSubview(iconView)
         toolTip = SectionFilter.label
         setAccessibilityLabel(SectionFilter.label)
-        updateTint()
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    override func layout() {
-        super.layout()
-        iconView.frame = bounds
-    }
-    override func updateTint() { iconView.contentTintColor = hovered ? .labelColor : .secondaryLabelColor }
+    override func updateTint() { onTint() }
 }
 
 /// The open `Filter`: an accented field with its clear button.
@@ -89,9 +95,11 @@ final class SectionFilterFieldMac: NSView {
         override func draw(withFrame frame: NSRect, in controlView: NSView) {
             drawInterior(withFrame: frame, in: controlView)
         }
-        /// Centred on the loupe's line.
+        /// After the loupe, which isn't the cell's, and centred on its line.
         override func searchTextRect(forBounds rect: NSRect) -> NSRect {
-            super.searchTextRect(forBounds: rect).offsetBy(dx: 0, dy: SectionControlsStyle.fieldTextOffset)
+            let native = super.searchTextRect(forBounds: rect)
+            let x = rect.minX + SectionControlsStyle.fieldTextX
+            return NSRect(x: x, y: native.minY + SectionControlsStyle.fieldTextOffset, width: max(0, native.maxX - x), height: native.height)
         }
         // Without a bezel AppKit edits over the loupe: keep the text where it is drawn.
         override func edit(withFrame rect: NSRect, in controlView: NSView, editor: NSText, delegate: Any?, event: NSEvent?) {
@@ -153,12 +161,14 @@ final class SectionFilterFieldMac: NSView {
         text.fillMode = .backwards
         placeholder.layer?.add(text, forKey: "placeholderArrival")
     }
-    // Native NSSearchField owns the clear action and search glyph.
+    // Native NSSearchField owns the clear action; `SectionLoupeGlyphMac` is its loupe.
     var inTopRightPanelCorner = false
     var panelRadius: CGFloat = 0
     override init(frame: NSRect) {
         super.init(frame: frame)
         field.cell = Cell(textCell: "")
+        (field.cell as? NSSearchFieldCell)?.searchButtonCell = nil
+        wantsLayer = true
         field.isEditable = true
         field.isSelectable = true
         field.controlSize = .small
@@ -195,6 +205,8 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
     let menuButton = AlbumFilterButtonMac()
     let loupe = SectionLoupeButtonMac()
     let filterView = SectionFilterFieldMac()
+    let glyph = SectionLoupeGlyphMac()
+    private var openGeneration = 0
     let counterClip = NSView()
     let counterLabel = NSTextField(labelWithString: "")
     private var onText: (String) -> Void = { _ in }
@@ -239,7 +251,9 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
         filterView.field.action = #selector(searchAction)
         loupe.target = self
         loupe.action = #selector(openFilter)
-        for view in [counterClip, menuButton, loupe, filterView] as [NSView] { addSubview(view) }
+        loupe.onTint = { [weak self] in self?.updateGlyphTint() }
+        for view in [counterClip, menuButton, loupe, filterView, glyph] as [NSView] { addSubview(view) }
+        updateGlyphTint()
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
@@ -263,11 +277,11 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
     override func layout() {
         super.layout()
         let height = SectionControlsStyle.height
-        let trailingWidth = isOpen ? SectionControlsStyle.fieldWidth : SectionControlsStyle.loupeWidth
-        let trailing = NSRect(x: bounds.width - trailingWidth, y: 0, width: trailingWidth, height: height)
-        (isOpen ? filterView : loupe).frame = trailing
-        menuButton.frame = NSRect(x: trailing.minX - SectionControlsStyle.gap - SectionControlsStyle.menuWidth, y: 0,
-                                  width: SectionControlsStyle.menuWidth, height: height)
+        let parts = SectionControlsLayout(open: isOpen)
+        // The field keeps its place while it closes: both states are always laid out.
+        for (view, part) in [(loupe, parts.loupe), (filterView, parts.field), (glyph, parts.glyph), (menuButton, parts.menu)] as [(NSView, CGRect)] {
+            view.frame = part.offsetBy(dx: bounds.width, dy: 0)
+        }
         let clipWidth = counterWidth + SectionControlsStyle.counterGap
         counterClip.frame = NSRect(x: menuButton.frame.minX - clipWidth, y: 0, width: clipWidth, height: height)
         let labelHeight = ceil(counterLabel.cell?.cellSize.height ?? height)
@@ -278,6 +292,10 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
     /// The counter's and the gaps' places take no clicks.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
+        if !isOpen, hit?.isDescendant(of: filterView) == true {
+            // The closing field is still seen over the button, which is already the one to click.
+            return loupe.hitTest(convert(point, from: superview))
+        }
         return hit === self || hit === counterClip || hit === counterLabel ? nil : hit
     }
 
@@ -397,52 +415,84 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
         return CAMediaTimingFunction(controlPoints: Float(c.0), Float(c.1), Float(c.2), Float(c.3))
     }
 
+    private func updateGlyphTint() {
+        glyph.contentTintColor = isOpen || loupe.hovered ? .labelColor : .secondaryLabelColor
+    }
+
+    private static let slideKey = "filterSlide"
+
+    /// Where a part's right edge is seen, from the trailing edge, in the middle of a movement or not.
+    private func seen(_ view: NSView) -> CGFloat {
+        let moving = view.layer?.animation(forKey: Self.slideKey) != nil
+        return (moving ? view.layer?.presentation()?.frame ?? view.frame : view.frame).maxX - bounds.width
+    }
+
     private func setOpen(_ open: Bool) {
         guard open != isOpen else { return }
         layoutSubtreeIfNeeded()
-        let oldOrigin = frame.minX
-        let moving: [NSView] = [menuButton, counterClip]
-        let old = moving.map { $0.layer?.presentation()?.frame ?? $0.frame }
-        let oldField = filterView.layer?.presentation()?.frame ?? (isOpen ? filterView.frame : loupe.frame)
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let moving: [NSView] = [glyph, menuButton, counterClip]
+        let before = moving.map(seen)
+        let glyphSeen = before[0] - SectionControlsStyle.loupeWidth
+        let interrupted = !filterView.isHidden
         isOpen = open
-        filterView.isHidden = !open
+        openGeneration &+= 1
+        let generation = openGeneration
+        filterView.isHidden = !open && reduced
         loupe.isHidden = open
+        updateGlyphTint()
         resized()
         superview?.layoutSubtreeIfNeeded()
         layoutSubtreeIfNeeded()
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if open { filterView.updatePlaceholder(); filterView.animateArrival(reduced: reduced) }
-        let duration = reduced ? ViewTransitionTiming.reducedFade : (open ? SectionControlsStyle.fieldOpen : SectionControlsStyle.fieldClose)
-        for (index, view) in moving.enumerated() where !reduced {
-            view.wantsLayer = true
-            let animation = CABasicAnimation(keyPath: "position.x")
-            animation.fromValue = old[index].midX + oldOrigin - frame.minX
-            animation.toValue = view.frame.midX
-            animation.duration = duration
+        if open {
+            filterView.updatePlaceholder()
+            if !interrupted { filterView.animateArrival(reduced: reduced) }
+        }
+        guard !reduced else {
+            filterView.layer?.mask = nil
+            for view in [glyph, open ? filterView : loupe] as [NSView] {
+                view.wantsLayer = true
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = 0
+                fade.toValue = 1
+                fade.duration = ViewTransitionTiming.reducedFade
+                view.layer?.add(fade, forKey: "filterFade")
+            }
+            return
+        }
+        // Offsets from each part's resting place, so that nothing is left to correct when they end.
+        func slide(from: CGFloat, to: CGFloat = 0) -> CABasicAnimation {
+            let animation = CABasicAnimation(keyPath: "transform.translation.x")
+            animation.fromValue = from
+            animation.toValue = to
+            animation.duration = open ? SectionControlsStyle.fieldOpen : SectionControlsStyle.fieldClose
             animation.timingFunction = motionCurve
-            view.layer?.add(animation, forKey: "filterMovement")
+            return animation
         }
-        let target: NSView = open ? filterView : loupe
-        target.wantsLayer = true
-        if !reduced {
-            let group = CAAnimationGroup()
-            let position = CABasicAnimation(keyPath: "position.x")
-            position.fromValue = oldField.midX + oldOrigin - frame.minX
-            position.toValue = target.frame.midX
-            let width = CABasicAnimation(keyPath: "bounds.size.width")
-            width.fromValue = oldField.width
-            width.toValue = target.frame.width
-            group.animations = [position, width]
-            group.duration = duration
-            group.timingFunction = motionCurve
-            target.layer?.add(group, forKey: "filterExpansion")
-        } else {
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 0
-            fade.toValue = 1
-            fade.duration = duration
-            target.layer?.add(fade, forKey: "filterFade")
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.openGeneration == generation else { return }
+                self.filterView.layer?.mask = nil
+                self.filterView.isHidden = !self.isOpen
+            }
         }
+        for (view, x) in zip(moving, before) {
+            view.wantsLayer = true
+            view.layer?.add(slide(from: SectionControlsLayout.offset(seenAt: x, restingAt: view.frame.maxX - bounds.width)), forKey: Self.slideKey)
+        }
+        // The field stays in place; the loupe's trailing edge uncovers it, or covers it again.
+        let mask = CALayer()
+        mask.backgroundColor = .black
+        let clear = SectionControlsStyle.fieldGlyphX + SectionControlsStyle.loupeWidth
+        mask.frame = NSRect(x: clear, y: -4, width: filterView.bounds.width - clear, height: filterView.bounds.height + 8)
+        let cover = slide(from: SectionControlsLayout.covered(glyphSeenAt: glyphSeen),
+                          to: SectionControlsLayout.covered(glyphSeenAt: SectionControlsLayout(open: open).glyph.minX))
+        cover.fillMode = .forwards
+        cover.isRemovedOnCompletion = false
+        filterView.layer?.mask = mask
+        mask.add(cover, forKey: Self.slideKey)
+        CATransaction.commit()
     }
 
     @objc func openFilter() {
