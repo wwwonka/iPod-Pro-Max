@@ -245,7 +245,8 @@ public final class AppModel {
 
     private func connectExit() {
         let lifecycle = ApplicationLifecycle.shared
-        lifecycle.onError = { [unowned self] in say($0) }
+        // A save can fail after a short-lived model (a test's) is gone.
+        lifecycle.onError = { [weak self] in self?.say($0) }
         lifecycle.savePreferences = { [unowned self] in try await flush() }
         lifecycle.beforeExit = { [unowned self] in
             devices.transfer.acceptingDrops = false
