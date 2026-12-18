@@ -166,8 +166,8 @@ public final class SubscribedPlaylists {
     }
 
     private func indexSongs(in library: Library) {
-        guard !indexed.songs.sameStorage(as: library.allRows) else { return }
-        indexed = (library.allRows, Dictionary(library.allRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }))
+        guard !indexed.songs.sameStorage(as: library.songRows) else { return }
+        indexed = (library.songRows, Dictionary(library.songRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }))
         // Once published, a song must no longer mask a later removal from the library.
         readySongs = readySongs.filter { indexed.byID[$0.key.uuidString] == nil }
         rowsShown = [:]
@@ -280,6 +280,8 @@ public final class SubscribedPlaylists {
     /// Keeps what a sync found, except a title or cover changed here moments ago. Returns what is kept.
     func finishSync(of id: UUID, with result: SubscriptionSyncResult) -> SubscriptionEntry {
         var entry = result.updatedEntry
+        // Changed by the user while this sync ran.
+        entry.excludesUnofficialTracks = self[id]?.excludesUnofficialTracks
         recentEdits.applyActive(to: &entry)
         update(id, songs: .live(result.liveStates)) { $0 = entry }
         return entry

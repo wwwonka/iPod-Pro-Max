@@ -44,6 +44,7 @@
   "playlistFeatures": {
     "canCreate": true,
     "canEditDescription": true,
+    "identifiesUnofficialTracks": true,
     "artworkVerificationNotice": {
       "matchingErrorKeywords": [
         "phone",

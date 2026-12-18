@@ -209,7 +209,7 @@ public final class AppModel {
                 || UUID(uuidString: id).map(podcasts.episodeIDs.contains) == true
         }
         player.favoriteValue = { [session, appearance] id in
-            session.library?.allRows.first { $0.id == id }.map { appearance.isFavorite($0) }
+            session.library?.songRows.first { $0.id == id }.map { appearance.isFavorite($0) }
         }
         player.onFavorite = { [session] id, favorite in session.setFavorite(favorite, ids: [id]) }
     }
@@ -220,7 +220,7 @@ public final class AppModel {
         let episodes = podcasts.shows.flatMap { show in show.episodes.compactMap { episode in
             episode.localPath.map { TrackRow(id: episode.id.uuidString, title: episode.title, artist: show.author ?? show.title, album: show.title, number: "", year: "", duration: "", path: $0, playbackKind: .podcast, artworkKey: show.artworkKey) }
         } }
-        let found = ((session.library?.allRows ?? []) + sources.audiobookRows + episodes).filter { wanted.contains($0.id) }
+        let found = ((session.library?.songRows ?? []) + sources.audiobookRows + episodes).filter { wanted.contains($0.id) }
         let byID = Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return ids.compactMap { byID[$0] }
     }

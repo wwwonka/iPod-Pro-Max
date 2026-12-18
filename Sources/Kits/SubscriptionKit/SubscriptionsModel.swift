@@ -139,6 +139,9 @@ public struct SubscriptionEntry: Identifiable, Codable, Hashable, Sendable {
     public var lastError: String?
     public private(set) var dateAdded: Date
     public private(set) var syncFavorites: Bool?
+    /// The user keeps this playlist's unofficial songs out of the library. Nil for subscriptions
+    /// made before the option, which show everything.
+    public var excludesUnofficialTracks: Bool?
     public var tracks: [SubscribedTrackEntry]
 
     public init(
@@ -177,6 +180,17 @@ public struct SubscriptionEntry: Identifiable, Codable, Hashable, Sendable {
         self.dateAdded = dateAdded
         self.syncFavorites = syncFavorites
         self.tracks = tracks
+    }
+}
+
+extension SubscriptionEntry {
+    /// The songs its playlist keeps out of the library: those only known here as unofficial.
+    public var unlistedTrackIDs: [UUID]? {
+        guard excludesUnofficialTracks == true else { return nil }
+        let official = Set(tracks.filter { $0.trackRef.authenticity != .unofficial }.compactMap(\.libraryTrackID))
+        let unlisted = tracks.filter { $0.trackRef.authenticity == .unofficial }.compactMap(\.libraryTrackID)
+            .filter { !official.contains($0) }
+        return unlisted.isEmpty ? nil : unlisted
     }
 }
 

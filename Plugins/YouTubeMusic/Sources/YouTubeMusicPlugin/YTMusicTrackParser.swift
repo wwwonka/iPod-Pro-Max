@@ -66,16 +66,20 @@ public enum YTMusicTrackParser {
         let trackNum = YTMusicJSON.joinedRunsText(renderer["index"]).flatMap { Int($0) } ?? fallbackTrackNum
 
         let videoType = extractWatchVideoType(from: renderer)
-        let isVideo: Bool? = {
+        let authenticity: TrackAuthenticity? = {
             if let videoType {
-                if videoType == "MUSIC_VIDEO_TYPE_ATV" { return false }
-                if videoType.hasPrefix("MUSIC_VIDEO_TYPE_") { return true }
+                switch videoType {
+                case "MUSIC_VIDEO_TYPE_ATV": return .officialAudio
+                case "MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC": return .officialVideo
+                default: if videoType.hasPrefix("MUSIC_VIDEO_TYPE_") { return .unofficial }
+                }
             }
             if albumDefaults == nil && album == nil && hasYouTubeVideoThumbnail(in: renderer["thumbnail"]) {
-                return true
+                return .unofficial
             }
             return nil
         }()
+        let isVideo = authenticity.map { $0 != .officialAudio }
 
         return TrackRef(
             source: "youtube-music",
@@ -92,7 +96,8 @@ public enum YTMusicTrackParser {
             artworkURL: artworkURL,
             explicit: explicit,
             remoteItemUID: setVideoID,
-            isVideo: isVideo
+            isVideo: isVideo,
+            authenticity: authenticity
         )
     }
 

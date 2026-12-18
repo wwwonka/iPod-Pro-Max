@@ -154,13 +154,18 @@ public final class OnlinePlaylistEdits {
     }
 
     private func updateLibrary(_ entry: SubscriptionEntry, _ change: @escaping @Sendable (inout LibraryPlaylist) -> Void) {
+        let unlisted = (playlists[entry.id] ?? entry).unlistedTrackIDs
         session.write("subscription") { cache in
-            if let index = cache.playlists.firstIndex(where: { $0.id == entry.playlistID }) { change(&cache.playlists[index]) }
+            if let index = cache.playlists.firstIndex(where: { $0.id == entry.playlistID }) {
+                change(&cache.playlists[index])
+                cache.playlists[index].unlistedTrackIDs = unlisted
+            }
         }
     }
 
     private func updateLibraryAddingValidTracks(_ added: [UUID], to entry: SubscriptionEntry) {
         guard !added.isEmpty else { return }
+        let unlisted = (playlists[entry.id] ?? entry).unlistedTrackIDs
         session.write("subscription", scope: .full, completion: { [weak self] result in
             guard case .success = result, let self,
                   let savedCache = self.session.loaded?.cache else { return }
@@ -195,6 +200,7 @@ public final class OnlinePlaylistEdits {
             for id in valid where !cache.playlists[index].trackIDs.contains(id) {
                 cache.playlists[index].trackIDs.append(id)
             }
+            cache.playlists[index].unlistedTrackIDs = unlisted
         }
     }
 

@@ -63,6 +63,7 @@ public enum SubscriptionLifecycle {
         existingTracks: [LibraryTrack],
         downloadFolderPath: String?,
         syncFavorites: Bool = false,
+        excludesUnofficialTracks: Bool? = nil,
         now: Date = Date()
     ) -> CreatedSubscription {
         var entries = fetched.tracks.enumerated().map { idx, ref in
@@ -104,8 +105,9 @@ public enum SubscriptionLifecycle {
             tracks: entries
         )
         entry.ownerURL = fetched.playlist.ownerURL
+        entry.excludesUnofficialTracks = excludesUnofficialTracks
 
-        let playlist = LibraryPlaylist(
+        var playlist = LibraryPlaylist(
             id: playlistID,
             name: entry.title,
             trackIDs: initialTrackIDs,
@@ -115,6 +117,7 @@ public enum SubscriptionLifecycle {
             parentID: nil,
             subscriptionID: id
         )
+        playlist.unlistedTrackIDs = entry.unlistedTrackIDs
 
         return CreatedSubscription(
             entry: entry,

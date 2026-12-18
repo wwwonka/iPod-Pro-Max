@@ -186,6 +186,14 @@ struct PlaylistPage: NSViewRepresentable {
                 let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
                 item.target = self; menu.addItem(item)
             }
+            if let on = subscriptions.keepsUnofficialOut(playlistID) {
+                let item = NSMenuItem(title: SubscriptionController.keepUnofficialOutTitle,
+                                      action: #selector(toggleUnofficial), keyEquivalent: "")
+                item.target = self; item.state = on ? .on : .off; menu.addItem(item)
+            }
+        }
+        @objc private func toggleUnofficial(_ sender: NSMenuItem) {
+            subscriptions.setKeepsUnofficialOut(sender.state != .on, of: playlistID)
         }
         @objc func refresh() {
             // One button for the playlist, or for every subscribed playlist in the folder.

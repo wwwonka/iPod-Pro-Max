@@ -61,7 +61,7 @@ public final class MetadataEdits {
     public func track(id: UUID) -> LibraryTrack? {
         if let track = session.loaded?.cache.tracks.first(where: { $0.id == id }) { return track }
         let key = id.uuidString
-        guard let library = session.library, let row = library.allRows.first(where: { $0.id == key }) else { return nil }
+        guard let library = session.library, let row = library.songRows.first(where: { $0.id == key }) else { return nil }
         let stored = library.tracks.first { $0.id == key }
         let album = library.albums.first { $0.rows.contains { $0.id == key } }
         return LibraryTrack(
@@ -160,7 +160,7 @@ public final class MetadataEdits {
 
     private func reportSaved(_ tracks: [LibraryTrack]) {
         let ids = Set(tracks.map { $0.id.uuidString })
-        if let rows = session.library?.allRows.filter({ ids.contains($0.id) }) { onSaved(rows) }
+        if let rows = session.library?.songRows.filter({ ids.contains($0.id) }) { onSaved(rows) }
     }
 
     /// The covers of an edit, stored in the library's artwork folder.

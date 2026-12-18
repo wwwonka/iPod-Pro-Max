@@ -728,6 +728,36 @@ final class YouTubeMusicPluginTests: XCTestCase {
         XCTAssertFalse(YTMusicJSON.isHTMLPageLoggedOut(htmlWithDelegated))
     }
 
+    func testTellsOfficialTracksFromUnofficialOnes() throws {
+        func track(_ type: String?, thumbnail: String = "https://lh3.googleusercontent.com/art", album: Bool = false) throws -> TrackRef {
+            var renderer: [String: Any] = [
+                "playlistItemData": ["videoId": "vid"],
+                "thumbnail": ["musicThumbnailRenderer": ["thumbnail": ["thumbnails": [["url": thumbnail, "width": 480, "height": thumbnail.contains("ytimg") ? 360 : 480]]]]],
+                "flexColumns": [
+                    ["musicResponsiveListItemFlexColumnRenderer": ["text": ["runs": [["text": "Title"]]]]],
+                    ["musicResponsiveListItemFlexColumnRenderer": ["text": ["runs": [["text": "Artist"]]]]],
+                ] + (album ? [["musicResponsiveListItemFlexColumnRenderer": ["text": ["runs": [["text": "Album", "navigationEndpoint": ["browseEndpoint": ["browseId": "MPREb_a"]]]]]]]] : []),
+            ]
+            if let type {
+                renderer["overlay"] = ["musicItemThumbnailOverlayRenderer": ["content": ["musicPlayButtonRenderer": ["playNavigationEndpoint": [
+                    "watchEndpoint": ["videoId": "vid", "watchEndpointMusicSupportedConfigs": ["watchEndpointMusicConfig": ["musicVideoType": type]]]]]]]]
+            }
+            return try XCTUnwrap(YTMusicTrackParser.parseTrackRenderer(renderer, albumDefaults: nil, fallbackTrackNum: nil))
+        }
+        let video = "https://i.ytimg.com/vi/vid/hqdefault.jpg"
+        XCTAssertEqual(try track("MUSIC_VIDEO_TYPE_ATV").authenticity, .officialAudio)
+        XCTAssertEqual(try track("MUSIC_VIDEO_TYPE_ATV").isVideo, false)
+        XCTAssertEqual(try track("MUSIC_VIDEO_TYPE_OMV").authenticity, .officialVideo)
+        XCTAssertEqual(try track("MUSIC_VIDEO_TYPE_OMV").isVideo, true)
+        XCTAssertEqual(try track("MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC").authenticity, .officialVideo)
+        XCTAssertEqual(try track("MUSIC_VIDEO_TYPE_UGC").authenticity, .unofficial)
+        XCTAssertEqual(try track("MUSIC_VIDEO_TYPE_PRIVATELY_OWNED_TRACK").authenticity, .unofficial)
+        XCTAssertEqual(try track(nil, thumbnail: video).authenticity, .unofficial)
+        XCTAssertEqual(try track(nil, thumbnail: video).isVideo, true)
+        XCTAssertNil(try track(nil, thumbnail: video, album: true).authenticity)
+        XCTAssertNil(try track(nil).authenticity)
+    }
+
     func testParsesVideoVsAlbumTrackTypeAndSkipsRedundantReorderFetch() async throws {
         let playlistJSON = #"""
         {
@@ -775,6 +805,8 @@ final class YouTubeMusicPluginTests: XCTestCase {
         let page = try YTMusicBrowseParser.parseBrowseInitial(data: Data(playlistJSON.utf8), target: target)
         XCTAssertEqual(page.tracks.count, 2)
         XCTAssertEqual(page.tracks[0].isVideo, true)
+        XCTAssertEqual(page.tracks[0].authenticity, .officialVideo)
+        XCTAssertEqual(page.tracks[1].authenticity, .officialAudio)
         XCTAssertEqual(page.tracks[0].title, "My Song (Live)")
         XCTAssertNil(page.tracks[0].album)
         XCTAssertEqual(YTMusicTrackParser.songTitle(ofClip: "Bonnie & Clyde (Clip officiel)"), "Bonnie & Clyde")

@@ -194,9 +194,12 @@ public struct LibraryPlaylist: Identifiable, Codable, Hashable, Sendable {
     public var isFolder: Bool = false
     public var parentID: UUID? = nil
     public var subscriptionID: UUID? = nil
+    /// Songs of this playlist that it doesn't bring into the library (see `unlistedTrackIDs` of the cache).
+    public var unlistedTrackIDs: [UUID]? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, name, trackIDs, syncEnabled, musicPersistentID, dateCreated, isFolder, parentID, subscriptionID
+        case unlistedTrackIDs
     }
 
     public init(id: UUID = UUID(), name: String, trackIDs: [UUID] = [], syncEnabled: Bool = true, musicPersistentID: String? = nil, dateCreated: Date = Date(), isFolder: Bool = false, parentID: UUID? = nil, subscriptionID: UUID? = nil) {
@@ -222,6 +225,7 @@ public struct LibraryPlaylist: Identifiable, Codable, Hashable, Sendable {
         isFolder = try c.decodeIfPresent(Bool.self, forKey: .isFolder) ?? false
         parentID = try c.decodeIfPresent(UUID.self, forKey: .parentID)
         subscriptionID = try c.decodeIfPresent(UUID.self, forKey: .subscriptionID)
+        unlistedTrackIDs = try c.decodeIfPresent([UUID].self, forKey: .unlistedTrackIDs)
     }
 }
 

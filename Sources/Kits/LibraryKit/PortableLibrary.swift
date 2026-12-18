@@ -413,3 +413,22 @@ public struct PortableLibraryStore: Sendable {
         try data.write(registry, to: "known_hosts.json")
     }
 }
+
+extension PortableLibraryCache {
+    /// Songs kept out of the general library: a playlist holds them as unlisted, and no playlist
+    /// holds them otherwise. Only songs a plug-in brought; the user's own files are always listed.
+    public var unlistedTrackIDs: Set<UUID> {
+        var unlisted = Set<UUID>()
+        for playlist in playlists {
+            guard let out = playlist.unlistedTrackIDs else { continue }
+            unlisted.formUnion(Set(out).intersection(playlist.trackIDs))
+        }
+        guard !unlisted.isEmpty else { return [] }
+        for playlist in playlists {
+            let out = Set(playlist.unlistedTrackIDs ?? [])
+            for id in playlist.trackIDs where !out.contains(id) { unlisted.remove(id) }
+        }
+        guard !unlisted.isEmpty else { return [] }
+        return Set(tracks.lazy.filter { unlisted.contains($0.id) && $0.sourcePluginID?.isEmpty == false }.map(\.id))
+    }
+}

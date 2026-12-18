@@ -101,14 +101,15 @@ public final class SubscriptionController {
         return (address.url, services.plugin(forPlaylistAt: address.trimmed) ?? services.plugin(forPlaylistAt: address.normalized))
     }
 
-    public func subscribe(to address: String, with plugin: DiscoveredPlugin) async throws {
+    /// `keepingUnofficialOut` applies only to a service that identifies unofficial songs.
+    public func subscribe(to address: String, with plugin: DiscoveredPlugin, keepingUnofficialOut: Bool = true) async throws {
         let service = try services.ready(plugin)
         guard let url = SubscriptionLifecycle.parseSourceURL(address)?.url else {
             throw SubscribeError.unsupportedURL
         }
         let fetched: PlaylistFetchResult
         do { fetched = try await service.fetch(url: url) } catch { throw SubscribeError(error) }
-        try await add(fetched, at: url, from: plugin)
+        try await add(fetched, at: url, from: plugin, keepingUnofficialOut: keepingUnofficialOut)
     }
 
     /// Creates a playlist at the service, and subscribes to it.
@@ -125,13 +126,15 @@ public final class SubscriptionController {
         try await add(PlaylistFetchResult(playlist: created.playlist, tracks: []), at: created.url, from: plugin)
     }
 
-    private func add(_ fetched: PlaylistFetchResult, at url: URL, from plugin: DiscoveredPlugin, show: Bool = true, asFavorites: Bool = false) async throws {
+    private func add(_ fetched: PlaylistFetchResult, at url: URL, from plugin: DiscoveredPlugin, show: Bool = true, asFavorites: Bool = false,
+                     keepingUnofficialOut: Bool = true) async throws {
         guard let store = playlists.store else { throw SubscribeError.noLibrary }
         // Songs already downloaded are matched too, so they aren't downloaded twice (`SUB-10`).
         let folder = DownloadFolder(for: store)
         let created = SubscriptionLifecycle.makeSubscription(
             sourcePluginID: plugin.id, sourceName: plugin.name, sourceURL: url, fetched: fetched,
-            existingTracks: await sync.songs(in: folder), downloadFolderPath: folder.url.path, syncFavorites: asFavorites)
+            existingTracks: await sync.songs(in: folder), downloadFolderPath: folder.url.path, syncFavorites: asFavorites,
+            excludesUnofficialTracks: plugin.manifest?.identifiesUnofficialTracks == true ? keepingUnofficialOut : nil)
         let entry = created.entry
         playlists.add(entry)
         session.write("subscription") { cache in
@@ -184,13 +187,15 @@ public final class SubscriptionController {
     func forgetAccountPlaylists(at pluginID: String) { accountPlaylists[pluginID] = nil }
 
     /// Subscribes to these playlists and opens the first one. One that fails doesn't stop the others.
-    public func importPlaylists(_ chosen: [RemotePlaylistSummary], from plugin: DiscoveredPlugin, likedAsFavorites: Bool) async throws -> ImportResult {
+    public func importPlaylists(_ chosen: [RemotePlaylistSummary], from plugin: DiscoveredPlugin, likedAsFavorites: Bool,
+                                keepingUnofficialOut: Bool = true) async throws -> ImportResult {
         let service = try services.ready(plugin), already = subscribedIDs(at: plugin.id)
         var imported = 0, failed: [(title: String, error: String)] = []
         for item in chosen where !already.contains(item.id) {
             do {
                 let fetched = try await services.signedIn(to: plugin.id, forPlaylist: item.id) { try await service.fetch(url: item.url) }
-                try await add(fetched, at: item.url, from: plugin, show: imported == 0, asFavorites: likedAsFavorites && item.isLikedSongs)
+                try await add(fetched, at: item.url, from: plugin, show: imported == 0, asFavorites: likedAsFavorites && item.isLikedSongs,
+                              keepingUnofficialOut: keepingUnofficialOut)
                 imported += 1
             } catch {
                 failed.append((item.title, SubscribeError(error).localizedDescription))
@@ -199,13 +204,42 @@ public final class SubscriptionController {
         return ImportResult(importedCount: imported, failed: failed)
     }
 
+    // MARK: Unofficial songs
+
+    public nonisolated static let keepUnofficialOutTitle = "Keep unofficial tracks out of library"
+
+    /// Whether this playlist keeps them out. Nil when it isn't offered.
+    public func keepsUnofficialOut(_ playlistID: String) -> Bool? {
+        guard let entry = playlists[playlistID] else { return nil }
+        let on = entry.excludesUnofficialTracks == true
+        return on || services.plugin(entry.sourcePluginID)?.manifest?.identifiesUnofficialTracks == true ? on : nil
+    }
+
+    public func setKeepsUnofficialOut(_ on: Bool, of playlistID: String) {
+        guard let current = playlists[playlistID],
+              let entry = playlists.update(current.id, { $0.excludesUnofficialTracks = on }) else { return }
+        let unlisted = entry.unlistedTrackIDs
+        session.write("subscription") { cache in
+            if let index = cache.playlists.firstIndex(where: { $0.id == entry.playlistID }) {
+                cache.playlists[index].unlistedTrackIDs = unlisted
+            }
+        }
+        // Songs saved before the service said which are official: ask it now. A sync under way will.
+        if on, !playlists.isSyncing(playlistID), entry.tracks.contains(where: { $0.trackRef.authenticity == nil }) {
+            sync.start(entry.id, .automatic)
+        }
+    }
+
     // MARK: Leaving (`SUB-16`)
 
     /// The playlist becomes one of the user's own, with its songs.
     public func unsubscribeKeepingMusic(_ playlistID: String) {
         guard let entry = leave(playlistID) else { return }
         session.write("subscription") { cache in
-            if let index = cache.playlists.firstIndex(where: { $0.id == entry.playlistID }) { cache.playlists[index].subscriptionID = nil }
+            if let index = cache.playlists.firstIndex(where: { $0.id == entry.playlistID }) {
+                cache.playlists[index].subscriptionID = nil
+                cache.playlists[index].unlistedTrackIDs = nil
+            }
         }
     }
 

@@ -234,6 +234,7 @@ final class SubscriptionSync {
         if let index = cache.playlists.firstIndex(where: { $0.id == entry.playlistID }) {
             if updateTitle { cache.playlists[index].name = entry.title }
             cache.playlists[index].trackIDs = linked
+            cache.playlists[index].unlistedTrackIDs = entry.unlistedTrackIDs
         }
         if entry.syncFavorites == true { cache.favorite(updateTitle ? linked : songs.map(\.id)) }
     }

@@ -182,7 +182,10 @@ public final class LibrarySession {
         let current = library
         let start = Date()
         let indexed = await Task.detached(priority: .utility) {
-            if scope == .playlists, let current { return current.reindexingPlaylists(from: saved.cache) }
+            // A playlist edit that lists or unlists songs changes the whole library.
+            if scope == .playlists, let current, current.unlistedIDs == Set(saved.cache.unlistedTrackIDs.map(\.uuidString)) {
+                return current.reindexingPlaylists(from: saved.cache)
+            }
             return Library.portable(saved.cache, source: saved.store.hostFolder.url.path, artworkFolder: saved.store.artwork)
         }.value
         log("[library] saved and reindexed (\(scope == .playlists ? "playlists" : "full")) in \(Int(Date().timeIntervalSince(start) * 1000)) ms")

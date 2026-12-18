@@ -212,10 +212,18 @@ public final class SyncSelectionController {
     }
 
     public func resetToAutomatic(for device: IPodDevice) {
+        let replayStore = device == activeDevice ? store : nil
         enqueue {
             var options = try await self.load(device).options
             options.manualSyncSelection = false
             self.stage(State(SyncSelectionDocument(), options), for: device)
+            // Choices still waiting to be replayed would turn the manual selection back on.
+            if let replayStore, !self.offline.isEmpty {
+                self.offline = [:]
+                await self.writer.stageOffline([:], replayStore)
+                self.scheduleSave()
+                try await self.writer.flushOffline(for: replayStore.hostFolder.url)
+            }
         }
     }
 
