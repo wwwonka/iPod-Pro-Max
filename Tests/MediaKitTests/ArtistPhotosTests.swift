@@ -10,7 +10,7 @@ final class ArtistPhotosTests: XCTestCase {
         XCTAssertTrue(ArtistPhotoStore.isArtistPicture(base + "0123456789abcdef0123456789abcdef/1000x1000.jpg"))
     }
 
-    func testCachedSilhouetteIsExcludedWithoutTouchingCustomPhotos() async throws {
+    func testMigratedSilhouetteAllowsImmediateCollaborationRetryAndKeepsCustomPhotos() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -27,13 +27,19 @@ final class ArtistPhotosTests: XCTestCase {
         }
         let jpeg = try XCTUnwrap(ImageLoading.jpegData(from: pixels))
         try jpeg.write(to: folder.appendingPathComponent("person.jpg"))
+        let collaboration = ArtistPhotoStore.normalize("A & B")
         let index = """
-        {"remote":{"file":"person.jpg","checked":0,"custom":false},
+        {"\(collaboration)":{"file":"person.jpg","checked":0,"custom":false},
          "custom":{"file":"person.jpg","checked":0,"custom":true}}
         """
         try Data(index.utf8).write(to: folder.appendingPathComponent("index.json"))
         let photos = await ArtistPhotoStore(folder: folder).photos()
-        XCTAssertNil(photos["remote"])
+        XCTAssertNil(photos[collaboration])
+        // An absent entry is eligible on the very next fetch, even after reopening.
+        let data = try Data(contentsOf: folder.appendingPathComponent("index.json"))
+        let migrated = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(migrated[collaboration])
+        XCTAssertNotNil(migrated["custom"])
         XCTAssertEqual(photos["custom"]?.lastPathComponent, "person.jpg")
         XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("person.jpg")), jpeg)
     }

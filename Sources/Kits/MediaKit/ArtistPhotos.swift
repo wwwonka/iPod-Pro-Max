@@ -56,7 +56,9 @@ public actor ArtistPhotoStore {
                 let url = folder.appendingPathComponent(file)
                 guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { continue }
                 if size <= 16_384, let data = try? Data(contentsOf: url), Self.isSilhouette(data) {
-                    index[key] = Entry(file: nil, checked: Date())
+                    // A discarded placeholder is not a completed lookup. Retry immediately
+                    // so a collaboration can still fall back to its lead artist.
+                    index.removeValue(forKey: key)
                 } else {
                     index[key]?.checkedSilhouette = true
                 }

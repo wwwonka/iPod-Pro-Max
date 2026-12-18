@@ -8,11 +8,19 @@ import SwiftCrossUI
 
 /// A GtkListView over a string list of the names; cells read the counts from a Swift array.
 struct GroupList: GtkWidgetRepresentable {
+    /// Includes the synthetic All entry supplied by BrowseIndex when applicable.
     var groups: [NamedGroup]
     var tracksByGroup: [String: [TrackRow]]
-    var allEntryTitle: String? = nil
+    var sectionIcon: String? = nil
+    var favoriteIcon: FavoriteIcon = .heart
     var showsSyncCheckboxes = false
     var multipleSelection = true
+    var artworkFolder: URL? = nil
+    var playlists: [PlaylistInfo] = []
+    var onAddToPlaylist: ([String], String) -> Void = { _, _ in }
+    /// Set when the groups support a custom photo (menu, or a picture dropped on it).
+    var onChoosePhoto: ((String) -> Void)? = nil
+    var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
     @Binding var selection: Set<String>
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -54,7 +62,6 @@ struct GroupList: GtkWidgetRepresentable {
     func updateGtkWidget(_ widget: Gtk.Widget, context: Context) {
         let coordinator = context.coordinator
         coordinator.onSelect = { selection = $0 }
-        coordinator.showsSyncCheckboxes = showsSyncCheckboxes
         coordinator.tracksByGroup = tracksByGroup
         coordinator.show(groups)
         let visible = coordinator.groups
@@ -81,14 +88,14 @@ struct GroupList: GtkWidgetRepresentable {
         var selectionModel: OpaquePointer?
         var groups: [NamedGroup] = []
         var tracksByGroup: [String: [TrackRow]] = [:]
-            var onSelect: (Set<String>) -> Void = { _ in }
+        var onSelect: (Set<String>) -> Void = { _ in }
         var isSyncing = false
 
         func show(_ newGroups: [NamedGroup]) {
             guard !groups.sameStorage(as: newGroups) else { return }
             let old = groups.count
             groups = newGroups
-            let names = newGroups.map { strdup($0.id) }
+            let names = newGroups.map { strdup($0.displayName ?? $0.id) }
             defer { names.forEach { free($0) } }
             var items = names.map { UnsafePointer($0) } + [nil]
             // Replacing the items drops the selection: not the user's doing.
