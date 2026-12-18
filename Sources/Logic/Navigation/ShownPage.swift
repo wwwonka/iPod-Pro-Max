@@ -11,10 +11,8 @@ public final class ShownPage {
     private let picked = ArtistSelectionCache(), episodes = PodcastRows(), searched = SearchCache()
     private var gridSearch = IncrementalSearch.albums
     private var playlistFilter = IncrementalSearch<AlbumInfo>(words: FastSearch.playlistKey)
-    private var filteredAlbumsSource: [AlbumInfo] = []
-    private var filteredAlbumsQuery = ""
-    private var filteredAlbumsRevision = -1
-    private var cachedFilteredAlbums: [AlbumInfo] = []
+    private var albumNarrowing = SectionNarrowing<[AlbumInfo]>()
+    private var browseNarrowing = SectionNarrowing<BrowseIndex>()
     private(set) var songTotal = SongTotal()
     private var cachedRawAlbums: [AlbumInfo] = []
     private var cachedBrowserOptions: AlbumBrowserOptions?
@@ -173,17 +171,11 @@ public final class ShownPage {
 
     /// The same array while neither the albums nor the filter change, so the grid doesn't reload.
     private func filteredAlbums(_ albums: [AlbumInfo], query: String) -> [AlbumInfo] {
-        guard !query.isEmpty, let library = session.library else { return albums }
-        if filteredAlbumsQuery == query, filteredAlbumsRevision == session.revision,
-           filteredAlbumsSource.sameStorage(as: albums) {
-            return cachedFilteredAlbums
+        guard let library = session.library else { return albums }
+        return albumNarrowing.filter(albums, revision: session.revision, query: query,
+                                     same: { $0.sameStorage(as: $1) }) { candidates in
+            library.filterMatch(query).map { library.filtering(candidates, matching: $0) } ?? candidates
         }
-        guard let matching = library.filterMatch(query) else { return albums }
-        filteredAlbumsSource = albums
-        filteredAlbumsQuery = query
-        filteredAlbumsRevision = session.revision
-        cachedFilteredAlbums = library.filtering(albums, matching: matching)
-        return cachedFilteredAlbums
     }
 
     private func arrangedAlbums(from raw: [AlbumInfo], options: AlbumBrowserOptions) -> [AlbumInfo] {
@@ -255,9 +247,10 @@ public final class ShownPage {
                             onlyFavorites: navigation.browseOptions.favoritesOnly,
                             query: navigation.sectionFilter.query(in: navigation.pageScope))
         if let cachedBrowse, key == browseKey { return cachedBrowse }
-        var shown = index
-        if let library = session.library, let matching = library.filterMatch(key.query) {
-            shown = library.filtering(index, matching: matching)
+        let shown = browseNarrowing.filter(index, revision: session.revision, query: key.query,
+                                           same: { $0.groups.sameStorage(as: $1.groups) }) { candidates in
+            guard let library = session.library, let matching = library.filterMatch(key.query) else { return candidates }
+            return library.filtering(candidates, matching: matching)
         }
         browseKey = key
         cachedBrowse = BrowseIndex.List(shown, allTitle: title, favorites: key.favorites,

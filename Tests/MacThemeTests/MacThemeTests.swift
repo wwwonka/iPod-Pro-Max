@@ -231,8 +231,7 @@ import Testing
         #expect(SectionControlsStyle.height == 18)
     }
 
-    // A 23 pt panel asks for an 18 pt arc; 3 pt of the 18 pt height stay for the corner below.
-    @Test(arguments: [(CGFloat(13), CGFloat(8)), (23, 15)])
+    @Test(arguments: [(CGFloat(13), CGFloat(8)), (23, 18)])
     func onlyTheCornerInThePanelCornerFollowsIt(panel: CGFloat, large: CGFloat) {
         let attached = SectionControlsStyle.corners(inTopRightPanelCorner: true, panelRadius: panel)
         #expect(attached == .init(topLeft: 3, topRight: large, bottomRight: 3, bottomLeft: 3))
@@ -243,8 +242,7 @@ import Testing
     @Test(arguments: [CGFloat(13), 23])
     func theOutlineNeverTurnsBackOnItself(panel: CGFloat) {
         let corners = SectionControlsStyle.corners(inTopRightPanelCorner: true, panelRadius: panel)
-        #expect(corners.topRight + corners.bottomRight <= SectionControlsStyle.height)
-        #expect(corners.topRight + corners.topLeft <= SectionControlsStyle.loupeWidth)
+        #expect(corners.topRight == panel - SectionControlsStyle.inset)
         let border = SectionControlsStyle.fieldBorder / 2
         // The loupe, the menu button, and the open field's stroked outline with its reduced radii.
         var inset = corners
@@ -255,7 +253,7 @@ import Testing
         for (rect, corners) in shapes {
             let path = SectionControlsStyle.path(in: rect, corners: corners)
             expectConvexOutline(path, in: rect)
-            // All four corners are still rounded: the large arc leaves the one below it its room.
+            // All four corners are still rounded, even where the two right arcs are taller than the control.
             for point in [CGPoint(x: rect.minX + 0.3, y: rect.minY + 0.3), CGPoint(x: rect.maxX - 0.3, y: rect.minY + 0.3),
                           CGPoint(x: rect.maxX - 0.3, y: rect.maxY - 0.3), CGPoint(x: rect.minX + 0.3, y: rect.maxY - 0.3)] {
                 #expect(!path.contains(point), "sharp corner at \(point)")
@@ -263,12 +261,43 @@ import Testing
         }
     }
 
-    /// Even radii too large for the rect are brought back inside it.
-    @Test func oversizedRadiiAreFittedToTheRect() {
+    /// 18 pt and 3 pt on an 18 pt height: the arc stays concentric until the tangent that runs down to the
+    /// small one, whose normal is (12/13, -5/13).
+    @Test func theTwentyThreePointPanelKeepsAnEighteenPointArcAndATangent() {
         let rect = CGRect(x: 0, y: 0, width: 22, height: 18)
+        let path = SectionControlsStyle.path(in: rect, corners: SectionControlsStyle.corners(inTopRightPanelCorner: true, panelRadius: 23))
+        // Panel corner: centre 23 pt in from the top and right edges, 5 pt out from the control.
+        let centre = CGPoint(x: rect.maxX - 18, y: rect.minY + 18)
+        func point(_ centre: CGPoint, _ radius: Double, _ nx: Double, _ ny: Double) -> CGPoint {
+            CGPoint(x: centre.x + radius * nx, y: centre.y + radius * ny)
+        }
+        let limit = atan2(12.0, 5.0)  // from straight up to the tangent point, 67.4°
+        for step in 1..<10 {
+            let angle = limit * Double(step) / 10
+            #expect(path.contains(point(centre, 17.9, sin(angle), -cos(angle))))
+            #expect(!path.contains(point(centre, 18.1, sin(angle), -cos(angle))))
+        }
+        // The straight run: from the large circle's point to the small one's, along the same normal.
+        let small = CGPoint(x: rect.maxX - 3, y: rect.maxY - 3)
+        let start = point(centre, 18, 12.0 / 13, -5.0 / 13), end = point(small, 3, 12.0 / 13, -5.0 / 13)
+        #expect(abs((end.x - start.x) * 12 - (end.y - start.y) * 5) < 0.000_1, "tangent to both")
+        for fraction in [0.25, 0.5, 0.75] {
+            let on = CGPoint(x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction)
+            #expect(path.contains(point(on, 0.05, -12.0 / 13, 5.0 / 13)))
+            #expect(!path.contains(point(on, 0.05, 12.0 / 13, -5.0 / 13)))
+        }
+        // Then the small arc: it touches the right edge and ends on the bottom one.
+        #expect(abs(path.boundingBoxOfPath.maxX - rect.maxX) < 0.001 && abs(path.boundingBoxOfPath.maxY - rect.maxY) < 0.001)
+        #expect(path.contains(CGPoint(x: rect.maxX - 0.05, y: rect.maxY - 3)))
+        #expect(!path.contains(point(small, 3.1, 0.6, 0.8)) && path.contains(point(small, 2.9, 0.6, 0.8)))
+    }
+
+    /// Radii larger than the control, or two that don't fit along its top, still give a sound outline.
+    @Test(arguments: [(CGFloat(18), CGFloat(19)), (18, 22), (40, 22), (18, 150)])
+    func oversizedRadiiStayInsideTheRect(radius: CGFloat, width: CGFloat) {
+        let rect = CGRect(x: 0, y: 0, width: width, height: 18)
         var corners = SectionControlsStyle.corners(inTopRightPanelCorner: false, panelRadius: 0)
-        corners.topRight = 40
-        #expect(corners.fitted(width: rect.width, height: rect.height).topRight == 15)
+        corners.topRight = radius
         expectConvexOutline(SectionControlsStyle.path(in: rect, corners: corners), in: rect)
     }
 

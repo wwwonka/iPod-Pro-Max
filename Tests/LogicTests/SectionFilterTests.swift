@@ -155,6 +155,47 @@ import XCTest
         XCTAssertEqual(narrowed.rowsByGroup["A"]?.map(\.title), ["Blue"])
     }
 
+    func testAQueryThatGrowsOnlyLooksThroughWhatItKept() {
+        var narrowing = SectionNarrowing<[String]>()
+        let songs = ["Blue", "Black", "Bluer", "Red"]
+        var scanned: [Int] = []
+        func filter(_ query: String, in source: [String] = songs, revision: Int = 1) -> [String] {
+            narrowing.filter(source, revision: revision, query: query, same: { $0.sameStorage(as: $1) }) { candidates in
+                scanned.append(candidates.count)
+                return candidates.filter { $0.lowercased().contains(query.lowercased()) }
+            }
+        }
+        XCTAssertEqual(filter("Bl"), ["Blue", "Black", "Bluer"])
+        XCTAssertEqual(filter("blu"), ["Blue", "Bluer"])
+        XCTAssertEqual(filter("BLU"), ["Blue", "Bluer"], "the same words: nothing to do")
+        XCTAssertEqual(scanned, [4, 3])
+        XCTAssertEqual(filter("bl"), ["Blue", "Black", "Bluer"], "a letter removed starts over")
+        XCTAssertEqual(filter("red"), ["Red"])
+        XCTAssertEqual(filter("red", revision: 2), ["Red"], "the library changed")
+        XCTAssertEqual(filter("reds", in: ["Reds"], revision: 2), ["Reds"], "another source")
+        XCTAssertEqual(scanned, [4, 3, 4, 4, 4, 1])
+        XCTAssertEqual(filter(""), songs)
+        XCTAssertEqual(filter("red"), ["Red"])
+        XCTAssertEqual(scanned.last, 4, "cleared, then typed again")
+    }
+
+    func testTypingNarrowsTheBrowseListAsAFreshQueryWould() {
+        let model = AppModel()
+        model.session.library = .sample([.song("Blue", artist: "A", album: "First"), .song("Black", artist: "A", album: "First"),
+                                         .song("Bluer", artist: "B"), .song("Red", artist: "C")])
+        let navigation = model.navigation
+        navigation.go(to: .artists)
+        for query in ["bl", "blu", "blue", "bluer"] {
+            navigation.filter(query, in: navigation.pageScope)
+            _ = model.shown.browseList
+        }
+        XCTAssertEqual(model.shown.browseList?.displayed.map(\.id), [NamedGroup.allArtistsID, "B"])
+        XCTAssertEqual(model.shown.browseList?.counter, "1 song")
+        navigation.filter("bl", in: navigation.pageScope)
+        XCTAssertEqual(model.shown.browseList?.displayed.map(\.count), [3, 2, 1])
+        XCTAssertEqual(model.shown.artists?.albums.flatMap(\.rows).map(\.title).sorted(), ["Black", "Blue", "Bluer"])
+    }
+
     func testPlaylistsGridFiltersByNameAndCountsWhatItShows() async throws {
         let model = AppModel()
         let fixture = try TestLibrary(in: model)

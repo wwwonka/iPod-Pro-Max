@@ -39,39 +39,56 @@ public enum SectionControlsStyle {
 
     public struct Corners: Equatable, Sendable {
         public var topLeft, topRight, bottomRight, bottomLeft: CGFloat
-
-        /// The corners as they can be drawn in `size`: the two arcs of a side never overlap. The top
-        /// right one, the only large one, gives way: `topRight + bottomRight <= height` and
-        /// `topRight + topLeft <= width`.
-        public func fitted(width: CGFloat, height: CGFloat) -> Corners {
-            var result = self
-            result.topRight = max(0, min(topRight, height - bottomRight, width - topLeft))
-            return result
-        }
     }
 
-    /// The control that really is in the panel's top right corner follows it, around the same centre,
-    /// as far as its height allows: a 23 pt panel asks for 18, which leaves no room for the corner below.
+    /// The control that really is in the panel's top right corner follows it, around the same centre.
+    /// A 23 pt panel asks for 18 pt, the control's whole height: `path` joins it to the corner below.
     public static func corners(inTopRightPanelCorner: Bool, panelRadius: CGFloat) -> Corners {
         let large = inTopRightPanelCorner ? max(radius, panelRadius - inset) : radius
         return Corners(topLeft: radius, topRight: large, bottomRight: radius, bottomLeft: radius)
-            .fitted(width: loupeWidth, height: height)
     }
 
     #if canImport(CoreGraphics)
     /// `rect` has its origin at the top left (y grows downward).
+    ///
+    /// Each corner is an arc of its own circle, and two neighbours are joined by their common outer
+    /// tangent. While both arcs fit along a side that tangent is the side itself; when they don't (18 pt
+    /// and 3 pt on an 18 pt height) it slants from one to the other, so neither arc is cut short.
     public static func path(in rect: CGRect, corners: Corners) -> CGPath {
-        let corners = corners.fitted(width: rect.width, height: rect.height)
+        // Wider than the rect, an arc would start outside it.
+        let radii = [corners.topLeft, corners.topRight, corners.bottomRight, corners.bottomLeft]
+            .map { min(max(0, $0), rect.width) }
+        let centres = [CGPoint(x: rect.minX + radii[0], y: rect.minY + radii[0]),
+                       CGPoint(x: rect.maxX - radii[1], y: rect.minY + radii[1]),
+                       CGPoint(x: rect.maxX - radii[2], y: rect.maxY - radii[2]),
+                       CGPoint(x: rect.minX + radii[3], y: rect.maxY - radii[3])]
+        // Clockwise on screen: the direction each side faces, from the top one.
+        let sides = [CGVector(dx: 0, dy: -1), CGVector(dx: 1, dy: 0), CGVector(dx: 0, dy: 1), CGVector(dx: -1, dy: 0)]
+        let normals = (0..<4).map { i -> CGVector in
+            let next = (i + 1) % 4
+            return tangentNormal(from: centres[i], radius: radii[i], to: centres[next], radius: radii[next]) ?? sides[i]
+        }
         let path = CGMutablePath()
-        let topLeft = CGPoint(x: rect.minX, y: rect.minY), topRight = CGPoint(x: rect.maxX, y: rect.minY)
-        let bottomRight = CGPoint(x: rect.maxX, y: rect.maxY), bottomLeft = CGPoint(x: rect.minX, y: rect.maxY)
-        path.move(to: CGPoint(x: rect.minX + corners.topLeft, y: rect.minY))
-        path.addArc(tangent1End: topRight, tangent2End: bottomRight, radius: corners.topRight)
-        path.addArc(tangent1End: bottomRight, tangent2End: bottomLeft, radius: corners.bottomRight)
-        path.addArc(tangent1End: bottomLeft, tangent2End: topLeft, radius: corners.bottomLeft)
-        path.addArc(tangent1End: topLeft, tangent2End: topRight, radius: corners.topLeft)
+        for i in 0..<4 {
+            let from = normals[(i + 3) % 4], to = normals[i]
+            let sweep = atan2(from.dx * to.dy - from.dy * to.dx, from.dx * to.dx + from.dy * to.dy)
+            // The straight run to the arc's start comes with it.
+            path.addRelativeArc(center: centres[i], radius: radii[i], startAngle: atan2(from.dy, from.dx),
+                                delta: max(0, sweep))
+        }
         path.closeSubpath()
         return path
+    }
+
+    /// Where the common outer tangent of two circles faces, going clockwise on screen from the first to
+    /// the second; nil when they share a centre.
+    private static func tangentNormal(from a: CGPoint, radius r1: CGFloat,
+                                      to b: CGPoint, radius r2: CGFloat) -> CGVector? {
+        let distance = hypot(b.x - a.x, b.y - a.y)
+        guard distance > 0.000_001 else { return nil }
+        let ux = (b.x - a.x) / distance, uy = (b.y - a.y) / distance
+        let cosine = max(-1, min(1, (r1 - r2) / distance)), sine = (1 - cosine * cosine).squareRoot()
+        return CGVector(dx: cosine * ux + sine * uy, dy: cosine * uy - sine * ux)
     }
     #endif
 }
