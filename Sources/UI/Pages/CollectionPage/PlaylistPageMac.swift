@@ -159,11 +159,16 @@ struct PlaylistPage: NSViewRepresentable {
             let subscription = subscriptions.playlists[id]
             let subscribed = subscription != nil
             let originalDescription = subscription.flatMap { (AppModel.shared.plugins.plugin($0.sourcePluginID)?.manifest?.canEditPlaylistDescriptions == true) ? ($0.description ?? "") : nil }
+            let originalUnofficial = subscriptions.keepsUnofficialOut(id)
             PlaylistEditSheet.present(on: window, name: original, cover: cover, canChangeCover: true,
-                                      description: originalDescription) { [weak self, weak view] name, image, description in
+                                      description: originalDescription,
+                                      keepsUnofficialOut: originalUnofficial) { [weak self, weak view] name, image, description, keepsUnofficialOut in
                 if name != original { self?.onRename(name) }
                 if let description, description != originalDescription {
                     subscriptions.edits.setDescription(description, of: id)
+                }
+                if let keepsUnofficialOut, keepsUnofficialOut != originalUnofficial {
+                    subscriptions.setKeepsUnofficialOut(keepsUnofficialOut, of: id)
                 }
                 guard let image else { return }
                 if subscribed { subscriptions.edits.setCover(image, of: id); return }

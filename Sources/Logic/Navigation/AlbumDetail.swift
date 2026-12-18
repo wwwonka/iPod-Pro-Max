@@ -41,11 +41,13 @@
     }
 
     /// Reveal clears only the filters hiding the target. Preserve the selected sort and the grid.
+    /// True for any song of the open album: the filters may have been cleared already, by going
+    /// back to its page, while the page still shows the filtered songs.
     public func revealHiddenTrack(_ id: String) -> Bool {
         guard let source, source.rows.contains(where: { $0.id == id }) else { return false }
         let scope = SectionScope.album(source.id)
-        let text = filters.value.setText("", in: scope)
-        let favorites = filters.value.setFavoritesOnly(false, in: scope)
-        return text || favorites
+        filters.value.setText("", in: scope)
+        filters.value.setFavoritesOnly(false, in: scope)
+        return true
     }
 }

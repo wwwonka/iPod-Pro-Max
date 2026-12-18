@@ -332,6 +332,27 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertNil(subscriptions.keepsUnofficialOut(id))
     }
 
+    func testAGridTileOffersTheOptionEvenForAnEmptySubscription() async throws {
+        services = FakeServices(service, identifiesUnofficialTracks: true)
+        await subscriptions.finish()
+        subscriptions = await opened()
+        await service.removeAllSongs()
+        let id = try await subscribe()
+        XCTAssertEqual(try titles(id), [])
+        let tile = try XCTUnwrap(subscriptions.playlists.grid(of: nil, in: try XCTUnwrap(test.session.library)).first).id
+        XCTAssertNotEqual(tile, id)
+        XCTAssertEqual(subscriptions.keepsUnofficialOut(gridTile: tile), true)
+        subscriptions.setKeepsUnofficialOut(false, gridTile: tile)
+        XCTAssertEqual(subscriptions.keepsUnofficialOut(gridTile: tile), false)
+        XCTAssertEqual(subscriptions.playlists[id]?.excludesUnofficialTracks, false)
+        subscriptions.setKeepsUnofficialOut(true, gridTile: tile)
+        XCTAssertEqual(subscriptions.keepsUnofficialOut(id), true)
+
+        let own = test.session.createPlaylist(base: "Mine")
+        XCTAssertNil(subscriptions.keepsUnofficialOut(own))
+        XCTAssertNil(subscriptions.keepsUnofficialOut(gridTile: "playlist:" + own))
+    }
+
     // MARK: Signing in
 
     func testAsksAgainOnceTheSignInIsRenewed() async throws {
@@ -828,6 +849,7 @@ private actor FakeService: OnlinePlaylistService, SubscriptionPluginHost {
     private var refusals: [PluginError] = []
     private var tracks = [FakeService.song("hb", "Hyperballad"), FakeService.song("no", "Not here")]
     private var secondTracks: [TrackRef] = []
+    func removeAllSongs() { tracks = [] }
     private var holdNextAdd = false
     private var addArrived = false
     private var addInFlight: CheckedContinuation<Void, Never>?

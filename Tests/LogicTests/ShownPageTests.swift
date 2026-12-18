@@ -304,6 +304,13 @@ final class ShownPageTests: XCTestCase {
         XCTAssertTrue(detail.show(album).album.rows.isEmpty)
         XCTAssertTrue(detail.revealHiddenTrack(ids[1]))
         XCTAssertEqual(nav.sectionFilter.collection(in: scope).key, .title)
+        // Going back to the page clears the filters first; the page still has to redraw.
+        detail.filter("missing")
+        nav.go(backTo: nav.place, selecting: ids[1])
+        XCTAssertEqual(nav.sectionFilter.text(in: scope), "")
+        XCTAssertTrue(detail.revealHiddenTrack(ids[1]))
+        XCTAssertFalse(detail.revealHiddenTrack("elsewhere"))
+        nav.filter("grid", in: nav.pageScope)
         detail.close()
         XCTAssertEqual(nav.sectionFilter.collection(in: scope), CollectionOptions())
         XCTAssertEqual(nav.sectionFilter.text(in: nav.pageScope), "grid")

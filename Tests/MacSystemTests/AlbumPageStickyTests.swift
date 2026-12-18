@@ -37,6 +37,19 @@ import Testing
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
     }
 
+    @Test func revealingRedrawsAPageWhoseFilterWasClearedElsewhere() {
+        let page = makePage(count: 5)
+        page.controls.openFilter()
+        page.controls.field.stringValue = "missing"
+        page.controls.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        #expect(page.table.rows.isEmpty)
+        // What going back to this page does: the filter is gone, the rows are not redrawn yet.
+        page.albumDetail.filter("")
+        #expect(page.table.rows.isEmpty)
+        #expect(page.revealTrack("s3"))
+        #expect(page.table.rows.count == 5)
+    }
+
     @Test func filterMovesWithTheHeaderAndTakesEscapeFirst() {
         for playlist in [false, true] {
             let page = makePage(playlist: playlist)

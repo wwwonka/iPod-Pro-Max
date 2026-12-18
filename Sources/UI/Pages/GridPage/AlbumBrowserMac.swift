@@ -146,6 +146,13 @@ struct AlbumBrowser: NSViewRepresentable {
         var query = ""
         var folder: URL?
         var kind: PageLayout.GridKind = .albums
+        /// The unofficial songs option of a playlist tile, nil where it isn't offered.
+        var unofficialOption: (String) -> CollectionContextMenu.UnofficialOption? = { tile in
+            let subscriptions = AppModel.shared.subscriptions
+            return subscriptions.keepsUnofficialOut(gridTile: tile).map { on in
+                .init(on: on, set: { subscriptions.setKeepsUnofficialOut($0, gridTile: tile) })
+            }
+        }
         var onSelect: (String) -> Void = { _ in }
         var onOpen: ((String) -> Void)?
         var artworkAspect = 1.0

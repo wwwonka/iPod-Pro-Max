@@ -7,6 +7,7 @@ import AppLogic
 @MainActor final class PlaylistEditSheet: NSWindow {
     private static let baseSize = NSSize(width: 380, height: 452)
     private static let descriptionHeight: CGFloat = 28
+    private static let checkboxHeight: CGFloat = 18
     private static let coverSide: CGFloat = 220
     private let heading = NSTextField(labelWithString: "Edit Playlist")
     private let cover = NSImageView()
@@ -14,20 +15,25 @@ import AppLogic
     private let name = NSTextField()
     /// Only for a service playlist with a description (Spotify, YouTube Music).
     private let details = NSTextField()
+    /// Only for a subscription that can keep unofficial songs out of the library.
+    private let unofficial = NSButton(checkboxWithTitle: SubscriptionController.keepUnofficialOutTitle, target: nil, action: nil)
     private let rule = NSBox()
     private let cancel = NSButton(title: "Cancel", target: nil, action: nil)
     private let done = NSButton(title: "Done", target: nil, action: nil)
     private var pickedImage: URL?
-    private var onDone: (String, URL?, String?) -> Void = { _, _, _ in }
+    private var onDone: (String, URL?, String?, Bool?) -> Void = { _, _, _, _ in }
     private var editsDescription = false
+    private var editsUnofficial = false
     private weak var host: NSWindow?
 
-    /// `onDone` receives the trimmed name, the newly chosen image, if any, and the description
-    /// when one is edited (`description` non-nil, even empty, shows its field).
+    /// `onDone` receives the trimmed name, the newly chosen image, if any, the description
+    /// when one is edited (`description` non-nil, even empty, shows its field) and the state of the
+    /// unofficial songs option when offered (`keepsUnofficialOut` non-nil shows its checkbox).
     static func present(on window: NSWindow, name: String, cover: NSImage?, canChangeCover: Bool,
-                        description: String? = nil,
-                        onDone: @escaping (String, URL?, String?) -> Void) {
-        let sheet = PlaylistEditSheet(name: name, cover: cover, canChangeCover: canChangeCover, description: description)
+                        description: String? = nil, keepsUnofficialOut: Bool? = nil,
+                        onDone: @escaping (String, URL?, String?, Bool?) -> Void) {
+        let sheet = PlaylistEditSheet(name: name, cover: cover, canChangeCover: canChangeCover, description: description,
+                                      keepsUnofficialOut: keepsUnofficialOut)
         sheet.onDone = onDone
         sheet.host = window
         window.beginSheet(sheet)
@@ -35,9 +41,13 @@ import AppLogic
         sheet.name.currentEditor()?.selectAll(nil)
     }
 
-    private init(name text: String, cover image: NSImage?, canChangeCover: Bool, description: String?) {
+    private init(name text: String, cover image: NSImage?, canChangeCover: Bool, description: String?,
+                 keepsUnofficialOut: Bool?) {
         editsDescription = description != nil
-        let size = NSSize(width: Self.baseSize.width, height: Self.baseSize.height + (description != nil ? Self.descriptionHeight + 10 : 0))
+        editsUnofficial = keepsUnofficialOut != nil
+        let extra = (description != nil ? Self.descriptionHeight + 10 : 0)
+            + (keepsUnofficialOut != nil ? Self.checkboxHeight + 10 : 0)
+        let size = NSSize(width: Self.baseSize.width, height: Self.baseSize.height + extra)
         super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .fullSizeContentView],
                    backing: .buffered, defer: false)
         titleVisibility = .hidden
@@ -71,6 +81,8 @@ import AppLogic
         details.lineBreakMode = .byTruncatingTail
         details.target = self; details.action = #selector(finish)
         details.isHidden = description == nil
+        unofficial.state = keepsUnofficialOut == true ? .on : .off
+        unofficial.isHidden = keepsUnofficialOut == nil
         rule.boxType = .separator
         cancel.bezelStyle = .rounded
         cancel.keyEquivalent = "\u{1b}"
@@ -78,7 +90,7 @@ import AppLogic
         done.bezelStyle = .rounded
         done.keyEquivalent = "\r"
         done.target = self; done.action = #selector(finish)
-        for view in [heading, cover, chooseImage, name, details, rule, cancel, done] as [NSView] { root.addSubview(view) }
+        for view in [heading, cover, chooseImage, name, details, unofficial, rule, cancel, done] as [NSView] { root.addSubview(view) }
 
         let w = size.width, side = Self.coverSide, inset: CGFloat = 28
         heading.frame = NSRect(x: 0, y: 18, width: w, height: 20)
@@ -87,6 +99,8 @@ import AppLogic
         chooseImage.frame.origin = NSPoint(x: ((w - chooseImage.frame.width) / 2).rounded(), y: cover.frame.maxY + 12)
         name.frame = NSRect(x: inset, y: cover.frame.maxY + 48, width: w - inset * 2, height: 28)
         details.frame = NSRect(x: inset, y: name.frame.maxY + 10, width: w - inset * 2, height: Self.descriptionHeight)
+        unofficial.frame = NSRect(x: inset, y: (description != nil ? details : name).frame.maxY + 10,
+                                  width: w - inset * 2, height: Self.checkboxHeight)
         rule.frame = NSRect(x: 0, y: size.height - 60, width: w, height: 1)
         for button in [cancel, done] { button.sizeToFit(); button.frame.size.width = max(button.frame.width, 80) }
         cancel.frame.origin = NSPoint(x: inset - 6, y: size.height - 46)
@@ -116,9 +130,10 @@ import AppLogic
     @objc private func finish() {
         let trimmed = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { NSSound.beep(); return }
-        let result = (trimmed, pickedImage, editsDescription ? details.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) : nil)
+        let result = (trimmed, pickedImage, editsDescription ? details.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
+                      editsUnofficial ? unofficial.state == .on : nil)
         close(sheet: true)
-        onDone(result.0, result.1, result.2)
+        onDone(result.0, result.1, result.2, result.3)
     }
 
     @objc private func dismiss() { close(sheet: false) }

@@ -167,7 +167,9 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
         guard let menu = CollectionContextMenu.menu(
             title: title,
             tracks: selectedSongs(),
-            onPlay: coordinator.onPlay
+            onPlay: coordinator.onPlay,
+            unofficial: coordinator.kind == .playlists && selectedAlbums.count == 1
+                ? coordinator.unofficialOption(selectedAlbums[0].id) : nil
         ) else {
             coordinator.selection.refuseMenu()
             return nil

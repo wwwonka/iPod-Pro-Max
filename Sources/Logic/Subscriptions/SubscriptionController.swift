@@ -224,6 +224,16 @@ public final class SubscriptionController {
         if on { sync.backfillAuthenticity(of: entry.id) }
     }
 
+    /// The same, asked of a tile of the All Playlists grid. A folder or a playlist of the user's own
+    /// has no option; a subscription has it whether or not it holds songs.
+    public func keepsUnofficialOut(gridTile id: String) -> Bool? {
+        keepsUnofficialOut(SubscribedPlaylists.playlistID(inGrid: id))
+    }
+
+    public func setKeepsUnofficialOut(_ on: Bool, gridTile id: String) {
+        setKeepsUnofficialOut(on, of: SubscribedPlaylists.playlistID(inGrid: id))
+    }
+
     // MARK: Leaving (`SUB-16`)
 
     /// The playlist becomes one of the user's own, with its songs.
