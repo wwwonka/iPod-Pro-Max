@@ -30,7 +30,7 @@ class SectionBarButtonMac: NSButton {
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
 
     var corners: SectionControlsStyle.Corners {
-        SectionControlsStyle.corners(inTopRightPanelCorner: inTopRightPanelCorner, panelRadius: panelRadius)
+        SectionControlsStyle.corners(inTopRightPanelCorner: self is SectionLoupeButtonMac ? false : inTopRightPanelCorner, panelRadius: panelRadius)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -85,86 +85,99 @@ final class SectionLoupeButtonMac: SectionBarButtonMac {
 /// The open `Filter`: an accented field with its clear button.
 @MainActor
 final class SectionFilterFieldMac: NSView {
-    final class Field: NSTextField {
+    private final class Cell: NSSearchFieldCell {
+        override func draw(withFrame frame: NSRect, in controlView: NSView) {
+            drawInterior(withFrame: frame, in: controlView)
+        }
+    }
+    private final class Surface: NSSearchField {
+        private let nativeCell = NSSearchFieldCell(textCell: "")
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            cell = nativeCell
+            isEditable = false
+            isSelectable = false
+            focusRingType = .none
+            nativeCell.controlSize = .small
+            nativeCell.searchButtonCell = nil
+            nativeCell.cancelButtonCell = nil
+        }
+        required init?(coder: NSCoder) { fatalError() }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+    private final class Placeholder: NSTextField {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+    final class Field: NSSearchField {
         var onEndEditing: () -> Void = {}
         override func textDidEndEditing(_ notification: Notification) {
             super.textDidEndEditing(notification)
             onEndEditing()
         }
     }
-
     let field = Field()
-    let clearButton = NSButton()
-    private let icon = NSImageView()
-    var inTopRightPanelCorner = false { didSet { needsDisplay = true } }
-    var panelRadius: CGFloat = 0 { didSet { needsDisplay = true } }
+    private let surface = Surface()
+    private let placeholder = Placeholder(labelWithString: SectionFilter.label)
 
+    func updatePlaceholder() { placeholder.isHidden = !field.stringValue.isEmpty }
+
+    func animateArrival(reduced: Bool) {
+        let duration = reduced ? ViewTransitionTiming.reducedFade : SectionControlsStyle.fieldSurfaceFade
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        fade.duration = duration
+        surface.layer?.add(fade, forKey: "surfaceArrival")
+        let text = CABasicAnimation(keyPath: "opacity")
+        text.fromValue = 0
+        text.toValue = 1
+        text.duration = reduced ? ViewTransitionTiming.reducedFade : SectionControlsStyle.placeholderFade
+        text.beginTime = CACurrentMediaTime() + (reduced ? 0 : SectionControlsStyle.placeholderDelay)
+        text.fillMode = .backwards
+        placeholder.layer?.add(text, forKey: "placeholderArrival")
+    }
+    // Native NSSearchField owns the clear action and search glyph.
+    var inTopRightPanelCorner = false
+    var panelRadius: CGFloat = 0
     override init(frame: NSRect) {
         super.init(frame: frame)
-        icon.image = systemSymbol("magnifyingglass", pointSize: SectionControlsStyle.fieldSymbolSize)
-        icon.imageScaling = .scaleNone
-        icon.contentTintColor = .controlAccentColor
-        field.isBordered = false
-        field.drawsBackground = false
-        field.focusRingType = .none
+        field.cell = Cell(textCell: "")
+        field.isEditable = true
+        field.isSelectable = true
+        field.controlSize = .small
         field.font = .systemFont(ofSize: SectionControlsStyle.fieldFontSize)
-        field.placeholderString = SectionFilter.label
+        field.focusRingType = .none
+        field.placeholderString = ""
         field.setAccessibilityLabel(SectionFilter.label)
-        field.cell?.usesSingleLineMode = true
-        field.cell?.isScrollable = true
-        clearButton.isBordered = false
-        clearButton.title = ""
-        clearButton.imagePosition = .imageOnly
-        clearButton.setButtonType(.momentaryChange)
-        clearButton.image = systemSymbol("xmark.circle.fill", description: SectionFilter.clearLabel, pointSize: SectionControlsStyle.fieldSymbolSize)
-        clearButton.contentTintColor = .secondaryLabelColor
-        clearButton.toolTip = SectionFilter.clearLabel
-        clearButton.setAccessibilityLabel(SectionFilter.clearLabel)
-        clearButton.isHidden = true
-        for view in [icon, field, clearButton] as [NSView] { addSubview(view) }
+        field.sendsSearchStringImmediately = true
+        surface.wantsLayer = true
+        placeholder.wantsLayer = true
+        placeholder.font = field.font
+        placeholder.textColor = .placeholderTextColor
+        addSubview(surface)
+        addSubview(field)
+        addSubview(placeholder)
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
-
     override func layout() {
         super.layout()
-        let side = SectionControlsStyle.fieldIconWidth
-        icon.frame = NSRect(x: 0, y: 0, width: side, height: bounds.height)
-        clearButton.frame = NSRect(x: bounds.width - side, y: 0, width: side, height: bounds.height)
-        let height = ceil(field.intrinsicContentSize.height)
-        field.frame = NSRect(x: side, y: ((bounds.height - height) / 2).rounded(.down),
-                             width: max(0, bounds.width - side * 2), height: height)
+        field.frame = NSRect(x: 0, y: 0, width: bounds.width, height: SectionControlsStyle.fieldHeight)
+        surface.frame = field.frame
+        placeholder.frame = NSRect(x: SectionControlsStyle.fieldIconWidth, y: 2,
+                                   width: max(0, bounds.width - 40), height: 15)
     }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let inset = SectionControlsStyle.fieldBorder / 2
-        var corners = SectionControlsStyle.corners(inTopRightPanelCorner: inTopRightPanelCorner, panelRadius: panelRadius)
-        corners.topLeft -= inset; corners.topRight -= inset; corners.bottomRight -= inset; corners.bottomLeft -= inset
-        let path = SectionControlsStyle.path(in: bounds.insetBy(dx: inset, dy: inset), corners: corners)
-        context.addPath(path)
-        context.setFillColor(NSColor.controlAccentColor.withAlphaComponent(SectionControlsStyle.fieldFill).cgColor)
-        context.fillPath()
-        context.addPath(path)
-        context.setStrokeColor(NSColor.controlAccentColor.cgColor)
-        context.setLineWidth(SectionControlsStyle.fieldBorder)
-        context.strokePath()
-    }
-
-    /// A click beside the text still lands in it.
-    override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(field) }
 }
 
 /// A section's `[counter] [☰ ⌄] [🔍]`: the filter and sort menu, and the `Filter` field the loupe opens.
 /// Right aligned in whatever frame it is given; its width follows the counter and the field.
 @MainActor
-final class SectionControlsMac: NSView, NSTextFieldDelegate {
+final class SectionControlsMac: NSView, NSSearchFieldDelegate {
     let menuButton = AlbumFilterButtonMac()
     let loupe = SectionLoupeButtonMac()
     let filterView = SectionFilterFieldMac()
     let counterClip = NSView()
     let counterLabel = NSTextField(labelWithString: "")
-    private let counterMask = CAGradientLayer()
     private var onText: (String) -> Void = { _ in }
     private var scope: SectionScope?
     private(set) var isOpen = false
@@ -192,17 +205,11 @@ final class SectionControlsMac: NSView, NSTextFieldDelegate {
         counterLabel.wantsLayer = true
         counterClip.wantsLayer = true
         counterClip.layer?.masksToBounds = true
-        counterMask.startPoint = CGPoint(x: 0, y: 0.5)
-        counterMask.endPoint = CGPoint(x: 1, y: 0.5)
-        counterMask.colors = [NSColor.white.cgColor, NSColor.white.cgColor, NSColor.clear.cgColor]
-        counterClip.layer?.mask = counterMask
         counterClip.addSubview(counterLabel)
         counterClip.isHidden = true
         filterView.isHidden = true
         filterView.field.delegate = self
         filterView.field.onEndEditing = { [weak self] in self?.editingEnded() }
-        filterView.clearButton.target = self
-        filterView.clearButton.action = #selector(clearText)
         loupe.target = self
         loupe.action = #selector(openFilter)
         for view in [counterClip, menuButton, loupe, filterView] as [NSView] { addSubview(view) }
@@ -238,11 +245,7 @@ final class SectionControlsMac: NSView, NSTextFieldDelegate {
         counterClip.frame = NSRect(x: menuButton.frame.minX - clipWidth, y: 0, width: clipWidth, height: height)
         let labelHeight = ceil(counterLabel.cell?.cellSize.height ?? height)
         counterLabel.frame = NSRect(x: 0, y: ((height - labelHeight) / 2).rounded(.down), width: counterWidth, height: labelHeight)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        counterMask.frame = counterClip.bounds
-        counterMask.locations = [0, NSNumber(value: Double(counterWidth / clipWidth)), 1]
-        CATransaction.commit()
+
     }
 
     /// The counter's and the gaps' places take no clicks.
@@ -260,7 +263,7 @@ final class SectionControlsMac: NSView, NSTextFieldDelegate {
         // A keystroke not delivered yet is newer than the page's text.
         guard delivery == nil else { return }
         if field.stringValue != controls.text { field.stringValue = controls.text }
-        filterView.clearButton.isHidden = field.stringValue.isEmpty
+        filterView.updatePlaceholder()
         if !field.stringValue.isEmpty { setOpen(true) } else if field.currentEditor() == nil { setOpen(false) }
     }
 
@@ -279,7 +282,7 @@ final class SectionControlsMac: NSView, NSTextFieldDelegate {
 
     // MARK: Counter
 
-    /// It slides out from under the menu button, whatever Reduce Motion says, and only fades as it leaves.
+    /// Finite entrance; value changes keep their position and Reduce Motion uses only opacity.
     private func setCounter(_ text: String?) {
         guard let text else {
             guard counterText != nil else { return }
@@ -288,6 +291,7 @@ final class SectionControlsMac: NSView, NSTextFieldDelegate {
             let generation = counterGeneration
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = SectionControlsStyle.counterFade
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 counterLabel.animator().alphaValue = 0
             }, completionHandler: { [weak self] in
                 MainActor.assumeIsolated {
@@ -308,13 +312,24 @@ final class SectionControlsMac: NSView, NSTextFieldDelegate {
         counterWidth = ceil(counterLabel.cell?.cellSize.width ?? 0)
         counterClip.isHidden = false
         resized()
-        guard arriving else { return }
+        guard arriving else {
+            counterLabel.layer?.removeAllAnimations()
+            return
+        }
         let slide = CABasicAnimation(keyPath: "transform.translation.x")
-        slide.fromValue = counterWidth + SectionControlsStyle.counterGap
+        slide.fromValue = SectionControlsStyle.counterTranslation
         slide.toValue = 0
         slide.duration = SectionControlsStyle.counterEntrance
-        slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        counterLabel.layer?.add(slide, forKey: "entrance")
+        slide.timingFunction = motionCurve
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            counterLabel.layer?.add(slide, forKey: "entrance")
+        }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        fade.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? ViewTransitionTiming.reducedFade : SectionControlsStyle.counterOpacity
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        counterLabel.layer?.add(fade, forKey: "arrivalFade")
     }
 
     private func clearCounter() {
@@ -329,12 +344,57 @@ final class SectionControlsMac: NSView, NSTextFieldDelegate {
 
     // MARK: Field
 
+    private var motionCurve: CAMediaTimingFunction {
+        let c = ViewTransitionTiming.modalOpenCurve
+        return CAMediaTimingFunction(controlPoints: Float(c.0), Float(c.1), Float(c.2), Float(c.3))
+    }
+
     private func setOpen(_ open: Bool) {
         guard open != isOpen else { return }
+        layoutSubtreeIfNeeded()
+        let oldOrigin = frame.minX
+        let moving: [NSView] = [menuButton, counterClip]
+        let old = moving.map { $0.layer?.presentation()?.frame ?? $0.frame }
+        let oldField = filterView.layer?.presentation()?.frame ?? (isOpen ? filterView.frame : loupe.frame)
         isOpen = open
         filterView.isHidden = !open
         loupe.isHidden = open
         resized()
+        superview?.layoutSubtreeIfNeeded()
+        layoutSubtreeIfNeeded()
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if open { filterView.updatePlaceholder(); filterView.animateArrival(reduced: reduced) }
+        let duration = reduced ? ViewTransitionTiming.reducedFade : (open ? SectionControlsStyle.fieldOpen : SectionControlsStyle.fieldClose)
+        for (index, view) in moving.enumerated() where !reduced {
+            view.wantsLayer = true
+            let animation = CABasicAnimation(keyPath: "position.x")
+            animation.fromValue = old[index].midX + oldOrigin - frame.minX
+            animation.toValue = view.frame.midX
+            animation.duration = duration
+            animation.timingFunction = motionCurve
+            view.layer?.add(animation, forKey: "filterMovement")
+        }
+        let target: NSView = open ? filterView : loupe
+        target.wantsLayer = true
+        if !reduced {
+            let group = CAAnimationGroup()
+            let position = CABasicAnimation(keyPath: "position.x")
+            position.fromValue = oldField.midX + oldOrigin - frame.minX
+            position.toValue = target.frame.midX
+            let width = CABasicAnimation(keyPath: "bounds.size.width")
+            width.fromValue = oldField.width
+            width.toValue = target.frame.width
+            group.animations = [position, width]
+            group.duration = duration
+            group.timingFunction = motionCurve
+            target.layer?.add(group, forKey: "filterExpansion")
+        } else {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.duration = duration
+            target.layer?.add(fade, forKey: "filterFade")
+        }
     }
 
     @objc func openFilter() {
@@ -350,17 +410,9 @@ final class SectionControlsMac: NSView, NSTextFieldDelegate {
         delivery?.cancel()
         delivery = nil
         field.stringValue = ""
-        filterView.clearButton.isHidden = true
         onText("")
         window?.makeFirstResponder((previousResponder as? NSView)?.window === window ? previousResponder : nil)
         setOpen(false)
-    }
-
-    @objc private func clearText() {
-        field.stringValue = ""
-        filterView.clearButton.isHidden = true
-        deliver()
-        window?.makeFirstResponder(field)
     }
 
     private func editingEnded() {
@@ -374,7 +426,7 @@ final class SectionControlsMac: NSView, NSTextFieldDelegate {
     }
 
     func controlTextDidChange(_ notification: Notification) {
-        filterView.clearButton.isHidden = field.stringValue.isEmpty
+        filterView.updatePlaceholder()
         delivery?.cancel()
         let typed = NSApplication.shared.currentEvent?.type == .keyDown
         guard let delay = PlayerHeaderRules.Search.filterDelay(text: field.stringValue, typed: typed) else { return deliver() }

@@ -8,7 +8,7 @@ public struct AlbumPageHeaderLayout: Equatable {
         let right = width - inset
         let available = max(0, right - AlbumPageStyle.margin)
         let size = min(preferred, available)
-        return CGRect(x: right - size, y: inset, width: size, height: SectionControlsStyle.height)
+        return CGRect(x: right - size, y: SectionControlsStyle.inset, width: size, height: SectionControlsStyle.height)
     }
 
     public let cover: CGRect

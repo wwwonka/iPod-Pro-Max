@@ -7,7 +7,7 @@ import CoreGraphics
 public enum AlbumGridStyle {
     public static let initialSpacing: CGFloat = AlbumArtworkStyle.gridGap
     /// The bar's controls sit this far from the top and the right of the panel.
-    public static let headerTrailingInset: CGFloat = SectionControlsStyle.inset
+    public static let headerTrailingInset: CGFloat = SectionControlsStyle.trailingInset
     /// A changed column count during a pinch: covers glide to their new place.
     public static let pinchReflow = 0.2
 

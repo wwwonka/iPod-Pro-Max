@@ -226,8 +226,8 @@ import Testing
 
 @Suite struct AlbumGridStyleTests {
     @Test func theSectionControlsSitFivePointsFromThePanelAndFillTheBar() {
-        #expect(AlbumGridStyle.headerTrailingInset == 5)
-        #expect(SectionControlsStyle.inset * 2 + SectionControlsStyle.height == 28)
+        #expect(AlbumGridStyle.headerTrailingInset == 9)
+        #expect(SectionControlsStyle.inset == 3)
         #expect(SectionControlsStyle.height == 18)
     }
 
@@ -242,7 +242,7 @@ import Testing
     @Test(arguments: [CGFloat(13), 23])
     func theOutlineNeverTurnsBackOnItself(panel: CGFloat) {
         let corners = SectionControlsStyle.corners(inTopRightPanelCorner: true, panelRadius: panel)
-        #expect(corners.topRight == panel - SectionControlsStyle.inset)
+        #expect(corners.topRight == panel - 5)
         let border = SectionControlsStyle.fieldBorder / 2
         // The loupe, the menu button, and the open field's stroked outline with its reduced radii.
         var inset = corners

@@ -89,7 +89,7 @@ import Testing
         let layer = try #require(host.controls.counterLabel.layer)
         let slide = try #require(layer.animation(forKey: "entrance") as? CABasicAnimation)
         #expect(slide.keyPath == "transform.translation.x")
-        #expect(slide.duration == 0.25)
+        #expect(slide.duration == 0.36)
         #expect((slide.fromValue as? CGFloat ?? 0) > 0, "from the right, behind the button")
 
         layer.removeAllAnimations()
@@ -104,7 +104,7 @@ import Testing
         #expect(layer.animation(forKey: "entrance") == nil)
         try await Task.sleep(for: .seconds(SectionControlsStyle.counterFade + 0.3))
         #expect(host.controls.counterClip.isHidden)
-        #expect(SectionControlsStyle.counterFade == 0.35)
+        #expect(SectionControlsStyle.counterFade == 0.18)
     }
 
     @Test func theLoupeTakesClicksAndTheCounterDoesNot() throws {
@@ -117,7 +117,7 @@ import Testing
         }
         let loupe = host.controls.loupe
         #expect(loupe.frame.maxX == host.controls.bounds.width)
-        for point in [(1.0, 1.0), (11, 9), (21, 17)] { #expect(hit(loupe, point.0, point.1) === loupe) }
+        for point in [(1.0, 1.0), (11, 9), (17, 17)] { #expect(hit(loupe, point.0, point.1) === loupe) }
         #expect(hit(host.controls.menuButton, 10, 9) === host.controls.menuButton)
         #expect(hit(host.controls.counterClip, 5, 9) === root)
     }
@@ -135,11 +135,24 @@ import Testing
         #expect(host.controls.filterView.frame.width == SectionControlsStyle.fieldWidth)
         editor.insertText("bjork", replacementRange: NSRange(location: 0, length: 0))
         #expect(texts == ["bjork"])
-        #expect(!host.controls.filterView.clearButton.isHidden)
+        #expect(host.controls.filterView.field is NSSearchField)
         editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
         #expect(texts == ["bjork", ""])
         #expect(!host.controls.isOpen && host.controls.field.stringValue.isEmpty)
         #expect(host.window.firstResponder === host.other, "the keyboard goes back")
+    }
+
+    @Test func openNativeFieldCanDrawItsSurface() throws {
+        let host = makeHost()
+        defer { host.window.close() }
+        show(host.controls)
+        host.controls.openFilter()
+        host.controls.layoutSubtreeIfNeeded()
+        let view = host.controls.filterView
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        #expect(host.controls.filterView.field.controlSize == .small)
+        #expect(host.controls.filterView.field.font?.pointSize == 11)
     }
 
     @Test func anEmptyFieldClosesWhenTheKeyboardLeavesAndAFilledOneStays() throws {

@@ -5,8 +5,9 @@ import CoreGraphics
 
 /// A section's `[counter] [☰ ⌄] [🔍 Filter]`: sizes, corners and motion.
 public enum SectionControlsStyle {
-    /// From the top and the right of the panel; with `height`, the 28 pt of the bar.
-    public static let inset: CGFloat = 5
+    /// Insets from the panel; its right edge is three points inside the page.
+    public static let inset: CGFloat = 3
+    public static let trailingInset: CGFloat = 9
     public static let height: CGFloat = 18
     /// Every corner but the one that follows the panel's.
     public static let radius: CGFloat = 3
@@ -18,24 +19,32 @@ public enum SectionControlsStyle {
     public static let menuSymbolSize = 13.0
     public static let chevronSymbolSize = 8.0
 
-    public static let gap: CGFloat = 2
-    public static let loupeWidth: CGFloat = 22
+    public static let gap: CGFloat = 16
+    public static let loupeWidth: CGFloat = 18
     public static let fieldWidth: CGFloat = 150
     public static let fieldSymbolSize = 11.0
     /// The loupe and the clear button inside the open field.
     public static let fieldIconWidth: CGFloat = 20
-    public static let fieldFontSize: CGFloat = 12
+    public static let fieldFontSize: CGFloat = 11
     public static let fieldBorder: CGFloat = 1
     public static let fieldFill: CGFloat = 0.10
     public static let hoverFill: CGFloat = 0.09
     public static let pressFill: CGFloat = 0.16
 
     public static let counterFontSize: CGFloat = 12
-    /// Between the counter and the menu button: the gradient the counter comes out of.
+    /// Space between the counter and the menu button.
     public static let counterGap: CGFloat = 8
-    public static let counterEntrance = 0.25
+    public static let counterEntrance = 0.36
+    public static let counterOpacity = 0.28
+    public static let counterTranslation: CGFloat = 12
+    public static let fieldOpen = 0.28
+    public static let fieldClose = 0.22
+    public static let fieldSurfaceFade = 0.12
+    public static let placeholderFade = 0.16
+    public static let placeholderDelay = 0.08
+    public static let fieldHeight: CGFloat = 19
     /// The counter only fades as it leaves, like the sidebar's page dots.
-    public static let counterFade = SidebarSwipeStyle.dotsConcealDuration
+    public static let counterFade = 0.18
 
     public struct Corners: Equatable, Sendable {
         public var topLeft, topRight, bottomRight, bottomLeft: CGFloat
@@ -44,7 +53,7 @@ public enum SectionControlsStyle {
     /// The control that really is in the panel's top right corner follows it, around the same centre.
     /// A 23 pt panel asks for 18 pt, the control's whole height: `path` joins it to the corner below.
     public static func corners(inTopRightPanelCorner: Bool, panelRadius: CGFloat) -> Corners {
-        let large = inTopRightPanelCorner ? max(radius, panelRadius - inset) : radius
+        let large = inTopRightPanelCorner ? max(radius, panelRadius - 5) : radius
         return Corners(topLeft: radius, topRight: large, bottomRight: radius, bottomLeft: radius)
     }
 

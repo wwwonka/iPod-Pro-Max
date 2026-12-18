@@ -269,7 +269,7 @@ typealias PageMetrics = AlbumPageStyle
     private func placeControls() {
         let width = controls.intrinsicContentSize.width
         let compact = !compactHeader.isHidden
-        let frame = compact ? compactHeader.controlsFrame(preferred: width) : header.controlsFrame(preferred: width)
+        let frame = compact ? compactHeader.controlsFrame(preferred: width) : AlbumPageHeaderLayout.controlsFrame(width: bounds.width - 3, preferred: width)
         let target = frame.offsetBy(dx: 0, dy: topInset)
         if controls.frame != target { controls.frame = target }
         // A pinned plate separates the controls from the title and actions as they scroll underneath.

@@ -12,7 +12,6 @@ import SwiftCrossUI
     override var isFlipped: Bool { true }
     var contentWidth: CGFloat = 0 { didSet { if abs(contentWidth - oldValue) >= 0.5 { needsLayout = true } } }
     private let title = NSTextField(labelWithString: "")
-    private var headingCapTop: CGFloat = 18
     private let divider = NSBox()
     private let summary = NSTextField(labelWithString: "")
     private let play = CircleButton(symbolName: "play.fill", size: 11, tint: .controlAccentColor)
@@ -127,12 +126,7 @@ import SwiftCrossUI
         let controlsX = max(left, right - controlsWidth)
         let titleH = ceil(title.intrinsicContentSize.height)
         title.frame = NSRect(x: left, y: 12, width: max(0, controlsX - left - 16), height: titleH)
-        if let capTop = MacChrome.shared.sectionHeadingCapTop(in: self) { headingCapTop = capTop }
-        let capOffset = title.firstBaselineOffsetFromTop - (title.font?.capHeight ?? 0)
-        // Below the sidebar heading's line, and always clear of the section controls above.
-        title.frame.origin.y = headingCapTop - capOffset + ArtistLayoutMetrics.titleDrop
-        let clearance = ArtistLayoutMetrics.minActionTop - (title.frame.midY - buttonSize / 2)
-        if clearance > 0 { title.frame.origin.y += clearance }
+        title.frame.origin.y = ArtistLayoutMetrics.titleCenterY - titleH / 2
         let buttonY = title.frame.midY - buttonSize / 2
         for (index, button) in buttons.enumerated() {
             button.frame = NSRect(x: controlsX + (buttonSize + gap) * CGFloat(index), y: buttonY,
@@ -144,7 +138,7 @@ import SwiftCrossUI
         // In the pane's own top right corner, not at the content's margin. No panel corner here.
         let size = section.intrinsicContentSize
         let inset = SectionControlsStyle.inset
-        section.frame = NSRect(x: bounds.width - inset - size.width, y: inset, width: size.width, height: size.height)
+        section.frame = NSRect(x: bounds.width - 3 - SectionControlsStyle.trailingInset - size.width, y: inset, width: size.width, height: size.height)
     }
 
     @objc private func playClicked() { onPlay() }

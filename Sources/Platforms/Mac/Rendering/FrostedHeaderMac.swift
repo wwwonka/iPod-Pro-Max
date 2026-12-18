@@ -133,7 +133,7 @@ final class TranslucentPageHeaderBar: NSView {
             let width = min(trailingWidth, max(0, bounds.width - horizontalInset * 2))
             trailingControl.frame = NSRect(
                 x: max(horizontalInset, bounds.width - horizontalInset - width),
-                y: ((bounds.height - trailingHeight) / 2).rounded(),
+                y: SectionControlsStyle.inset,
                 width: width,
                 height: trailingHeight
             )
