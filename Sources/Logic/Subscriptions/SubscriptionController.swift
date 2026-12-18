@@ -30,7 +30,7 @@ public final class SubscriptionController {
     private let sync: SubscriptionSync
 
     init(session: LibrarySession, services: any OnlineServices, preferences: UserDefaults = .standard) {
-        let playlists = SubscribedPlaylists(preferences: preferences)
+        let playlists = SubscribedPlaylists(preferences: preferences, session: session)
         self.session = session
         self.services = services
         self.playlists = playlists

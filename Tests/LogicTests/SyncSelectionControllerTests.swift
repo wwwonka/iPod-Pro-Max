@@ -126,6 +126,37 @@ final class SyncSelectionControllerTests: XCTestCase {
 
 extension SyncSelectionControllerTests {
     @MainActor
+    func testConnectedEditSupersedesFailedOfflineReplayAfterRestart() async throws {
+        let library = try TestLibrary()
+        defer { library.remove() }
+        let ids = try library.open(["One", "Two"]).map { $0.id.uuidString }
+        let loaded = try XCTUnwrap(library.session.loaded)
+        let device = try manualDevice(at: library.base.appendingPathComponent("Device"))
+        let controller = SyncSelectionController(options: DevicePageCache())
+        controller.updateLibrary(loaded)
+        controller.setIncluded(true, trackIDs: ids)
+        try await controller.flush()
+
+        let moved = library.base.appendingPathComponent("unavailable")
+        try FileManager.default.moveItem(at: device.controlDir, to: moved)
+        controller.setConnectedDevices([device])
+        do {
+            try await controller.flush()
+            XCTFail("The device cannot accept the offline choices")
+        } catch is LibraryStorageError {}
+        try FileManager.default.moveItem(at: moved, to: device.controlDir)
+        controller.setIncluded(false, trackIDs: [ids[0]])
+        try await controller.flush(for: device)
+        let restored = SyncSelectionController(options: DevicePageCache())
+        restored.updateLibrary(loaded)
+        restored.setConnectedDevices([device])
+        try await restored.flush()
+        _ = await restored.preparation?.value
+        XCTAssertFalse(restored.isIncluded(trackID: ids[0]))
+        XCTAssertTrue(restored.isIncluded(trackID: ids[1]))
+    }
+
+    @MainActor
     func testOfflineSaveFailureIsReportedAndRetryable() async throws {
         let library = try TestLibrary()
         defer { library.remove() }

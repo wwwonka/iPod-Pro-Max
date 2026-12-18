@@ -167,6 +167,7 @@ import MacTheme
     func refreshDownload(_ phase: DownloadPhase?) {
         guard phase != downloadGlyph.phase else { return }
         let appears = (phase == nil) != (downloadGlyph.phase == nil)
+        downloadGlyph.isOnColor = phase != .downloaded
         downloadGlyph.phase = phase
         downloadButton.isHidden = phase == nil
         downloadButton.isEnabled = phase != .downloaded

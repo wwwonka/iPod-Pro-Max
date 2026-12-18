@@ -161,6 +161,7 @@ public final class SyncSelectionController {
 
     private func edit(_ included: Bool, ids: [UUID], device: IPodDevice) {
         guard let preparation, !ids.isEmpty else { return }
+        let replayStore = device == activeDevice ? store : nil
         enqueue {
             let state = try await self.load(device)
             let catalog = await preparation.value
@@ -173,6 +174,14 @@ public final class SyncSelectionController {
                 return State(document, options)
             }.value
             if let updated { self.stage(updated, for: device) }
+            // A failed replay may still be pending. A newer connected edit wins
+            // even when it merely confirms the value already stored on the iPod.
+            if let replayStore, ids.contains(where: { self.offline[$0] != nil }) {
+                for id in ids { self.offline[id] = nil }
+                await self.writer.stageOffline(self.offline, replayStore)
+                self.scheduleSave()
+                try await self.writer.flushOffline(for: replayStore.hostFolder.url)
+            }
         }
     }
 

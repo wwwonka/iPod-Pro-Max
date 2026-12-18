@@ -69,9 +69,17 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertEqual(playlists.download(of: [id]), .offered)
         playlists.update(entry.id, songs: .reset) { $0.tracks.removeLast() }
         XCTAssertEqual(try titles(id), ["Hyperballad"])
-        XCTAssertEqual(playlists.download(of: [id]), .downloaded)
+        playlists.announce()
+        try await until("downloaded without cached rows") { playlists.download(of: [id]) == .downloaded }
+        let file = test.music.appendingPathComponent("Hyperballad.txt")
+        try FileManager.default.removeItem(at: file)
+        playlists.announce()
+        try await until("missing file despite saved match") { playlists.download(of: [id]) == .offered }
+        try Data().write(to: file)
+        playlists.announce()
+        try await until("file restored") { playlists.download(of: [id]) == .downloaded }
         playlists.update(entry.id, songs: .reset) { $0.tracks[0].libraryTrackID = UUID() }
-        _ = try titles(id)
+        playlists.announce()
         XCTAssertEqual(playlists.download(of: [id]), .offered)
     }
 

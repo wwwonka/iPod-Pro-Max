@@ -84,7 +84,17 @@ import MacTheme
     /// Light resting shadow so action buttons stay crisp over light and glass headers.
     private static let restingShadow: Float = 0.08
     private var pressed = false
+    override var isEnabled: Bool {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            hovered = false
+            pressed = false
+            layer?.removeAnimation(forKey: "press")
+            needsDisplay = true
+        }
+    }
     override func highlight(_ flag: Bool) {
+        guard isEnabled else { return }
         super.highlight(flag)
         guard flag != pressed, let layer else { return }
         pressed = flag
@@ -105,7 +115,10 @@ import MacTheme
         if !pressed { layer?.shadowOpacity = Self.restingShadow }
         layer?.shadowPath = CGPath(ellipseIn: bounds, transform: nil)
         layer?.cornerRadius = bounds.height / 2
-        if let fill {
+        if !isEnabled {
+            layer?.shadowOpacity = 0
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.05).cgColor
+        } else if let fill {
             let base = fill.withAlphaComponent(isHighlighted ? 0.7 : 1)
             layer?.backgroundColor = (hovered && !isHighlighted ? base.blended(withFraction: 0.12, of: .white) ?? base : base).cgColor
         } else {
@@ -118,7 +131,7 @@ import MacTheme
         let next = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
         addTrackingArea(next); area = next
     }
-    override func mouseEntered(with event: NSEvent) { hovered = true; needsDisplay = true }
+    override func mouseEntered(with event: NSEvent) { if isEnabled { hovered = true; needsDisplay = true } }
     override func mouseExited(with event: NSEvent) { hovered = false; needsDisplay = true }
 }
 

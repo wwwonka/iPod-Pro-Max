@@ -30,8 +30,12 @@ public final class SubscribedPlaylists {
     var recentEdits = RemoteMetadataOverrides()
     private var saving: Task<Void, Never>?
     private let preferences: UserDefaults
+    private weak var session: LibrarySession?
+    private var fileChecks: [UUID: Task<Void, Never>] = [:]
+    private var complete: [UUID: Bool] = [:]
 
-    init(preferences: UserDefaults) {
+    init(preferences: UserDefaults, session: LibrarySession? = nil) {
+        self.session = session
         self.preferences = preferences
         remembered = preferences.dictionary(forKey: Self.rememberedKey) as? [String: String] ?? [:]
     }
@@ -70,21 +74,70 @@ public final class SubscribedPlaylists {
     /// What the download button of these playlists shows, taken together. Local collections have no subscription status.
     public func download(of playlistIDs: [String]) -> DownloadPhase? {
         let entries = playlistIDs.compactMap { self[$0] }
+        guard !entries.isEmpty else { return nil }
+        if let library = session?.library { indexSongs(in: library) }
         let counts = entries.compactMap { downloads[$0.id] }
         let songs = entries.lazy.flatMap { entry in
             let live = self.states[entry.id] ?? SubscribedTrackEntry.liveStates(for: entry.tracks)
-            let rows = self.rowsShown[entry.id]
-            return entry.tracks.enumerated().lazy.map { index, track -> SubscribedTrackState in
+            return entry.tracks.lazy.map { track -> SubscribedTrackState in
                 let state = live[track.key] ?? .notDownloaded
-                // A saved match may have disappeared from the library since the last refresh.
-                if case .available = state, let rows, rows.indices.contains(index), rows[index].path == nil {
-                    return .notDownloaded
-                }
+                if case .available = state, self.localPath(for: track) == nil { return .notDownloaded }
                 return state
             }
         }
-        return DownloadPhase(songs: songs,
-                             finished: counts.reduce(0) { $0 + $1.active }, total: counts.reduce(0) { $0 + $1.total })
+        let phase = DownloadPhase(songs: songs, finished: counts.reduce(0) { $0 + $1.active },
+                                  total: counts.reduce(0) { $0 + $1.total })
+        guard phase == .downloaded else { return phase }
+        // A folder can be opened without ever building the rows of its children.
+        var checking = false
+        for entry in entries where !entry.tracks.isEmpty {
+            if complete[entry.id] == false { return .offered }
+            if complete[entry.id] == nil {
+                checking = true
+                checkFiles(of: entry)
+            }
+        }
+        return checking ? nil : .downloaded
+    }
+
+    private func localPath(for track: SubscribedTrackEntry) -> String? {
+        guard let id = track.libraryTrackID else { return nil }
+        return indexed.byID[id.uuidString]?.path ?? readySongs[id]?.path
+    }
+
+    /// Verify only a candidate for the checkmark, once per revision, off the UI thread.
+    private func checkFiles(of entry: SubscriptionEntry) {
+        let id = entry.id
+        guard fileChecks[id] == nil else { return }
+        let paths = Array(Set(entry.tracks.compactMap(localPath(for:))))
+        fileChecks[id] = Task(priority: .utility) { [weak self] in
+            let present = await Self.filesPresent(paths)
+            guard let self, !Task.isCancelled else { return }
+            self.fileChecks[id] = nil
+            self.complete[id] = present
+            self.downloadsDidChange.send()
+        }
+    }
+
+    private nonisolated static func filesPresent(_ paths: [String]) async -> Bool {
+        let cores = max(1, ProcessInfo.processInfo.activeProcessorCount)
+        let size = max(32, (paths.count + cores - 1) / cores)
+        return await withTaskGroup(of: Bool.self) { group in
+            for start in stride(from: 0, to: paths.count, by: size) {
+                let batch = paths[start..<min(paths.count, start + size)]
+                group.addTask {
+                    batch.allSatisfy { !Task.isCancelled && FileManager.default.fileExists(atPath: $0) }
+                }
+            }
+            for await present in group where !present { group.cancelAll(); return false }
+            return true
+        }
+    }
+
+    private func invalidateFiles() {
+        for task in fileChecks.values { task.cancel() }
+        fileChecks.removeAll()
+        complete.removeAll()
     }
 
     public func coverURL(of playlistID: String) -> URL? {
@@ -112,14 +165,20 @@ public final class SubscribedPlaylists {
                                    isSyncing: isSyncing(playlist.id), error: entry?.lastError)
     }
 
+    private func indexSongs(in library: Library) {
+        guard !indexed.songs.sameStorage(as: library.allRows) else { return }
+        indexed = (library.allRows, Dictionary(library.allRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }))
+        // Once published, a song must no longer mask a later removal from the library.
+        readySongs = readySongs.filter { indexed.byID[$0.key.uuidString] == nil }
+        rowsShown = [:]
+        invalidateFiles()
+    }
+
     /// A playlist's rows: the service's order, with the songs not downloaded yet. The same array
     /// comes back until the playlist or the library changes.
     public func rows(for playlist: PlaylistInfo, library: Library) -> [TrackRow] {
         guard let entry = self[playlist.id] else { return library.rowsByPlaylist[playlist.id] ?? [] }
-        if !indexed.songs.sameStorage(as: library.allRows) {
-            indexed = (library.allRows, Dictionary(library.allRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }))
-            rowsShown = [:]
-        }
+        indexSongs(in: library)
         if let rows = rowsShown[entry.id] { return rows }
         let rows = entry.tracks.enumerated().map { index, item in
             var row = item.libraryTrackID.flatMap { indexed.byID[$0.uuidString] ?? readySongs[$0].map(TrackRow.init(downloaded:)) }
@@ -278,6 +337,7 @@ public final class SubscribedPlaylists {
     }
 
     func addReadySongs(_ songs: [LibraryTrack], replacing replaced: some Sequence<UUID> = []) {
+        invalidateFiles()
         for song in songs { readySongs[song.id] = song }
         for id in replaced { readySongs[id] = nil }
         rowsShown = [:]
@@ -289,6 +349,7 @@ public final class SubscribedPlaylists {
     }
 
     func announce() {
+        invalidateFiles()
         rememberServices()
         rowsShown = [:]
         revision += 1

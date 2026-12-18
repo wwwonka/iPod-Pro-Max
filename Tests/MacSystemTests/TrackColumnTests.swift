@@ -100,13 +100,24 @@ import Testing
             $0.subviews.contains { $0 is DownloadGlyph }
         })
         #expect(!button.isHidden && button.isEnabled)
+        button.fill = .systemPink
         header.refreshDownload(.downloaded)
         #expect(!button.isHidden && !button.isEnabled)
         #expect(button.toolTip == "Downloaded")
+        button.updateLayer()
+        #expect(button.layer?.shadowOpacity == 0)
+        #expect((button.layer?.backgroundColor?.alpha ?? 1) < 0.1)
+        let glyph = try #require(button.subviews.compactMap { $0 as? DownloadGlyph }.first)
+        #expect(!glyph.isOnColor)
+        button.highlight(true)
+        #expect(button.layer?.animation(forKey: "press") == nil)
         header.refreshDownload(nil)
         #expect(button.isHidden)
         header.refreshDownload(.offered)
         #expect(button.isEnabled)
+        button.updateLayer()
+        #expect(glyph.isOnColor)
+        #expect(button.layer?.backgroundColor?.alpha == 1)
     }
 }
 #endif
