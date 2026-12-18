@@ -109,58 +109,78 @@ final class SectionFilterFieldMac: NSView {
             super.select(withFrame: searchTextRect(forBounds: rect), in: controlView, editor: editor, delegate: delegate, start: start, length: length)
         }
     }
-    private final class Surface: NSSearchField {
-        private let nativeCell = NSSearchFieldCell(textCell: "")
-        override init(frame: NSRect) {
-            super.init(frame: frame)
-            cell = nativeCell
-            isEditable = false
-            isSelectable = false
-            focusRingType = .none
-            nativeCell.controlSize = .small
-            nativeCell.searchButtonCell = nil
-            nativeCell.cancelButtonCell = nil
-            nativeCell.placeholderString = " " // empty would draw the system's "Search"
-        }
-        required init?(coder: NSCoder) { fatalError() }
+    final class Placeholder: NSTextField {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
-    private final class Placeholder: NSTextField {
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    }
+    /// The text and the toolbar search's focus ring; the outline is `SectionFilterFieldMac`'s, which stays while the text travels.
     final class Field: NSSearchField {
         var onEndEditing: () -> Void = {}
         var onWillFocus: () -> Void = {}
+        private var observers: [NSObjectProtocol] = []
+        /// The system draws its ring over any mask: it waits for the field to be uncovered.
+        var holdsRing = false {
+            didSet {
+                guard holdsRing != oldValue else { return }
+                focusRingType = holdsRing ? .none : .exterior
+                cell?.focusRingType = focusRingType
+                noteFocusRingMaskChanged()
+            }
+        }
+
+        override var focusRingMaskBounds: NSRect { SearchFieldOutlineMac.isActive(window) ? bounds : .zero }
+        override func drawFocusRingMask() {
+            if SearchFieldOutlineMac.isActive(window) { SearchFieldOutlineMac.fillShape(bounds) }
+        }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            guard let window else { return }
+            for (name, object) in [(NSWindow.didBecomeKeyNotification, window), (NSWindow.didResignKeyNotification, window),
+                                   (MacWindowLifecycle.visualActivationDidChange, nil)] as [(Notification.Name, Any?)] {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.noteFocusRingMaskChanged()
+                        self?.superview?.needsDisplay = true
+                    }
+                })
+            }
+        }
+        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
         override func becomeFirstResponder() -> Bool {
             onWillFocus()
+            superview?.needsDisplay = true
             return super.becomeFirstResponder()
         }
         override func textDidEndEditing(_ notification: Notification) {
             super.textDidEndEditing(notification)
+            superview?.needsDisplay = true
             onEndEditing()
         }
     }
     let field = Field()
-    private let surface = Surface()
-    private let placeholder = Placeholder(labelWithString: SectionFilter.label)
+    let placeholder = Placeholder(labelWithString: SectionFilter.label)
+
+    override func draw(_ dirtyRect: NSRect) {
+        SearchFieldOutlineMac.draw(in: bounds, of: self, focused: field.currentEditor() != nil, active: SearchFieldOutlineMac.isActive(window))
+    }
 
     func updatePlaceholder() { placeholder.isHidden = !field.stringValue.isEmpty }
 
-    func animateArrival(reduced: Bool) {
-        let duration = reduced ? ViewTransitionTiming.reducedFade : SectionControlsStyle.fieldSurfaceFade
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.toValue = 1
-        fade.duration = duration
-        surface.layer?.add(fade, forKey: "surfaceArrival")
-        let text = CABasicAnimation(keyPath: "opacity")
-        text.fromValue = 0
-        text.toValue = 1
-        text.duration = reduced ? ViewTransitionTiming.reducedFade : SectionControlsStyle.placeholderFade
-        text.beginTime = CACurrentMediaTime() + (reduced ? 0 : SectionControlsStyle.placeholderDelay)
-        text.fillMode = .backwards
-        placeholder.layer?.add(text, forKey: "placeholderArrival")
+    /// Opaque over the whole field and its ring, with a soft leading edge; moved right by what is covered.
+    /// What it moves past the trailing edge is cut there, so the prompt comes out of it.
+    func revealMask() -> CALayer {
+        let room = SectionControlsStyle.fieldRingRoom, feather = SectionControlsStyle.fieldFeather
+        let width = feather + bounds.width + 2 * room
+        let mask = CAGradientLayer()
+        mask.startPoint = CGPoint(x: 0, y: 0.5)
+        mask.endPoint = CGPoint(x: 1, y: 0.5)
+        mask.colors = [CGColor(gray: 0, alpha: 0), CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 1)]
+        mask.locations = [0, NSNumber(value: Double(feather / width)), 1]
+        mask.frame = NSRect(x: -room - feather, y: -room, width: width, height: bounds.height + 2 * room)
+        return mask
     }
+
     // Native NSSearchField owns the clear action; `SectionLoupeGlyphMac` is its loupe.
     var inTopRightPanelCorner = false
     var panelRadius: CGFloat = 0
@@ -173,17 +193,16 @@ final class SectionFilterFieldMac: NSView {
         field.isSelectable = true
         field.controlSize = .small
         field.font = .systemFont(ofSize: SectionControlsStyle.fieldFontSize)
-        field.focusRingType = .none
+        field.focusRingType = .exterior
+        field.cell?.focusRingType = .exterior
         field.placeholderString = " " // `placeholder` draws ours
         field.setAccessibilityLabel(SectionFilter.label)
         field.sendsSearchStringImmediately = true
-        surface.wantsLayer = true
         placeholder.wantsLayer = true
+        field.wantsLayer = true
         placeholder.font = field.font
         placeholder.textColor = .placeholderTextColor
-        surface.setAccessibilityElement(false)
         placeholder.setAccessibilityElement(false)
-        addSubview(surface)
         addSubview(field)
         addSubview(placeholder)
     }
@@ -191,22 +210,22 @@ final class SectionFilterFieldMac: NSView {
     override var isFlipped: Bool { true }
     override func layout() {
         super.layout()
-        field.frame = NSRect(x: 0, y: 0, width: bounds.width, height: SectionControlsStyle.fieldHeight)
-        surface.frame = field.frame
-        placeholder.frame = NSRect(x: SectionControlsStyle.placeholderX, y: 2,
+        field.frame = NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height)
+        placeholder.frame = NSRect(x: SectionControlsStyle.placeholderX, y: SectionControlsStyle.fieldTextOffset,
                                    width: max(0, bounds.width - 40), height: 15)
     }
 }
 
 /// A section's `[counter] [☰ ⌄] [🔍]`: the filter and sort menu, and the `Filter` field the loupe opens.
-/// Right aligned in whatever frame it is given; its width follows the counter and the field.
+/// Right aligned in whatever frame it is given; its width follows the counter only.
 @MainActor
 final class SectionControlsMac: NSView, NSSearchFieldDelegate {
     let menuButton = AlbumFilterButtonMac()
     let loupe = SectionLoupeButtonMac()
     let filterView = SectionFilterFieldMac()
     let glyph = SectionLoupeGlyphMac()
-    private var openGeneration = 0
+    /// Counts openings and closings.
+    private(set) var openGeneration = 0
     let counterClip = NSView()
     let counterLabel = NSTextField(labelWithString: "")
     private var onText: (String) -> Void = { _ in }
@@ -244,7 +263,7 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
         filterView.field.onEndEditing = { [weak self] in self?.apply(.blurred) }
         filterView.field.onWillFocus = { [weak self] in
             guard let self else { return }
-            if !self.session.focused { self.previousResponder = self.window?.firstResponder }
+            if !self.session.focused { self.rememberResponder() }
             self.apply(.focused)
         }
         filterView.field.target = self
@@ -261,9 +280,8 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
     override var isFlipped: Bool { true }
 
     override var intrinsicContentSize: NSSize {
-        let trailing = isOpen ? SectionControlsStyle.fieldWidth : SectionControlsStyle.loupeWidth
         let counter = counterWidth > 0 ? counterWidth + SectionControlsStyle.counterGap : 0
-        return NSSize(width: counter + SectionControlsStyle.menuWidth + SectionControlsStyle.gap + trailing,
+        return NSSize(width: counter + SectionControlsLayout.width,
                       height: SectionControlsStyle.height)
     }
 
@@ -330,7 +348,10 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
                 delivery = nil
                 onText(text)
             case .focus:
-                if field.currentEditor() == nil, window?.firstResponder !== field { previousResponder = window?.firstResponder }
+                // Asked again while it has the keyboard, AppKit would end the editing first: an empty
+                // field would close and open again under the clear button.
+                if let editor = field.currentEditor(), window?.firstResponder === editor { continue }
+                rememberResponder()
                 window?.makeFirstResponder(field)
             case let .releaseFocus(restore):
                 if field.currentEditor() != nil {
@@ -344,6 +365,13 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
         if field.stringValue != session.text { field.stringValue = session.text }
         filterView.updatePlaceholder()
         setOpen(session.isOpen)
+    }
+
+    /// Where the keyboard goes back to: never the field itself, which the clear button leaves and takes again.
+    private func rememberResponder() {
+        let responder = window?.firstResponder
+        guard responder !== field, (responder as? NSTextView)?.delegate !== field else { return }
+        previousResponder = responder
     }
 
     // MARK: Counter
@@ -420,34 +448,33 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
     }
 
     private static let slideKey = "filterSlide"
-
-    /// Where a part's right edge is seen, from the trailing edge, in the middle of a movement or not.
-    private func seen(_ view: NSView) -> CGFloat {
-        let moving = view.layer?.animation(forKey: Self.slideKey) != nil
-        return (moving ? view.layer?.presentation()?.frame ?? view.frame : view.frame).maxX - bounds.width
-    }
+    private static let fadeKey = "filterFade"
 
     private func setOpen(_ open: Bool) {
         guard open != isOpen else { return }
         layoutSubtreeIfNeeded()
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let moving: [NSView] = [glyph, menuButton, counterClip]
-        let before = moving.map(seen)
-        let glyphSeen = before[0] - SectionControlsStyle.loupeWidth
-        let interrupted = !filterView.isHidden
+        glyph.wantsLayer = true
+        filterView.wantsLayer = true
+        // Where everything is seen, from the trailing edge, in the middle of a movement or not.
+        let parts: [NSView] = [glyph, menuButton, counterClip]
+        let seen = parts.map { view -> CGFloat in
+            view.wantsLayer = true
+            let moving = view.layer?.animation(forKey: Self.slideKey) != nil
+            return (moving ? view.layer?.presentation()?.frame ?? view.frame : view.frame).maxX - bounds.width
+        }
+        let glyphSeen = seen[0] - SectionControlsStyle.loupeWidth
+        let opacity = filterView.isHidden ? 0 : filterView.layer?.presentation()?.opacity ?? 1
         isOpen = open
         openGeneration &+= 1
         let generation = openGeneration
         filterView.isHidden = !open && reduced
         loupe.isHidden = open
         updateGlyphTint()
-        resized()
-        superview?.layoutSubtreeIfNeeded()
+        needsLayout = true
         layoutSubtreeIfNeeded()
-        if open {
-            filterView.updatePlaceholder()
-            if !interrupted { filterView.animateArrival(reduced: reduced) }
-        }
+        if open { filterView.updatePlaceholder() }
+        filterView.field.holdsRing = !reduced
         guard !reduced else {
             filterView.layer?.mask = nil
             for view in [glyph, open ? filterView : loupe] as [NSView] {
@@ -456,42 +483,54 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
                 fade.fromValue = 0
                 fade.toValue = 1
                 fade.duration = ViewTransitionTiming.reducedFade
-                view.layer?.add(fade, forKey: "filterFade")
+                view.layer?.add(fade, forKey: Self.fadeKey)
             }
             return
         }
-        // Offsets from each part's resting place, so that nothing is left to correct when they end.
-        func slide(from: CGFloat, to: CGFloat = 0) -> CABasicAnimation {
-            let animation = CABasicAnimation(keyPath: "transform.translation.x")
+        // Everything already has its final place: the offsets only lead to it.
+        let duration = open ? SectionControlsStyle.fieldOpen : SectionControlsStyle.fieldClose
+        let c = SectionControlsStyle.fieldCurve
+        let curve = CAMediaTimingFunction(controlPoints: Float(c.0), Float(c.1), Float(c.2), Float(c.3))
+        func animation(_ keyPath: String, from: CGFloat, to: CGFloat) -> CABasicAnimation {
+            let animation = CABasicAnimation(keyPath: keyPath)
             animation.fromValue = from
             animation.toValue = to
-            animation.duration = open ? SectionControlsStyle.fieldOpen : SectionControlsStyle.fieldClose
-            animation.timingFunction = motionCurve
+            animation.duration = duration
+            animation.timingFunction = curve
+            animation.fillMode = .forwards
+            animation.isRemovedOnCompletion = false
             return animation
         }
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.openGeneration == generation else { return }
-                self.filterView.layer?.mask = nil
                 self.filterView.isHidden = !self.isOpen
+                self.filterView.field.holdsRing = false
+                self.filterView.layer?.mask = nil
+                self.filterView.layer?.removeAnimation(forKey: Self.fadeKey)
+                for view in [self.filterView.placeholder, self.filterView.field] { view.layer?.removeAnimation(forKey: Self.slideKey) }
             }
         }
-        for (view, x) in zip(moving, before) {
-            view.wantsLayer = true
-            view.layer?.add(slide(from: SectionControlsLayout.offset(seenAt: x, restingAt: view.frame.maxX - bounds.width)), forKey: Self.slideKey)
+        func slide(_ view: NSView, from offset: CGFloat) {
+            let slide = animation("transform.translation.x", from: offset, to: 0)
+            slide.isRemovedOnCompletion = true
+            view.layer?.add(slide, forKey: Self.slideKey)
         }
-        // The field stays in place; the loupe's trailing edge uncovers it, or covers it again.
-        let mask = CALayer()
-        mask.backgroundColor = .black
-        let clear = SectionControlsStyle.fieldGlyphX + SectionControlsStyle.loupeWidth
-        mask.frame = NSRect(x: clear, y: -4, width: filterView.bounds.width - clear, height: filterView.bounds.height + 8)
-        let cover = slide(from: SectionControlsLayout.covered(glyphSeenAt: glyphSeen),
-                          to: SectionControlsLayout.covered(glyphSeenAt: SectionControlsLayout(open: open).glyph.minX))
-        cover.fillMode = .forwards
-        cover.isRemovedOnCompletion = false
+        for (view, x) in zip(parts, seen) {
+            slide(view, from: SectionControlsLayout.offset(seenAt: x, restingAt: view.frame.maxX - bounds.width))
+        }
+        let fade = animation("opacity", from: CGFloat(opacity), to: open ? 1 : 0)
+        if open { fade.duration = SectionControlsStyle.fieldFade }
+        filterView.layer?.add(fade, forKey: Self.fadeKey)
+        // The outline stays in place. The text and the caret keep their distance to the loupe, which never passes over them.
+        let covered = (from: SectionControlsLayout.covered(glyphSeenAt: glyphSeen),
+                       to: SectionControlsLayout.covered(glyphSeenAt: SectionControlsLayout(open: open).glyph.minX))
+        let mask = filterView.revealMask()
         filterView.layer?.mask = mask
-        mask.add(cover, forKey: Self.slideKey)
+        for layer in [mask, filterView.placeholder.layer, filterView.field.layer] {
+            layer?.add(animation("transform.translation.x", from: covered.from, to: covered.to), forKey: Self.slideKey)
+        }
         CATransaction.commit()
     }
 

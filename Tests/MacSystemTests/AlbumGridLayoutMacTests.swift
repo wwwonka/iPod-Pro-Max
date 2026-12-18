@@ -192,7 +192,8 @@ import Testing
         controls.openFilter()
         bar.layoutSubtreeIfNeeded()
         controls.layoutSubtreeIfNeeded()
-        #expect(bar.convert(controls.filterView.bounds, from: controls.filterView).maxX == searchRight, "opening keeps the edge")
+        let field = bar.convert(controls.filterView.bounds, from: controls.filterView)
+        #expect(field.maxX == searchRight, "opening keeps the edge")
         #expect(controls.filterView.inTopRightPanelCorner)
     }
 

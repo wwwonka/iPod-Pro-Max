@@ -16,10 +16,10 @@ public enum SectionControlsStyle {
     /// Every corner but the one that follows the panel's.
     public static let radius: CGFloat = 3
 
-    public static let menuWidth: CGFloat = 32
+    public static let menuWidth: CGFloat = 34
     /// Frames of the two symbols in the menu button, so their ink has the same margins and centre line.
     public static let menuIcon = CGRect(x: 2.5, y: 0, width: 17, height: 18)
-    public static let menuChevron = CGRect(x: 19.75, y: 0.5, width: 9, height: 18)
+    public static let menuChevron = CGRect(x: 22.25, y: 0, width: 9, height: 18)
     public static let menuSymbolSize = 13.0
     public static let chevronSymbolSize = 8.0
 
@@ -28,14 +28,15 @@ public enum SectionControlsStyle {
     public static let fieldWidth: CGFloat = 150
     public static let fieldSymbolSize = 11.0
     /// The loupe's 18 pt frame inside the open field.
-    public static let fieldGlyphX: CGFloat = 4
+    public static let fieldGlyphX: CGFloat = 3
+    /// The symbol sits high in its frame.
+    public static let glyphOffset: CGFloat = 0.5
     public static let fieldFontSize: CGFloat = 11
     /// Lines the typed text up with the loupe, and `Filter` with the typed text.
-    public static let fieldTextOffset: CGFloat = 2
-    public static let fieldTextX: CGFloat = 25
-    public static let placeholderX: CGFloat = 24
+    public static let fieldTextOffset: CGFloat = 3
+    public static let fieldTextX: CGFloat = 24
+    public static let placeholderX: CGFloat = 23
     public static let fieldBorder: CGFloat = 1
-    public static let fieldFill: CGFloat = 0.10
     public static let hoverFill: CGFloat = 0.09
     public static let pressFill: CGFloat = 0.16
 
@@ -45,12 +46,15 @@ public enum SectionControlsStyle {
     public static let counterEntrance = 0.36
     public static let counterOpacity = 0.28
     public static let counterTranslation: CGFloat = 12
-    public static let fieldOpen = 0.28
-    public static let fieldClose = 0.22
-    public static let fieldSurfaceFade = 0.12
-    public static let placeholderFade = 0.16
-    public static let placeholderDelay = 0.08
-    public static let fieldHeight: CGFloat = 19
+    public static let fieldOpen = 0.38
+    public static let fieldClose = 0.26
+    /// Starts gently and settles without passing its end.
+    public static let fieldCurve = (0.32, 0.72, 0.0, 1.0)
+    public static let fieldFade = 0.16
+    /// The field is uncovered by a soft edge, and with room around it for the focus ring.
+    public static let fieldFeather: CGFloat = 16
+    public static let fieldRingRoom: CGFloat = 6
+    public static let fieldHeight: CGFloat = 20
     /// The counter only fades as it leaves, like the sidebar's page dots.
     public static let counterFade = 0.18
 

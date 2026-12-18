@@ -27,6 +27,8 @@ public struct SectionFilterSession: Sendable {
     private var revision: UInt64 = 0
     private var pending: Delivery?
     private var modelText = ""
+    /// Texts replaced by a delivery, which a redraw made before it may still carry.
+    private var replaced: Set<String> = []
     public init() {}
 
     public mutating func handle(_ event: Event) -> [Effect] {
@@ -41,9 +43,12 @@ public struct SectionFilterSession: Sendable {
                 self.revision = revision
                 self.text = text
                 modelText = text
+                replaced = []
                 focused = false
                 return [.cancel, .releaseFocus(restore: false)]
             }
+            // Sent before the last delivery: it would bring back what was just typed over or cleared.
+            if text == modelText { replaced = [] } else if replaced.contains(text) { return [] }
             // An ordinary redraw may still carry the last delivered value, before the keystroke.
             if pending == nil && text != modelText { self.text = text }
             modelText = text
@@ -77,8 +82,7 @@ public struct SectionFilterSession: Sendable {
         case let .elapsed(token):
             guard token == pending, token.scope == scope, token.generation == generation else { return [] }
             pending = nil
-            modelText = text
-            return [.deliver(token, text)]
+            return [deliver(token)]
         }
     }
 
@@ -89,7 +93,13 @@ public struct SectionFilterSession: Sendable {
             pending = token
             return [.cancel, .schedule(token, delay: delay)]
         }
+        return [.cancel, deliver(token)]
+    }
+
+    private mutating func deliver(_ token: Delivery) -> Effect {
+        if text != modelText { replaced.insert(modelText) }
+        replaced.remove(text)
         modelText = text
-        return [.cancel, .deliver(token, text)]
+        return .deliver(token, text)
     }
 }

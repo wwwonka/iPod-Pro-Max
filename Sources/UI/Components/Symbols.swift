@@ -152,14 +152,14 @@ func symbolRGB(_ tint: SymbolTint, dark: Bool) -> (r: UInt8, g: UInt8, b: UInt8)
 
     /// An SF Symbol, at `pointSize` when given. Nil on macOS 10.15, which has no SF Symbols: the
     /// app then shows no icon there.
-    func systemSymbol(_ name: String, description: String? = nil, pointSize: Double? = nil) -> NSImage? {
+    func systemSymbol(_ name: String, description: String? = nil, pointSize: Double? = nil, weight: NSFont.Weight = .regular) -> NSImage? {
         if let custom = customSymbols[name] { return customSymbolImage(custom, description: description, pointSize: pointSize ?? SymbolDrawingStyle.customPointSize) }
         guard #available(macOS 11, *) else { return nil }
         // `music.mic` is Apple's earlier name for this same symbol on macOS 15 and older.
         let image = NSImage(systemSymbolName: name, accessibilityDescription: description)
             ?? (name == "microphone.dynamic.on.stand" ? NSImage(systemSymbolName: "music.mic", accessibilityDescription: description) : nil)
         guard let pointSize else { return image }
-        return image?.withSymbolConfiguration(.init(pointSize: pointSize, weight: .regular))
+        return image?.withSymbolConfiguration(.init(pointSize: pointSize, weight: weight))
     }
 
     private func symbolPath(_ symbol: CustomSymbol) -> NSBezierPath {

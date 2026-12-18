@@ -78,7 +78,7 @@ final class AlbumFilterButtonMac: SectionBarButtonMac {
         iconView.imageScaling = .scaleNone
         addSubview(iconView)
 
-        chevronView.image = systemSymbol(AlbumBrowserMenu.chevronSymbol, description: nil, pointSize: SectionControlsStyle.chevronSymbolSize)
+        chevronView.image = systemSymbol(AlbumBrowserMenu.chevronSymbol, description: nil, pointSize: SectionControlsStyle.chevronSymbolSize, weight: .semibold)
         chevronView.imageScaling = .scaleNone
         addSubview(chevronView)
 

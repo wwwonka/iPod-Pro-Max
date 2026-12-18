@@ -60,10 +60,11 @@ import Testing
         button.frame = NSRect(origin: .zero, size: button.intrinsicContentSize)
         button.layoutSubtreeIfNeeded()
         #expect(button.frame.height == 18)
-        let split: CGFloat = 19.25
+        let split: CGFloat = 20.5
         let lines = try ink(button, from: 0, to: split), chevron = try ink(button, from: split, to: button.bounds.width)
         #expect(abs(lines.midY - chevron.midY) <= 0.5)
         #expect(abs(lines.midY - button.bounds.midY) <= 0.5)
+        #expect((4...5).contains(chevron.minX - lines.maxX), "room between the two")
         #expect(abs(lines.minX - (button.bounds.width - chevron.maxX)) <= 0.5)
     }
 
@@ -157,11 +158,14 @@ import Testing
         controls.openFilter()
         controls.layoutSubtreeIfNeeded()
         let open = (glyph: x(controls.glyph), menu: x(controls.menuButton))
-        for (view, travel) in [(controls.glyph, closed.glyph - open.glyph), (controls.menuButton, closed.menu - open.menu)] as [(NSView, CGFloat)] {
-            let animation = try slide(view)
-            #expect(animation.keyPath == "transform.translation.x")
-            #expect(animation.fromValue as? CGFloat == travel && animation.toValue as? CGFloat == 0)
-        }
+        #expect(open.menu < closed.menu && open.glyph < closed.glyph)
+        #expect(try slide(controls.menuButton).fromValue as? CGFloat == closed.menu - open.menu)
+        let arrival = try slide(controls.glyph)
+        #expect(arrival.keyPath == "transform.translation.x" && arrival.duration == SectionControlsStyle.fieldOpen)
+        #expect(arrival.fromValue as? CGFloat == closed.glyph - open.glyph && arrival.toValue as? CGFloat == 0)
+        let reveal = try #require(controls.filterView.layer?.mask?.animation(forKey: "filterSlide") as? CABasicAnimation)
+        #expect(reveal.fromValue as? CGFloat == closed.glyph - open.glyph && reveal.toValue as? CGFloat == 0, "with the loupe")
+        #expect(controls.field.currentEditor() != nil, "the keyboard doesn't wait for the movement")
         #expect((controls.filterView.field.cell as? NSSearchFieldCell)?.searchButtonCell == nil, "one loupe")
         let glyph = controls.glyph
         controls.dismissFilter()
@@ -176,6 +180,36 @@ import Testing
         controls.layoutSubtreeIfNeeded()
         #expect(controls.isOpen && !controls.filterView.isHidden && x(glyph) == open.glyph)
         #expect(try slide(glyph).toValue as? CGFloat == 0)
+    }
+
+    @Test func theNativeCrossEmptiesOnceAndTheFieldStaysWithTheKeyboard() throws {
+        let host = makeHost()
+        defer { host.window.close() }
+        var texts: [String] = []
+        show(host.controls) { texts.append($0) }
+        #expect(host.window.makeFirstResponder(host.other))
+        host.controls.openFilter()
+        let field = host.controls.filterView.field
+        for text in ["blue", "red"] {
+            let editor = try #require(field.currentEditor() as? NSTextView)
+            editor.insertText(text, replacementRange: NSRange(location: 0, length: 0))
+            show(host.controls, counter: "2 songs", text: text) { texts.append($0) }
+            let opened = host.controls.openGeneration
+            let cross = try #require((field.cell as? NSSearchFieldCell)?.cancelButtonCell)
+            // As a click on it does, the field loses the keyboard and takes it back.
+            #expect(host.window.makeFirstResponder(field))
+            #expect(field.sendAction(cross.action, to: cross.target))
+            #expect(field.stringValue.isEmpty && texts.last == "")
+            #expect(host.controls.isOpen && host.controls.openGeneration == opened, "never closed and opened again")
+            #expect(field.currentEditor() != nil && host.window.firstResponder === field.currentEditor())
+            // A redraw prepared before the click.
+            show(host.controls, counter: "2 songs", text: text) { texts.append($0) }
+            #expect(field.stringValue.isEmpty)
+            show(host.controls) { texts.append($0) }
+        }
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        #expect(!host.controls.isOpen && host.window.firstResponder === host.other, "not back to the field itself")
     }
 
     @Test func openNativeFieldCanDrawItsSurface() throws {

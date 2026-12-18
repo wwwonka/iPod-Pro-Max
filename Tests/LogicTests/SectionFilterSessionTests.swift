@@ -18,6 +18,21 @@ import Testing
         #expect(session.handle(.elapsed(token)).isEmpty)
     }
 
+    @Test func aRedrawSentBeforeClearingDoesNotBringTheTextBack() {
+        var session = SectionFilterSession()
+        _ = session.handle(.update(scope: page, text: "", revision: 0))
+        _ = session.handle(.activate)
+        _ = session.handle(.changed("blue", typed: false, composing: false))
+        _ = session.handle(.update(scope: page, text: "blue", revision: 0))
+        _ = session.handle(.clear)
+        _ = session.handle(.update(scope: page, text: "blue", revision: 0))
+        #expect(session.text.isEmpty && session.focused)
+        // Once the page has caught up, the same text from it is a new one.
+        _ = session.handle(.update(scope: page, text: "", revision: 0))
+        _ = session.handle(.update(scope: page, text: "blue", revision: 0))
+        #expect(session.text == "blue")
+    }
+
     @Test func focusWhitespaceClearDismissAndScope() {
         var session = SectionFilterSession()
         _ = session.handle(.update(scope: page, text: " ", revision: 0))
