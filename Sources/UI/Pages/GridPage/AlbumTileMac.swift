@@ -18,6 +18,8 @@ final class AccessibleAlbumTileView: NSView {
 }
 
 final class AlbumTile: NSCollectionViewItem {
+    /// Keys of the glides to a new column, several of which can be running.
+    static let glidePrefix = "glide"
     var onActivate: () -> Void = {}
     var onPlayAlbum: () -> Void = {}
     var onHoverChange: (AlbumTile, Bool, Bool) -> Void = { _, _, _ in }
@@ -254,6 +256,7 @@ final class AlbumTile: NSCollectionViewItem {
         }
         accessibleView.clipsToBounds = false
         view = accessibleView
+        accessibleView.wantsLayer = true
         selectionRing.frame = NSRect(x: 0, y: 50, width: 172, height: 172)
         selectionRing.wantsLayer = true
         selectionRing.layer?.cornerRadius = AlbumGridStyle.gameRingRadius
@@ -344,6 +347,8 @@ final class AlbumTile: NSCollectionViewItem {
     }
     override func prepareForReuse() {
         super.prepareForReuse()
+        // A reused tile is another item: it must not inherit a glide.
+        for key in view.layer?.animationKeys() ?? [] where key.hasPrefix(Self.glidePrefix) { view.layer?.removeAnimation(forKey: key) }
         task?.cancel()
         albumID = ""
         artworkURL = nil

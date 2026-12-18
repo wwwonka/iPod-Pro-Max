@@ -17,7 +17,9 @@ public final class LibrarySession {
     public enum Scope { case playlists, full }
 
     /// The library as displayed. Playlist edits update it at once; the save confirms it.
-    public var library: Library? { didSet { didChange.send() } }
+    public var library: Library? { didSet { revision &+= 1; didChange.send() } }
+    /// Grows with every change of `library`, so what is worked out from it knows when it is stale.
+    public private(set) var revision = 0
     /// The loaded portable library (store + saved cache). Changes together with `library`.
     public private(set) var loaded: LoadedPortableLibrary?
     /// True while edits are queued or being saved.

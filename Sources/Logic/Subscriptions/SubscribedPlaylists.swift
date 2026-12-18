@@ -341,11 +341,13 @@ public final class SubscribedPlaylists {
         for song in songs { readySongs[song.id] = song }
         for id in replaced { readySongs[id] = nil }
         rowsShown = [:]
+        revision += 1
     }
 
     /// This cover's file is known to exist, or no longer does.
     func setCover(_ key: String, exists: Bool) {
-        if exists { checkedCovers.insert(key) } else { checkedCovers.remove(key) }
+        let changed = exists ? checkedCovers.insert(key).inserted : checkedCovers.remove(key) != nil
+        if changed { revision += 1 }
     }
 
     func announce() {

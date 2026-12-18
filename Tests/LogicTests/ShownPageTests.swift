@@ -176,6 +176,19 @@ final class ShownPageTests: XCTestCase {
         XCTAssertEqual(model.shown.musicGrid(matching: "").items.last?.rows.count, 2)
     }
 
+    /// Like Albums: asking again hands back the same array, and only a real change makes another one.
+    func testTheGridOfPlaylistsIsCachedUntilWhatItComesFromChanges() async throws {
+        let id = playlist("Zulu", [ids[0]])
+        _ = try await library.saved()
+        model.navigation.go(to: .allPlaylists)
+        let first = model.shown.musicGrid(matching: "").items
+        model.session.library = model.session.library
+        XCTAssertTrue(model.shown.musicGrid(matching: "").items.sameStorage(as: first), "same cells, same array")
+        model.session.addTracks([ids[1]], toPlaylist: id)
+        _ = try await library.saved()
+        XCTAssertEqual(model.shown.musicGrid(matching: "").items.first?.rows.count, 2)
+    }
+
     func testTheGridOfPlaylistsOpensFoldersAndPages() throws {
         let folder = model.session.createPlaylist(base: "Folder", isFolder: true), inside = playlist("Inside", [ids[1]])
         model.session.movePlaylist(inside, toFolder: folder, atIndex: nil)

@@ -162,6 +162,61 @@ import Testing
         coordinator.magnify(by: 0, phase: .ended, at: point, in: collection)
     }
 
+    @Test func theSortButtonIsFourPointsFromThePanelsTopAndRight() throws {
+        let (window, host, _, coordinator) = makeHosted(albumCount: 4, kind: .playlists)
+        defer { window.close() }
+        let bar = try #require(host.headerBar)
+        bar.layoutSubtreeIfNeeded()
+        let button = try #require(coordinator.filterButton)
+        #expect(button.frame.minY == 4)
+        #expect(bar.bounds.width - button.frame.maxX == 4)
+    }
+
+    @Test func aFastPinchAcrossColumnsKeepsSizingWhileCoversGlide() throws {
+        let (window, host, collection, coordinator) = makeHosted(albumCount: 60, kind: .playlists)
+        defer { window.close() }
+        let layout = try #require(collection.collectionViewLayout as? AlbumGridFlowLayout)
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let width = Double(host.scroll.contentView.bounds.width)
+        let second = IndexPath(item: 4, section: 0)
+        func glides() -> [CABasicAnimation] {
+            guard let layer = collection.item(at: second)?.view.layer else { return [] }
+            return (layer.animationKeys() ?? []).filter { $0.hasPrefix(AlbumTile.glidePrefix) }.sorted()
+                .compactMap { layer.animation(forKey: $0) as? CABasicAnimation }
+        }
+        func pinch(to size: Double, columns: Int) throws {
+            coordinator.updateZoom(size, in: collection)
+            let expected = AlbumGridLayout(width: width, artworkSize: size)
+            #expect(expected.columns == columns)
+            #expect(coordinator.columns == columns)
+            #expect(abs(Double(layout.itemSize.width) - expected.tileWidth) < 0.01, "size follows at once")
+            #expect(abs(Double(layout.sectionInset.left) - expected.margin) < 0.01)
+            let view = try #require(collection.item(at: second)).view
+            #expect(abs(Double(view.frame.width) - expected.tileWidth) < 0.5, "the tile itself is not held back")
+        }
+        coordinator.updateZoom(270, in: collection)
+        collection.item(at: second)?.view.layer?.removeAllAnimations()
+        let view = try #require(collection.item(at: second)).view
+        let before = try #require(view.layer).position
+        try pinch(to: 220, columns: 4)
+        if !reduced {
+            // Item 4 moves up a row: its glide starts exactly where it was.
+            let glide = try #require(glides().last)
+            let offset = try #require(glide.fromValue as? NSValue).pointValue
+            let now = try #require(view.layer).position
+            #expect(abs(now.x + offset.x - before.x) < 0.5)
+            #expect(abs(now.y + offset.y - before.y) < 0.5)
+            #expect(glide.isAdditive)
+        }
+        // Without waiting: a size step in the same row arrangement, then another threshold.
+        try pinch(to: 210, columns: 4)
+        try pinch(to: 170, columns: 5)
+        #expect(glides().count == (reduced ? 0 : 2), "glides add up instead of restarting")
+        coordinator.finishZoom()
+        RunLoop.current.run(until: Date().addingTimeInterval(AlbumGridStyle.pinchReflow + 0.1))
+        #expect(!coordinator.zoomActive)
+    }
+
     @Test func aScrolledGridStillSlidesUnderTheGlass() {
         let (window, host, _, _) = makeHosted(albumCount: 80)
         defer { window.close() }

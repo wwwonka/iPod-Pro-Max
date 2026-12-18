@@ -1,5 +1,6 @@
 import AppLogic
 import Foundation
+import MacTheme
 
 #if canImport(AppKitBackend)
 import AppKit
@@ -72,8 +73,6 @@ final class AlbumFilterButtonMac: NSButton {
         isBordered = false
         title = ""
         imagePosition = .noImage
-        wantsLayer = true
-        layer?.cornerRadius = 5
         setButtonType(.momentaryChange)
 
         iconView.image = systemSymbol(AlbumBrowserMenu.buttonSymbol, description: AlbumBrowserMenu.buttonLabel, pointSize: 13)
@@ -92,16 +91,20 @@ final class AlbumFilterButtonMac: NSButton {
     required init?(coder: NSCoder) { fatalError() }
 
     override var intrinsicContentSize: NSSize { NSSize(width: 34, height: 20) }
-    override var wantsUpdateLayer: Bool { true }
+    override var isFlipped: Bool { true }
 
-    override func updateLayer() {
-        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.16 : hovered ? 0.09 : 0).cgColor
+    override func draw(_ dirtyRect: NSRect) {
+        let alpha: CGFloat = isHighlighted ? 0.16 : hovered ? 0.09 : 0
+        guard alpha > 0, let context = NSGraphicsContext.current?.cgContext else { return }
+        context.addPath(AlbumGridStyle.headerHighlight(in: bounds, panelRadius: CGFloat(floatingPanelRadius)))
+        context.setFillColor(NSColor.labelColor.withAlphaComponent(alpha).cgColor)
+        context.fillPath()
     }
 
     override func layout() {
         super.layout()
         iconView.frame = NSRect(x: 4, y: 0, width: 17, height: bounds.height)
-        chevronView.frame = NSRect(x: 21, y: 1, width: 10, height: bounds.height)
+        chevronView.frame = NSRect(x: 21, y: -1, width: 10, height: bounds.height)
     }
 
     override func updateTrackingAreas() {
@@ -133,7 +136,7 @@ final class AlbumFilterButtonMac: NSButton {
     @objc private func openMenu() {
         menuTarget.onChoice = onChoice
         let menu = menuTarget.buildMenu(kind: kind, options: options, coverSize: coverSize)
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: isFlipped ? bounds.height + 4 : -4), in: self)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height + 4), in: self)
     }
 }
 #endif

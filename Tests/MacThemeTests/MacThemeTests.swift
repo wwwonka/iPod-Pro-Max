@@ -226,7 +226,25 @@ import Testing
 
 @Suite struct AlbumGridStyleTests {
     @Test func headerTrailingInsetIsNonNegativeAndTighterThanBefore() {
-        #expect(AlbumGridStyle.headerTrailingInset == 6)
+        #expect(AlbumGridStyle.headerTrailingInset == 4)
         #expect(AlbumGridStyle.headerTrailingInset >= 0)
+    }
+
+    @Test func theHighlightTopRightCornerIsConcentricWithThePanel() {
+        let rect = CGRect(x: 0, y: 0, width: 34, height: 20)
+        let path = AlbumGridStyle.headerHighlight(in: rect, panelRadius: 13)
+        // Panel corner: centre 13 pt in from the top and right edges. The highlight sits 4 pt in,
+        // so its 9 pt arc shares that centre and the gap stays 4 pt along the whole curve.
+        let centre = CGPoint(x: rect.maxX - 9, y: rect.minY + 9)
+        for degrees in stride(from: 5.0, through: 85, by: 10) {
+            let angle = degrees * .pi / 180
+            func point(_ radius: Double) -> CGPoint { CGPoint(x: centre.x + radius * cos(angle), y: centre.y - radius * sin(angle)) }
+            #expect(path.contains(point(8.9)))
+            #expect(!path.contains(point(9.1)))
+        }
+        // The three other corners keep the small radius.
+        for corner in [CGPoint(x: 2, y: 2), CGPoint(x: 2, y: 18), CGPoint(x: 32, y: 18)] { #expect(path.contains(corner)) }
+        #expect(!path.contains(CGPoint(x: 0.5, y: 0.5)))
+        #expect(abs(path.boundingBoxOfPath.width - rect.width) < 0.001 && abs(path.boundingBoxOfPath.height - rect.height) < 0.001)
     }
 }

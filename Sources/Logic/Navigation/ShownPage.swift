@@ -14,6 +14,7 @@ public final class ShownPage {
     private var cachedBrowserOptions: AlbumBrowserOptions?
     private var cachedArrangedAlbums: [AlbumInfo] = []
     private var cachedPlaylists: [AlbumInfo] = []
+    private var cachedPlaylistSources: PlaylistSources?
     private var cachedRawPlaylists: [AlbumInfo] = []
     private var cachedPlaylistOptions: AlbumBrowserOptions?
     private var cachedArrangedPlaylists: [AlbumInfo] = []
@@ -192,9 +193,18 @@ public final class ShownPage {
     /// The same array is returned while nothing shown changes, so the grid neither reloads nor
     /// rebuilds its search keys.
     public var playlists: [AlbumInfo] {
+        // Building the cells walks every playlist's songs: only when something they come from changed.
+        let sources = PlaylistSources(library: session.revision, subscriptions: subscriptions.playlists.revision,
+                                      covers: PlaylistCovers.shared.revision, folder: navigation.playlistFolder)
+        guard sources != cachedPlaylistSources else { return cachedPlaylists }
+        cachedPlaylistSources = sources
         let fresh = session.library.map { subscriptions.playlists.grid(of: navigation.playlistFolder, in: $0) } ?? []
         if !fresh.elementsEqual(cachedPlaylists, by: { $0.showsSameCell(as: $1) }) { cachedPlaylists = fresh }
         return cachedPlaylists
+    }
+
+    private struct PlaylistSources: Equatable {
+        var library: Int, subscriptions: Int, covers: Int, folder: String?
     }
 
     /// In a Browse page: the artists picked, as one, with their albums.

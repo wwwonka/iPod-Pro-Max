@@ -335,8 +335,12 @@ struct AlbumBrowser: NSViewRepresentable {
             guard clamped != artworkSize,
                   abs(clamped - artworkSize) >= 0.1 || clamped == limits.lowerBound || clamped == limits.upperBound else { return }
             let previousColumns = columns
+            let width = Double(collection.enclosingScrollView?.contentView.bounds.width ?? collection.bounds.width)
+            let wraps = columns != 0 && gridLayout(width: width, artworkSize: clamped).columns != columns
+            let before = wraps ? tilePositions(in: collection) : [:]
             artworkSize = clamped
             reflow(collection)
+            if !before.isEmpty { glideTiles(from: before, in: collection) }
             needsZoomPrefetch = columns == previousColumns
             if columns != previousColumns {
                 covers.retain(in: collection)
@@ -344,6 +348,51 @@ struct AlbumBrowser: NSViewRepresentable {
             }
             onArtworkSize(clamped)
         }
+        private func gridLayout(width: Double, artworkSize: Double) -> AlbumGridLayout {
+            let compact = onOpen == nil && artworkAspect == 1
+            return AlbumGridLayout(width: width, artworkSize: artworkSize, tall: artworkAspect,
+                                   caption: compact ? AlbumArtworkStyle.gridCaption : AlbumArtworkStyle.looseGridCaption)
+        }
+
+        /// Where each tile around the viewport sits on screen, by item.
+        @MainActor private func tilePositions(in collection: NSCollectionView) -> [Int: NSPoint] {
+            guard collection.window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                  let clip = collection.enclosingScrollView?.contentView,
+                  let layout = collection.collectionViewLayout else { return [:] }
+            // A screen around: a tile coming into view glides from where it was, too.
+            let area = collection.visibleRect.insetBy(dx: 0, dy: -collection.visibleRect.height)
+            var positions: [Int: NSPoint] = [:]
+            for attributes in layout.layoutAttributesForElements(in: area) {
+                guard let index = attributes.indexPath?.item else { continue }
+                positions[index] = NSPoint(x: attributes.frame.minX - clip.bounds.minX,
+                                           y: attributes.frame.minY - clip.bounds.minY)
+            }
+            return positions
+        }
+
+        /// The layout is already the new one, so sizes and margins keep following the fingers. Only the
+        /// way there is animated: an offset added on top, which later steps and glides simply add to.
+        @MainActor private func glideTiles(from before: [Int: NSPoint], in collection: NSCollectionView) {
+            guard let clip = collection.enclosingScrollView?.contentView else { return }
+            collection.layoutSubtreeIfNeeded()
+            let curve = AlbumGridStyle.reflowCurve
+            wrapSerial &+= 1
+            for item in collection.visibleItems() {
+                guard let tile = item as? AlbumTile, let index = collection.indexPath(for: tile)?.item,
+                      let old = before[index], let layer = tile.view.layer else { continue }
+                let new = NSPoint(x: tile.view.frame.minX - clip.bounds.minX, y: tile.view.frame.minY - clip.bounds.minY)
+                guard abs(old.x - new.x) > 0.5 || abs(old.y - new.y) > 0.5 else { continue }
+                let glide = CABasicAnimation(keyPath: "position")
+                glide.isAdditive = true
+                glide.fromValue = NSValue(point: NSPoint(x: old.x - new.x, y: old.y - new.y))
+                glide.toValue = NSValue(point: .zero)
+                glide.duration = AlbumGridStyle.pinchReflow
+                glide.timingFunction = CAMediaTimingFunction(controlPoints: Float(curve.0), Float(curve.1), Float(curve.2), Float(curve.3))
+                layer.add(glide, forKey: AlbumTile.glidePrefix + String(wrapSerial))
+            }
+        }
+        private var wrapSerial = 0
+
         func finishZoom(interrupted: Bool = false) {
             let wasActive = zoomActive
             let size = zoom.finish(displayedSize: artworkSize, interrupted: interrupted)
@@ -358,9 +407,7 @@ struct AlbumBrowser: NSViewRepresentable {
         }
         @MainActor func reflow(_ collection: NSCollectionView, reload: Bool = false) {
             let width = Double(collection.enclosingScrollView?.contentView.bounds.width ?? collection.bounds.width)
-            let compact = onOpen == nil && artworkAspect == 1
-            let grid = AlbumGridLayout(width: width, artworkSize: artworkSize, tall: artworkAspect,
-                                       caption: compact ? AlbumArtworkStyle.gridCaption : AlbumArtworkStyle.looseGridCaption)
+            let grid = gridLayout(width: width, artworkSize: artworkSize)
             let columnChanged = !reload && columns != 0 && grid.columns != columns
             let scroll = collection.enclosingScrollView as? AlbumScrollView
             let wasAtTop = scroll?.isAtTop == true
