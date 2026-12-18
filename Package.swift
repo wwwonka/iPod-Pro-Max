@@ -19,6 +19,7 @@ import PackageDescription
 
 /// The files of `Sources/UI/MacTheme` in the tested `MacTheme` module: plain numbers, no UI framework.
 let macTheme = [
+    "ScrollerTrackStyle.swift",
     "AlbumArtworkStyle.swift",
     "AlbumGridStyle.swift",
     "AlbumPageHeaderLayout.swift",

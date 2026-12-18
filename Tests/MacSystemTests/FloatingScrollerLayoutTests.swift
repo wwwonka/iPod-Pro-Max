@@ -1,0 +1,151 @@
+#if os(macOS)
+import AppKit
+import AppLogic
+import MacTheme
+import Testing
+@testable import AppUI
+
+/// Where the scrollbars sit, measured in a window that is never ordered in.
+@MainActor
+@Suite(.serialized) struct FloatingScrollerLayoutTests {
+    private final class Flipped: NSView { override var isFlipped: Bool { true } }
+
+    private let size = NSSize(width: 800, height: 600)
+    private var panelRight: CGFloat { size.width - CGFloat(floatingPanelMargin) }
+    private var panelTop: CGFloat { size.height - CGFloat(titleBarHeight) }
+    private var panelBottom: CGFloat { CGFloat(floatingPanelMargin) }
+    private let edge = CGFloat(ScrollerTrackStyle.edgeInset)
+    private let corner = CGFloat(ScrollerTrackStyle.cornerInset)
+
+    private func makeWindow() -> (NSWindow, NSView) {
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let root = NSView(frame: NSRect(origin: .zero, size: size))
+        window.contentView = root
+        return (window, root)
+    }
+
+    private func legacyScroll(_ document: NSView) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = false
+        scroll.scrollerStyle = .legacy
+        scroll.documentView = document
+        return scroll
+    }
+
+    /// A list as the content panel lays it out: below the toolbar, inside the right and bottom margins.
+    private func host(_ scroll: NSScrollView, x: CGFloat, width: CGFloat, in root: NSView) -> UnderToolbarHost {
+        let host = UnderToolbarHost(scroll)
+        host.frame = NSRect(x: x, y: panelBottom, width: width, height: panelTop - panelBottom)
+        root.addSubview(host)
+        return host
+    }
+
+    private func track(of host: UnderToolbarHost) throws -> NSRect {
+        host.layoutSubtreeIfNeeded()
+        host.scroll.tile()
+        host.scroll.reflectScrolledClipView(host.scroll.contentView)
+        FloatingScroller.attach(to: host.scroll)
+        let overlay = try #require(FloatingScroller.overlay(for: host.scroll))
+        #expect(!overlay.isHidden)
+        #expect(overlay.verticalScroller != nil)
+        return overlay.convert(overlay.bounds, to: nil)
+    }
+
+    @Test func listTrackStartsUnderTheColumnHeader() throws {
+        let (window, root) = makeWindow()
+        defer { window.close() }
+        let table = NSTableView()
+        table.addTableColumn(NSTableColumn(identifier: .init("title")))
+        table.headerView = TranslucentHeaderView()
+        table.frame = NSRect(x: 0, y: 0, width: 780, height: 3000)
+        let list = host(legacyScroll(table), x: 0, width: panelRight, in: root)
+        let rect = try track(of: list)
+        let header = try #require(table.headerView)
+        let headerRect = header.convert(header.bounds, to: nil)
+        #expect(headerRect.height > 0)
+        #expect(abs(rect.maxY - headerRect.minY) < 0.5)
+        #expect(rect.maxY < panelTop)
+        #expect(abs(rect.maxX - (panelRight - edge)) < 0.5)
+        #expect(abs(rect.minY - (panelBottom + corner)) < 0.5)
+    }
+
+    @Test func gridTrackStopsExactlyUnderTheFrostedBar() throws {
+        let (window, root) = makeWindow()
+        defer { window.close() }
+        let grid = host(legacyScroll(Flipped(frame: NSRect(x: 0, y: 0, width: 780, height: 3000))),
+                        x: 0, width: panelRight, in: root)
+        grid.headerBar = TranslucentPageHeaderBar(scrollView: grid.scroll)
+        grid.headerBarHeight = TranslucentPageHeaderBar.height
+        let rect = try track(of: grid)
+        #expect(TranslucentPageHeaderBar.height == 28)
+        #expect(abs(rect.maxY - (panelTop - 28)) < 0.5)
+        #expect(abs(rect.maxX - (panelRight - edge)) < 0.5)
+        #expect(abs(rect.minY - (panelBottom + corner)) < 0.5)
+    }
+
+    @Test func artistsPanesEachKeepTheirOwnScrollbar() throws {
+        let (window, root) = makeWindow()
+        defer { window.close() }
+        let divider: CGFloat = 250
+        let left = host(legacyScroll(Flipped(frame: NSRect(x: 0, y: 0, width: 230, height: 3000))),
+                        x: 0, width: divider, in: root)
+        left.restingTopPadding = 5
+
+        let scroll = ArtistTrackList.ArtistScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = false
+        scroll.scrollerStyle = .legacy
+        scroll.documentView = Flipped(frame: NSRect(x: 0, y: 0, width: 500, height: 3000))
+        let right = ArtistTrackList.ArtistPageHostView(scroll: scroll)
+        right.frame = NSRect(x: divider + 1, y: panelBottom, width: panelRight - divider - 1, height: panelTop - panelBottom)
+        root.addSubview(right)
+        right.layoutSubtreeIfNeeded()
+        scroll.tile()
+
+        let leftTrack = try track(of: left)
+        #expect(abs(leftTrack.maxX - (divider - edge)) < 0.5)
+        #expect(abs(leftTrack.maxY - (panelTop - corner)) < 0.5)
+        #expect(abs(leftTrack.minY - (panelBottom + corner)) < 0.5)
+
+        let scroller = try #require(scroll.verticalScroller)
+        #expect(!scroller.isHidden && scroller.isEnabled)
+        let rightTrack = scroller.convert(scroller.bounds, to: nil)
+        #expect(rightTrack.minX > divider + 1)
+        #expect(abs(rightTrack.maxX - (panelRight - edge)) < 0.5)
+        #expect(abs(rightTrack.maxY - (panelTop - ArtistLayoutMetrics.stickyHeaderHeight)) < 0.5)
+        #expect(abs(rightTrack.minY - (panelBottom + corner)) < 0.5)
+    }
+
+    @Test func albumPageTrackFollowsTheCompactHeader() throws {
+        let page = AlbumPageView(frame: NSRect(x: 0, y: 0, width: 800, height: 680))
+        page.topInset = 44
+        let songs = (0..<60).map {
+            TrackRow(id: "s\($0)", title: "Song \($0)", artist: "Artist", album: "Album", number: "\($0 + 1)",
+                     year: "2026", duration: "3:00", path: "/fixture/\($0).mp3")
+        }
+        page.show(AlbumInfo(id: "a", title: "Album", year: "2026", rows: songs, durationMs: 0, artist: "Artist"),
+                  image: nil, folder: nil, onPlay: { _, _ in })
+        page.scroll.scrollerStyle = .legacy
+        page.layoutSubtreeIfNeeded()
+        page.scroll.tile()
+        func track() throws -> NSRect {
+            let scroller = try #require(page.scroll.verticalScroller)
+            return page.convert(scroller.bounds, from: scroller) // flipped: y grows downward
+        }
+        let resting = try track()
+        #expect(abs(resting.minY - (44 + corner)) < 0.5)
+        #expect(abs(resting.maxY - (680 - corner)) < 0.5)
+        #expect(abs(resting.maxX - (800 - edge)) < 0.5)
+
+        page.scroll.contentView.scroll(to: NSPoint(x: 0, y: 900))
+        page.scroll.reflectScrolledClipView(page.scroll.contentView)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+        page.scroll.tile()
+        #expect(!page.compactHeader.isHidden)
+        #expect(abs(try track().minY - (44 + page.compactHeader.barHeight)) < 0.5)
+    }
+}
+#endif

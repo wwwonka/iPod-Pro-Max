@@ -222,6 +222,16 @@ typealias PageMetrics = AlbumPageStyle
         let maxOffset = content.frame.height - scroll.contentView.bounds.height + scroll.contentInsets.top
         setCompactShown(!isEmptyPlaylist && CompactHeaderStyle.isVisible(
             offset: scrollOffset, threshold: compactThreshold, maxOffset: maxOffset, wasVisible: !compactHeader.isHidden))
+        updateScrollerInsets()
+    }
+
+    /// The native scroller's track: under the compact header while it shows, clear of the panel's
+    /// corners otherwise. `contentInsets` already offsets it below the toolbar.
+    private func updateScrollerInsets() {
+        let corner = CGFloat(ScrollerTrackStyle.cornerInset)
+        let insets = NSEdgeInsets(top: compactHeader.isHidden ? corner : compactHeader.barHeight,
+                                  left: 0, bottom: corner, right: CGFloat(ScrollerTrackStyle.edgeInset))
+        if !NSEdgeInsetsEqual(scroll.scrollerInsets, insets) { scroll.scrollerInsets = insets }
     }
 
     /// Views change only when the state does.
@@ -260,7 +270,6 @@ typealias PageMetrics = AlbumPageStyle
         if scroll.frame != bounds { scroll.frame = bounds }
         if scroll.contentInsets.top != topInset {
             scroll.contentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
-            scroll.scrollerInsets = .init() // contentInsets already offsets the scroller below the toolbar.
             scroll.contentView.scroll(to: NSPoint(x: 0, y: -topInset))
             scroll.reflectScrolledClipView(scroll.contentView)
         }
