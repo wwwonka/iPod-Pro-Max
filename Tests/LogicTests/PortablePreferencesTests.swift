@@ -4,6 +4,19 @@ import XCTest
 
 @MainActor
 final class PortablePreferencesTests: XCTestCase {
+    func testWidthPreferencesAreIndependentByList() async throws {
+        try library.open(["Sun"])
+        library.appearance.load(nil, store: library.store)
+        library.appearance.setColumnWidths(["title": 0.4], for: .allSongs)
+        library.appearance.setColumnWidths(["title": 0.6], for: .recentMusic)
+        try await PortablePreferences.shared.flush()
+        let reopened = ListAppearance()
+        reopened.load(saved(), store: library.store)
+        XCTAssertEqual(reopened.columnWidths(for: .allSongs), ["title": 0.4])
+        XCTAssertEqual(reopened.columnWidths(for: .recentMusic), ["title": 0.6])
+        XCTAssertTrue(reopened.columnWidths(for: .favorites).isEmpty)
+    }
+
     private var library: TestLibrary!
     private let preferences = PortablePreferences()
 

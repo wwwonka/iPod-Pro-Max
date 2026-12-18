@@ -44,6 +44,7 @@ struct TrackTable: NSViewRepresentable {
         table.rowHeight = 42
         table.allowsMultipleSelection = true
         table.allowsColumnReordering = true
+        table.allowsColumnResizing = true
         table.wantsLayer = true
         table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
         table.registerForDraggedTypes([.string])
@@ -51,6 +52,7 @@ struct TrackTable: NSViewRepresentable {
         for (i, column) in columns.enumerated() {
             let c = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("\(i)"))
             c.title = column.title
+            c.resizingMask = column.sortKind == nil ? [] : .userResizingMask
             c.minWidth = 0
             if i == syncColumn || i == favoriteColumn {
                 c.minWidth = column.width
@@ -255,7 +257,9 @@ struct TrackTable: NSViewRepresentable {
                 let hide = !columns[index].isVisible(hidden: hidden, favorites: showsFavorites, sync: showsSyncCheckboxes)
                 if column.isHidden != hide { column.isHidden = hide; changed = true }
             }
-            guard changed else { return }
+            let widths = AppModel.shared.appearance.columnWidths(for: listKind)
+            guard changed || widths != columnWidths else { return }
+            columnWidths = widths
             // Sorted on a column that just went away: back to the list's own order.
             if let sortColumn = sort.column,
                table.tableColumns.first(where: { $0.identifier.rawValue == "\(sortColumn)" })?.isHidden == true {
@@ -264,15 +268,92 @@ struct TrackTable: NSViewRepresentable {
             table.enclosingScrollView?.tile()
         }
 
+        private(set) var columnWidths: [String: Double] = [:]
+
+        func saveWidths(_ widths: [String: Double]) {
+            columnWidths = widths
+            AppModel.shared.appearance.setColumnWidths(widths, for: listKind)
+        }
+
+        func tableViewColumnDidMove(_ notification: Notification) {
+            // Moving Title to or from the first slot can change its inset without changing its width.
+            table?.enumerateAvailableRowViews { row, _ in
+                for case let cell as CenteredTrackCell in row.subviews where cell.lead != nil {
+                    cell.needsLayout = true
+                }
+            }
+        }
+
+        func tableViewColumnDidResize(_ notification: Notification) {
+            guard let table = table as? MusicTrackTable, let index = table.headerView?.resizedColumn,
+                  table.tableColumns.indices.contains(index),
+                  let scroll = table.enclosingScrollView as? TrackScrollView else { return }
+            let column = table.tableColumns[index]
+            scroll.fit(table, resizing: column, to: column.width)
+        }
+
+        private func measuredWidth(_ column: NSTableColumn) -> CGFloat {
+            guard let spec = column.trackSpec, spec.sortKind != nil else { return column.width }
+            let limits = spec.layoutColumn.limits
+            let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+            let header = column.headerCell.font ?? font
+            let heading = (column.title as NSString).size(withAttributes: [.font: header]).width
+            let padding = spec.id == "title" && showsArtwork ? 63.0 : 8.0
+            var widest = max(limits.lowerBound, heading + TrackTableGeometry.headerPadding * 2)
+            // Sample the whole list evenly, including both ends. Shape only the longest strings.
+            let count = min(rows.count, 96)
+            let sample = (0..<count).map { i in
+                let row = rows[i * (rows.count - 1) / max(1, count - 1)]
+                return String(row[keyPath: spec.value].prefix(256))
+            }
+            for value in sample.sorted(by: { $0.utf16.count > $1.utf16.count }).prefix(12) {
+                widest = max(widest, (value as NSString).size(withAttributes: [.font: font]).width + padding)
+            }
+            return min(ceil(widest), limits.upperBound, 800)
+        }
+
+        func tableView(_ tableView: NSTableView, sizeToFitWidthOfColumn index: Int) -> CGFloat {
+            let column = tableView.tableColumns[index]
+            guard let table = tableView as? MusicTrackTable, let scroll = table.enclosingScrollView as? TrackScrollView,
+                  column.trackSpec?.sortKind != nil else { return column.width }
+            scroll.fit(table, resizing: column, to: measuredWidth(column))
+            scroll.finishResize()
+            return column.width
+        }
+
+        @objc private func autoSize(_ sender: NSMenuItem) {
+            guard let table = table as? MusicTrackTable, let scroll = table.enclosingScrollView as? TrackScrollView else { return }
+            if let column = sender.representedObject as? NSTableColumn {
+                scroll.fit(table, resizing: column, to: measuredWidth(column))
+            } else {
+                scroll.fit(table, measure: { self.measuredWidth($0) })
+            }
+            scroll.finishResize()
+        }
+
         func menuNeedsUpdate(_ menu: NSMenu) {
             menu.removeAllItems()
             let hidden = AppModel.shared.appearance.hiddenColumns(for: listKind)
-            for column in columns where column.sortKind != nil {
-                let item = NSMenuItem(title: column.menuTitle, action: #selector(toggleColumn(_:)), keyEquivalent: "")
+            let column = (table?.headerView as? TranslucentHeaderView)?.menuColumn
+            for entry in TrackHeaderItem.menu(column: column?.trackSpec, hidden: hidden) {
+                let item: NSMenuItem
+                switch entry {
+                case let .size(title, enabled):
+                    item = NSMenuItem(title: title, action: #selector(autoSize(_:)), keyEquivalent: "")
+                    item.representedObject = column
+                    item.isEnabled = enabled
+                case let .sizeAll(title):
+                    item = NSMenuItem(title: title, action: #selector(autoSize(_:)), keyEquivalent: "")
+                case .separator:
+                    menu.addItem(.separator())
+                    continue
+                case let .toggle(id, title, checked, enabled):
+                    item = NSMenuItem(title: title, action: #selector(toggleColumn(_:)), keyEquivalent: "")
+                    item.representedObject = id
+                    item.state = checked ? .on : .off
+                    item.isEnabled = enabled
+                }
                 item.target = self
-                item.representedObject = column.id
-                item.state = column.locked || !hidden.contains(column.id) ? .on : .off
-                item.isEnabled = !column.locked
                 menu.addItem(item)
             }
         }

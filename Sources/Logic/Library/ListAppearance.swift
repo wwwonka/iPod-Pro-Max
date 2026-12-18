@@ -41,6 +41,21 @@ public final class ListAppearance {
     /// Identifiers of the hidden columns for the default list (`All Songs`), kept for callers without a kind.
     public var hiddenColumns: Set<String> { hiddenColumns(for: .allSongs) }
     private var hiddenColumnsByList: [TrackListKind: Set<String>] = [:]
+    private var widthsByList: [String: [String: Double]] = [:]
+
+    public func columnWidths(for kind: TrackListKind) -> [String: Double] {
+        widthsByList[kind.rawValue] ?? [:]
+    }
+
+    public func setColumnWidths(_ widths: [String: Double], for kind: TrackListKind) {
+        guard widths != columnWidths(for: kind) else { return }
+        widthsByList[kind.rawValue] = widths
+        if let store {
+            PortablePreferences.shared.change(in: store) { $0.trackColumnWidthsByList[kind.rawValue] = widths }
+        }
+        didChange.send()
+    }
+
     /// Columns hidden until the user asks for them.
     static let defaultHiddenColumns: Set<String> = TrackListKind.allSongs.defaultHiddenColumns
 
@@ -70,7 +85,9 @@ public final class ListAppearance {
             }
         }
         let artists = settings?.favoriteArtists ?? []
-        guard artists != favoriteArtists || icon != favoriteIcon || loadedByList != hiddenColumnsByList else { return }
+        let widths = settings?.trackColumnWidthsByList ?? [:]
+        guard widths != widthsByList || artists != favoriteArtists || icon != favoriteIcon || loadedByList != hiddenColumnsByList else { return }
+        widthsByList = widths
         favoriteArtists = artists
         favoriteIcon = icon
         hiddenColumnsByList = loadedByList

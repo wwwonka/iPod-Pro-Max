@@ -299,34 +299,67 @@ class MusicTrackTable: NSTableView {
 
 /// Lays the columns out on every resize so all the visible ones fit, as SwiftUI's Table does.
 final class TrackScrollView: NSScrollView {
+    private var applying = false
+    private var fitted: [String: Double] = [:]
+    private var pending: [String: Double]?
+
     override func tile() {
         super.tile()
-        guard let table = documentView as? NSTableView, table.tableColumns.count == columns.count
-        else { return }
-        let shown: [(column: NSTableColumn, spec: TrackColumn)] = table.tableColumns.compactMap { column in
-            guard !column.isHidden, let index = Int(column.identifier.rawValue), columns.indices.contains(index) else { return nil }
-            return (column, columns[index])
-        }
-        guard let first = table.tableColumns.firstIndex(where: { !$0.isHidden }),
+        guard !applying, let table = documentView as? MusicTrackTable,
+              table.headerView?.resizedColumn == -1 else { return }
+        fit(table)
+    }
+
+    func fit(_ table: MusicTrackTable, resizing column: NSTableColumn? = nil,
+             to target: Double? = nil, measure: ((NSTableColumn) -> Double)? = nil) {
+        guard !applying, table.tableColumns.count == columns.count,
+              let first = table.tableColumns.firstIndex(where: { !$0.isHidden }),
               let last = table.tableColumns.lastIndex(where: { !$0.isHidden }) else { return }
-        // AppKit includes the intercell gaps and extra .inset edge padding in column rects.
-        let chrome = table.rect(ofColumn: first).minX + table.rect(ofColumn: last).maxX
-            - shown.reduce(0) { $0 + $1.column.width }
-        let available = max(0, contentView.bounds.width - chrome)
-        let controls = shown.filter { $0.spec.sortKind == nil }.reduce(0) { $0 + $1.spec.width }
-        let text = shown.filter { $0.spec.sortKind != nil }
-        let budget = max(0, available - controls)
-        let fixed = text.filter { $0.spec.width >= 1 }.reduce(0) { $0 + $1.spec.width }
-        let shares = text.filter { $0.spec.width < 1 }.reduce(0) { $0 + $1.spec.width }
-        let scale = min(1, budget / max(1, fixed + 100))
-        let flexible = budget - fixed * scale
-        var used = 0.0
-        for (column, spec) in text {
-            let width = spec.width >= 1 ? spec.width * scale : flexible * spec.width / shares
-            let next = used + width
-            column.width = next.rounded() - used.rounded()
-            used = next
+        applying = true
+        defer { applying = false }
+
+        let text = table.tableColumns.compactMap { native -> (NSTableColumn, TrackColumnLayout.Column)? in
+            guard !native.isHidden, let spec = native.trackSpec, spec.sortKind != nil else { return nil }
+            return (native, spec.layoutColumn)
         }
+        // The native span includes intercell gaps, both .inset edges and any fixed controls.
+        let chrome = table.rect(ofColumn: first).minX + table.rect(ofColumn: last).maxX
+            - text.reduce(0) { $0 + $1.0.width }
+        let budget = max(0, contentView.bounds.width - chrome)
+        let layout = TrackColumnLayout(text.map { $0.1 })
+        let saved = table.coordinator?.columnWidths ?? [:]
+        var widths: [Double]
+        if let column, let target, let index = text.firstIndex(where: { $0.0 === column }) {
+            let previous = text.map { fitted[$0.1.id] ?? $0.0.width }
+            widths = layout.resizing(index, to: target, widths: previous)
+            if widths != previous { pending = layout.proportions(widths, preserving: saved) }
+        } else if let measure {
+            let measured = text.map { measure($0.0) }
+            let weights = layout.proportions(measured, preserving: saved)
+            widths = layout.widths(available: budget, saved: weights)
+            pending = weights
+        } else {
+            widths = layout.widths(available: budget, saved: pending ?? saved)
+        }
+        for ((native, spec), width) in zip(text, widths) {
+            fitted[spec.id] = width
+            if native.width != width { native.width = width }
+        }
+        table.headerView?.needsDisplay = true
+    }
+
+    /// AppKit tracks the entire drag inside mouseDown. Persist just once when it returns.
+    func finishResize() {
+        guard let pending, let table = documentView as? MusicTrackTable else { return }
+        self.pending = nil
+        table.coordinator?.saveWidths(pending)
+    }
+}
+
+extension NSTableColumn {
+    var trackSpec: TrackColumn? {
+        guard let index = Int(identifier.rawValue), columns.indices.contains(index) else { return nil }
+        return columns[index]
     }
 }
 #endif

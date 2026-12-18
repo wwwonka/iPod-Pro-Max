@@ -6,6 +6,52 @@ import Testing
 
 @MainActor
 @Suite struct TrackColumnTests {
+    private final class DragHeader: NSTableHeaderView {
+        var dragging = -1
+        override var resizedColumn: Int { dragging }
+    }
+
+    @Test func resizeAndHeaderMenu() throws {
+        let (scroll, table, coordinator) = fixture(kind: .allSongs, favorites: true)
+        let header = try #require(table.headerView as? TranslucentHeaderView)
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for i in [syncColumn, titleColumn, favoriteColumn] {
+            let column = table.tableColumns[i]
+            header.menuColumn = column
+            coordinator.menuNeedsUpdate(menu)
+            #expect(menu.items.prefix(2).map(\.title) == ["Auto Size Column", "Auto Size All Columns"])
+            #expect(menu.items[0].isEnabled == (i == titleColumn))
+            #expect(column.resizingMask.contains(.userResizingMask) == (i == titleColumn))
+            #expect(menu.items[1].isEnabled && menu.items[2].isSeparatorItem)
+        }
+        scroll.tile()
+        let title = table.tableColumns[titleColumn]
+        let artist = table.tableColumns[3]
+        let before = artist.width
+        let original = coordinator.columnWidths
+        defer { coordinator.saveWidths(original) }
+        let drag = DragHeader()
+        table.headerView = drag
+        drag.dragging = titleColumn
+        title.width += 20
+        drag.dragging = -1
+        #expect(artist.width == before - 20)
+        #expect(coordinator.columnWidths == original)
+        scroll.finishResize()
+        let saved = coordinator.columnWidths
+        #expect(saved != original)
+        let ratio = title.width / artist.width
+        scroll.setFrameSize(NSSize(width: 1000, height: 200))
+        scroll.tile()
+        #expect(abs(title.width / artist.width - ratio) < 0.02)
+        #expect(coordinator.columnWidths == saved)
+        #expect(table.frame.width == scroll.contentView.bounds.width)
+        let fitted = coordinator.tableView(table, sizeToFitWidthOfColumn: titleColumn)
+        #expect(fitted == title.width && fitted >= 88)
+        #expect(table.frame.width == scroll.contentView.bounds.width)
+    }
+
     private let song = TrackRow(id: UUID().uuidString, title: "Song", artist: "Artist", album: "Album",
                                 number: "1", year: "2026", duration: "3:00", path: "/fixture/song.mp3")
 

@@ -5,6 +5,19 @@ import MacTheme
 
 /// Translucent table column header matching the frosted surface instead of an opaque system bar.
 final class TranslucentHeaderView: NSTableHeaderView {
+    var menuColumn: NSTableColumn?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let index = column(at: convert(event.locationInWindow, from: nil))
+        menuColumn = index >= 0 ? tableView?.tableColumns[index] : nil
+        return super.menu(for: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        (tableView?.enclosingScrollView as? TrackScrollView)?.finishResize()
+    }
+
     static func divider(in rect: NSRect, firstVisible: Bool) -> NSRect? {
         guard !firstVisible else { return nil }
         let height = min(rect.height, TrackTableGeometry.dividerHeight)
