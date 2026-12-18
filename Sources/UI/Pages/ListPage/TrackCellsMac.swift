@@ -42,9 +42,7 @@ final class SyncTrackCell: NSTableCellView {
     }
     override func layout() {
         super.layout()
-        let w = TrackTableGeometry.controlSize
-        let h = w
-        checkbox.frame = NSRect(x: ((bounds.width - w) / 2).rounded(), y: ((bounds.height - h) / 2).rounded(), width: w, height: h)
+        checkbox.frame = bounds
     }
 }
 

@@ -57,7 +57,7 @@ final class TranslucentHeaderView: NSTableHeaderView {
                 let textHeight = ceil(font.ascender - font.descender)
                 paragraph.alignment = (Int(tableColumn.identifier.rawValue).flatMap { columns.indices.contains($0) ? columns[$0].id : nil } == "time") ? .right : .left
                 let centered = NSRect(x: padded.minX,
-                                      y: rect.minY + ((rect.height - textHeight) / 2).rounded(),
+                                      y: rect.minY + TrackTableGeometry.headerTextTop,
                                       width: max(0, padded.width),
                                       height: textHeight)
                 (tableColumn.title as NSString).draw(in: centered, withAttributes: [

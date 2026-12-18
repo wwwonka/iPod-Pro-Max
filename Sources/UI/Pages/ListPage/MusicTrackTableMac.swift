@@ -321,6 +321,15 @@ final class TrackScrollView: NSScrollView {
         applying = true
         defer { applying = false }
 
+        let saved = table.coordinator?.columnWidths ?? [:]
+        let sync = table.tableColumns.first { $0.trackSpec?.id == "sync" }
+        let resizingSync = column === sync && column != nil
+        if let sync, !resizingSync {
+            let width = (pending ?? saved)["sync"] ?? TrackTableGeometry.controlSize
+            let range = TrackTableGeometry.syncWidthRange
+            sync.width = width.isFinite ? min(range.upperBound, max(range.lowerBound, width)) : range.lowerBound
+            fitted["sync"] = sync.width
+        }
         let text = table.tableColumns.compactMap { native -> (NSTableColumn, TrackColumnLayout.Column)? in
             guard !native.isHidden, let spec = native.trackSpec, spec.sortKind != nil else { return nil }
             return (native, spec.layoutColumn)
@@ -330,9 +339,18 @@ final class TrackScrollView: NSScrollView {
             - text.reduce(0) { $0 + $1.0.width }
         let budget = max(0, contentView.bounds.width - chrome)
         let layout = TrackColumnLayout(text.map { $0.1 })
-        let saved = table.coordinator?.columnWidths ?? [:]
         var widths: [Double]
-        if let column, let target, let index = text.firstIndex(where: { $0.0 === column }) {
+        if resizingSync, let sync, let target, !sync.isHidden {
+            let previousSync = fitted["sync"] ?? TrackTableGeometry.controlSize
+            let previous = [previousSync] + text.map { fitted[$0.1.id] ?? $0.0.width }
+            let adjustable = TrackColumnLayout([.init(id: "sync", limits: TrackTableGeometry.syncWidthRange, weight: 0)] + text.map { $0.1 })
+            let result = adjustable.resizing(0, to: target, widths: previous)
+            sync.width = result[0]
+            fitted["sync"] = result[0]
+            widths = Array(result.dropFirst())
+            pending = layout.proportions(widths, preserving: pending ?? saved)
+            pending?["sync"] = sync.width
+        } else if let column, let target, let index = text.firstIndex(where: { $0.0 === column }) {
             let previous = text.map { fitted[$0.1.id] ?? $0.0.width }
             widths = layout.resizing(index, to: target, widths: previous)
             if widths != previous { pending = layout.proportions(widths, preserving: saved) }

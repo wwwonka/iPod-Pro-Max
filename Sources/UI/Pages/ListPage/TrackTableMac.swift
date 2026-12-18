@@ -53,16 +53,19 @@ struct TrackTable: NSViewRepresentable {
         for (i, column) in columns.enumerated() {
             let c = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("\(i)"))
             c.title = column.title
-            c.resizingMask = column.sortKind == nil ? [] : .userResizingMask
+            c.resizingMask = column.sortKind == nil && i != syncColumn ? [] : .userResizingMask
             c.minWidth = 0
-            if i == syncColumn || i == favoriteColumn {
+            if i == syncColumn {
+                c.minWidth = TrackTableGeometry.syncWidthRange.lowerBound
+                c.maxWidth = TrackTableGeometry.syncWidthRange.upperBound
+            } else if i == favoriteColumn {
                 c.minWidth = column.width
                 c.maxWidth = column.width
             }
             c.width = column.width >= 1 ? column.width : 150
             table.addTableColumn(c)
         }
-        table.headerView = TranslucentHeaderView()
+        table.headerView = TranslucentHeaderView(frame: NSRect(x: 0, y: 0, width: 0, height: TrackTableGeometry.headerHeight))
     }
 
     func makeNSView(context: Context) -> UnderToolbarHost {
@@ -327,8 +330,8 @@ struct TrackTable: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, sizeToFitWidthOfColumn index: Int) -> CGFloat {
             let column = tableView.tableColumns[index]
             guard let table = tableView as? MusicTrackTable, let scroll = table.enclosingScrollView as? TrackScrollView,
-                  column.trackSpec?.sortKind != nil else { return column.width }
-            scroll.fit(table, resizing: column, to: measuredWidth(column))
+                  column.trackSpec?.sortKind != nil || column.trackSpec?.id == "sync" else { return column.width }
+            scroll.fit(table, resizing: column, to: column.trackSpec?.id == "sync" ? TrackTableGeometry.controlSize : measuredWidth(column))
             scroll.finishResize()
             return column.width
         }

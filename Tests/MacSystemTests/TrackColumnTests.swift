@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import AppLogic
+import MacTheme
 import Testing
 @testable import AppUI
 
@@ -85,7 +86,7 @@ import Testing
             coordinator.menuNeedsUpdate(menu)
             #expect(menu.items.prefix(2).map(\.title) == ["Auto Size Column", "Auto Size All Columns"])
             #expect(menu.items[0].isEnabled == (i == titleColumn))
-            #expect(column.resizingMask.contains(.userResizingMask) == (i == titleColumn))
+            #expect(column.resizingMask.contains(.userResizingMask) == (i == titleColumn || i == syncColumn))
             #expect(menu.items[1].isEnabled && menu.items[2].isSeparatorItem)
         }
         scroll.tile()
@@ -113,6 +114,38 @@ import Testing
         let fitted = coordinator.tableView(table, sizeToFitWidthOfColumn: titleColumn)
         #expect(fitted == title.width && fitted >= 88)
         #expect(table.frame.width == scroll.contentView.bounds.width)
+    }
+
+    @Test func syncWidthRestoresCompensatesAndResets() throws {
+        let (scroll, table, coordinator) = fixture(kind: .allSongs, favorites: true)
+        let original = coordinator.columnWidths
+        defer { coordinator.saveWidths(original) }
+        coordinator.saveWidths(["sync": 24])
+        scroll.tile()
+        let sync = table.tableColumns[syncColumn]
+        let title = table.tableColumns[titleColumn]
+        #expect(sync.width == 24)
+        let previous = title.width
+        scroll.fit(table, resizing: sync, to: 32)
+        scroll.finishResize()
+        #expect(sync.width == 32)
+        #expect(title.width == previous - 8)
+        #expect(coordinator.columnWidths["sync"] == 32)
+        scroll.setFrameSize(NSSize(width: 1000, height: 200))
+        scroll.tile()
+        #expect(sync.width == 32)
+        let restored = fixture(kind: .allSongs, favorites: true)
+        restored.0.tile()
+        #expect(restored.1.tableColumns[syncColumn].width == 32)
+        _ = coordinator.tableView(table, sizeToFitWidthOfColumn: syncColumn)
+        #expect(sync.width == 16)
+        #expect(coordinator.columnWidths["sync"] == 16)
+        let cell = try #require(coordinator.tableView(table, viewFor: sync, row: 0) as? SyncTrackCell)
+        cell.frame = NSRect(x: 0, y: 0, width: 32, height: 42)
+        cell.layoutSubtreeIfNeeded()
+        #expect(cell.checkbox.frame == cell.bounds)
+        #expect(table.tableColumns[favoriteColumn].minWidth == table.tableColumns[favoriteColumn].maxWidth)
+        #expect(table.headerView?.frame.height == 28)
     }
 
     private let song = TrackRow(id: UUID().uuidString, title: "Song", artist: "Artist", album: "Album",

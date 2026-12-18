@@ -42,7 +42,7 @@ struct PlaylistColumns {
         let card = NSRect(x: PageMetrics.margin, y: 0, width: max(0, bounds.width - PageMetrics.margin - PageMetrics.rightMargin), height: bounds.height)
         let c = PlaylistColumns(card: card)
         let h = ceil(labels[0].intrinsicContentSize.height)
-        let y = (bounds.height - h) / 2 - 2
+        let y = bounds.height - h - TrackTableGeometry.headerTextBottom
         labels[0].frame = NSRect(x: c.thumb, y: y, width: c.artist - c.thumb - 12, height: h)
         labels[1].frame = NSRect(x: c.artist, y: y, width: c.album - c.artist - 12, height: h)
         labels[2].frame = NSRect(x: c.album, y: y, width: c.timeRight - 64 - c.album, height: h)
