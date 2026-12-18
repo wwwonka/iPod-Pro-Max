@@ -69,7 +69,8 @@ public final class SubscriptionController {
 
     /// Downloads every song of these playlists that isn't here, or stops if some are downloading.
     public func toggleDownload(of playlistIDs: [String]) {
-        let stops = playlists.download(of: playlistIDs)?.isUnderWay == true
+        guard let phase = playlists.download(of: playlistIDs), phase != .downloaded else { return }
+        let stops = phase.isUnderWay
         for entry in playlistIDs.compactMap({ playlists[$0] }) {
             if stops { sync.stop(entry.id) } else { sync.downloadAll(of: entry.id) }
         }

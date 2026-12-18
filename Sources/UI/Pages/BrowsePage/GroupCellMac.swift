@@ -4,38 +4,6 @@ import AppLogic
 import Foundation
 
 extension GroupList {
-    /// A hairline that fades out at both ends instead of stopping square.
-    final class FadedRule: NSView {
-        private let gradient = CAGradientLayer()
-        override init(frame: NSRect) {
-            super.init(frame: frame)
-            wantsLayer = true
-            gradient.startPoint = CGPoint(x: 0, y: 0.5)
-            gradient.endPoint = CGPoint(x: 1, y: 0.5)
-            gradient.locations = [0, 0.22, 0.78, 1]
-            layer?.addSublayer(gradient)
-            updateColors()
-        }
-        required init?(coder: NSCoder) { fatalError() }
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        override func viewDidChangeEffectiveAppearance() {
-            super.viewDidChangeEffectiveAppearance()
-            updateColors()
-        }
-        private func updateColors() {
-            let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let color = (dark ? NSColor.white : NSColor.black).withAlphaComponent(dark ? 0.10 : 0.08).cgColor
-            let clear = color.copy(alpha: 0) ?? NSColor.clear.cgColor
-            gradient.colors = [clear, color, color, clear]
-        }
-        override func layout() {
-            super.layout()
-            CATransaction.begin(); CATransaction.setDisableActions(true)
-            gradient.frame = bounds
-            CATransaction.commit()
-        }
-    }
-
     /// A round cover (or all-items symbol) and the group's name, with an optional subtitle.
     final class GroupCell: NSTableCellView {
         let avatar = GroupAvatarView()

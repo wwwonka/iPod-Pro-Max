@@ -67,10 +67,23 @@ public final class SubscribedPlaylists {
         return states[id]?[key].flatMap(DownloadPhase.init) ?? .offered
     }
 
-    /// What the download button of these playlists shows, taken together. Nil when every song is here.
+    /// What the download button of these playlists shows, taken together. Local collections have no subscription status.
     public func download(of playlistIDs: [String]) -> DownloadPhase? {
-        let ids = playlistIDs.compactMap { self[$0]?.id }, counts = ids.compactMap { downloads[$0] }
-        return DownloadPhase(songs: ids.lazy.flatMap { self.states[$0].map { Array($0.values) } ?? [] },
+        let entries = playlistIDs.compactMap { self[$0] }
+        let counts = entries.compactMap { downloads[$0.id] }
+        let songs = entries.lazy.flatMap { entry in
+            let live = self.states[entry.id] ?? SubscribedTrackEntry.liveStates(for: entry.tracks)
+            let rows = self.rowsShown[entry.id]
+            return entry.tracks.enumerated().lazy.map { index, track -> SubscribedTrackState in
+                let state = live[track.key] ?? .notDownloaded
+                // A saved match may have disappeared from the library since the last refresh.
+                if case .available = state, let rows, rows.indices.contains(index), rows[index].path == nil {
+                    return .notDownloaded
+                }
+                return state
+            }
+        }
+        return DownloadPhase(songs: songs,
                              finished: counts.reduce(0) { $0 + $1.active }, total: counts.reduce(0) { $0 + $1.total })
     }
 

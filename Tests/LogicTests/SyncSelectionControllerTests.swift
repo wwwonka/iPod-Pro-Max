@@ -123,3 +123,93 @@ final class SyncSelectionControllerTests: XCTestCase {
         XCTAssertEqual(try SyncSelectionStore.read(from: root).entries.first?.included, false)
     }
 }
+
+extension SyncSelectionControllerTests {
+    @MainActor
+    func testOfflineSaveFailureIsReportedAndRetryable() async throws {
+        let library = try TestLibrary()
+        defer { library.remove() }
+        let id = try library.open(["One"])[0].id.uuidString
+        let loaded = try XCTUnwrap(library.session.loaded)
+        let controller = SyncSelectionController(options: DevicePageCache())
+        controller.updateLibrary(loaded)
+        controller.setIncluded(false, trackIDs: [id])
+        let control = library.base.appendingPathComponent("iPod/iPod_Control")
+        let moved = library.base.appendingPathComponent("unavailable")
+        try FileManager.default.moveItem(at: control, to: moved)
+        do {
+            try await controller.flush()
+            XCTFail("The library is unavailable")
+        } catch is LibraryStorageError {}
+        try FileManager.default.moveItem(at: moved, to: control)
+        try await controller.flush()
+        let restored = SyncSelectionController(options: DevicePageCache())
+        restored.updateLibrary(loaded)
+        try await restored.flush()
+        XCTAssertFalse(restored.isIncluded(trackID: id))
+    }
+
+    @MainActor
+    func testOfflineChoicesSurviveRestartAndMergeOnlyOnce() async throws {
+        let library = try TestLibrary()
+        defer { library.remove() }
+        let tracks = try library.open(["One", "Two", "Three"])
+        let ids = tracks.map { $0.id.uuidString }
+        let loaded = try XCTUnwrap(library.session.loaded)
+        let first = SyncSelectionController(options: DevicePageCache())
+        first.updateLibrary(loaded)
+        first.setIncluded(false, trackIDs: [ids[0], ids[1]])
+        first.setIncluded(true, trackIDs: [ids[1]])
+        try await first.flush()
+        XCTAssertFalse(first.isIncluded(trackID: ids[0]))
+        XCTAssertTrue(first.isIncluded(trackID: ids[1]))
+
+        let restored = SyncSelectionController(options: DevicePageCache())
+        restored.updateLibrary(loaded)
+        try await restored.flush()
+        XCTAssertFalse(restored.isIncluded(trackID: ids[0]))
+        let a = try manualDevice(at: library.base.appendingPathComponent("A"))
+        let b = try manualDevice(at: library.base.appendingPathComponent("B"))
+        restored.setConnectedDevices([a, b])
+        try await restored.flush()
+        XCTAssertFalse(restored.isIncluded(trackID: ids[0]))
+        XCTAssertTrue(restored.isIncluded(trackID: ids[1]))
+        XCTAssertFalse(restored.isIncluded(trackID: ids[2]), "Preserve the iPod's other manual choices")
+        restored.setConnectedDevices([])
+        try await restored.flush()
+        XCTAssertFalse(restored.isIncluded(trackID: ids[2]))
+        restored.setConnectedDevices([b])
+        try await restored.flush()
+        XCTAssertFalse(restored.isIncluded(trackID: ids[1]))
+        XCTAssertTrue(try SyncSelectionStore.read(from: b.mountPoint).entries.isEmpty)
+    }
+
+    @MainActor
+    func testOfflineExclusionBeforeLibraryLoadsOnAutomaticDevice() async throws {
+        let library = try TestLibrary()
+        defer { library.remove() }
+        let tracks = try library.open(["One", "Two"])
+        let loaded = try XCTUnwrap(library.session.loaded)
+        let first = SyncSelectionController(options: DevicePageCache())
+        first.updateLibrary(loaded)
+        first.setIncluded(false, trackIDs: [tracks[0].id.uuidString])
+        try await first.flush()
+        let url = library.base.appendingPathComponent("Automatic")
+        try IPodDevice.createSimulatedIPod(at: url)
+        let device = try XCTUnwrap(IPodDevice.detect(volume: url, simulated: true))
+        let controller = SyncSelectionController(options: DevicePageCache())
+        controller.setConnectedDevices([device])
+        controller.updateLibrary(loaded)
+        try await controller.flush()
+        XCTAssertTrue(controller.isManual)
+        XCTAssertFalse(controller.isIncluded(trackID: tracks[0].id.uuidString))
+        XCTAssertTrue(controller.isIncluded(trackID: tracks[1].id.uuidString))
+        let reopened = SyncSelectionController(options: DevicePageCache())
+        reopened.updateLibrary(loaded)
+        reopened.setConnectedDevices([device])
+        try await reopened.flush()
+        _ = await reopened.preparation?.value
+        XCTAssertTrue(reopened.isManual)
+        XCTAssertFalse(reopened.isIncluded(trackID: tracks[0].id.uuidString))
+    }
+}

@@ -62,6 +62,19 @@ final class SubscriptionTests: XCTestCase {
 
     // MARK: Subscribing
 
+    func testDownloadIndicatorFollowsCompleteAndMissingLibraryMatches() async throws {
+        let id = try await subscribe()
+        let playlists = subscriptions.playlists
+        let entry = try XCTUnwrap(playlists[id])
+        XCTAssertEqual(playlists.download(of: [id]), .offered)
+        playlists.update(entry.id, songs: .reset) { $0.tracks.removeLast() }
+        XCTAssertEqual(try titles(id), ["Hyperballad"])
+        XCTAssertEqual(playlists.download(of: [id]), .downloaded)
+        playlists.update(entry.id, songs: .reset) { $0.tracks[0].libraryTrackID = UUID() }
+        _ = try titles(id)
+        XCTAssertEqual(playlists.download(of: [id]), .offered)
+    }
+
     func testSubscribingShowsThePlaylistWithTheSongsAlreadyHere() async throws {
         var shown: [String] = []
         subscriptions.onSubscribed = { shown.append($0) }

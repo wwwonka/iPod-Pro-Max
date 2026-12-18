@@ -53,6 +53,10 @@ struct TrackTable: NSViewRepresentable {
         for (i, column) in columns.enumerated() {
             let c = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("\(i)"))
             c.title = column.title
+            if i == syncColumn || i == favoriteColumn {
+                c.minWidth = column.width
+                c.maxWidth = column.width
+            }
             c.width = column.width >= 1 ? column.width : 150
             table.addTableColumn(c)
         }
@@ -173,8 +177,7 @@ struct TrackTable: NSViewRepresentable {
         }
 
         private var showsSyncCheckboxes: Bool {
-            AppModel.shared.devices.selection.isConnected
-                && listKind.supportsSyncSelection
+            listKind.supportsSyncSelection
         }
 
         func toggleSync(row: Int) {
@@ -435,8 +438,8 @@ struct TrackTable: NSViewRepresentable {
                   index != favoriteColumn, index != syncColumn else { return false }
             let favCol = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier("\(favoriteColumn)"))
             let syncCol = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier("\(syncColumn)"))
-            if favCol >= 0, newColumnIndex <= favCol { return false }
-            if syncCol >= 0, newColumnIndex >= syncCol { return false }
+            if favCol >= 0, newColumnIndex >= favCol { return false }
+            if syncCol >= 0, newColumnIndex <= syncCol { return false }
             return true
         }
 
@@ -516,13 +519,14 @@ struct TrackTable: NSViewRepresentable {
                     return created
                 }()
                 if showsFavorites && !isUnavailable {
-                    cell.favorite.isHidden = false
+                    cell.favorite.updateContext(hovered: row == (tableView as? MusicTrackTable)?.hoveredRow,
+                                                selected: tableView.selectedRowIndexes.contains(row))
                     cell.favorite.show(AppModel.shared.appearance.isFavorite(rowModel)) { [weak self, weak tableView, weak cell] in
                         guard let self, let tableView, let cell else { return }
                         self.toggleFavorite(row: tableView.row(for: cell))
                     }
                 } else {
-                    cell.favorite.isHidden = true
+                    cell.favorite.clear()
                 }
                 return cell
             }

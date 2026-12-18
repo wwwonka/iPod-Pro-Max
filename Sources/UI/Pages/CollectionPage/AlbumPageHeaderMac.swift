@@ -169,6 +169,7 @@ import MacTheme
         let appears = (phase == nil) != (downloadGlyph.phase == nil)
         downloadGlyph.phase = phase
         downloadButton.isHidden = phase == nil
+        downloadButton.isEnabled = phase != .downloaded
         downloadButton.toolTip = AlbumPageText.download(phase)
         downloadButton.setAccessibilityLabel(downloadButton.toolTip)
         if appears { needsLayout = true }

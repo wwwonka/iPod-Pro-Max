@@ -76,6 +76,7 @@ final class RoundedTrackRowView: NSTableRowView {
             if let syncCell = view as? SyncTrackCell {
                 syncCell.updateContext(hovered: isHovered, selected: isSelected, emphasized: isEmphasized)
             }
+            (view as? FavoriteTrackCell)?.favorite.updateContext(hovered: isHovered, selected: isSelected)
             (view as? CenteredTrackCell)?.lead?.hovered = isHovered
         }
     }

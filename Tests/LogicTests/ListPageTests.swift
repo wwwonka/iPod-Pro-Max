@@ -46,7 +46,10 @@ final class ListPageTests: XCTestCase {
         let songs = try list(.music)
         XCTAssertNotNil(songs.toggleFavorite)
         XCTAssertNil(songs.reorder)
-        XCTAssertTrue(songs.kind.supportsSyncSelection)
+        XCTAssertFalse(model.devices.selection.isConnected)
+        for kind in [songs.kind, .recentMusic, .favorites] {
+            XCTAssertTrue(kind.supportsSyncSelection)
+        }
         XCTAssertEqual(try list(.recentMusic).sortScope, "recent")
         for (page, kind) in [(SidebarItem.movies, TrackListKind.videos), (.videoPlaylist("v"), .tvShows),
                               (.podcasts, .podcasts), (.recentPodcasts, .recentPodcasts), (.audiobooks, .audiobooks)] {
@@ -116,11 +119,11 @@ final class ListPageTests: XCTestCase {
     }
 
     func testColumnOrderVisibilityAndSortKeys() {
-        XCTAssertEqual(trackColumns.map(\.id), ["favorite", "number", "title", "artist", "album", "year", "time", "dateAdded", "status", "sync"])
+        XCTAssertEqual(trackColumns.map(\.id), ["sync", "number", "title", "artist", "album", "year", "time", "dateAdded", "status", "favorite"])
         let hidden = TrackListKind.allSongs.defaultHiddenColumns.union(["title"])
         XCTAssertEqual(trackColumns.filter { $0.isVisible(hidden: hidden, favorites: true, sync: true) }.map(\.id),
-                       ["favorite", "title", "artist", "album", "year", "time", "sync"])
-        XCTAssertEqual(trackColumns.filter { $0.sortKind == nil }.map(\.id), ["favorite", "status", "sync"])
+                       ["sync", "title", "artist", "album", "year", "time", "favorite"])
+        XCTAssertEqual(trackColumns.filter { $0.sortKind == nil }.map(\.id), ["sync", "status", "favorite"])
         XCTAssertEqual(trackColumns[6].sortKind, .duration)
         XCTAssertEqual(trackColumns[7].sortKind, .date)
         XCTAssertEqual(trackColumns[1].menuTitle, "Track Number")

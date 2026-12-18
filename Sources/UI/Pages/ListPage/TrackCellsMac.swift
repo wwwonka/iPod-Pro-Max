@@ -4,7 +4,7 @@ import AppKitBackend
 import AppLogic
 import Foundation
 
-/// Leading favorite column cell: holds only the centered `FavoriteButton`.
+/// Trailing favorite column cell: holds only the centered `FavoriteButton`.
 final class FavoriteTrackCell: NSTableCellView {
     let favorite = FavoriteButton()
     override var backgroundStyle: NSView.BackgroundStyle {
@@ -21,9 +21,9 @@ final class FavoriteTrackCell: NSTableCellView {
     }
 }
 
-/// Sync selection symbol cell, visible when an iPod is connected.
+/// Sync selection symbol cell, also available offline.
 final class SyncTrackCell: NSTableCellView {
-    let checkbox = SyncSelectionSymbolButton(symbolSize: 13, toolTip: "Sync to iPod")
+    let checkbox = SyncSelectionSymbolButton(symbolSize: 11, toolTip: "Sync to iPod")
     override init(frame: NSRect) {
         super.init(frame: frame)
         addSubview(checkbox)

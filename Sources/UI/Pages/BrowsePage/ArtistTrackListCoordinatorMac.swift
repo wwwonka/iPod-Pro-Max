@@ -67,8 +67,7 @@ extension ArtistTrackList {
         }
 
         private func showFavorite(_ song: TrackRow, in cell: ArtistSongCell) {
-            cell.favorite.isHidden = onToggleFavorite == nil || song.path == nil
-            guard !cell.favorite.isHidden else { return }
+            guard onToggleFavorite != nil, song.path != nil else { cell.favorite.clear(); return }
             cell.favorite.show(isFavorite(song)) { [weak self, weak cell] in
                 guard let self, let cell, let table = self.table else { return }
                 self.toggleFavorite(row: table.row(for: cell))

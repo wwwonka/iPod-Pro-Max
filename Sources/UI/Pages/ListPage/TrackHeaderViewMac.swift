@@ -4,6 +4,11 @@ import Foundation
 
 /// Translucent table column header matching the frosted surface instead of an opaque system bar.
 final class TranslucentHeaderView: NSTableHeaderView {
+    static func divider(in rect: NSRect, firstVisible: Bool) -> NSRect? {
+        guard !firstVisible else { return nil }
+        return NSRect(x: rect.minX, y: rect.minY + 2, width: 1, height: max(0, rect.height - 4))
+    }
+
     private final class HeaderLabelsView: NSView {
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -12,6 +17,8 @@ final class TranslucentHeaderView: NSTableHeaderView {
             let count = table.tableColumns.count
             let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let dividerColor = NSColor.labelColor.withAlphaComponent(isDark ? 0.12 : 0.10)
+            let rule = FadedRule.vertical(dark: isDark)
+            let first = table.tableColumns.firstIndex { !$0.isHidden }
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingTail
             for col in 0..<count {
@@ -19,6 +26,9 @@ final class TranslucentHeaderView: NSTableHeaderView {
                 guard !tableColumn.isHidden else { continue }
                 let rect = header.headerRect(ofColumn: col)
                 guard !rect.isEmpty, rect.intersects(dirtyRect) else { continue }
+                if let divider = TranslucentHeaderView.divider(in: rect, firstVisible: col == first) {
+                    rule?.draw(in: divider, angle: 90)
+                }
                 if let index = Int(tableColumn.identifier.rawValue), columns.indices.contains(index),
                    columns[index].id == "favorite" || columns[index].id == "sync" {
                     continue
@@ -36,10 +46,6 @@ final class TranslucentHeaderView: NSTableHeaderView {
                     .foregroundColor: NSColor.secondaryLabelColor,
                     .paragraphStyle: paragraph,
                 ])
-                if col < count - 1 {
-                    dividerColor.setFill()
-                    NSRect(x: rect.maxX - 0.5, y: 6, width: 1, height: max(0, bounds.height - 12)).fill()
-                }
             }
             NSColor.white.withAlphaComponent(isDark ? 0.16 : 0.30).setFill()
             NSRect(x: 0, y: 0, width: bounds.width, height: 0.5).fill()
