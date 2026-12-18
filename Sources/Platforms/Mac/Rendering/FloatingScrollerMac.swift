@@ -104,7 +104,7 @@ import MacTheme
     func refresh() {
         guard !updating, let source else { return }
         guard let host = source.window?.contentView, let native = source.verticalScroller, source.hasVerticalScroller,
-              !source.isHiddenOrHasHiddenAncestor else { overlay.isHidden = true; return }
+              !source.isHiddenOrHasHiddenAncestor, !isCovered(source) else { overlay.isHidden = true; return }
         updating = true
         defer { updating = false }
         ancestors.removeAll(keepingCapacity: true)
@@ -157,6 +157,11 @@ import MacTheme
         let travel = max(0, size.height - height)
         overlay.contentView.scroll(to: NSPoint(x: 0, y: travel * CGFloat(native.doubleValue)))
         overlay.reflectScrolledClipView(overlay.contentView)
+    }
+    /// A page shown over the list has its own scrollbar; this one floats above it, so it steps aside.
+    private func isCovered(_ source: NSScrollView) -> Bool {
+        guard let host = source.superview as? UnderToolbarHost, host.scroll === source else { return false }
+        return host.overlay != nil
     }
     /// What is pinned over the top of the list: its column header, and its host's page bar.
     private func headers(above source: NSScrollView) -> [NSView] {

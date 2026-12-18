@@ -119,6 +119,58 @@ import Testing
         #expect(abs(rightTrack.minY - (panelBottom + corner)) < 0.5)
     }
 
+    private func album(_ count: Int) -> AlbumInfo {
+        let songs = (0..<count).map {
+            TrackRow(id: "s\($0)", title: "Song \($0)", artist: "Artist", album: "Album", number: "\($0 + 1)",
+                     year: "2026", duration: "3:00", path: "/fixture/\($0).mp3")
+        }
+        return AlbumInfo(id: "a", title: "Album", year: "2026", rows: songs, durationMs: 0, artist: "Artist")
+    }
+
+    fileprivate enum Dismissal { case close, cancel, cancelWhileOpening }
+
+    @Test(arguments: [Dismissal.close, .cancel, .cancelWhileOpening])
+    fileprivate func onlyThePageScrollbarWorksWhileItCoversTheGrid(_ dismissal: Dismissal) async throws {
+        let (window, root) = makeWindow()
+        defer { window.close() }
+        let grid = host(legacyScroll(Flipped(frame: NSRect(x: 0, y: 0, width: 780, height: 3000))),
+                        x: 0, width: panelRight, in: root)
+        let resting = try track(of: grid)
+        let floating = try #require(FloatingScroller.overlay(for: grid.scroll))
+        let knob = NSPoint(x: resting.midX, y: resting.midY)
+        func reachesGridScrollbar() -> Bool { root.hitTest(knob)?.isDescendant(of: floating) == true }
+        #expect(reachesGridScrollbar())
+
+        let overlay = AlbumPageOverlay()
+        let collection = NSCollectionView()
+        overlay.open(album(60), in: grid, grid: grid.scroll, source: nil, folder: nil, onPlay: { _, _ in },
+                     onToggleFavorite: nil, animated: dismissal == .cancelWhileOpening, onClose: {})
+        let page = try #require(overlay.page)
+        page.scroll.scrollerStyle = .legacy
+        page.layoutSubtreeIfNeeded()
+        page.scroll.tile()
+        // A resize or a scroll of the grid behind must not bring its scrollbar back.
+        grid.scroll.contentView.scroll(to: NSPoint(x: 0, y: 200))
+        FloatingScroller.attach(to: grid.scroll)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(floating.isHidden)
+        #expect(!reachesGridScrollbar())
+        let scroller = try #require(page.scroll.verticalScroller)
+        #expect(!scroller.isHiddenOrHasHiddenAncestor && scroller.isEnabled)
+
+        switch dismissal {
+        case .close: overlay.close(in: grid, grid: grid.scroll, target: nil, collection: collection)
+        case .cancel, .cancelWhileOpening: overlay.cancel(in: grid, grid: grid.scroll, collection: collection)
+        }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while overlay.page != nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(overlay.page == nil && grid.overlay == nil)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(!floating.isHidden)
+        #expect(reachesGridScrollbar())
+        #expect(page.superview == nil)
+    }
+
     @Test func albumPageTrackFollowsTheCompactHeader() throws {
         let page = AlbumPageView(frame: NSRect(x: 0, y: 0, width: 800, height: 680))
         page.topInset = 44
