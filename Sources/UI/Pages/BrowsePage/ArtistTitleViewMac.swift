@@ -80,7 +80,10 @@ import SwiftCrossUI
         counter.isHidden = controls.counter == nil
         favorite.isHidden = controls.favorite == nil
         if let marked = controls.favorite, let symbol {
-            favorite.image = albumSymbol(symbol, size: 12, weight: .bold)
+            let glyph = albumSymbol(symbol, size: 12, weight: .bold)
+            // Marked, the heart is a hole in the accent disc.
+            favorite.image = marked ? nil : glyph
+            favorite.knockout = marked ? glyph : nil
             favorite.fill = marked ? .controlAccentColor : nil
             let label = AlbumBrowserMenu.artistFavoriteLabel(marked)
             favorite.toolTip = label
