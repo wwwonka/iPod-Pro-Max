@@ -90,6 +90,16 @@ public final class AppNavigation {
     public func filter(_ text: String, in scope: SectionScope) {
         if sectionFilter.setText(text, in: scope) { didChange.send() }
     }
+    public func chooseCollection(_ choice: AlbumBrowserMenu.Choice, in scope: SectionScope) {
+        guard scope == sectionScope else { return }
+        sectionFilter.choose(choice, in: scope)
+        didChange.send()
+    }
+
+    func canReorderPlaylist(_ id: String) -> Bool {
+        playlistID == id && sectionFilter.collection(in: .playlist(id)).permitsReorder(search: search)
+    }
+
     public func filterFavoritesOnly(_ on: Bool, in scope: SectionScope) {
         if sectionFilter.setFavoritesOnly(on, in: scope) { didChange.send() }
     }

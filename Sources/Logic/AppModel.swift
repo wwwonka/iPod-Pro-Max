@@ -117,6 +117,10 @@ public final class AppModel {
         podcasts.onError = { [unowned self] in say($0) }
         podcasts.onStatus = { [unowned self] in say($0) }
         photos.onError = { [unowned self] in say($0) }
+        session.allowsPlaylistReorder = { [weak navigation] id in
+            guard let navigation, navigation.playlistID == id else { return true }
+            return navigation.canReorderPlaylist(id)
+        }
         navigation.onGo = { [unowned self] page in
             switch page {
             case .device(let id): devices.selection.setConnectedDevices(devices.all, preferredDeviceID: id)

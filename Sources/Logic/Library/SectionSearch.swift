@@ -5,6 +5,7 @@ public struct FilterEntry: Equatable, Sendable {
     /// Title, artist, album, album artist, genre and composer, folded like the search.
     let words: String
     let durationMs: Int
+    var rating: Int = 0
 }
 
 /// What a section's filter keeps, following the typing like the window's search: while the source stays,

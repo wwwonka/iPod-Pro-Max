@@ -2,6 +2,20 @@
 import XCTest
 
 final class AlbumBrowserMenuTests: XCTestCase {
+    func testCollectionMenusRestoreOriginalOrder() {
+        for playlist in [false, true] {
+            var options = CollectionOptions()
+            options.apply(.collection(.rating))
+            options.apply(.descending)
+            let sort = options.menu(playlist: playlist).last?.children ?? []
+            XCTAssertEqual(sort.map(\.title), [playlist ? "Playlist Order" : "Album Order",
+                                               "Title", "Artist", "Time", "Rating", "", "Ascending", "Descending"])
+            XCTAssertEqual(sort.filter(\.checked).map(\.title), ["Rating", "Descending"])
+            options.apply(.collection(.order))
+            XCTAssertEqual(options, CollectionOptions())
+        }
+    }
+
     func testSongMenuReflectsHeaderAndHidesUnavailableColumns() {
         var sort = TrackListSort()
         sort.clickHeader(2, inPlaylist: false)

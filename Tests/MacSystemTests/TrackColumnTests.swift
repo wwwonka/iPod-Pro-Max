@@ -42,6 +42,22 @@ import Testing
         #expect(coordinator.columnWidths != original)
     }
 
+    @Test func liveMenuFollowsHeaderAndUpdatesItsArrow() throws {
+        let (scroll, table, coordinator) = fixture(kind: .allSongs, favorites: true)
+        let host = UnderToolbarHost(scroll)
+        let controls = TrackControls(section: .init(scope: .page("songs"), text: "", onText: { _ in }),
+                                     favoritesOnly: false, onFavorites: { _ in })
+        coordinator.updateBar(in: host, kind: .allSongs, controls: controls)
+        let bar = try #require(host.headerBar as? TranslucentPageHeaderBar)
+        let view = try #require(bar.trailingControl as? SectionControlsMac)
+        let title = table.tableColumns[titleColumn]
+        coordinator.tableView(table, didClick: title)
+        let items = try #require(view.menuButton.trackItems?().last?.children)
+        #expect(items.filter(\.checked).map(\.title) == ["Title", "Ascending"])
+        view.menuButton.onChoice(.descending)
+        #expect(title.title == "Title ↓")
+    }
+
     @Test func compactColumnsStayBoundedOnWideScreens() {
         let (scroll, table, coordinator) = fixture(kind: .allSongs, favorites: true)
         defer { withExtendedLifetime(coordinator) {} }

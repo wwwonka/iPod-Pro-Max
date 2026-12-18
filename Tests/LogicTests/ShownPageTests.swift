@@ -286,6 +286,37 @@ final class ShownPageTests: XCTestCase {
 
     // MARK: Playlists
 
+    func testPlaylistOrderAndDelayedDragUnderFilters() async throws {
+        let id = playlist("Mix", ids)
+        _ = try await library.saved()
+        let nav = model.navigation
+        nav.go(to: .playlist(id))
+        let scope = nav.sectionScope
+        let drag = try XCTUnwrap(model.shown.listPage?.reorder)
+        nav.filter("pop", in: scope)
+        XCTAssertNil(model.shown.listPage?.reorder)
+        drag([ids[2]], 0)
+        model.session.reorderTracks([ids[2]], to: 0, inPlaylist: id)
+        nav.filter("", in: scope)
+        nav.search = "A"
+        XCTAssertNil(model.shown.listPage?.reorder)
+        drag([ids[2]], 0)
+        nav.search = ""
+        nav.chooseCollection(.onlyFavorites, in: scope)
+        XCTAssertNil(model.shown.listPage?.reorder)
+        XCTAssertEqual(model.shown.visibleRows, [])
+        nav.chooseCollection(.showAll, in: scope)
+        nav.chooseCollection(.collection(.title), in: scope)
+        nav.chooseCollection(.descending, in: scope)
+        XCTAssertNil(model.shown.listPage?.reorder)
+        drag([ids[2]], 0)
+        _ = try await library.saved()
+        XCTAssertEqual(model.shown.visibleRows?.map(\.title), ["C", "B", "A"])
+        nav.chooseCollection(.collection(.order), in: scope)
+        XCTAssertNotNil(model.shown.listPage?.reorder)
+        XCTAssertEqual(model.shown.visibleRows?.map(\.title), ["A", "B", "C"])
+    }
+
     func testANewPlaylistOpensAndWaitsForItsName() {
         model.playlists.create(isFolder: false)
         let id = model.navigation.playlistID

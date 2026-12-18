@@ -42,7 +42,32 @@ typealias PageMetrics = AlbumPageStyle
         get { emptyView.content }
         set { emptyView.content = newValue }
     }
-    private var isEmptyPlaylist: Bool { table.playlistMode && (album?.rows.isEmpty ?? false) }
+    private var isEmptyCollection: Bool { album?.rows.isEmpty == true }
+    let controls = SectionControlsMac()
+    var albumLibrary: Library?
+    private var albumOptions = CollectionOptions()
+    private var sourceAlbum: AlbumInfo?
+
+    func dismissFilterIfNeeded() -> Bool {
+        guard controls.isOpen || !controls.field.stringValue.isEmpty else { return false }
+        controls.dismissFilter()
+        return true
+    }
+
+    func showControls(scope: SectionScope, options: CollectionOptions, count: Int,
+                      onText: @escaping (String) -> Void, onChoice: @escaping (AlbumBrowserMenu.Choice) -> Void) {
+        let counter = SectionCounter.shown(count, .songs, query: options.query, favoritesOnly: options.favoritesOnly)
+        controls.show(.init(scope: scope, counter: counter, text: options.text, onText: onText))
+        controls.menuButton.options.favoritesOnly = options.favoritesOnly
+        controls.menuButton.trackItems = { options.menu(playlist: scope.isPlaylist) }
+        controls.menuButton.onChoice = onChoice
+    }
+
+    private func refreshAlbum() {
+        guard let sourceAlbum else { return }
+        show(sourceAlbum, image: cover.image, folder: table.folder, onPlay: onPlay,
+             onToggleFavorite: table.onToggleFavorite)
+    }
     weak var animationClock: CALayer?
     var transitionGeneration = 0
     var transitionMarkers: [CALayer] = []
@@ -82,7 +107,7 @@ typealias PageMetrics = AlbumPageStyle
     private var revealScheduled = false
 
     /// Everything of the header that fades in once the cover is on its way.
-    var headingViews: [NSView] { [backButton] + header.headingViews }
+    var headingViews: [NSView] { [backButton, controls] + header.headingViews }
     var transportViews: [NSView] { header.transportViews }
     var overflowView: NSView { header.overflowView }
     var coverFrame: NSRect { header.convert(header.coverFrame, to: self) }
@@ -116,6 +141,7 @@ typealias PageMetrics = AlbumPageStyle
         emptyView.isHidden = true
         for view in [header, rule, table, footer, emptyView] as [NSView] { content.addSubview(view) }
         table.onRowAdded = { [weak self] view, row in self?.rowAdded(view, row) }
+        table.dismissFilter = { [weak self] in self?.dismissFilterIfNeeded() ?? false }
         table.onCancel = { [weak self] in self?.onCancel() }
         table.onScrolledToRow = { [weak self] row in self?.uncover(row) }
         scroll.documentView = content
@@ -140,6 +166,8 @@ typealias PageMetrics = AlbumPageStyle
         compactHeader.onShuffle = { [weak self] in self?.header.onShuffle() }
         compactHeader.onMore = { [weak self] anchor in self?.header.onMore(anchor) }
         addSubview(compactHeader)
+        controls.panelRadius = CGFloat(floatingPanelRadius)
+        addSubview(controls)
         AppModel.shared.appearance.didChange.observe(self) { [weak self] in self?.table.refreshFavorites() }
         backdrop.refreshAppearance()
     }
@@ -188,12 +216,23 @@ typealias PageMetrics = AlbumPageStyle
     func show(_ album: AlbumInfo, image: NSImage?, folder: URL?, onPlay: @escaping (TrackRow, [TrackRow]) -> Void,
               onToggleFavorite: (([String], Bool) -> Void)? = nil) {
         let sameAlbum = self.album?.id == album.id
+        var album = album
+        if !table.playlistMode {
+            sourceAlbum = album
+            if !sameAlbum { albumOptions = CollectionOptions() }
+            album = albumOptions.album(album, library: albumLibrary)
+            if let empty = albumOptions.emptyState { emptyState = empty }
+            showControls(scope: .album(album.id), options: albumOptions, count: album.rows.count,
+                         onText: { [weak self] in self?.albumOptions.text = $0; self?.refreshAlbum() },
+                         onChoice: { [weak self] in self?.albumOptions.apply($0); self?.refreshAlbum() })
+        }
         self.album = album; self.onPlay = onPlay
         table.folder = folder; table.onPlay = onPlay; table.onToggleFavorite = onToggleFavorite
         let words = AlbumPageText(album)
         header.show(album, words: words, image: image, sameAlbum: sameAlbum)
         table.show(album.rows)
-        let empty = isEmptyPlaylist
+        let empty = isEmptyCollection
+        rule.isHidden = table.playlistMode || empty
         for view: NSView in [footer, table] { view.isHidden = empty }
         header.setPlayHidden(empty)
         emptyView.isHidden = !empty
@@ -220,9 +259,23 @@ typealias PageMetrics = AlbumPageStyle
 
     private func updateCompactHeader() {
         let maxOffset = content.frame.height - scroll.contentView.bounds.height + scroll.contentInsets.top
-        setCompactShown(!isEmptyPlaylist && CompactHeaderStyle.isVisible(
+        setCompactShown(!isEmptyCollection && CompactHeaderStyle.isVisible(
             offset: scrollOffset, threshold: compactThreshold, maxOffset: maxOffset, wasVisible: !compactHeader.isHidden))
+        placeControls()
         updateScrollerInsets()
+    }
+
+    /// One field across both layouts keeps the field editor and pending keystrokes alive.
+    private func placeControls() {
+        let width = controls.intrinsicContentSize.width
+        let compact = !compactHeader.isHidden
+        let frame = compact ? compactHeader.controlsFrame(preferred: width) : header.controlsFrame(preferred: width)
+        let target = (compact ? compactHeader as NSView : header).convert(frame, to: self)
+        if controls.frame != target { controls.frame = target }
+        let hidden = !compact && target.minY < topInset
+        if controls.isHidden != hidden { controls.isHidden = hidden }
+        let corner = !compact && scrollOffset <= 0
+        if controls.inTopRightPanelCorner != corner { controls.inTopRightPanelCorner = corner }
     }
 
     /// The native scroller's track: under the compact header while it shows, under the top band
@@ -237,7 +290,7 @@ typealias PageMetrics = AlbumPageStyle
     private func setCompactShown(_ shown: Bool) {
         guard shown == compactHeader.isHidden else { return }
         compactHeader.setShown(shown)
-        columnHeader.isHidden = shown || isEmptyPlaylist
+        columnHeader.isHidden = shown || isEmptyCollection
         if !table.playlistMode { backButton.isHidden = shown }
     }
 
@@ -300,11 +353,11 @@ typealias PageMetrics = AlbumPageStyle
         let footerTop = listTop + listHeight + (table.playlistMode ? AlbumPageStyle.playlistFooterGap : AlbumPageStyle.albumFooterGap)
         let footerHeight = ceil(footer.intrinsicContentSize.height)
         footer.frame = NSRect(x: AlbumPageStyle.margin, y: footerTop, width: max(0, width - AlbumPageStyle.margin - AlbumPageStyle.rightMargin), height: footerHeight)
-        if isEmptyPlaylist {
+        if isEmptyCollection {
             emptyView.place(width: width, topMin: headerHeight, availableHeight: scroll.contentView.bounds.height - topInset - headerHeight)
         }
-        // An empty playlist is just its header and its message, with the page's margin below.
-        let contentBottom = isEmptyPlaylist ? emptyView.frame.maxY + AlbumPageStyle.bottomPadding : footerTop + footerHeight + AlbumPageStyle.bottomPadding
+        // An empty collection is just its header and its message, with the page's margin below.
+        let contentBottom = isEmptyCollection ? emptyView.frame.maxY + AlbumPageStyle.bottomPadding : footerTop + footerHeight + AlbumPageStyle.bottomPadding
         let height = max(contentBottom, scroll.contentView.bounds.height - topInset)
         let size = NSSize(width: width, height: height)
         if content.frame.size != size { content.setFrameSize(size) }

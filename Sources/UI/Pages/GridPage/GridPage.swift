@@ -28,6 +28,7 @@ struct GridPage: View {
     var sectionControls: SectionControls? = nil
     /// Drawn by the Mac grid under its bar; other backends draw theirs over the grid.
     var emptyCover: EmptyStateContent? = nil
+    var albumLibrary: Library? = nil
     var pageAlbums: [AlbumInfo]? = nil
     /// Keeps the app's copy of the sizes current once a pinch ends.
     var onArtworkSizesChange: ([String: Double]) -> Void
@@ -74,6 +75,7 @@ struct GridPage: View {
         result.onBrowserOptionsChange = onBrowserOptionsChange
         result.sectionControls = sectionControls
         result.emptyCover = emptyCover
+        result.albumLibrary = albumLibrary
         result.pageAlbums = pageAlbums
         #endif
         return result

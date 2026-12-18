@@ -6,6 +6,7 @@ public enum SectionScope: Hashable, Sendable {
     case album(String)
     case playlist(String)
 
+    public var isPlaylist: Bool { if case .playlist = self { true } else { false } }
     var isDetail: Bool { if case .page = self { false } else { true } }
 }
 
@@ -15,6 +16,24 @@ public enum SectionScope: Hashable, Sendable {
 public struct SectionFilter: Equatable, Sendable {
     public static let label = "Filter"
     public static let clearLabel = "Clear Filter"
+
+    private var orders: [SectionScope: CollectionOptions] = [:]
+
+    public func collection(in scope: SectionScope) -> CollectionOptions {
+        var options = orders[scope] ?? CollectionOptions()
+        options.text = text(in: scope)
+        options.favoritesOnly = favoritesOnly(in: scope)
+        return options
+    }
+
+    mutating func choose(_ choice: AlbumBrowserMenu.Choice, in scope: SectionScope) {
+        var options = collection(in: scope)
+        options.apply(choice)
+        setFavoritesOnly(options.favoritesOnly, in: scope)
+        options.text = ""
+        options.favoritesOnly = false
+        orders[scope] = options.key == .order ? nil : options
+    }
 
     private var texts: [SectionScope: String] = [:]
     private var favorites: Set<SectionScope> = []
@@ -44,12 +63,14 @@ public struct SectionFilter: Equatable, Sendable {
 
     /// Another page is shown: every section starts unfiltered again.
     public mutating func reset() {
+        orders = [:]
         texts = [:]
         favorites = []
     }
 
     /// An album page is closed: the grid behind keeps its filter.
     public mutating func resetDetails() {
+        orders = orders.filter { !$0.key.isDetail }
         texts = texts.filter { !$0.key.isDetail }
         favorites = favorites.filter { !$0.isDetail }
     }

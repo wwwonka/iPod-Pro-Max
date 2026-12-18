@@ -37,6 +37,70 @@ import Testing
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
     }
 
+    @Test func filterMovesWithTheHeaderAndTakesEscapeFirst() {
+        for playlist in [false, true] {
+            let page = makePage(playlist: playlist)
+            var cancelled = false
+            page.onCancel = { cancelled = true }
+            page.controls.openFilter()
+            page.controls.field.stringValue = "Song"
+            page.controls.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+            page.layoutSubtreeIfNeeded()
+            #expect(page.controls.frame.minY == inset + 5)
+            let threshold = page.header.actionsBottom
+            for offset in [threshold - 1, threshold + 1, threshold - 2, 0] {
+                scroll(page, to: offset)
+                page.layoutSubtreeIfNeeded()
+                if !page.compactHeader.isHidden {
+                    #expect(page.controls.frame.midY == inset + 28)
+                    #expect(page.controls.frame.maxX <= page.compactHeader.play.frame.minX)
+                    #expect(page.compactHeader.title.frame.maxX <= page.controls.frame.minX)
+                } else if !page.controls.isHidden {
+                    #expect(page.controls.frame.maxY <= page.header.convert(page.header.coverFrame, to: page).minY)
+                }
+            }
+            page.table.handleEscape()
+            #expect(!cancelled && !page.controls.isOpen)
+            page.table.handleEscape()
+            #expect(cancelled)
+        }
+    }
+
+    @Test func albumFilterDrivesPlaybackAndEmptyState() {
+        let page = makePage()
+        var played: [TrackRow] = []
+        page.show(album("a", 14), image: nil, folder: nil, onPlay: { _, rows in played = rows })
+        page.controls.openFilter()
+        page.controls.field.stringValue = "Song 1"
+        page.controls.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        page.controls.menuButton.onChoice(.collection(.title))
+        page.controls.menuButton.onChoice(.descending)
+        page.header.onPlay()
+        #expect(played.map(\.id) == ["s13", "s12", "s11", "s10", "s1"])
+        #expect(played == page.table.rows)
+        page.controls.menuButton.onChoice(.onlyFavorites)
+        #expect(page.controls.counterText == "No items")
+        #expect(page.table.isHidden)
+    }
+
+    @Test func removingVisibleDuplicateUsesItsOccurrenceEvenAfterRefresh() throws {
+        let coordinator = TrackTable.Coordinator()
+        coordinator.currentPlaylistID = "fixture"
+        coordinator.subscriptionPlaylistID = "fixture"
+        var second = songs(1)[0]
+        second.subscriptionKey = "occurrence-2"
+        coordinator.rows = [second]
+        var removed: [String] = []
+        coordinator.onRemoveFromPlaylist = { ids, _ in removed = ids }
+        let page = makePage(count: 1, playlist: true, coordinator: coordinator)
+        let menu = try #require(page.table.menuForRow(0))
+        let index = menu.indexOfItem(withTitle: coordinator.removeTitle)
+        try #require(index >= 0)
+        coordinator.rows[0].subscriptionKey = "occurrence-1"
+        menu.performActionForItem(at: index)
+        #expect(removed == ["occurrence-2"])
+    }
+
     @Test func collectionMenuPreservesEmptyAndPartialSelections() {
         for playlist in [false, true] {
             let coordinator = TrackTable.Coordinator()

@@ -236,7 +236,10 @@ class MusicTrackTable: NSTableView {
                 addToPlaylist: { [weak self] ids, playlist in
                     self?.coordinator?.onAddToPlaylist(ids, playlist)
                 },
-                removeFromPlaylist: { [weak self] in self?.removeFromPlaylist(indexes) },
+                removeFromPlaylist: { [weak coordinator, playlist = coordinator.currentPlaylistID] in
+                    guard let coordinator, let playlist, coordinator.currentPlaylistID == playlist else { return }
+                    coordinator.onRemoveFromPlaylist(rows.map { $0.subscriptionKey ?? $0.id }, playlist)
+                },
                 download: { [weak self] stops in
                     guard let self, let rows = self.coordinator?.rows else { return }
                     for row in indexes where rows.indices.contains(row) && self.downloadPhase(rows[row])?.isUnderWay == stops {

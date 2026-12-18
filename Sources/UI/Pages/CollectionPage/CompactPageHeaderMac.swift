@@ -22,6 +22,13 @@ import MacTheme
     private let rule = NSBox()
     private(set) var columns: PlaylistColumnHeader?
 
+    private var controlsWidth: CGFloat = 0
+    func controlsFrame(preferred: CGFloat) -> CGRect {
+        if preferred != controlsWidth { controlsWidth = preferred; needsLayout = true }
+        let count = [more, shuffle, play].filter { !$0.isHidden }.count
+        return CompactHeaderStyle.controlsFrame(width: bounds.width, buttonCount: count, preferred: preferred)
+    }
+
     var barHeight: CGFloat { CompactHeaderStyle.height + (columns == nil ? 0 : AlbumPageStyle.headerHeight) }
 
     init(scrollView: NSScrollView) {
@@ -102,7 +109,7 @@ import MacTheme
         for (button, frame) in zip(buttons, CompactHeaderStyle.buttonFrames(width: bounds.width, count: buttons.count)) {
             button.frame = frame
         }
-        let text = CompactHeaderStyle.textFrames(width: bounds.width, buttonCount: buttons.count)
+        let text = CompactHeaderStyle.textFrames(width: bounds.width, buttonCount: buttons.count, controlsWidth: controlsWidth)
         title.frame = text.title
         subtitle.frame = text.subtitle
         backButton.frame = NSRect(x: AlbumPageStyle.backInset, y: (CompactHeaderStyle.height - AlbumPageStyle.backSize) / 2,

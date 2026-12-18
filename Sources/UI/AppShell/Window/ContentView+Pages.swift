@@ -71,7 +71,7 @@ extension ContentView {
                                 #if canImport(AppKitBackend)
                                 // The collection draws above the same mounted table as every other cover.
                                 standardTrackTable(library, rows: cachedTableRows, active: list.standardTableActive, list: list)
-                                if let playlist = list.collection, let reorder = list.reorder, let favorite = list.toggleFavorite {
+                                if let playlist = list.collection, let favorite = list.toggleFavorite {
                                     let id = playlist.id
                                     PlaylistPage(
                                         playlist: playlist, rows: cachedTableRows ?? [],
@@ -81,7 +81,10 @@ extension ContentView {
                                         onPlay: { model.play($0, in: $1) },
                                         onToggleFavorite: favorite,
                                         onAddToPlaylist: list.add, onRemoveFromPlaylist: list.remove,
-                                        onReorder: reorder, onSelection: list.select,
+                                        onReorder: list.reorder, onSelection: list.select,
+                                        options: navigation.sectionFilter.collection(in: .playlist(id)),
+                                        onFilter: { [navigation] in navigation.filter($0, in: .playlist(id)) },
+                                        onChoice: { [navigation] in navigation.chooseCollection($0, in: .playlist(id)) },
                                         onChangeCover: { pickCoverImage(forPlaylistID: id) },
                                         onRename: { session.renamePlaylist(id, to: $0) }
                                     )
@@ -256,6 +259,7 @@ extension ContentView {
                         onBrowserOptionsChange: { AppModel.shared.albumBrowser.set($0, for: kind) },
                         sectionControls: controls,
                         emptyCover: grid.cover,
+                        albumLibrary: kind == .albums ? library : nil,
                         pageAlbums: kind == .albums ? shown.wholeAlbums : nil,
                         onArtworkSizesChange: { gridArtworkSizes = $0 }
                     )

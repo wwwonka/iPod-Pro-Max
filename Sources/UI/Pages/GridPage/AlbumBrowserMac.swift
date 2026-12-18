@@ -27,6 +27,7 @@ struct AlbumBrowser: NSViewRepresentable {
     var sectionControls: SectionControls? = nil
     var emptyCover: EmptyStateContent? = nil
     /// The albums with all their songs, when `albums` holds only the filtered ones: a page shows those.
+    var albumLibrary: Library? = nil
     var pageAlbums: [AlbumInfo]? = nil
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> UnderToolbarHost { Self.makeHost(coordinator: context.coordinator) }
@@ -102,6 +103,7 @@ struct AlbumBrowser: NSViewRepresentable {
         c.showEmpty(emptyCover, in: host)
         let full = pageAlbums ?? []
         let pagesChanged = !c.pageAlbums.sameStorage(as: full)
+        c.overlay.library = albumLibrary
         c.pageAlbums = full
         guard let collection = scroll.documentView as? AlbumCollectionView else { return }
         let changed = !c.source.sameStorage(as: albums) || c.query != query || c.folder != artworkFolder

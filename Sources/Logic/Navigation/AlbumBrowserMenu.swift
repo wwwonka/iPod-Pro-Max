@@ -6,6 +6,7 @@ public enum AlbumBrowserMenu {
         case showAll
         case onlyFavorites
         case trackColumn(Int)
+        case collection(CollectionOptions.Key)
         case primary(AlbumSortKey)
         case secondary(AlbumSortKey)
         case ascending
@@ -155,7 +156,7 @@ public enum AlbumBrowserMenu {
             options.direction = .ascending
         case .descending:
             options.direction = .descending
-        case .coverSize, .trackColumn:
+        case .coverSize, .trackColumn, .collection:
             return false
         }
         return options != before

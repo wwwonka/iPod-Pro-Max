@@ -123,9 +123,13 @@ struct PlaylistColumns {
 
     func show(_ rows: [TrackRow]) {
         guard !self.rows.sameStorage(as: rows) && self.rows != rows else { return }
-        let selection = selectedRowIndexes
+        let selected = Set(selectedRowIndexes.compactMap { index -> String? in
+            guard self.rows.indices.contains(index) else { return nil }
+            return self.rows[index].subscriptionKey ?? self.rows[index].id
+        })
         self.rows = rows; reloadData()
-        selectRowIndexes(IndexSet(selection.filter { rows.indices.contains($0) }), byExtendingSelection: false)
+        let restored = TrackListSort.reselect(selected, in: rows) { $0.subscriptionKey ?? $0.id }
+        selectRowIndexes(IndexSet(restored), byExtendingSelection: false)
     }
     func refreshFavorites() {
         enumerateAvailableRowViews { view, row in
@@ -239,10 +243,10 @@ struct PlaylistColumns {
         window?.makeFirstResponder(self)
         if !selectedRowIndexes.isEmpty { deselectAll(nil) }
     }
-    @objc private func playClicked() { play(clickedRow) }
-    private func play(_ index: Int) {
+    @objc private func playClicked() { play(clickedRow, toggleCurrent: false) }
+    private func play(_ index: Int, toggleCurrent: Bool = true) {
         guard rows.indices.contains(index), rows[index].path != nil else { return }
-        if AppModel.shared.playback.toggle(ifCurrentIn: [rows[index]]) { return }
+        if toggleCurrent && AppModel.shared.playback.toggle(ifCurrentIn: [rows[index]]) { return }
         onPlay(rows[index], rows)
     }
 
@@ -256,7 +260,9 @@ struct PlaylistColumns {
         }
     }
 
+    var dismissFilter: () -> Bool = { false }
     func handleEscape() {
+        if dismissFilter() { return }
         if !selectedRowIndexes.isEmpty { deselectAll(nil) }
         else { onCancel() }
     }

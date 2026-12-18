@@ -11,6 +11,7 @@ public final class ShownPage {
     private let picked = ArtistSelectionCache(), episodes = PodcastRows(), searched = SearchCache()
     private var gridSearch = IncrementalSearch.albums
     private var playlistFilter = IncrementalSearch<AlbumInfo>(words: FastSearch.playlistKey)
+    private var sortedTracks: (source: [TrackRow], revision: Int, options: CollectionOptions, rows: [TrackRow])?
     private var trackNarrowing = SectionNarrowing<[TrackRow]>()
     private var favoriteSource: [TrackRow] = []
     private var favoriteResult: [TrackRow] = []
@@ -114,7 +115,9 @@ public final class ShownPage {
     /// The table's songs that match the search; nil when the page has no table.
     public func rows(matching search: String) -> [TrackRow]? {
         guard let pane, var rows = pane.rows else { return nil }
-        if pane.listKind.showsListControls, let library = session.library {
+        let collection = pane.listKind == .playlist || pane.listKind == .album
+        if pane.listKind.showsListControls || collection, let library = session.library {
+            if collection { rows = arrangedTracks(rows, library: library) }
             let scope = navigation.sectionScope
             if navigation.sectionFilter.favoritesOnly(in: scope) {
                 if !favoriteSource.sameStorage(as: rows) {
@@ -130,6 +133,19 @@ public final class ShownPage {
             }
         }
         return searched.filter(rows, query: search.trimmingCharacters(in: .whitespaces))
+    }
+
+    /// Filtering a stable order avoids sorting again on every keystroke.
+    private func arrangedTracks(_ rows: [TrackRow], library: Library) -> [TrackRow] {
+        var options = navigation.sectionFilter.collection(in: navigation.sectionScope)
+        options.text = ""
+        options.favoritesOnly = false
+        guard options.key != .order else { sortedTracks = nil; return rows }
+        if let cache = sortedTracks, cache.revision == session.revision, cache.options == options,
+           cache.source.sameStorage(as: rows) { return cache.rows }
+        let sorted = options.sorted(rows, index: library.filterIndex)
+        sortedTracks = (rows, session.revision, options, sorted)
+        return sorted
     }
 
     public func trackCounter(_ count: Int) -> String? {

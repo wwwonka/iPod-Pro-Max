@@ -19,8 +19,11 @@ struct PlaylistPage: NSViewRepresentable {
     var onToggleFavorite: ([String], Bool) -> Void
     var onAddToPlaylist: ([String], String) -> Void
     var onRemoveFromPlaylist: ([String], String) -> Void
-    var onReorder: ([String], Int) -> Void
+    var onReorder: (([String], Int) -> Void)?
     var onSelection: ([String]) -> Void
+    var options: CollectionOptions
+    var onFilter: (String) -> Void
+    var onChoice: (AlbumBrowserMenu.Choice) -> Void
     var onChangeCover: () -> Void
     var onRename: (String) -> Void
 
@@ -64,7 +67,7 @@ struct PlaylistPage: NSViewRepresentable {
             ?? (isFolder ? nil : rows.first(where: { $0.artworkKey != nil })?.artworkKey.flatMap { artworkFolder?.appendingPathComponent($0 + ".jpg") })
         c.isFolder = isFolder; c.artworkFolder = artworkFolder
         // The same empty state as the other sections, drawn inside the page under its header.
-        view.emptyState = PlaylistKind(isFolder: isFolder, isSubscribed: subscription != nil).emptyState(search: hidingSearch)
+        view.emptyState = options.emptyState ?? PlaylistKind(isFolder: isFolder, isSubscribed: subscription != nil).emptyState(search: hidingSearch)
         // Subscribed playlists this page refreshes: itself, or a folder's subscribed children.
         let subscribedIDs = isFolder
             ? playlists.filter { $0.parentID == playlist.id && $0.subscriptionID != nil }.map(\.id)
@@ -80,6 +83,8 @@ struct PlaylistPage: NSViewRepresentable {
                               ownerName: subscription?.owner, ownerLink: subscription?.ownerURL,
                               placeholderSymbol: PlaylistArtwork.symbol(isFolder: isFolder))
         c.album = album; c.onPlay = onPlay; c.folder = artworkFolder
+        view.showControls(scope: .playlist(playlist.id), options: options, count: rows.count,
+                          onText: onFilter, onChoice: onChoice)
         view.configurePlaylist(actions)
         // A refresh keeps the cover on screen until its replacement is ready.
         view.show(album, image: c.coverURL == coverURL || samePlaylist ? c.image : nil, folder: artworkFolder,

@@ -27,6 +27,8 @@ public final class LibrarySession {
 
     /// After a full reindex (tracks changed): artist photos, sharing, metadata editor.
     public var onReindexed: (@MainActor () -> Void)?
+    /// Validate displayed indices again when a delayed drag reaches the writer.
+    var allowsPlaylistReorder: (String) -> Bool = { _ in true }
     /// Takes the edits made to subscribed playlists, so they reach their service.
     weak var subscriptions: SubscriptionController?
     /// A save failed; the message is for the player LCD.
@@ -258,6 +260,7 @@ public final class LibrarySession {
 
     /// Drag-reorder in a playlist: `ids` land before `targetRow` of the displayed order.
     public func reorderTracks(_ ids: [String], to targetRow: Int, inPlaylist playlistID: String) {
+        guard allowsPlaylistReorder(playlistID) else { return }
         if let online = onlineEdits(of: playlistID) { return online.move(ids, to: targetRow, in: playlistID) }
         guard let uuid = UUID(uuidString: playlistID) else { return }
         let moving = ids.compactMap(UUID.init(uuidString:))

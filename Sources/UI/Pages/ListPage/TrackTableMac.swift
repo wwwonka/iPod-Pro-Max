@@ -627,8 +627,11 @@ struct TrackTable: NSViewRepresentable {
                 let indexes = tableView.selectedRowIndexes.contains(row) ? tableView.selectedRowIndexes : IndexSet(integer: row)
                 // Only resolved local/downloaded tracks carry a UUID suitable for iPod sync or playlist matching.
                 let downloadedIDs = indexes.compactMap { rows.indices.contains($0) && rows[$0].path != nil ? rows[$0].id : nil }
-                let allSelectedIDs = indexes.compactMap { rows.indices.contains($0) ? rows[$0].id : nil }
-                let reorderTargets = canReorderPlaylist && subscriptionPlaylistID != nil ? allSelectedIDs : downloadedIDs
+                let allSelectedIDs = indexes.compactMap { index -> String? in
+                    guard rows.indices.contains(index) else { return nil }
+                    return rows[index].subscriptionKey ?? rows[index].id
+                }
+                let reorderTargets = canReorderPlaylist ? (subscriptionPlaylistID != nil ? allSelectedIDs : downloadedIDs) : []
                 dragPayload = TrackDrag.begin(downloadedIDs, reorderTargets: reorderTargets)
             }
             guard let dragPayload else { return nil }

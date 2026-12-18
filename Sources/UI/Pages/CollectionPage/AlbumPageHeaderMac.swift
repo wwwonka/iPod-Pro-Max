@@ -56,6 +56,10 @@ import MacTheme
     var onEdit: (() -> Void)? { didSet { editButton.isHidden = onEdit == nil; needsLayout = true } }
     var onDownload: (() -> Void)?
 
+    func controlsFrame(preferred: CGFloat) -> CGRect {
+        AlbumPageHeaderLayout.controlsFrame(width: bounds.width, preferred: preferred)
+    }
+
     var headingViews: [NSView] { [title, artist, details, notes] }
     var transportViews: [NSView] { [play, shuffle] }
     var overflowView: NSView { more }

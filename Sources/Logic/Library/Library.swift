@@ -313,7 +313,7 @@ public struct Library {
             )
             byID[t.id] = row
             filterIndex[t.id] = FilterEntry(words: FastSearch.filterKey(row, albumArtist: t.albumArtist, genre: t.genre, composer: t.composer),
-                                            durationMs: t.durationMs ?? 0)
+                                            durationMs: t.durationMs ?? 0, rating: t.rating ?? 0)
             if !unlisted.isEmpty {
                 songs.append(row)
                 if unlisted.contains(t.id) { continue }
