@@ -227,7 +227,7 @@ import Testing
 @Suite struct AlbumGridStyleTests {
     @Test func theSectionControlsSitFivePointsFromThePanelAndFillTheBar() {
         #expect(AlbumGridStyle.headerTrailingInset == 9)
-        #expect(SectionControlsStyle.inset == 3)
+        #expect(SectionControlsStyle.inset == 8)
         #expect(SectionControlsStyle.height == 18)
     }
 

@@ -46,7 +46,7 @@ import Testing
         header.layoutSubtreeIfNeeded()
         let section = header.section
         section.layoutSubtreeIfNeeded()
-        #expect(section.frame.minY == 3 && section.frame.height == 18)
+        #expect(section.frame.minY == 8 && section.frame.height == 18)
         #expect(header.bounds.width - section.frame.maxX == 12)
         #expect(!section.inTopRightPanelCorner, "no panel corner here")
         let loupe = header.convert(section.loupe.bounds, from: section.loupe)

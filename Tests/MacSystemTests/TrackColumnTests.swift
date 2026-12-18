@@ -49,8 +49,9 @@ import Testing
         let controls = TrackControls(section: .init(scope: .page("songs"), text: "", onText: { _ in }),
                                      favoritesOnly: false, onFavorites: { _ in })
         coordinator.updateBar(in: host, kind: .allSongs, controls: controls)
-        let bar = try #require(host.headerBar as? TranslucentPageHeaderBar)
-        let view = try #require(bar.trailingControl as? SectionControlsMac)
+        let header = try #require(table.headerView as? TranslucentHeaderView)
+        let view = try #require(header.sectionControls)
+        #expect(host.headerBar == nil)
         let title = table.tableColumns[titleColumn]
         coordinator.tableView(table, didClick: title)
         let items = try #require(view.menuButton.trackItems?().last?.children)
@@ -231,7 +232,7 @@ import Testing
                         let fav = try #require(table.view(atColumn: favoriteColumn, row: 0, makeIfNecessary: true) as? FavoriteTrackCell)
                         let left = sync.convert(sync.checkbox.frame, to: row).minX - card.minX
                         let right = card.maxX - fav.convert(fav.favorite.frame, to: row).maxX
-                        #expect(left == 4 && left == right)
+                        #expect(left == 4 && right == left + (kind.showsListControls ? TrackTableGeometry.trailingControlsReserve : 0))
                     }
                 }
             }

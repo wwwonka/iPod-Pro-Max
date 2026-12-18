@@ -6,7 +6,7 @@ import CoreGraphics
 /// A section's `[counter] [☰ ⌄] [🔍 Filter]`: sizes, corners and motion.
 public enum SectionControlsStyle {
     /// Insets from the panel; its right edge is three points inside the page.
-    public static let inset: CGFloat = 3
+    public static let inset: CGFloat = 8
     public static let trailingInset: CGFloat = 9
     public static let height: CGFloat = 18
     /// Every corner but the one that follows the panel's.

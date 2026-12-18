@@ -5,15 +5,27 @@ import MacTheme
 
 /// Translucent table column header matching the frosted surface instead of an opaque system bar.
 final class TranslucentHeaderView: NSTableHeaderView {
+    var sectionControls: SectionControlsMac? {
+        didSet {
+            guard oldValue !== sectionControls else { return }
+            oldValue?.removeFromSuperview()
+            if let sectionControls { addSubview(sectionControls) }
+            needsLayout = true
+        }
+    }
+    private var coveredColumns: Set<Int> = []
     var menuColumn: NSTableColumn?
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let index = column(at: convert(event.locationInWindow, from: nil))
+        guard !coveredColumns.contains(index) else { return nil }
         menuColumn = index >= 0 ? tableView?.tableColumns[index] : nil
         return super.menu(for: event)
     }
 
     override func mouseDown(with event: NSEvent) {
+        let index = column(at: convert(event.locationInWindow, from: nil))
+        guard !coveredColumns.contains(index) else { return }
         super.mouseDown(with: event)
         (tableView?.enclosingScrollView as? TrackScrollView)?.finishResize()
     }
@@ -25,10 +37,12 @@ final class TranslucentHeaderView: NSTableHeaderView {
     }
 
     private final class HeaderLabelsView: NSView {
+        private var titles: [Int: NSTextField] = [:]
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func draw(_ dirtyRect: NSRect) {
             guard let header = superview as? NSTableHeaderView, let table = header.tableView else { return }
+            for label in titles.values { label.isHidden = true }
             let count = table.tableColumns.count
             let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let dividerColor = NSColor.labelColor.withAlphaComponent(isDark ? 0.12 : 0.10)
@@ -60,11 +74,23 @@ final class TranslucentHeaderView: NSTableHeaderView {
                                       y: rect.minY + TrackTableGeometry.headerTextTop,
                                       width: max(0, padded.width),
                                       height: textHeight)
-                (tableColumn.title as NSString).draw(in: centered, withAttributes: [
-                    .font: font,
-                    .foregroundColor: NSColor.secondaryLabelColor,
-                    .paragraphStyle: paragraph,
-                ])
+                let label = titles[col] ?? NSTextField(labelWithString: "")
+                if titles[col] == nil { titles[col] = label; addSubview(label) }
+                label.isHidden = false
+                label.font = font
+                label.textColor = .secondaryLabelColor
+                label.lineBreakMode = .byTruncatingTail
+                label.alignment = paragraph.alignment
+                label.stringValue = tableColumn.title
+                label.frame = centered
+                let obscured = (header as? TranslucentHeaderView)?.coveredColumns.contains(col) == true
+                let alpha: CGFloat = obscured ? 0 : 1
+                if label.alphaValue != alpha {
+                    NSAnimationContext.runAnimationGroup { context in
+                        context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? ViewTransitionTiming.reducedFade : SectionControlsStyle.fieldOpen
+                        label.animator().alphaValue = alpha
+                    }
+                }
             }
             NSColor.white.withAlphaComponent(isDark ? 0.16 : 0.30).setFill()
             NSRect(x: 0, y: 0, width: bounds.width, height: 0.5).fill()
@@ -103,6 +129,17 @@ final class TranslucentHeaderView: NSTableHeaderView {
         // `HeaderLabelsView` draws the top/bottom hairlines together with column dividers.
         chrome.layout(in: self, scrollView: enclosingScrollView, drawHairlines: false)
         labels.frame = bounds
+        if let sectionControls {
+            let size = sectionControls.intrinsicContentSize
+            sectionControls.frame = NSRect(x: bounds.width - SectionControlsStyle.trailingInset - size.width,
+                                           y: SectionControlsStyle.inset, width: size.width, height: size.height)
+        }
+        coveredColumns = []
+        if let controls = sectionControls, controls.isOpen || controls.counterText != nil, let tableView {
+            for index in tableView.tableColumns.indices where !tableView.tableColumns[index].isHidden {
+                if headerRect(ofColumn: index).intersects(controls.frame) { coveredColumns.insert(index) }
+            }
+        }
         labels.needsDisplay = true
     }
 }

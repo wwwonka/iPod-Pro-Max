@@ -394,19 +394,18 @@ struct TrackTable: NSViewRepresentable {
                 host.emptyCover = nil
             }
             guard kind.showsListControls, let controls else {
+                (table?.headerView as? TranslucentHeaderView)?.sectionControls = nil
                 host.headerBar = nil
                 host.headerBarHeight = 0
                 host.onPlaceHeader = nil
                 return
             }
-            let bar = host.headerBar as? TranslucentPageHeaderBar
-            let view = bar?.trailingControl as? SectionControlsMac ?? SectionControlsMac()
-            if bar == nil {
-                view.panelRadius = CGFloat(floatingPanelRadius)
-                host.onPlaceHeader = { [weak view] in view?.inTopRightPanelCorner = $0 }
-                host.headerBarHeight = TranslucentPageHeaderBar.height
-                host.headerBar = TranslucentPageHeaderBar(scrollView: host.scroll, trailingControl: view)
-            }
+            guard let header = table?.headerView as? TranslucentHeaderView else { return }
+            let view = header.sectionControls ?? SectionControlsMac()
+            header.sectionControls = view
+            host.headerBar = nil
+            host.headerBarHeight = 0
+            host.onPlaceHeader = nil
             view.show(controls.section)
             view.menuButton.options.favoritesOnly = controls.favoritesOnly
             view.menuButton.trackItems = { [weak self] in
