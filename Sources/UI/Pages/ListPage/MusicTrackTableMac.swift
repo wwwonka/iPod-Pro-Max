@@ -337,8 +337,7 @@ final class TrackScrollView: NSScrollView {
         // The native span includes intercell gaps, both .inset edges and any fixed controls.
         let chrome = table.rect(ofColumn: first).minX + table.rect(ofColumn: last).maxX
             - text.reduce(0) { $0 + $1.0.width }
-        let reserve = table.coordinator?.listKind.showsListControls == true ? TrackTableGeometry.trailingControlsReserve : 0
-        let budget = max(0, contentView.bounds.width - chrome - reserve)
+        let budget = max(0, contentView.bounds.width - chrome)
         let layout = TrackColumnLayout(text.map { $0.1 })
         var widths: [Double]
         if resizingSync, let sync, let target, !sync.isHidden {

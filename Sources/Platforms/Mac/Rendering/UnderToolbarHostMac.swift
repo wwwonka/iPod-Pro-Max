@@ -117,7 +117,8 @@ import AppLogic
             }
             onPlaceHeader?(reach.inset > 0)
             if let emptyCover {
-                let below = reach.inset + barHeight
+                // A table's own header can hold the controls: the cover starts below it.
+                let below = reach.inset + barHeight + ((scroll.documentView as? NSTableView)?.headerView?.frame.height ?? 0)
                 let coverFrame = NSRect(x: 0, y: isFlipped ? below - reach.extend : 0, width: bounds.width,
                                         height: max(0, bounds.height + reach.extend - below))
                 if emptyCover.frame != coverFrame { emptyCover.frame = coverFrame }

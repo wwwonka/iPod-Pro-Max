@@ -10,22 +10,45 @@ final class TranslucentHeaderView: NSTableHeaderView {
             guard oldValue !== sectionControls else { return }
             oldValue?.removeFromSuperview()
             if let sectionControls { addSubview(sectionControls) }
+            let height = sectionControls == nil ? TrackTableGeometry.headerHeight : TrackTableGeometry.controlsHeaderHeight
+            resize(to: height)
             needsLayout = true
         }
     }
-    private var coveredColumns: Set<Int> = []
+
+    /// A list at its top stays at its top, below the new height.
+    private func resize(to height: CGFloat) {
+        guard frame.height != height else { return }
+        let table = tableView
+        let scroll = table?.enclosingScrollView
+        let wasAtTop = scroll.map { $0.contentView.bounds.minY <= -$0.contentView.contentInsets.top + 0.5 } ?? false
+        setFrameSize(NSSize(width: frame.width, height: height))
+        guard let table, let scroll else { return }
+        // Set again, or the scroll view keeps the old height in its insets until a later layout.
+        table.headerView = nil
+        table.headerView = self
+        scroll.tile()
+        guard wasAtTop else { return }
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: -scroll.contentView.contentInsets.top))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
     var menuColumn: NSTableColumn?
 
+    /// The row above the titles neither sorts nor resizes the columns under it.
+    private func isInControlsRow(_ point: NSPoint) -> Bool {
+        sectionControls != nil && point.y < SectionControlsStyle.inset + SectionControlsStyle.height
+    }
+
     override func menu(for event: NSEvent) -> NSMenu? {
-        let index = column(at: convert(event.locationInWindow, from: nil))
-        guard !coveredColumns.contains(index) else { return nil }
+        let point = convert(event.locationInWindow, from: nil)
+        guard !isInControlsRow(point) else { return nil }
+        let index = column(at: point)
         menuColumn = index >= 0 ? tableView?.tableColumns[index] : nil
         return super.menu(for: event)
     }
 
     override func mouseDown(with event: NSEvent) {
-        let index = column(at: convert(event.locationInWindow, from: nil))
-        guard !coveredColumns.contains(index) else { return }
+        guard !isInControlsRow(convert(event.locationInWindow, from: nil)) else { return }
         super.mouseDown(with: event)
         (tableView?.enclosingScrollView as? TrackScrollView)?.finishResize()
     }
@@ -71,7 +94,7 @@ final class TranslucentHeaderView: NSTableHeaderView {
                 let textHeight = ceil(font.ascender - font.descender)
                 paragraph.alignment = (Int(tableColumn.identifier.rawValue).flatMap { columns.indices.contains($0) ? columns[$0].id : nil } == "time") ? .right : .left
                 let centered = NSRect(x: padded.minX,
-                                      y: rect.minY + TrackTableGeometry.headerTextTop,
+                                      y: rect.maxY - TrackTableGeometry.headerHeight + TrackTableGeometry.headerTextTop,
                                       width: max(0, padded.width),
                                       height: textHeight)
                 let label = titles[col] ?? NSTextField(labelWithString: "")
@@ -83,14 +106,6 @@ final class TranslucentHeaderView: NSTableHeaderView {
                 label.alignment = paragraph.alignment
                 label.stringValue = tableColumn.title
                 label.frame = centered
-                let obscured = (header as? TranslucentHeaderView)?.coveredColumns.contains(col) == true
-                let alpha: CGFloat = obscured ? 0 : 1
-                if label.alphaValue != alpha {
-                    NSAnimationContext.runAnimationGroup { context in
-                        context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? ViewTransitionTiming.reducedFade : SectionControlsStyle.fieldOpen
-                        label.animator().alphaValue = alpha
-                    }
-                }
             }
             NSColor.white.withAlphaComponent(isDark ? 0.16 : 0.30).setFill()
             NSRect(x: 0, y: 0, width: bounds.width, height: 0.5).fill()
@@ -133,12 +148,6 @@ final class TranslucentHeaderView: NSTableHeaderView {
             let size = sectionControls.intrinsicContentSize
             sectionControls.frame = NSRect(x: bounds.width - SectionControlsStyle.trailingInset - size.width,
                                            y: SectionControlsStyle.inset, width: size.width, height: size.height)
-        }
-        coveredColumns = []
-        if let controls = sectionControls, controls.isOpen || controls.counterText != nil, let tableView {
-            for index in tableView.tableColumns.indices where !tableView.tableColumns[index].isHidden {
-                if headerRect(ofColumn: index).intersects(controls.frame) { coveredColumns.insert(index) }
-            }
         }
         labels.needsDisplay = true
     }

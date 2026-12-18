@@ -59,21 +59,24 @@ import Testing
         defer { window.close() }
         let table = NSTableView()
         table.addTableColumn(NSTableColumn(identifier: .init("2")))
-        let header = TranslucentHeaderView()
+        let header = TranslucentHeaderView(frame: NSRect(x: 0, y: 0, width: 0, height: TrackTableGeometry.headerHeight))
         table.headerView = header
         table.frame = NSRect(x: 0, y: 0, width: 780, height: 3000)
         let list = host(legacyScroll(table), x: 0, width: panelRight, in: root)
         let coordinator = TrackTable.Coordinator()
+        coordinator.table = table
         let controls = TrackControls(section: .init(scope: .page("songs"), text: "", onText: { _ in }),
                                      favoritesOnly: false, onFavorites: { _ in })
         let initial = try track(of: list)
         for kind in TrackListKind.allCases {
             coordinator.updateBar(in: list, kind: kind, controls: controls)
             let rect = try track(of: list)
-            #expect((list.headerBar != nil) == kind.showsListControls)
-            #expect(list.headerBar?.subviews.contains { $0 is NSTextField } != true)
+            #expect(list.headerBar == nil)
+            let clip = list.scroll.contentView
+            #expect(abs(clip.bounds.minY + clip.contentInsets.top) < 0.5, "a list at its top stays there")
+            #expect((header.sectionControls != nil) == kind.showsListControls)
             #expect(abs(rect.maxY - header.convert(header.bounds, to: nil).minY) < 0.5)
-            #expect(abs(initial.maxY - rect.maxY - (kind.showsListControls ? 28 : 0)) < 0.5)
+            #expect(abs(initial.maxY - rect.maxY - (kind.showsListControls ? 18 : 0)) < 0.5)
         }
     }
 

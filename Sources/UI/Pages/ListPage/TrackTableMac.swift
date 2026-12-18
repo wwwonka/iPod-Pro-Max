@@ -402,7 +402,10 @@ struct TrackTable: NSViewRepresentable {
             }
             guard let header = table?.headerView as? TranslucentHeaderView else { return }
             let view = header.sectionControls ?? SectionControlsMac()
-            header.sectionControls = view
+            if header.sectionControls !== view {
+                header.sectionControls = view
+                host.needsLayout = true
+            }
             host.headerBar = nil
             host.headerBarHeight = 0
             host.onPlaceHeader = nil

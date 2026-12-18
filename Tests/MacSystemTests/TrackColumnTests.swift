@@ -50,8 +50,18 @@ import Testing
                                      favoritesOnly: false, onFavorites: { _ in })
         coordinator.updateBar(in: host, kind: .allSongs, controls: controls)
         let header = try #require(table.headerView as? TranslucentHeaderView)
-        let view = try #require(header.sectionControls)
+        var view = try #require(header.sectionControls)
         #expect(host.headerBar == nil)
+        header.layoutSubtreeIfNeeded()
+        #expect(header.frame.height == 46)
+        #expect(header.bounds.height - view.frame.maxY >= TrackTableGeometry.dividerHeight, "the controls stay above the titles")
+        view.openFilter()
+        header.layoutSubtreeIfNeeded()
+        #expect(view.isOpen && header.bounds.height - view.frame.maxY >= TrackTableGeometry.dividerHeight)
+        coordinator.updateBar(in: host, kind: .ipod, controls: nil)
+        #expect(header.frame.height == 28 && header.sectionControls == nil)
+        coordinator.updateBar(in: host, kind: .allSongs, controls: controls)
+        view = try #require(header.sectionControls)
         let title = table.tableColumns[titleColumn]
         coordinator.tableView(table, didClick: title)
         let items = try #require(view.menuButton.trackItems?().last?.children)
@@ -232,7 +242,7 @@ import Testing
                         let fav = try #require(table.view(atColumn: favoriteColumn, row: 0, makeIfNecessary: true) as? FavoriteTrackCell)
                         let left = sync.convert(sync.checkbox.frame, to: row).minX - card.minX
                         let right = card.maxX - fav.convert(fav.favorite.frame, to: row).maxX
-                        #expect(left == 4 && right == left + (kind.showsListControls ? TrackTableGeometry.trailingControlsReserve : 0))
+                        #expect(left == 4 && right == left)
                     }
                 }
             }
