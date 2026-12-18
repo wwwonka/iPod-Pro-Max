@@ -19,6 +19,13 @@ extension ContentView {
         Binding(get: { model.shown.browseSelection }, set: { navigation.selectedGroups = $0 })
     }
 
+    /// The page's `Filter`, as its controls show it.
+    private func sectionControls(_ counter: String?) -> SectionControls {
+        let scope = navigation.pageScope
+        return SectionControls(scope: scope, counter: counter, text: navigation.sectionFilter.text(in: scope),
+                               onText: { [navigation] in navigation.filter($0, in: scope) })
+    }
+
     /// The edge of a list column: on the Mac a 1 pt black line that resizes the column when dragged.
     @ViewBuilder
     private func columnEdge(width: Double, onResize: @escaping (Double) -> Void) -> some View {
@@ -231,10 +238,7 @@ extension ContentView {
         case .grid(let kind):
             if kind == .playlists || shown.showsAlbumGrid {
                 let grid = shown.musicGrid(matching: search)
-                let scope = navigation.pageScope
-                let controls = SectionControls(scope: scope, counter: grid.counter,
-                                               text: navigation.sectionFilter.text(in: scope),
-                                               onText: { [navigation] in navigation.filter($0, in: scope) })
+                let controls = sectionControls(grid.counter)
                 ZStack {
                     GridPage(
                         section: kind, items: grid.items, artworkFolder: library.artworkFolder, query: "",
@@ -266,10 +270,12 @@ extension ContentView {
             if let group = shown.artists, let title = options.allEntryTitle {
                 ArtistDetail(
                     controls: BrowseControls(allTitle: title, options: navigation.browseOptions,
-                                             counter: shown.browseList?.counter, icon: model.appearance.favoriteIcon,
+                                             section: sectionControls(shown.browseList?.counter),
+                                             icon: model.appearance.favoriteIcon,
                                              favorite: group.favorite,
                                              onToggle: { if let name = group.photoArtist { model.appearance.toggleArtist(name) } },
-                                             onChoice: navigation.chooseBrowseOption),
+                                             onChoice: navigation.chooseBrowseOption,
+                                             wholeRows: { shown.wholeRows(of: $0) }),
                     artist: group.artist, albums: group.albums, artworkFolder: library.artworkFolder,
                     playlists: library.playlists,
                     devices: devices.ids, isBusy: { devices.busy.contains($0) },

@@ -64,16 +64,17 @@ import MacTheme
                     playTracksInOrder(section.album.rows, onPlay: c.onPlay)
                 }
             }
+            let coverRows: () -> [TrackRow] = { [weak c] in c?.coverRows(section.album) ?? section.album.rows }
             if let existing = activePanels[albumIndex] {
                 panel = existing
                 if panel.configuredKey != sectionKey {
                     panel.configure(key: sectionKey, album: section.album, folder: c.artworkFolder,
-                                    trackID: currentTrackID, playing: isPlaying, onPlay: playAlbumAction)
+                                    trackID: currentTrackID, playing: isPlaying, coverRows: coverRows, onPlay: playAlbumAction)
                 }
             } else {
                 panel = reusablePanels.popLast() ?? AlbumArtworkPanel()
                 panel.configure(key: sectionKey, album: section.album, folder: c.artworkFolder,
-                                trackID: currentTrackID, playing: isPlaying, onPlay: playAlbumAction)
+                                trackID: currentTrackID, playing: isPlaying, coverRows: coverRows, onPlay: playAlbumAction)
                 table.addSubview(panel)
                 activePanels[albumIndex] = panel
             }

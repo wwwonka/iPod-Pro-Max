@@ -109,6 +109,7 @@ struct ArtistTrackList: NSViewRepresentable {
         c.onChoosePhoto = onChoosePhoto
         c.onPlay = onPlay
         c.onToggleFavorite = onToggleFavorite
+        c.coverRows = controls.wholeRows
         guard changedRows || changedFavorites || changedControls else { return }
         if !changedRows && !changedControls && changedFavorites { c.reloadVisibleSongs(); return }
 

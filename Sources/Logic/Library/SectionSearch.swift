@@ -28,4 +28,21 @@ extension Library {
             return album
         }
     }
+
+    /// A Browse view narrowed to what matches: the groups with such songs, and only those songs.
+    func filtering(_ index: BrowseIndex, matching: (TrackRow) -> Bool) -> BrowseIndex {
+        var result = BrowseIndex(groups: [], albumsByGroup: [:], rowsByGroup: [:])
+        result.groups = index.groups.compactMap { group -> NamedGroup? in
+            let rows = (index.rowsByGroup[group.id] ?? []).filter(matching)
+            guard !rows.isEmpty else { return nil }
+            let albums = filtering(index.albumsByGroup[group.id] ?? [], matching: matching)
+            result.rowsByGroup[group.id] = rows
+            result.albumsByGroup[group.id] = albums
+            var group = group
+            group.count = rows.count
+            group.albumCount = albums.count
+            return group
+        }
+        return result
+    }
 }

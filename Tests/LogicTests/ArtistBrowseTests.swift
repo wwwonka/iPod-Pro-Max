@@ -53,6 +53,68 @@ import XCTest
         XCTAssertEqual(model.shown.browseList?.displayed.count, 4)
     }
 
+    func testTheSectionFilterNarrowsTheArtistListAndTheAlbumsTogether() throws {
+        let model = AppModel()
+        model.session.library = .sample([.song("Blue", artist: "A", album: "First"), .song("Red", artist: "A", album: "First"),
+                                         .song("Green", artist: "A", album: "Second"), .song("Bluer", artist: "B"),
+                                         .song("Grey", artist: "C", genre: "Jazz")])
+        let navigation = model.navigation
+        navigation.go(to: .artists)
+        navigation.selectedGroups = ["A"]
+        XCTAssertNil(model.shown.browseList?.counter)
+        XCTAssertEqual(model.shown.artists?.albums.flatMap(\.rows).count, 3)
+
+        navigation.filter("blue", in: navigation.pageScope)
+        let list = try XCTUnwrap(model.shown.browseList)
+        XCTAssertEqual(list.displayed.map(\.id), [NamedGroup.allArtistsID, "A", "B"])
+        XCTAssertEqual(list.displayed.map(\.count), [2, 1, 1])
+        XCTAssertEqual(list.index.rowsByGroup["A"]?.map(\.title), ["Blue"], "dragging an artist takes what is shown")
+        XCTAssertEqual(list.counter, "2 songs")
+        XCTAssertEqual(model.shown.artists?.albums.flatMap(\.rows).map(\.title), ["Blue"])
+        XCTAssertTrue(model.shown.browseList?.index.groups.sameStorage(as: list.index.groups) == true, "built once")
+        let album = try XCTUnwrap(model.shown.artists?.albums.first)
+        XCTAssertEqual(Set(model.shown.wholeRows(of: album).map(\.title)), ["Blue", "Red"], "a cover still dresses the whole album")
+
+        // The artist picked has nothing left: All, until the filter goes.
+        navigation.filter("jazz", in: navigation.pageScope)
+        XCTAssertEqual(model.shown.browseSelection, [NamedGroup.allArtistsID])
+        XCTAssertEqual(model.shown.artists?.albums.flatMap(\.rows).map(\.title), ["Grey"])
+        XCTAssertEqual(model.shown.browseList?.counter, "1 song")
+        navigation.filter("zzz", in: navigation.pageScope)
+        XCTAssertEqual(model.shown.browseList?.displayed.map(\.id), [NamedGroup.allArtistsID])
+        XCTAssertEqual(model.shown.browseList?.counter, "No items")
+        XCTAssertEqual(model.shown.artists?.albums.count, 0)
+        navigation.filter("", in: navigation.pageScope)
+        XCTAssertEqual(model.shown.browseSelection, ["A"])
+        XCTAssertEqual(model.shown.artists?.albums.flatMap(\.rows).count, 3)
+
+        // With Only Favorites as well, and the same text: each is part of what the list is kept for.
+        navigation.filter("blue", in: navigation.pageScope)
+        model.appearance.toggleArtist("B")
+        navigation.chooseBrowseOption(.onlyFavorites)
+        XCTAssertEqual(model.shown.browseList?.displayed.map(\.id), [NamedGroup.allArtistsID, "B"])
+        XCTAssertEqual(model.shown.browseList?.counter, "1 song")
+        XCTAssertEqual(model.shown.artists?.albums.flatMap(\.rows).map(\.title), ["Bluer"])
+        navigation.chooseBrowseOption(.showAll)
+        XCTAssertEqual(model.shown.browseList?.displayed.count, 3)
+
+        navigation.go(to: .classical)
+        navigation.go(to: .artists)
+        XCTAssertEqual(navigation.sectionFilter.text(in: navigation.pageScope), "")
+        XCTAssertEqual(model.shown.browseList?.displayed.count, 4)
+    }
+
+    func testTheFilterAlsoNarrowsAShelfOfTheBrowseView() {
+        let model = AppModel()
+        model.session.library = .sample([.song("Aria", artist: "A", genre: "Classical"),
+                                         .song("Fugue", artist: "B", genre: "Classical")])
+        model.navigation.go(to: .classical)
+        model.navigation.filter("fugue", in: model.navigation.pageScope)
+        XCTAssertEqual(model.shown.browseList?.displayed.map(\.id), [NamedGroup.allArtistsID, "B"])
+        XCTAssertEqual(model.shown.artists?.albums.flatMap(\.rows).map(\.title), ["Fugue"])
+        XCTAssertEqual(model.shown.browseList?.counter, "1 song")
+    }
+
     func testShelfSelectionsAndMenusAreIndependentOfSharedWidth() {
         let model = AppModel()
         model.session.library = .sample([.song("One", artist: "A", genre: "Classical"),

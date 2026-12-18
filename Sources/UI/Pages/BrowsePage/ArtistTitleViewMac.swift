@@ -18,8 +18,7 @@ import SwiftCrossUI
     private let play = CircleButton(symbolName: "play.fill", size: 11, tint: .controlAccentColor)
     private let shuffle = CircleButton(symbolName: "shuffle", size: 11, tint: .controlAccentColor)
     let favorite = CircleButton(symbolName: "heart", size: 12, tint: .controlAccentColor)
-    let filter = AlbumFilterButtonMac()
-    let counter = NSTextField(labelWithString: "")
+    let section = SectionControlsMac()
     private var favoriteSymbol: String?
     private var onToggle: () -> Void = {}
     private let more = CircleButton(symbolName: "ellipsis", size: 13, tint: .controlAccentColor)
@@ -46,15 +45,13 @@ import SwiftCrossUI
         favorite.isHidden = true
         favorite.target = self
         favorite.action = #selector(toggleArtist)
-        counter.font = .systemFont(ofSize: 12)
-        counter.textColor = .secondaryLabelColor
         play.toolTip = "Play"
         shuffle.toolTip = "Shuffle"
         more.toolTip = "More"
         play.target = self; play.action = #selector(playClicked)
         shuffle.target = self; shuffle.action = #selector(shuffleClicked)
         more.target = self; more.action = #selector(moreClicked)
-        for view: NSView in [title, divider, summary, play, shuffle, favorite, more, counter, filter] { addSubview(view) }
+        for view: NSView in [title, divider, summary, play, shuffle, favorite, more, section] { addSubview(view) }
     }
     required init?(coder: NSCoder) { fatalError() }
     override func viewDidMoveToWindow() {
@@ -69,15 +66,14 @@ import SwiftCrossUI
 
     func updateBrowse(_ controls: BrowseControls) {
         onToggle = controls.onToggle
-        filter.onChoice = controls.onChoice
-        filter.browseTitle = controls.allTitle
-        if filter.options != controls.options { filter.options = controls.options }
+        let menu = section.menuButton
+        menu.onChoice = controls.onChoice
+        menu.browseTitle = controls.allTitle
+        if menu.options != controls.options { menu.options = controls.options }
+        section.show(controls.section)
         let symbol = controls.favorite.map { $0 ? controls.icon.filled : controls.icon.outline }
-        guard favoriteSymbol != symbol || counter.stringValue != (controls.counter ?? "")
-            || counter.isHidden != (controls.counter == nil) else { return }
+        guard favoriteSymbol != symbol else { return }
         favoriteSymbol = symbol
-        counter.stringValue = controls.counter ?? ""
-        counter.isHidden = controls.counter == nil
         favorite.isHidden = controls.favorite == nil
         if let marked = controls.favorite, let symbol {
             let glyph = albumSymbol(symbol, size: 12, weight: .bold)
@@ -113,7 +109,9 @@ import SwiftCrossUI
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = superview.map { convert(point, from: $0) } ?? point
-        guard bounds.contains(local), local.x < bounds.width - 18 else { return nil }
+        // Below the top band, the right edge is left to the scrollbar under this header.
+        guard bounds.contains(local),
+              local.y <= CGFloat(ScrollerTrackStyle.topBand) || local.x < bounds.width - 18 else { return nil }
         return super.hitTest(point)
     }
 
@@ -131,24 +129,22 @@ import SwiftCrossUI
         title.frame = NSRect(x: left, y: 12, width: max(0, controlsX - left - 16), height: titleH)
         if let capTop = MacChrome.shared.sectionHeadingCapTop(in: self) { headingCapTop = capTop }
         let capOffset = title.firstBaselineOffsetFromTop - (title.font?.capHeight ?? 0)
-        // A few points below the sidebar heading, so the block breathes under the toolbar.
-        let drop: CGFloat = 6
-        title.frame.origin.y = headingCapTop - capOffset + drop
+        // Below the sidebar heading's line, and always clear of the section controls above.
+        title.frame.origin.y = headingCapTop - capOffset + ArtistLayoutMetrics.titleDrop
+        let clearance = ArtistLayoutMetrics.minActionTop - (title.frame.midY - buttonSize / 2)
+        if clearance > 0 { title.frame.origin.y += clearance }
         let buttonY = title.frame.midY - buttonSize / 2
         for (index, button) in buttons.enumerated() {
             button.frame = NSRect(x: controlsX + (buttonSize + gap) * CGFloat(index), y: buttonY,
                                   width: buttonSize, height: buttonSize)
         }
-        divider.frame = NSRect(x: left, y: 54 + drop, width: max(0, right - left), height: 1)
-        let sumH = ceil(summary.intrinsicContentSize.height)
-        let midY = 64 + drop + sumH / 2
-        let size = filter.intrinsicContentSize
-        filter.frame = NSRect(x: right - size.width, y: midY - size.height / 2, width: size.width, height: size.height)
-        let label = counter.intrinsicContentSize
-        counter.frame = NSRect(x: filter.frame.minX - gap - label.width, y: midY - label.height / 2,
-                               width: label.width, height: label.height)
-        let end = counter.isHidden ? filter.frame.minX : counter.frame.minX
-        summary.frame = NSRect(x: left, y: 64 + drop, width: max(0, end - gap - left), height: sumH)
+        divider.frame = NSRect(x: left, y: ArtistLayoutMetrics.dividerY, width: max(0, right - left), height: 1)
+        summary.frame = NSRect(x: left, y: ArtistLayoutMetrics.summaryY, width: max(0, right - left),
+                               height: ceil(summary.intrinsicContentSize.height))
+        // In the pane's own top right corner, not at the content's margin. No panel corner here.
+        let size = section.intrinsicContentSize
+        let inset = SectionControlsStyle.inset
+        section.frame = NSRect(x: bounds.width - inset - size.width, y: inset, width: size.width, height: size.height)
     }
 
     @objc private func playClicked() { onPlay() }

@@ -74,15 +74,17 @@ import SwiftCrossUI
         playButton.reset()
     }
 
-    func configure(key: String, album: AlbumInfo, folder: URL?, trackID: String?, playing: Bool, onPlay: @escaping () -> Void) {
+    /// `coverRows` gives the songs a dropped cover changes; the album's by default.
+    func configure(key: String, album: AlbumInfo, folder: URL?, trackID: String?, playing: Bool,
+                   coverRows: (() -> [TrackRow])? = nil, onPlay: @escaping () -> Void) {
         let previousURL = (configuredKey == key && !isShowingPlaceholder) ? artworkURL : nil
         configuredKey = key
         albumInfo = album
         self.onPlay = onPlay
         albumTrackIDs = Set(album.rows.map(\.id))
-        let rows = album.rows
+        let coverRows = coverRows ?? { album.rows }
         coverView.onImageDrop = { [weak self] file in
-            ImageDrop.setAlbumCover(file, rows: rows) { image in
+            ImageDrop.setAlbumCover(file, rows: coverRows()) { image in
                 guard let self, self.configuredKey == key else { return }
                 ImageDrop.crossfade(self.coverLayer)
                 self.setCoverImage(image, isPlaceholder: false)

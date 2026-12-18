@@ -41,6 +41,7 @@ extension ArtistTrackList {
         var onEnqueue: ([TrackRow], URL?) -> Void = { _, _ in }
         var playbackState: () -> (trackID: String?, playing: Bool) = { (nil, false) }
         var onTogglePlayback: ([TrackRow]) -> Bool = { _ in false }
+        var coverRows: (AlbumInfo) -> [TrackRow] = \.rows
         weak var table: NSTableView?
 
         func selectedSongIDs(_ table: NSTableView) -> [String] {

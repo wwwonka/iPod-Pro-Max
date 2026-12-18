@@ -233,23 +233,34 @@ public final class ShownPage {
         var library: Int, subscriptions: Int, covers: Int, folder: String?
     }
 
-    private var browseRevision = -1
-    private var browseFavorites: Set<String> = []
+    /// Everything the Browse list is built from: it is built again when any of it changes.
+    private struct BrowseKey: Equatable {
+        var revision: Int, title: String, favorites: Set<String>, onlyFavorites: Bool, query: String
+    }
+
+    private var browseKey: BrowseKey?
     private var cachedBrowse: BrowseIndex.List?
 
     public var browseList: BrowseIndex.List? {
         guard case .browse(let layout) = layout, let title = layout.allEntryTitle,
               let index = session.library?.browse(for: page), !index.groups.isEmpty else { return nil }
-        let only = navigation.browseOptions.favoritesOnly
-        let favorites = appearance.favoriteArtists
-        if let cachedBrowse, browseRevision == session.revision, favorites == browseFavorites,
-           cachedBrowse.allTitle == title, (cachedBrowse.counter != nil) == only {
-            return cachedBrowse
+        let key = BrowseKey(revision: session.revision, title: title, favorites: appearance.favoriteArtists,
+                            onlyFavorites: navigation.browseOptions.favoritesOnly,
+                            query: navigation.sectionFilter.query(in: navigation.pageScope))
+        if let cachedBrowse, key == browseKey { return cachedBrowse }
+        var shown = index
+        if let library = session.library, let matching = library.filterMatch(key.query) {
+            shown = library.filtering(index, matching: matching)
         }
-        browseRevision = session.revision
-        browseFavorites = favorites
-        cachedBrowse = BrowseIndex.List(index, allTitle: title, favorites: favorites, onlyFavorites: only)
+        browseKey = key
+        cachedBrowse = BrowseIndex.List(shown, allTitle: title, favorites: key.favorites,
+                                        onlyFavorites: key.onlyFavorites, query: key.query)
         return cachedBrowse
+    }
+
+    /// Every song of a Browse page's album, whatever the filter keeps: what a cover dropped on it changes.
+    public func wholeRows(of album: AlbumInfo) -> [TrackRow] {
+        session.library?.browse(for: page)?.albumsByGroup[album.artist]?.first { $0.id == album.id }?.rows ?? album.rows
     }
 
     public var browseSelection: Set<String> {

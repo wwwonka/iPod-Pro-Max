@@ -21,11 +21,14 @@ private func songsSummary(count: Int, durationMs: Int) -> String {
 struct BrowseControls {
     let allTitle: String
     let options: AlbumBrowserOptions
-    let counter: String?
+    /// The `Filter` of the page and its counter.
+    let section: SectionControls
     let icon: FavoriteIcon
     let favorite: Bool?
     let onToggle: () -> Void
     let onChoice: (AlbumBrowserMenu.Choice) -> Void
+    /// Every song of an album shown, whatever the filter keeps.
+    var wholeRows: (AlbumInfo) -> [TrackRow] = \.rows
 }
 
 struct ArtistDetail: View {

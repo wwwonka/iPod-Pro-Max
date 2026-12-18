@@ -9,10 +9,15 @@ public enum ArtistLayoutMetrics {
     public static let maxCoverSide: CGFloat = 260
     public static let columnGap: CGFloat = 28
     public static let rightMargin: CGFloat = 40
-    public static let stickyHeaderHeight: CGFloat = 92
-    public static let scrollFadeStartY: CGFloat = 78
-    public static let scrollFadeEndY: CGFloat = 116
-    public static let scrollTopInset: CGFloat = 116
+    /// The section controls take the header's top; the title, its buttons and the summary sit below.
+    public static let titleDrop: CGFloat = 16
+    public static let minActionTop = SectionControlsStyle.inset + SectionControlsStyle.height + 5
+    public static let dividerY: CGFloat = 70
+    public static let summaryY: CGFloat = 80
+    public static let stickyHeaderHeight: CGFloat = 102
+    public static let scrollFadeStartY: CGFloat = 88
+    public static let scrollFadeEndY: CGFloat = 126
+    public static let scrollTopInset: CGFloat = 126
     public static let albumHeaderHeight: CGFloat = 54
     public static let songHeight: CGFloat = 38
     public static let coverFooterGap: CGFloat = 8

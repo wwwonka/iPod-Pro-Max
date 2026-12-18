@@ -40,7 +40,8 @@ public struct BrowseIndex {
         public let counter: String?
         private let visibleIDs: Set<String>?
 
-        init(_ source: BrowseIndex, allTitle: String, favorites: Set<String>, onlyFavorites: Bool) {
+        /// `source` already holds only what matches `query`, the section's filter.
+        init(_ source: BrowseIndex, allTitle: String, favorites: Set<String>, onlyFavorites: Bool, query: String = "") {
             self.allTitle = allTitle
             var filtered = source
             if !favorites.isEmpty || onlyFavorites {
@@ -51,13 +52,13 @@ public struct BrowseIndex {
                 }
             }
             index = filtered
-            visibleIDs = onlyFavorites ? Set(filtered.groups.map(\.id)) : nil
+            visibleIDs = onlyFavorites || !query.isEmpty ? Set(filtered.groups.map(\.id)) : nil
             let total = filtered.groups.reduce(0) { $0 + $1.count }
             let all = NamedGroup(id: NamedGroup.allArtistsID, count: total,
                                  albumCount: filtered.groups.reduce(0) { $0 + $1.albumCount },
                                  displayName: allTitle, isAllEntry: true)
             displayed = [all] + filtered.groups
-            counter = onlyFavorites ? (total == 0 ? "No items" : songCount(total)) : nil
+            counter = SectionCounter.shown(total, .songs, query: query, favoritesOnly: onlyFavorites)
         }
 
         public func selection(_ requested: Set<String>) -> Set<String> {
