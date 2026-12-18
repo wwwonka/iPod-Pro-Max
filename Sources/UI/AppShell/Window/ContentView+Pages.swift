@@ -256,7 +256,7 @@ extension ContentView {
                         onBrowserOptionsChange: { AppModel.shared.albumBrowser.set($0, for: kind) },
                         sectionControls: controls,
                         emptyCover: grid.cover,
-                        pageAlbums: kind == .albums ? shown.albums : nil,
+                        pageAlbums: kind == .albums ? shown.wholeAlbums : nil,
                         onArtworkSizesChange: { gridArtworkSizes = $0 }
                     )
                     #if !canImport(AppKitBackend)

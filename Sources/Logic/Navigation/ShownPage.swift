@@ -15,6 +15,7 @@ public final class ShownPage {
     private var filteredAlbumsQuery = ""
     private var filteredAlbumsRevision = -1
     private var cachedFilteredAlbums: [AlbumInfo] = []
+    private(set) var songTotal = SongTotal()
     private var cachedRawAlbums: [AlbumInfo] = []
     private var cachedBrowserOptions: AlbumBrowserOptions?
     private var cachedArrangedAlbums: [AlbumInfo] = []
@@ -146,7 +147,7 @@ public final class ShownPage {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let items = gridSearch.filter(filtered, query: query)
         let counter = page == .albums
-            ? SectionCounter.shown(items.reduce(0) { $0 + $1.rows.count }, .songs, query: filter, favoritesOnly: favoritesOnly)
+            ? SectionCounter.shown(songTotal.of(items), .songs, query: filter, favoritesOnly: favoritesOnly)
             : SectionCounter.shown(items.count, .playlists, query: filter)
         guard items.isEmpty else { return (items, nil, counter) }
         if !source.isEmpty {
@@ -165,13 +166,19 @@ public final class ShownPage {
                                       message: "Create a playlist or folder with + in the sidebar."), counter)
     }
 
+    /// The whole albums behind a filtered grid, for their pages; empty while the filter hides nothing.
+    public var wholeAlbums: [AlbumInfo] {
+        navigation.sectionFilter.query(in: navigation.pageScope).isEmpty ? [] : albums
+    }
+
     /// The same array while neither the albums nor the filter change, so the grid doesn't reload.
     private func filteredAlbums(_ albums: [AlbumInfo], query: String) -> [AlbumInfo] {
-        guard !query.isEmpty, let library = session.library, let matching = library.filterMatch(query) else { return albums }
+        guard !query.isEmpty, let library = session.library else { return albums }
         if filteredAlbumsQuery == query, filteredAlbumsRevision == session.revision,
            filteredAlbumsSource.sameStorage(as: albums) {
             return cachedFilteredAlbums
         }
+        guard let matching = library.filterMatch(query) else { return albums }
         filteredAlbumsSource = albums
         filteredAlbumsQuery = query
         filteredAlbumsRevision = session.revision

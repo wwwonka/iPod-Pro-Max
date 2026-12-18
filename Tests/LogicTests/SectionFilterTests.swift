@@ -113,6 +113,48 @@ import XCTest
         _ = try await fixture.saved()
     }
 
+    func testAtRestAndOnRedrawsTheGridWalksNoAlbumAgain() async throws {
+        let model = AppModel()
+        let fixture = try TestLibrary(in: model)
+        defer { fixture.remove() }
+        try fixture.open(["One", "Two", "Three"])
+        let navigation = model.navigation
+        navigation.go(to: .albums)
+        for _ in 0..<3 { XCTAssertNil(model.shown.musicGrid(matching: "").counter) }
+        XCTAssertEqual(model.shown.songTotal.passes, 0, "no counter, nothing added up")
+        XCTAssertTrue(model.shown.wholeAlbums.isEmpty, "no filter, the grid's albums are whole")
+
+        navigation.filter("o", in: navigation.pageScope)
+        let first = model.shown.musicGrid(matching: "")
+        for _ in 0..<3 {
+            let again = model.shown.musicGrid(matching: "")
+            XCTAssertTrue(again.items.sameStorage(as: first.items), "not filtered again")
+            XCTAssertEqual(again.counter, first.counter)
+        }
+        XCTAssertEqual(model.shown.songTotal.passes, 1)
+        XCTAssertFalse(model.shown.wholeAlbums.isEmpty)
+        navigation.filter("two", in: navigation.pageScope)
+        _ = model.shown.musicGrid(matching: "")
+        _ = model.shown.musicGrid(matching: "")
+        XCTAssertEqual(model.shown.songTotal.passes, 2, "a new query is added up once")
+        _ = try await fixture.saved()
+    }
+
+    func testTheBrowseFilterMatchesEachSongOnce() throws {
+        let library = Library.sample([.song("Blue", artist: "A", album: "First"), .song("Red", artist: "A", album: "Second"),
+                                      .song("Bluer", artist: "B")])
+        var matched: [String] = []
+        let narrowed = library.filtering(library.artistBrowse) { row in
+            matched.append(row.title)
+            return row.title.hasPrefix("Blue")
+        }
+        XCTAssertEqual(matched.sorted(), ["Blue", "Bluer", "Red"])
+        XCTAssertEqual(narrowed.groups.map(\.id), ["A", "B"])
+        XCTAssertEqual(narrowed.albumsByGroup["A"]?.map(\.title), ["First"])
+        XCTAssertEqual(narrowed.albumsByGroup["A"]?.flatMap(\.rows).map(\.title), ["Blue"])
+        XCTAssertEqual(narrowed.rowsByGroup["A"]?.map(\.title), ["Blue"])
+    }
+
     func testPlaylistsGridFiltersByNameAndCountsWhatItShows() async throws {
         let model = AppModel()
         let fixture = try TestLibrary(in: model)

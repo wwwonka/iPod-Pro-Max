@@ -182,7 +182,8 @@ import Testing
             #expect(bar.bounds.width - loupe.maxX == 5)
             let menu = bar.convert(controls.menuButton.bounds, from: controls.menuButton)
             #expect(loupe.minX - menu.maxX == 2)
-            #expect(controls.loupe.corners.topRight == CGFloat(floatingPanelRadius) - 5)
+            #expect(controls.loupe.corners == SectionControlsStyle.corners(inTopRightPanelCorner: true,
+                                                                         panelRadius: CGFloat(floatingPanelRadius)))
             #expect(controls.menuButton.corners.topRight == 3)
         }
         let controls = try showControls(host, coordinator)

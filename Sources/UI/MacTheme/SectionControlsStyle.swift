@@ -39,17 +39,29 @@ public enum SectionControlsStyle {
 
     public struct Corners: Equatable, Sendable {
         public var topLeft, topRight, bottomRight, bottomLeft: CGFloat
+
+        /// The corners as they can be drawn in `size`: the two arcs of a side never overlap. The top
+        /// right one, the only large one, gives way: `topRight + bottomRight <= height` and
+        /// `topRight + topLeft <= width`.
+        public func fitted(width: CGFloat, height: CGFloat) -> Corners {
+            var result = self
+            result.topRight = max(0, min(topRight, height - bottomRight, width - topLeft))
+            return result
+        }
     }
 
-    /// The control that really is in the panel's top right corner follows it, around the same centre.
+    /// The control that really is in the panel's top right corner follows it, around the same centre,
+    /// as far as its height allows: a 23 pt panel asks for 18, which leaves no room for the corner below.
     public static func corners(inTopRightPanelCorner: Bool, panelRadius: CGFloat) -> Corners {
         let large = inTopRightPanelCorner ? max(radius, panelRadius - inset) : radius
         return Corners(topLeft: radius, topRight: large, bottomRight: radius, bottomLeft: radius)
+            .fitted(width: loupeWidth, height: height)
     }
 
     #if canImport(CoreGraphics)
     /// `rect` has its origin at the top left (y grows downward).
     public static func path(in rect: CGRect, corners: Corners) -> CGPath {
+        let corners = corners.fitted(width: rect.width, height: rect.height)
         let path = CGMutablePath()
         let topLeft = CGPoint(x: rect.minX, y: rect.minY), topRight = CGPoint(x: rect.maxX, y: rect.minY)
         let bottomRight = CGPoint(x: rect.maxX, y: rect.maxY), bottomLeft = CGPoint(x: rect.minX, y: rect.maxY)

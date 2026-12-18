@@ -159,9 +159,18 @@ struct AlbumBrowser: NSViewRepresentable {
         var headerBar: TranslucentPageHeaderBar?
         var filterButton: AlbumFilterButtonMac?
         var sectionControls: SectionControlsMac?
-        var pageAlbums: [AlbumInfo] = []
+        /// The whole albums while the section filter hides songs; empty otherwise.
+        var pageAlbums: [AlbumInfo] = [] {
+            didSet { if !pageAlbums.sameStorage(as: oldValue) { pageAlbumsByID = nil } }
+        }
+        private var pageAlbumsByID: [String: AlbumInfo]?
         /// The album with all its songs: what its page shows, and what editing its details changes.
-        func pageAlbum(_ album: AlbumInfo) -> AlbumInfo { pageAlbums.first { $0.id == album.id } ?? album }
+        func pageAlbum(_ album: AlbumInfo) -> AlbumInfo {
+            guard !pageAlbums.isEmpty else { return album }
+            let byID = pageAlbumsByID ?? Dictionary(pageAlbums.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            pageAlbumsByID = byID
+            return byID[album.id] ?? album
+        }
         @MainActor func showEmpty(_ content: EmptyStateContent?, in host: UnderToolbarHost) {
             guard let content else { host.emptyCover = nil; return }
             let cover = host.emptyCover as? GridEmptyCover ?? GridEmptyCover()
@@ -601,7 +610,7 @@ struct AlbumBrowser: NSViewRepresentable {
                 interactionBlocked: interactionBlocked,
                 draggingHidden: draggedTileIDs.contains(album.id),
                 retained: url.flatMap { covers.retained($0) },
-                coverRows: pageAlbums.isEmpty ? nil : pageAlbum(album).rows
+                coverRows: pageAlbum(album).rows
             )
             tile.setCoverHidden(overlay.page?.album?.id == album.id)
             return tile

@@ -30,12 +30,14 @@ extension Library {
     }
 
     /// A Browse view narrowed to what matches: the groups with such songs, and only those songs.
+    /// Each song is matched once; its albums follow from what was kept.
     func filtering(_ index: BrowseIndex, matching: (TrackRow) -> Bool) -> BrowseIndex {
         var result = BrowseIndex(groups: [], albumsByGroup: [:], rowsByGroup: [:])
         result.groups = index.groups.compactMap { group -> NamedGroup? in
             let rows = (index.rowsByGroup[group.id] ?? []).filter(matching)
             guard !rows.isEmpty else { return nil }
-            let albums = filtering(index.albumsByGroup[group.id] ?? [], matching: matching)
+            let kept = Set(rows.map(\.id))
+            let albums = filtering(index.albumsByGroup[group.id] ?? []) { kept.contains($0.id) }
             result.rowsByGroup[group.id] = rows
             result.albumsByGroup[group.id] = albums
             var group = group

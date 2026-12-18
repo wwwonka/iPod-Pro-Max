@@ -231,12 +231,91 @@ import Testing
         #expect(SectionControlsStyle.height == 18)
     }
 
-    @Test(arguments: [(CGFloat(13), CGFloat(8)), (23, 18)])
+    // A 23 pt panel asks for an 18 pt arc; 3 pt of the 18 pt height stay for the corner below.
+    @Test(arguments: [(CGFloat(13), CGFloat(8)), (23, 15)])
     func onlyTheCornerInThePanelCornerFollowsIt(panel: CGFloat, large: CGFloat) {
         let attached = SectionControlsStyle.corners(inTopRightPanelCorner: true, panelRadius: panel)
         #expect(attached == .init(topLeft: 3, topRight: large, bottomRight: 3, bottomLeft: 3))
         let free = SectionControlsStyle.corners(inTopRightPanelCorner: false, panelRadius: panel)
         #expect(free == .init(topLeft: 3, topRight: 3, bottomRight: 3, bottomLeft: 3))
+    }
+
+    @Test(arguments: [CGFloat(13), 23])
+    func theOutlineNeverTurnsBackOnItself(panel: CGFloat) {
+        let corners = SectionControlsStyle.corners(inTopRightPanelCorner: true, panelRadius: panel)
+        #expect(corners.topRight + corners.bottomRight <= SectionControlsStyle.height)
+        #expect(corners.topRight + corners.topLeft <= SectionControlsStyle.loupeWidth)
+        let border = SectionControlsStyle.fieldBorder / 2
+        // The loupe, the menu button, and the open field's stroked outline with its reduced radii.
+        var inset = corners
+        inset.topLeft -= border; inset.topRight -= border; inset.bottomRight -= border; inset.bottomLeft -= border
+        let shapes = [(CGRect(x: 0, y: 0, width: SectionControlsStyle.loupeWidth, height: 18), corners),
+                      (CGRect(x: 0, y: 0, width: SectionControlsStyle.menuWidth, height: 18), corners),
+                      (CGRect(x: 0, y: 0, width: SectionControlsStyle.fieldWidth, height: 18).insetBy(dx: border, dy: border), inset)]
+        for (rect, corners) in shapes {
+            let path = SectionControlsStyle.path(in: rect, corners: corners)
+            expectConvexOutline(path, in: rect)
+            // All four corners are still rounded: the large arc leaves the one below it its room.
+            for point in [CGPoint(x: rect.minX + 0.3, y: rect.minY + 0.3), CGPoint(x: rect.maxX - 0.3, y: rect.minY + 0.3),
+                          CGPoint(x: rect.maxX - 0.3, y: rect.maxY - 0.3), CGPoint(x: rect.minX + 0.3, y: rect.maxY - 0.3)] {
+                #expect(!path.contains(point), "sharp corner at \(point)")
+            }
+        }
+    }
+
+    /// Even radii too large for the rect are brought back inside it.
+    @Test func oversizedRadiiAreFittedToTheRect() {
+        let rect = CGRect(x: 0, y: 0, width: 22, height: 18)
+        var corners = SectionControlsStyle.corners(inTopRightPanelCorner: false, panelRadius: 0)
+        corners.topRight = 40
+        #expect(corners.fitted(width: rect.width, height: rect.height).topRight == 15)
+        expectConvexOutline(SectionControlsStyle.path(in: rect, corners: corners), in: rect)
+    }
+
+    /// Walks the outline: it stays in `rect`, always turns the same way, and turns exactly once.
+    private func expectConvexOutline(_ path: CGPath, in rect: CGRect) {
+        var points: [CGPoint] = [], current = CGPoint.zero, start = CGPoint.zero
+        func add(_ point: CGPoint) {
+            if let last = points.last, hypot(point.x - last.x, point.y - last.y) < 0.001 { return }
+            points.append(point)
+        }
+        path.applyWithBlock { pointer in
+            let element = pointer.pointee, p = element.points
+            switch element.type {
+            case .moveToPoint: current = p[0]; start = p[0]; add(current)
+            case .addLineToPoint: current = p[0]; add(current)
+            case .addQuadCurveToPoint, .addCurveToPoint:
+                let cubic = element.type == .addCurveToPoint
+                let c1 = cubic ? p[0] : CGPoint(x: current.x + 2 / 3 * (p[0].x - current.x), y: current.y + 2 / 3 * (p[0].y - current.y))
+                let end = cubic ? p[2] : p[1]
+                let c2 = cubic ? p[1] : CGPoint(x: end.x + 2 / 3 * (p[0].x - end.x), y: end.y + 2 / 3 * (p[0].y - end.y))
+                for step in 1...16 {
+                    let t = CGFloat(step) / 16, u = 1 - t
+                    let w0: CGFloat = u * u * u, w1: CGFloat = 3 * u * u * t
+                    let w2: CGFloat = 3 * u * t * t, w3: CGFloat = t * t * t
+                    let x: CGFloat = w0 * current.x + w1 * c1.x + w2 * c2.x + w3 * end.x
+                    let y: CGFloat = w0 * current.y + w1 * c1.y + w2 * c2.y + w3 * end.y
+                    add(CGPoint(x: x, y: y))
+                }
+                current = end
+            case .closeSubpath: current = start; add(current)
+            @unknown default: break
+            }
+        }
+        if let first = points.first, let last = points.last, hypot(first.x - last.x, first.y - last.y) < 0.001 { points.removeLast() }
+        #expect(points.count > 8)
+        var turned = 0.0
+        for index in points.indices {
+            let a = points[index], b = points[(index + 1) % points.count], c = points[(index + 2) % points.count]
+            let ux = Double(b.x - a.x), uy = Double(b.y - a.y), vx = Double(c.x - b.x), vy = Double(c.y - b.y)
+            let cross: Double = ux * vy - uy * vx
+            let dot: Double = ux * vx + uy * vy
+            let turn: Double = atan2(cross, dot)
+            #expect(turn > -0.01, "the outline turns back at \(b)")
+            turned += turn
+            #expect(rect.insetBy(dx: -0.001, dy: -0.001).contains(a))
+        }
+        #expect(abs(turned - 2 * .pi) < 0.01)
     }
 
     @Test func theHighlightTopRightCornerIsConcentricWithThePanel() {
