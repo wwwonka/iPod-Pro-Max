@@ -64,7 +64,19 @@ import MacTheme
     }
     /// When set, the filled disc has this glyph cut out of it, so what is behind shows through.
     /// The button then has no `image` of its own, and no shadow to darken the hole.
-    var knockout: NSImage? { didSet { needsDisplay = true } }
+    var knockout: NSImage? {
+        didSet {
+            // At once: the click that marks has just started a shadow fade, which would keep
+            // painting under the hole until the next display, and after it.
+            if knockout != nil { dropShadow() }
+            needsDisplay = true
+        }
+    }
+    private func dropShadow() {
+        layer?.removeAnimation(forKey: "press")
+        layer?.shadowOpacity = 0
+        layer?.shadowPath = nil
+    }
     private var baseTint: NSColor = .secondaryLabelColor
     private var hovered = false
     private var area: NSTrackingArea?
@@ -154,7 +166,7 @@ import MacTheme
               let color = NSColor(cgColor: filled) else { layer.contents = nil; return }
         let scale = window?.backingScaleFactor ?? 2
         layer.backgroundColor = nil
-        layer.shadowOpacity = 0
+        dropShadow()
         layer.contentsScale = scale
         layer.contents = Self.knockoutImage(size: bounds.size, color: color, glyph: knockout).layerContents(forContentsScale: scale)
     }

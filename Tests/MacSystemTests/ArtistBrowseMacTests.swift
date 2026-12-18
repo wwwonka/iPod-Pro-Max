@@ -49,6 +49,34 @@ import Testing
         #expect(toggled)
     }
 
+    @Test func markingRightAfterAPressLeavesNoShadowUnderTheHole() throws {
+        let header = ArtistTitleView(frame: NSRect(x: 0, y: 0, width: 600, height: 92))
+        func show(marked: Bool) {
+            header.updateBrowse(.init(allTitle: "All Artists", options: .artistAlbums, counter: nil, icon: .heart,
+                                      favorite: marked, onToggle: {}, onChoice: { _ in }))
+            header.layoutSubtreeIfNeeded()
+        }
+        show(marked: false)
+        header.favorite.updateLayer()
+        let layer = try #require(header.favorite.layer)
+        header.favorite.highlight(true)
+        header.favorite.highlight(false)
+        #expect(layer.shadowOpacity > 0)
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            #expect(layer.animation(forKey: "press") != nil, "the release is still fading the shadow")
+        }
+        show(marked: true)
+        // Before the next display as much as after it.
+        for _ in 0..<2 {
+            #expect(layer.animation(forKey: "press") == nil)
+            #expect(layer.shadowOpacity == 0 && layer.shadowPath == nil)
+            header.favorite.updateLayer()
+        }
+        show(marked: false)
+        header.favorite.updateLayer()
+        #expect(layer.shadowOpacity > 0 && layer.shadowPath != nil)
+    }
+
     @Test(arguments: ["heart.fill", "star.fill"]) func theMarkedFavoriteIsCutOutOfItsDisc(_ name: String) throws {
         let side = ArtistLayoutMetrics.actionSide
         let button = CircleButton(symbolName: "heart", size: 12, tint: .controlAccentColor)

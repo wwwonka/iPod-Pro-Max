@@ -181,6 +181,44 @@ import Testing
         #expect(thumb is NSScroller)
     }
 
+    /// As the app builds Browse: the list and the edge's line inside a split pane, where the line
+    /// installs its own grabber; only the floating scrollbar sits straight on the window.
+    @Test func theFloatingScrollbarYieldsToAColumnEdgeNestedInASplitPane() throws {
+        let (window, root) = makeWindow()
+        defer { window.close() }
+        let height = panelTop - panelBottom
+        let split = NSSplitView(frame: NSRect(x: 0, y: panelBottom, width: panelRight, height: height))
+        split.isVertical = true
+        split.dividerStyle = .thin
+        let sidebar = NSView(frame: NSRect(x: 0, y: 0, width: 150, height: height))
+        let detail = NSView(frame: NSRect(x: 151, y: 0, width: panelRight - 151, height: height))
+        split.addArrangedSubview(sidebar)
+        split.addArrangedSubview(detail)
+        root.addSubview(split)
+        split.layoutSubtreeIfNeeded()
+        let row = NSView(frame: detail.bounds)
+        detail.addSubview(row)
+        let list = legacyScroll(Flipped(frame: NSRect(x: 0, y: 0, width: 230, height: 3000)))
+        let left = UnderToolbarHost(list)
+        left.frame = NSRect(x: 0, y: 0, width: 250, height: height)
+        row.addSubview(left)
+        let wrapper = NSView(frame: NSRect(x: 250, y: 0, width: 1, height: height))
+        row.addSubview(wrapper)
+        let line = ColumnResizeLine(frame: wrapper.bounds)
+        wrapper.addSubview(line)
+        line.layoutSubtreeIfNeeded()
+        #expect(line.grabber.superview === row, "nested, not a child of the window's content")
+
+        let rect = try track(of: left)
+        let edge = line.convert(line.bounds, to: nil)
+        #expect(edge.minX > 300, "offset by the sidebar pane")
+        #expect(abs(rect.maxX - edge.minX) < 0.5)
+        #expect(root.hitTest(NSPoint(x: edge.minX - 2, y: rect.midY)) === line.grabber)
+        let thumb = root.hitTest(NSPoint(x: edge.minX - 10, y: rect.midY))
+        #expect(thumb is NSScroller)
+        #expect(thumb?.isDescendant(of: try #require(FloatingScroller.overlay(for: list))) == true)
+    }
+
     private func album(_ count: Int) -> AlbumInfo {
         let songs = (0..<count).map {
             TrackRow(id: "s\($0)", title: "Song \($0)", artist: "Artist", album: "Album", number: "\($0 + 1)",
