@@ -365,8 +365,8 @@ private func checkSongListAppearance() {
     precondition(favoriteSymbol(true) == "heart.fill" && favoriteSymbol(false) == "heart")
     func column(_ id: String) -> NSTableColumn { table.tableColumns[trackColumns.firstIndex { $0.id == id }!] }
     table.layoutSubtreeIfNeeded()
-    let favCell = table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? FavoriteTrackCell
-    precondition(favCell != nil && !favCell!.favorite.isHidden, "Leading favorite column carries the favorite button")
+    let favCell = table.view(atColumn: favoriteColumn, row: 0, makeIfNecessary: true) as? FavoriteTrackCell
+    precondition(favCell != nil && !favCell!.favorite.isHidden, "Trailing favorite column carries the favorite button")
     let titleCell = list.tableView(table, viewFor: column("title"), row: 0) as? CenteredTrackCell
     precondition(titleCell?.subviews.contains { $0 is FavoriteButton } == false)
     let artistCell = list.tableView(table, viewFor: column("artist"), row: 0) as? CenteredTrackCell
@@ -393,7 +393,9 @@ private func checkSongListAppearance() {
     precondition(!appearance.hiddenColumns(for: .recentMusic).contains("artist"), "Toggling All Songs does not alter Recently Added")
     let menu = NSMenu()
     list.menuNeedsUpdate(menu)
-    precondition(menu.items.count == trackColumns.filter { $0.id != "status" && $0.id != "favorite" && $0.id != "sync" }.count)
+    precondition(menu.items.count == 3 + trackColumns.filter { $0.sortKind != nil }.count)
+    precondition(menu.items[0].title == "Auto Size Column" && menu.items[1].title == "Auto Size All Columns")
+    precondition(menu.items[2].isSeparatorItem)
     let item = { (id: String) in menu.items.first { $0.representedObject as? String == id }! }
     precondition(item("artist").state == .off && item("album").state == .on)
     precondition(item("title").state == .on && !item("title").isEnabled && item("album").isEnabled)

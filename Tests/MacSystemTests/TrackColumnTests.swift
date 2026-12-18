@@ -11,6 +11,49 @@ import Testing
         override var resizedColumn: Int { dragging }
     }
 
+    @Test(arguments: [true, false], [0, 1])
+    func autoSizeFitsDisplayedTitle(favorites: Bool, command: Int) throws {
+        let (scroll, table, coordinator) = fixture(kind: .allSongs, favorites: favorites)
+        let original = coordinator.columnWidths
+        defer { coordinator.saveWidths(original) }
+        var longest = song
+        longest.title = "The Longest Song in the Collection"
+        longest.isFavorite = true
+        coordinator.rows = [song, longest]
+        table.reloadData()
+        scroll.tile()
+        let header = try #require(table.headerView as? TranslucentHeaderView)
+        header.menuColumn = table.tableColumns[titleColumn]
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        coordinator.menuNeedsUpdate(menu)
+        #expect(menu.items.count == 10)
+        menu.performActionForItem(at: command)
+        table.layoutSubtreeIfNeeded()
+        let cell = try #require(table.view(atColumn: titleColumn, row: 1, makeIfNecessary: true) as? CenteredTrackCell)
+        cell.layoutSubtreeIfNeeded()
+        #expect((cell.label.stringValue == longest.title) == favorites)
+        #expect(cell.label.frame.width >= cell.label.intrinsicContentSize.width)
+        #expect(table.frame.width == scroll.contentView.bounds.width)
+        #expect(coordinator.columnWidths != original)
+    }
+
+    @Test func compactColumnsStayBoundedOnWideScreens() {
+        let (scroll, table, coordinator) = fixture(kind: .allSongs, favorites: true)
+        defer { withExtendedLifetime(coordinator) {} }
+        let caps: [String: CGFloat] = ["number": 100, "year": 140, "time": 140, "dateAdded": 200]
+        for column in table.tableColumns where caps[column.trackSpec?.id ?? ""] != nil {
+            column.isHidden = false
+        }
+        scroll.setFrameSize(NSSize(width: 5000, height: 200))
+        scroll.tile()
+        for column in table.tableColumns {
+            guard let id = column.trackSpec?.id, let cap = caps[id] else { continue }
+            #expect(column.width <= cap)
+        }
+        #expect(table.frame.width == scroll.contentView.bounds.width)
+    }
+
     @Test func resizeAndHeaderMenu() throws {
         let (scroll, table, coordinator) = fixture(kind: .allSongs, favorites: true)
         let header = try #require(table.headerView as? TranslucentHeaderView)

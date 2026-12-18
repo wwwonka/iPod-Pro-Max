@@ -55,14 +55,17 @@ final class CenteredTrackCell: NSTableCellView {
     let label = NSTextField(labelWithString: "")
     private var lyrics: NSImageView?
     weak var table: NSTableView?
-    // The first visible column has extra .inset padding, including after reordering.
-    private var coverInset: CGFloat {
-        guard let table else { return 0 }
-        let index = table.column(for: self)
-        guard index >= 0, let header = table.headerView else { return 0 }
-        return max(0, header.headerRect(ofColumn: index).minX + TrackTableGeometry.headerPadding
-                   - convert(bounds, to: table).minX)
+    // Both layout and auto-sizing use the actual inset of this column, including after a move.
+    static func labelInsets(in table: NSTableView?, column: Int, artwork: Bool) -> (cover: CGFloat, left: CGFloat, right: CGFloat) {
+        guard artwork else { return (0, 0, 2) }
+        var inset: CGFloat = 0
+        if let table, column >= 0, table.numberOfRows > 0, let header = table.headerView {
+            let origin = table.frameOfCell(atColumn: column, row: 0).minX
+            inset = max(0, header.headerRect(ofColumn: column).minX + TrackTableGeometry.headerPadding - origin)
+        }
+        return (inset, inset + 40, 20)
     }
+
     /// The cover, with ▶ and the bars as on every page of songs.
     private(set) var lead: SongLead?
     override init(frame: NSRect) {
@@ -98,10 +101,11 @@ final class CenteredTrackCell: NSTableCellView {
     override func layout() {
         super.layout()
         let reservesSpace = lead?.isHidden == false
-        let inset = reservesSpace ? coverInset : 0
-        let start: CGFloat = reservesSpace ? inset + 40 : 0
-        lead?.frame = NSRect(x: inset, y: (bounds.height - 32) / 2, width: 32, height: 32)
-        label.frame = NSRect(x: start, y: (bounds.height - 18) / 2, width: max(0, bounds.width - start - (reservesSpace ? 20 : 2)), height: 18)
+        let index = reservesSpace ? (table?.column(for: self) ?? -1) : -1
+        let insets = Self.labelInsets(in: table, column: index, artwork: reservesSpace)
+        let start = insets.left
+        lead?.frame = NSRect(x: insets.cover, y: (bounds.height - 32) / 2, width: 32, height: 32)
+        label.frame = NSRect(x: start, y: (bounds.height - 18) / 2, width: max(0, bounds.width - start - insets.right), height: 18)
         lyrics?.frame = NSRect(x: max(0, bounds.width - 16), y: (bounds.height - 14) / 2, width: 14, height: 14)
     }
     required init?(coder: NSCoder) { fatalError() }

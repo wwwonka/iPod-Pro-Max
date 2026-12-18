@@ -292,22 +292,32 @@ struct TrackTable: NSViewRepresentable {
             scroll.fit(table, resizing: column, to: column.width)
         }
 
+        private func displayedValue(_ row: TrackRow, in column: TrackColumn) -> String {
+            let value = row[keyPath: column.value]
+            guard column.id == "title", !showsFavorites, row.isFavorite else { return value }
+            return AppModel.shared.appearance.favoriteIcon.filledCharacter + "  " + value
+        }
+
         private func measuredWidth(_ column: NSTableColumn) -> CGFloat {
             guard let spec = column.trackSpec, spec.sortKind != nil else { return column.width }
             let limits = spec.layoutColumn.limits
             let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
             let header = column.headerCell.font ?? font
             let heading = (column.title as NSString).size(withAttributes: [.font: header]).width
-            let padding = spec.id == "title" && showsArtwork ? 63.0 : 8.0
+            let index = table?.column(withIdentifier: column.identifier) ?? -1
+            let insets = CenteredTrackCell.labelInsets(in: table, column: index, artwork: spec.id == "title" && showsArtwork)
+            // Intrinsic size includes NSTextField's own text insets and uses the cell's font.
+            let label = CenteredTrackCell().label
             var widest = max(limits.lowerBound, heading + TrackTableGeometry.headerPadding * 2)
             // Sample the whole list evenly, including both ends. Shape only the longest strings.
             let count = min(rows.count, 96)
             let sample = (0..<count).map { i in
                 let row = rows[i * (rows.count - 1) / max(1, count - 1)]
-                return String(row[keyPath: spec.value].prefix(256))
+                return String(displayedValue(row, in: spec).prefix(256))
             }
             for value in sample.sorted(by: { $0.utf16.count > $1.utf16.count }).prefix(12) {
-                widest = max(widest, (value as NSString).size(withAttributes: [.font: font]).width + padding)
+                label.stringValue = value
+                widest = max(widest, label.intrinsicContentSize.width + insets.left + insets.right)
             }
             return min(ceil(widest), limits.upperBound, 800)
         }
@@ -653,10 +663,7 @@ struct TrackTable: NSViewRepresentable {
             }()
             let isTime = columns[index].id == "time"
             cell.label.alignment = isTime ? .right : .left
-            let value = rowModel[keyPath: columns[index].value]
-            // A list without the clickable icon (an album's songs in the grid) still marks its favorites.
-            cell.label.stringValue = isTitle && !showsFavorites && rowModel.isFavorite
-                ? AppModel.shared.appearance.favoriteIcon.filledCharacter + "  " + value : value
+            cell.label.stringValue = displayedValue(rowModel, in: columns[index])
             cell.label.textColor = isUnavailable ? .secondaryLabelColor : .labelColor
             guard isTitle else { return cell }
             cell.table = tableView
