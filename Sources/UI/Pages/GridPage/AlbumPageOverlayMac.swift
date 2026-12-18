@@ -6,6 +6,7 @@ import MacTheme
 /// Keeps an album page over its grid, including the hidden source tile and interrupted returns.
 @MainActor final class AlbumPageOverlay {
     typealias Source = (tile: AlbumTile, rect: NSRect)
+    var makeAlbumDetail: @MainActor () -> AlbumDetail = { AlbumDetail() }
     private(set) var page: AlbumPageView?
     private(set) var selectedID: String?
     private(set) var transitioning = false
@@ -16,14 +17,18 @@ import MacTheme
               folder: URL?, onPlay: @escaping (TrackRow, [TrackRow]) -> Void,
               onToggleFavorite: (([String], Bool) -> Void)?, animated: Bool, onClose: @escaping () -> Void) {
         guard !transitioning else { return }
+        page?.albumDetail.close()
         page?.removeFromSuperview()
         selectedID = album.id
         let image = source?.tile.transitionArtwork
         let page = AlbumPageView(frame: grid.frame)
+        page.albumDetail = makeAlbumDetail()
         page.topInset = grid.contentInsets.top
         page.show(album, image: image, folder: folder, onPlay: onPlay, onToggleFavorite: onToggleFavorite)
         page.onBack = onClose
-        page.onCancel = onClose
+        page.onCancel = { [weak page] in
+            if page?.dismissFilterIfNeeded() != true { onClose() }
+        }
         host.addSubview(page)
         host.overlay = page
         self.page = page
@@ -56,6 +61,7 @@ import MacTheme
                                   done: { [weak self, weak collection] in
                                       self?.hiddenTile?.setCoverHidden(false)
                                       self?.hiddenTile = nil
+                                      page.albumDetail.close()
                                       page.removeFromSuperview()
                                       host.overlay = nil
                                       grid.alphaValue = 1
@@ -74,6 +80,7 @@ import MacTheme
 
     func cancel(in host: UnderToolbarHost?, grid: NSScrollView, collection: NSCollectionView) {
         guard let page else { return }
+        page.albumDetail.close()
         AlbumPageTransition.cancel(page, grid: grid)
         hiddenTile?.setCoverHidden(false)
         hiddenTile = nil

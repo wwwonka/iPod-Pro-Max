@@ -28,6 +28,8 @@ public final class PlaylistImport {
 
     public var search = "" { didSet { if search != oldValue { didChange.send() } } }
     public var likedAsFavorites = true { didSet { didChange.send() } }
+    public var keepsUnofficialOut = true { didSet { didChange.send() } }
+    public var offersUnofficialFilter: Bool { service?.manifest?.identifiesUnofficialTracks == true }
     public private(set) var isImporting = false
     public private(set) var problem: String?
 
@@ -229,7 +231,8 @@ public final class PlaylistImport {
         didChange.send()
         defer { isImporting = false; didChange.send() }
         do {
-            let result = try await subscriptions.importPlaylists(chosen, from: service, likedAsFavorites: likedAsFavorites)
+            let result = try await subscriptions.importPlaylists(chosen, from: service, likedAsFavorites: likedAsFavorites,
+                                                                 keepingUnofficialOut: keepsUnofficialOut)
             selected.subtract(chosen.map(\.id))
             guard let first = result.failed.first else { return true }
             problem = result.importedCount == 0 ? first.error

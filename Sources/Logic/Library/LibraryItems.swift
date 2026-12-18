@@ -24,13 +24,16 @@ public struct Track: Decodable {
     public var audioFingerprint: String? = nil
     /// `LibraryTrack.isVideoSound`.
     var isVideoSound: Bool? = nil
+    var composer: String? = nil
 
     init(id: String, title: String, path: String? = nil, artist: String? = nil, album: String? = nil,
                 albumArtist: String? = nil, year: Int? = nil, trackNumber: Int? = nil, discNumber: Int? = nil,
                 durationMs: Int? = nil, genre: String? = nil, artworkKey: String? = nil, lyrics: String? = nil,
                 hasLyrics: Bool? = nil, dateAdded: Date? = nil, rating: Int? = nil, isFavorite: Bool? = nil,
-                section: MusicSection? = nil, audioFingerprint: String? = nil, isVideoSound: Bool? = nil) {
+                section: MusicSection? = nil, audioFingerprint: String? = nil, isVideoSound: Bool? = nil,
+                composer: String? = nil) {
         self.isVideoSound = isVideoSound
+        self.composer = composer
         self.id = id
         self.title = title
         self.path = path
@@ -138,10 +141,11 @@ public struct NamedGroup: Identifiable {
     public var artworkKey: String?
     /// The first album's cover, when there is one.
     public var cover: URL?
-    /// What the lists and the page show: the artist's Deezer photo, else the cover.
+    /// A custom or remote photo. Music rows without one use the section symbol.
     public var photo: URL?
     /// Synthetic "All Artists" entry prepended at the top of the Artists list.
     public var isAllEntry = false
+    public var isFavoriteArtist = false
 
     public init(id: String, count: Int, albumCount: Int = 0, displayName: String? = nil,
                 subtitle: String? = nil, artworkKey: String? = nil, cover: URL? = nil, photo: URL? = nil,
@@ -189,7 +193,7 @@ public struct AlbumInfo: Identifiable {
     func showsSameCell(as other: AlbumInfo) -> Bool {
         id == other.id && title == other.title && artist == other.artist && artworkKey == other.artworkKey
             && sourcePluginID == other.sourcePluginID && placeholderSymbol == other.placeholderSymbol
-            && rows == other.rows
+            && notes == other.notes && rows == other.rows
     }
 
     /// The group of an artist's videos, which are on no album: shown on their page, not among the albums.

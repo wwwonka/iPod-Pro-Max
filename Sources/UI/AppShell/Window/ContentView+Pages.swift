@@ -16,7 +16,14 @@ extension ContentView {
     }
 
     private var pickedGroups: Binding<Set<String>> {
-        Binding(get: { navigation.selectedGroups }, set: { navigation.selectedGroups = $0 })
+        Binding(get: { model.shown.browseSelection }, set: { navigation.selectedGroups = $0 })
+    }
+
+    /// The page's `Filter`, as its controls show it.
+    private func sectionControls(_ counter: String?) -> SectionControls {
+        let scope = navigation.pageScope
+        return SectionControls(scope: scope, counter: counter, text: navigation.sectionFilter.text(in: scope),
+                               onText: { [navigation] in navigation.filter($0, in: scope) })
     }
 
     /// The edge of a list column: on the Mac a 1 pt black line that resizes the column when dragged.
@@ -64,17 +71,21 @@ extension ContentView {
                                 #if canImport(AppKitBackend)
                                 // The collection draws above the same mounted table as every other cover.
                                 standardTrackTable(library, rows: cachedTableRows, active: list.standardTableActive, list: list)
-                                if let playlist = list.collection, let reorder = list.reorder, let favorite = list.toggleFavorite {
+                                if let playlist = list.collection, let favorite = list.toggleFavorite {
                                     let id = playlist.id
                                     PlaylistPage(
                                         playlist: playlist, rows: cachedTableRows ?? [],
                                         hidingSearch: pane.search(search, hiding: cachedTableRows),
+                                        coverURL: shown.playlistCover(playlist),
                                         artworkFolder: library.artworkFolder,
                                         playlists: list.playlists, revision: subscriptions.playlists.revision,
                                         onPlay: { model.play($0, in: $1) },
                                         onToggleFavorite: favorite,
                                         onAddToPlaylist: list.add, onRemoveFromPlaylist: list.remove,
-                                        onReorder: reorder, onSelection: list.select,
+                                        onReorder: list.reorder, onSelection: list.select,
+                                        options: navigation.sectionFilter.collection(in: .playlist(id)),
+                                        onFilter: { [navigation] in navigation.filter($0, in: .playlist(id)) },
+                                        onChoice: { [navigation] in navigation.chooseCollection($0, in: .playlist(id)) },
                                         onChangeCover: { pickCoverImage(forPlaylistID: id) },
                                         onRename: { session.renamePlaylist(id, to: $0) }
                                     )
@@ -147,10 +158,10 @@ extension ContentView {
         let width = listWidth(options.widthKey, default: options.defaultWidth)
         switch options.source {
         case .libraryGroups:
-            if let browse = library.browse(for: page), !browse.groups.isEmpty {
+            if let browse = model.shown.browseList {
                 GroupList(
-                    groups: browse.groups, tracksByGroup: browse.rowsByGroup,
-                    allEntryTitle: options.allEntryTitle,
+                    groups: browse.displayed, tracksByGroup: browse.index.rowsByGroup,
+                    sectionIcon: page.icon, favoriteIcon: model.appearance.favoriteIcon,
                     showsSyncCheckboxes: true,
                     artworkFolder: library.artworkFolder,
                     playlists: library.playlists,
@@ -223,11 +234,15 @@ extension ContentView {
                 onAddFolder: { await model.sources.add(.games, folder: $0) },
                 onRemoveFolder: { await model.sources.remove($0) },
                 browserOptions: albumBrowser.value.options(for: .games),
-                onBrowserOptionsChange: { AppModel.shared.albumBrowser.set($0, for: .games) }
+                onBrowserOptionsChange: { AppModel.shared.albumBrowser.set($0, for: .games) },
+                scope: navigation.pageScope,
+                filter: navigation.sectionFilter.text(in: navigation.pageScope),
+                onFilter: { [navigation, scope = navigation.pageScope] in navigation.filter($0, in: scope) }
             )
         case .grid(let kind):
             if kind == .playlists || shown.showsAlbumGrid {
                 let grid = shown.musicGrid(matching: search)
+                let controls = sectionControls(grid.counter)
                 ZStack {
                     GridPage(
                         section: kind, items: grid.items, artworkFolder: library.artworkFolder, query: "",
@@ -243,20 +258,29 @@ extension ContentView {
                         onToggleFavorite: kind == .albums ? { session.setFavorite($1, ids: $0) } : nil,
                         browserOptions: albumBrowser.value.options(for: kind),
                         onBrowserOptionsChange: { AppModel.shared.albumBrowser.set($0, for: kind) },
+                        sectionControls: controls,
+                        emptyCover: grid.cover,
+                        makeAlbumDetail: shown.makeAlbumDetail,
+                        pageAlbums: kind == .albums ? shown.wholeAlbums : nil,
                         onArtworkSizesChange: { gridArtworkSizes = $0 }
                     )
+                    #if !canImport(AppKitBackend)
                     if let cover = grid.cover {
-                        #if canImport(AppKitBackend)
-                        EmptyState(cover).padding(.top, Int(TranslucentPageHeaderBar.height))
-                        #else
                         EmptyState(cover)
-                        #endif
                     }
+                    #endif
                 }
             }
         case .browse(let options) where options.source == .libraryGroups:
-            if let group = shown.artists {
+            if let group = shown.artists, let title = options.allEntryTitle {
                 ArtistDetail(
+                    controls: BrowseControls(allTitle: title, options: navigation.browseOptions,
+                                             section: sectionControls(shown.browseList?.counter),
+                                             icon: model.appearance.favoriteIcon,
+                                             favorite: group.favorite,
+                                             onToggle: { if let name = group.photoArtist { model.appearance.toggleArtist(name) } },
+                                             onChoice: navigation.chooseBrowseOption,
+                                             wholeRows: { shown.wholeRows(of: $0) }),
                     artist: group.artist, albums: group.albums, artworkFolder: library.artworkFolder,
                     playlists: library.playlists,
                     devices: devices.ids, isBusy: { devices.busy.contains($0) },
@@ -282,6 +306,14 @@ extension ContentView {
         }
     }
 
+    private func trackControls(_ count: Int) -> TrackControls {
+        let scope = navigation.sectionScope
+        return TrackControls(section: sectionControls(model.shown.trackCounter(count)),
+                             favoritesOnly: navigation.sectionFilter.favoritesOnly(in: scope),
+                             empty: count == 0 ? model.shown.filteredListEmptyState : nil,
+                             onFavorites: { [navigation] in navigation.filterFavoritesOnly($0, in: scope) })
+    }
+
     private func standardTrackTable(_ library: Library, rows: [TrackRow]?, active: Bool, list: ListPage) -> some View {
         TrackTable(
             rows: rows, isActive: active,
@@ -291,6 +323,7 @@ extension ContentView {
             currentPlaylistID: list.currentPlaylistID, onRemoveFromPlaylist: list.remove,
             onReorderPlaylist: list.reorder, onSelectionChange: list.select,
             viewKey: list.viewKey, sortScope: list.sortScope, listKind: list.kind,
+            trackControls: list.kind.showsListControls && rows != nil ? trackControls(rows?.count ?? 0) : nil,
             onToggleFavorite: list.toggleFavorite, subscriptionPlaylistID: list.subscriptionPlaylistID
         )
     }

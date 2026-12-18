@@ -11,6 +11,8 @@ public final class PlaylistCovers {
     public static let shared = PlaylistCovers()
     private var known: [String: URL] = [:]
     private var scannedFolder: URL?
+    /// Grows when a playlist gets another cover.
+    public private(set) var revision = 0
 
     private func directory(_ artworkFolder: URL) -> URL { artworkFolder.appendingPathComponent("Playlists", isDirectory: true) }
 
@@ -40,6 +42,7 @@ public final class PlaylistCovers {
         }.value
         guard written else { return nil }
         known[playlistID] = target
+        revision &+= 1
         return target
     }
 

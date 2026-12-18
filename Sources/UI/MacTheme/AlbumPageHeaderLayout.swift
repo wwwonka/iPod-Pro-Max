@@ -3,6 +3,14 @@ import Foundation
 
 /// Adaptive vertical stack layout for the album and playlist page header.
 public struct AlbumPageHeaderLayout: Equatable {
+    public static func controlsFrame(width: CGFloat, preferred: CGFloat) -> CGRect {
+        let inset = AlbumGridStyle.headerTrailingInset
+        let right = width - inset
+        let available = max(0, right - AlbumPageStyle.margin)
+        let size = min(preferred, available)
+        return CGRect(x: right - size, y: inset, width: size, height: SectionControlsStyle.height)
+    }
+
     public let cover: CGRect
     public let title: CGRect
     public let artist: CGRect

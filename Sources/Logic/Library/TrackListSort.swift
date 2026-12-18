@@ -19,6 +19,19 @@ public struct TrackListSort: Equatable, Sendable {
     public private(set) var ascending = true
     public init() {}
 
+    public mutating func choose(column: Int?, ascending: Bool) {
+        self.column = column
+        self.ascending = column == nil || ascending
+    }
+
+    public mutating func apply(_ choice: AlbumBrowserMenu.Choice) {
+        switch choice {
+        case .trackColumn(let index): choose(column: index, ascending: ascending)
+        case .ascending, .descending: choose(column: column, ascending: choice == .ascending)
+        default: break
+        }
+    }
+
     /// A click on column `index`'s header: sort ascending, then descending, then (in a playlist,
     /// which has its own order) back to the list's order; elsewhere, ascending again.
     public mutating func clickHeader(_ index: Int, inPlaylist: Bool) {
@@ -82,6 +95,10 @@ public enum TrackListKind: String, CaseIterable, Sendable {
     case videos
     case tvShows
     case ipod
+
+    public var showsListControls: Bool {
+        self == .allSongs || self == .recentMusic || self == .favorites
+    }
 
     /// Column identifiers hidden by default for this list kind. `"title"` is never hidden.
     public var defaultHiddenColumns: Set<String> {

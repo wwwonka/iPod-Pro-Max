@@ -26,7 +26,12 @@ public final class SyncSelectionController {
     private let options: DevicePageCache
     private var states: [IPodDevice: State] = [:]
     private var active: State? { activeDevice.flatMap { states[$0] } }
-    private var libraryFolder: URL?
+    // Offline edits belong to this host library. Replay only explicit choices so
+    // connecting a manually configured iPod never replaces its other selections.
+    private var offline: [UUID: Bool] = [:]
+    private var lastIndex: SyncSelectionRules.Index?
+    private var store: PortableLibraryStore?
+    private var libraryFolder: URL? { store?.hostFolder.url }
     private var catalog: SyncSelectionCatalog?
     private(set) var preparation: Task<SyncSelectionCatalog, Never>?
     private var revision = 0
@@ -41,8 +46,22 @@ public final class SyncSelectionController {
         revision &+= 1
         // Keep the last published checks while reindexing this host's library only.
         let folder = loaded?.store.hostFolder.url
-        if libraryFolder != folder { catalog = nil }
-        libraryFolder = folder
+        if libraryFolder != folder {
+            catalog = nil
+            lastIndex = nil
+            let nextStore = loaded?.store
+            let device = activeDevice
+            enqueue {
+                self.offline = [:]
+                guard let nextStore else { return }
+                self.offline = try await self.writer.readOffline(nextStore)
+                if let device, let preparation = self.preparation, self.libraryFolder == folder {
+                    try await self.applyOffline(to: device, store: nextStore, preparation: preparation)
+                }
+                self.didChange.send()
+            }
+        }
+        store = loaded?.store
         guard let loaded else {
             preparation = nil
             didChange.send()
@@ -63,15 +82,24 @@ public final class SyncSelectionController {
         let next = devices.first { $0.id == preferredDeviceID }
             ?? devices.first { $0 == activeDevice } ?? devices.first
         let previous = activeDevice
+        if next == nil, let previous { lastIndex = states[previous]?.index }
         activeDevice = next
+        let store = store, preparation = preparation
         // Keep edits ordered with disconnect/reconnect, even if a drop is still preparing.
         enqueue {
+            if next == nil, let previous, self.libraryFolder == store?.hostFolder.url {
+                self.lastIndex = self.states[previous]?.index
+                if self.activeDevice == nil { self.didChange.send() }
+            }
             for device in self.states.keys where !devices.contains(device) {
                 self.states[device] = nil
                 self.pending[device] = nil
             }
-            if let next, self.states[next] == nil {
+            if let next, self.states[next] == nil || !self.offline.isEmpty {
                 _ = try await self.load(next)
+                if let store, let preparation {
+                    try await self.applyOffline(to: next, store: store, preparation: preparation)
+                }
                 if self.activeDevice == next { self.didChange.send() }
             }
         }
@@ -95,8 +123,10 @@ public final class SyncSelectionController {
     }
 
     public func isIncluded(trackID: String) -> Bool {
-        guard let active, let catalog, let id = UUID(uuidString: trackID) else { return !isManual }
-        return catalog.isIncluded(id, in: active.index)
+        guard let id = UUID(uuidString: trackID) else { return !isManual }
+        if activeDevice == nil, let choice = offline[id] { return choice }
+        guard let index = activeDevice == nil ? lastIndex : active?.index, let catalog else { return !isManual }
+        return catalog.isIncluded(id, in: index)
     }
 
     public func state(forTrackIDs ids: [String]) -> SyncSelectionState {
@@ -107,8 +137,18 @@ public final class SyncSelectionController {
     }
 
     public func setIncluded(_ included: Bool, trackIDs: [String]) {
-        guard let device = activeDevice else { return }
-        edit(included, ids: trackIDs.compactMap(UUID.init(uuidString:)), device: device)
+        let ids = trackIDs.compactMap(UUID.init(uuidString:))
+        guard !ids.isEmpty else { return }
+        if let device = activeDevice {
+            edit(included, ids: ids, device: device)
+        } else if let store {
+            enqueue {
+                for id in ids { self.offline[id] = included }
+                self.didChange.send()
+                await self.writer.stageOffline(self.offline, store)
+                self.scheduleSave()
+            }
+        }
     }
 
     func toggle(trackIDs: [String]) {
@@ -121,6 +161,7 @@ public final class SyncSelectionController {
 
     private func edit(_ included: Bool, ids: [UUID], device: IPodDevice) {
         guard let preparation, !ids.isEmpty else { return }
+        let replayStore = device == activeDevice ? store : nil
         enqueue {
             let state = try await self.load(device)
             let catalog = await preparation.value
@@ -133,14 +174,56 @@ public final class SyncSelectionController {
                 return State(document, options)
             }.value
             if let updated { self.stage(updated, for: device) }
+            // A failed replay may still be pending. A newer connected edit wins
+            // even when it merely confirms the value already stored on the iPod.
+            if let replayStore, ids.contains(where: { self.offline[$0] != nil }) {
+                for id in ids { self.offline[id] = nil }
+                await self.writer.stageOffline(self.offline, replayStore)
+                self.scheduleSave()
+                try await self.writer.flushOffline(for: replayStore.hostFolder.url)
+            }
         }
     }
 
+    private func applyOffline(to device: IPodDevice, store: PortableLibraryStore,
+                              preparation: Task<SyncSelectionCatalog, Never>) async throws {
+        guard !offline.isEmpty else { return }
+        let choices = offline
+        let state = try await load(device)
+        let catalog = await preparation.value
+        let updated = await Task.detached(priority: .userInitiated) {
+            var document = state.document, options = state.options, manual = state.index.manual
+            for included in [false, true] {
+                let ids = choices.compactMap { $0.value == included ? $0.key : nil }
+                catalog.setIncluded(included, ids: ids, document: &document, manual: &manual)
+            }
+            options.manualSyncSelection = manual
+            return State(document, options)
+        }.value
+        // Consume the host's changes only after both device files are durable.
+        stage(updated, for: device)
+        let token = pending[device]
+        try await writer.write(updated.document, to: device.mountPoint)
+        try await options.flush(device)
+        if pending[device] == token { pending[device] = nil }
+        offline = [:]
+        await writer.stageOffline([:], store)
+        try await writer.flushOffline(for: store.hostFolder.url)
+    }
+
     public func resetToAutomatic(for device: IPodDevice) {
+        let replayStore = device == activeDevice ? store : nil
         enqueue {
             var options = try await self.load(device).options
             options.manualSyncSelection = false
             self.stage(State(SyncSelectionDocument(), options), for: device)
+            // Choices still waiting to be replayed would turn the manual selection back on.
+            if let replayStore, !self.offline.isEmpty {
+                self.offline = [:]
+                await self.writer.stageOffline([:], replayStore)
+                self.scheduleSave()
+                try await self.writer.flushOffline(for: replayStore.hostFolder.url)
+            }
         }
     }
 
@@ -196,6 +279,10 @@ public final class SyncSelectionController {
             options.stage(latest, for: device)
         }
         if activeDevice == device { didChange.send() }
+        scheduleSave()
+    }
+
+    private func scheduleSave() {
         saveTask?.cancel()
         saveTask = Task {
             try? await Task.sleep(nanoseconds: 500_000_000)
@@ -214,6 +301,13 @@ public final class SyncSelectionController {
             saveTask = nil
         }
         var firstError: Error?
+        if target == nil {
+            do { try await writer.flushOffline() }
+            catch {
+                log("[sync-selection] Couldn't save offline selection: \(error.localizedDescription)")
+                firstError = error
+            }
+        }
         for (device, token) in pending where target == nil || target == device {
             guard pending[device] == token, let state = states[device] else { continue }
             do {
@@ -228,6 +322,33 @@ public final class SyncSelectionController {
     }
 
     private actor SelectionWriter {
+        private let offlineFile = "pending-sync-selection.json"
+
+        private var pendingOffline: [URL: (PortableLibraryStore, [UUID: Bool])] = [:]
+
+        func readOffline(_ store: PortableLibraryStore) throws -> [UUID: Bool] {
+            if let pending = pendingOffline[store.hostFolder.url] { return pending.1 }
+            return try store.hostFolder.readChecked([UUID: Bool].self, from: offlineFile) ?? [:]
+        }
+
+        func stageOffline(_ choices: [UUID: Bool], _ store: PortableLibraryStore) {
+            pendingOffline[store.hostFolder.url] = (store, choices)
+        }
+
+        func flushOffline(for target: URL? = nil) throws {
+            var firstError: Error?
+            for (url, (store, choices)) in pendingOffline where target == nil || url == target {
+                do {
+                    try store.data.requireAvailableStorage()
+                    try store.hostFolder.write(choices, to: offlineFile)
+                    pendingOffline[url] = nil
+                } catch {
+                    if firstError == nil { firstError = error }
+                }
+            }
+            if let firstError { throw firstError }
+        }
+
         func write(_ document: SyncSelectionDocument, to mountPoint: URL) throws {
             try SyncSelectionStore.write(document, to: mountPoint)
         }

@@ -19,6 +19,8 @@ import PackageDescription
 
 /// The files of `Sources/UI/MacTheme` in the tested `MacTheme` module: plain numbers, no UI framework.
 let macTheme = [
+    "TrackTableGeometry.swift",
+    "ScrollerTrackStyle.swift",
     "AlbumArtworkStyle.swift",
     "AlbumGridStyle.swift",
     "AlbumPageHeaderLayout.swift",
@@ -35,6 +37,7 @@ let macTheme = [
     "PlayerLCDLayout.swift",
     "PlayerLCDStyle.swift",
     "PlayerQueueStyle.swift",
+    "SectionControlsStyle.swift",
     "SidebarOutlineStyle.swift",
     "SidebarSwipeStyle.swift",
     "SymbolDrawingStyle.swift",
@@ -103,7 +106,7 @@ let package = Package(
             path: "Sources/Logic"
         ),
         .target(name: "MacTheme", path: "Sources/UI/MacTheme",
-                exclude: ["MacColor.swift", "SidebarMetrics.swift", "SymbolInteractionMac.swift"],
+                exclude: ["TrackColumnStyle.swift", "MacColor.swift", "SidebarMetrics.swift", "SymbolInteractionMac.swift"],
                 sources: macTheme),
         .target(name: "PlaybackKit", dependencies: [
             "MediaKit",

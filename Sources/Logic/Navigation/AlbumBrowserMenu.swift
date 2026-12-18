@@ -5,6 +5,8 @@ public enum AlbumBrowserMenu {
     public enum Choice: Equatable, Sendable {
         case showAll
         case onlyFavorites
+        case trackColumn(Int)
+        case collection(CollectionOptions.Key)
         case primary(AlbumSortKey)
         case secondary(AlbumSortKey)
         case ascending
@@ -39,6 +41,8 @@ public enum AlbumBrowserMenu {
         public static var separator: Item { Item(title: "", isSeparator: true) }
     }
 
+    public static func artistFavoriteLabel(_ marked: Bool) -> String { marked ? "Undo Favorite" : "Favorite" }
+
     /// Accessibility label of the button that opens the menu.
     public static let buttonLabel = "Filter and Sort"
     public static let buttonSymbol = "line.3.horizontal.decrease"
@@ -50,6 +54,43 @@ public enum AlbumBrowserMenu {
         ("Large 224", 224),
         ("Extra Large 280", 280),
     ]
+
+    public static func trackItems(kind: TrackListKind, favoritesOnly: Bool, sort: TrackListSort,
+                                  visible: Set<Int>) -> [Item] {
+        let keys = trackColumns.indices.compactMap { index -> Item? in
+            guard visible.contains(index), trackColumns[index].sortKind != nil else { return nil }
+            return Item(title: trackColumns[index].menuTitle, choice: .trackColumn(index), checked: sort.column == index)
+        }
+        let directions: [Item] = [
+            .separator,
+            Item(title: "Ascending", choice: .ascending, checked: sort.ascending, enabled: sort.isSorted),
+            Item(title: "Descending", choice: .descending, checked: !sort.ascending, enabled: sort.isSorted)
+        ]
+        let filters: [Item] = kind == .favorites
+            ? [Item(title: "All Favorites", choice: .showAll, checked: true)]
+            : [Item(title: "All Songs", choice: .showAll, checked: !favoritesOnly),
+               Item(title: "Only Favorites", choice: .onlyFavorites, checked: favoritesOnly)]
+        return filters + [.separator, Item(title: "Sort Options", children: keys + directions)]
+    }
+
+    public static func browseItems(allTitle: String, options: AlbumBrowserOptions) -> [Item] {
+        let keys: [AlbumSortKey] = [.title, .genre, .year, .rating]
+        let sort = keys.map { key in
+            Item(title: key == .rating ? "Rating" : key.menuTitle, choice: .primary(key), checked: options.primary == key)
+        }
+        return [
+            Item(title: allTitle, choice: .showAll, checked: !options.favoritesOnly),
+            Item(title: "Only Favorites", choice: .onlyFavorites, checked: options.favoritesOnly),
+            .separator,
+            Item(title: "Sort Options", children: sort + directions(options))
+        ]
+    }
+
+    private static func directions(_ options: AlbumBrowserOptions) -> [Item] {
+        [.separator,
+         Item(title: AlbumSortDirection.ascending.menuTitle, choice: .ascending, checked: options.direction == .ascending),
+         Item(title: AlbumSortDirection.descending.menuTitle, choice: .descending, checked: options.direction == .descending)]
+    }
 
     public static func items(kind: PageLayout.GridKind = .albums, options: AlbumBrowserOptions,
                              coverSize: Double) -> [Item] {
@@ -72,9 +113,7 @@ public enum AlbumBrowserMenu {
                 )
             })
         }
-        sortChildren.append(.separator)
-        sortChildren.append(Item(title: AlbumSortDirection.ascending.menuTitle, choice: .ascending, checked: options.direction == .ascending))
-        sortChildren.append(Item(title: AlbumSortDirection.descending.menuTitle, choice: .descending, checked: options.direction == .descending))
+        sortChildren += directions(options)
 
         let coverItems = coverSizePresets.map { preset in
             Item(title: preset.title, choice: .coverSize(preset.size), checked: abs(coverSize - preset.size) < 0.5)
@@ -117,7 +156,7 @@ public enum AlbumBrowserMenu {
             options.direction = .ascending
         case .descending:
             options.direction = .descending
-        case .coverSize:
+        case .coverSize, .trackColumn, .collection:
             return false
         }
         return options != before

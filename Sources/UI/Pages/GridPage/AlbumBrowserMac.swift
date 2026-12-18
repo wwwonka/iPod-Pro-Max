@@ -23,23 +23,34 @@ struct AlbumBrowser: NSViewRepresentable {
     var onOpen: ((String) -> Void)? = nil
     var browserOptions = AlbumBrowserOptions()
     var onBrowserOptionsChange: (AlbumBrowserOptions) -> Void = { _ in }
+    /// The bar's counter and `Filter` field.
+    var sectionControls: SectionControls? = nil
+    var emptyCover: EmptyStateContent? = nil
+    /// The albums with all their songs, when `albums` holds only the filtered ones: a page shows those.
+    var makeAlbumDetail: @MainActor () -> AlbumDetail = { AlbumDetail() }
+    var pageAlbums: [AlbumInfo]? = nil
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> UnderToolbarHost { Self.makeHost(coordinator: context.coordinator) }
     /// Every cover grid: the list under the toolbar, with the frosted bar and its sort button.
     static func makeHost(coordinator: Coordinator) -> UnderToolbarHost {
         let host = UnderToolbarHost(makeScroll(coordinator: coordinator))
         coordinator.host = host
-        let filterButton = AlbumFilterButtonMac()
-        filterButton.onChoice = { [weak coordinator] choice in
+        let controls = SectionControlsMac()
+        controls.panelRadius = CGFloat(floatingPanelRadius)
+        controls.menuButton.onChoice = { [weak coordinator] choice in
             coordinator?.handleMenuChoice(choice)
         }
         let headerBar = TranslucentPageHeaderBar(
             scrollView: host.scroll,
-            trailingControl: filterButton
+            trailingControl: controls
         )
-        coordinator.filterButton = filterButton
+        coordinator.sectionControls = controls
+        coordinator.filterButton = controls.menuButton
         coordinator.headerBar = headerBar
         host.headerBar = headerBar
+        host.onPlaceHeader = { [weak controls] atPanelTop in
+            if controls?.inTopRightPanelCorner != atPanelTop { controls?.inTopRightPanelCorner = atPanelTop }
+        }
         host.headerBarHeight = TranslucentPageHeaderBar.height
         host.onPlaceOverlay = { overlay, inset in (overlay as? AlbumPageView)?.topInset = inset }
         return host
@@ -88,10 +99,18 @@ struct AlbumBrowser: NSViewRepresentable {
         c.filterButton?.options = browserOptions
         c.filterButton?.coverSize = artworkSize
         c.filterButton?.kind = kind
+        if let sectionControls { c.sectionControls?.show(sectionControls) }
+        c.showEmpty(emptyCover, in: host)
+        let full = pageAlbums ?? []
+        let pagesChanged = !c.pageAlbums.sameStorage(as: full)
+        c.overlay.makeAlbumDetail = makeAlbumDetail
+        c.pageAlbums = full
         guard let collection = scroll.documentView as? AlbumCollectionView else { return }
         let changed = !c.source.sameStorage(as: albums) || c.query != query || c.folder != artworkFolder
         // An unrelated update must not restore the pre-gesture size over a live pinch.
         let sizeChanged = !c.zoomActive && abs(c.artworkSize - artworkSize) > 0.5
+        // A song the filter hides changed: the open page shows it.
+        if pagesChanged && !changed { c.refreshPage() }
         defer {
             if kind == .albums, let id = NativePlaybackReveal.pendingAlbumID { c.revealPlaybackTrack(id, in: collection) }
         }
@@ -127,6 +146,13 @@ struct AlbumBrowser: NSViewRepresentable {
         var query = ""
         var folder: URL?
         var kind: PageLayout.GridKind = .albums
+        /// The unofficial songs option of a playlist tile, nil where it isn't offered.
+        var unofficialOption: (String) -> CollectionContextMenu.UnofficialOption? = { tile in
+            let subscriptions = AppModel.shared.subscriptions
+            return subscriptions.keepsUnofficialOut(gridTile: tile).map { on in
+                .init(on: on, set: { subscriptions.setKeepsUnofficialOut($0, gridTile: tile) })
+            }
+        }
         var onSelect: (String) -> Void = { _ in }
         var onOpen: ((String) -> Void)?
         var artworkAspect = 1.0
@@ -141,6 +167,25 @@ struct AlbumBrowser: NSViewRepresentable {
         weak var host: UnderToolbarHost?
         var headerBar: TranslucentPageHeaderBar?
         var filterButton: AlbumFilterButtonMac?
+        var sectionControls: SectionControlsMac?
+        /// The whole albums while the section filter hides songs; empty otherwise.
+        var pageAlbums: [AlbumInfo] = [] {
+            didSet { if !pageAlbums.sameStorage(as: oldValue) { pageAlbumsByID = nil } }
+        }
+        private var pageAlbumsByID: [String: AlbumInfo]?
+        /// The album with all its songs: what its page shows, and what editing its details changes.
+        func pageAlbum(_ album: AlbumInfo) -> AlbumInfo {
+            guard !pageAlbums.isEmpty else { return album }
+            let byID = pageAlbumsByID ?? Dictionary(pageAlbums.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            pageAlbumsByID = byID
+            return byID[album.id] ?? album
+        }
+        @MainActor func showEmpty(_ content: EmptyStateContent?, in host: UnderToolbarHost) {
+            guard let content else { host.emptyCover = nil; return }
+            let cover = host.emptyCover as? GridEmptyCover ?? GridEmptyCover()
+            cover.content = content
+            host.emptyCover = cover
+        }
         var browserOptions = AlbumBrowserOptions()
         var onBrowserOptionsChange: (AlbumBrowserOptions) -> Void = { _ in }
         private lazy var backgroundMenuTarget = AlbumFilterMenuTarget { [weak self] choice in
@@ -335,8 +380,12 @@ struct AlbumBrowser: NSViewRepresentable {
             guard clamped != artworkSize,
                   abs(clamped - artworkSize) >= 0.1 || clamped == limits.lowerBound || clamped == limits.upperBound else { return }
             let previousColumns = columns
+            let width = Double(collection.enclosingScrollView?.contentView.bounds.width ?? collection.bounds.width)
+            let wraps = columns != 0 && gridLayout(width: width, artworkSize: clamped).columns != columns
+            let before = wraps ? tilePositions(in: collection) : [:]
             artworkSize = clamped
             reflow(collection)
+            if !before.isEmpty { glideTiles(from: before, in: collection) }
             needsZoomPrefetch = columns == previousColumns
             if columns != previousColumns {
                 covers.retain(in: collection)
@@ -344,6 +393,51 @@ struct AlbumBrowser: NSViewRepresentable {
             }
             onArtworkSize(clamped)
         }
+        private func gridLayout(width: Double, artworkSize: Double) -> AlbumGridLayout {
+            let compact = onOpen == nil && artworkAspect == 1
+            return AlbumGridLayout(width: width, artworkSize: artworkSize, tall: artworkAspect,
+                                   caption: compact ? AlbumArtworkStyle.gridCaption : AlbumArtworkStyle.looseGridCaption)
+        }
+
+        /// Where each tile around the viewport sits on screen, by item.
+        @MainActor private func tilePositions(in collection: NSCollectionView) -> [Int: NSPoint] {
+            guard collection.window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                  let clip = collection.enclosingScrollView?.contentView,
+                  let layout = collection.collectionViewLayout else { return [:] }
+            // A screen around: a tile coming into view glides from where it was, too.
+            let area = collection.visibleRect.insetBy(dx: 0, dy: -collection.visibleRect.height)
+            var positions: [Int: NSPoint] = [:]
+            for attributes in layout.layoutAttributesForElements(in: area) {
+                guard let index = attributes.indexPath?.item else { continue }
+                positions[index] = NSPoint(x: attributes.frame.minX - clip.bounds.minX,
+                                           y: attributes.frame.minY - clip.bounds.minY)
+            }
+            return positions
+        }
+
+        /// The layout is already the new one, so sizes and margins keep following the fingers. Only the
+        /// way there is animated: an offset added on top, which later steps and glides simply add to.
+        @MainActor private func glideTiles(from before: [Int: NSPoint], in collection: NSCollectionView) {
+            guard let clip = collection.enclosingScrollView?.contentView else { return }
+            collection.layoutSubtreeIfNeeded()
+            let curve = AlbumGridStyle.reflowCurve
+            wrapSerial &+= 1
+            for item in collection.visibleItems() {
+                guard let tile = item as? AlbumTile, let index = collection.indexPath(for: tile)?.item,
+                      let old = before[index], let layer = tile.view.layer else { continue }
+                let new = NSPoint(x: tile.view.frame.minX - clip.bounds.minX, y: tile.view.frame.minY - clip.bounds.minY)
+                guard abs(old.x - new.x) > 0.5 || abs(old.y - new.y) > 0.5 else { continue }
+                let glide = CABasicAnimation(keyPath: "position")
+                glide.isAdditive = true
+                glide.fromValue = NSValue(point: NSPoint(x: old.x - new.x, y: old.y - new.y))
+                glide.toValue = NSValue(point: .zero)
+                glide.duration = AlbumGridStyle.pinchReflow
+                glide.timingFunction = CAMediaTimingFunction(controlPoints: Float(curve.0), Float(curve.1), Float(curve.2), Float(curve.3))
+                layer.add(glide, forKey: AlbumTile.glidePrefix + String(wrapSerial))
+            }
+        }
+        private var wrapSerial = 0
+
         func finishZoom(interrupted: Bool = false) {
             let wasActive = zoomActive
             let size = zoom.finish(displayedSize: artworkSize, interrupted: interrupted)
@@ -358,9 +452,7 @@ struct AlbumBrowser: NSViewRepresentable {
         }
         @MainActor func reflow(_ collection: NSCollectionView, reload: Bool = false) {
             let width = Double(collection.enclosingScrollView?.contentView.bounds.width ?? collection.bounds.width)
-            let compact = onOpen == nil && artworkAspect == 1
-            let grid = AlbumGridLayout(width: width, artworkSize: artworkSize, tall: artworkAspect,
-                                       caption: compact ? AlbumArtworkStyle.gridCaption : AlbumArtworkStyle.looseGridCaption)
+            let grid = gridLayout(width: width, artworkSize: artworkSize)
             let columnChanged = !reload && columns != 0 && grid.columns != columns
             let scroll = collection.enclosingScrollView as? AlbumScrollView
             let wasAtTop = scroll?.isAtTop == true
@@ -526,7 +618,8 @@ struct AlbumBrowser: NSViewRepresentable {
                 isPlaying: AppModel.shared.playback.isPlaying(oneOf: album.rows),
                 interactionBlocked: interactionBlocked,
                 draggingHidden: draggedTileIDs.contains(album.id),
-                retained: url.flatMap { covers.retained($0) }
+                retained: url.flatMap { covers.retained($0) },
+                coverRows: pageAlbum(album).rows
             )
             tile.setCoverHidden(overlay.page?.album?.id == album.id)
             return tile
@@ -536,7 +629,7 @@ struct AlbumBrowser: NSViewRepresentable {
             activate(path, in: collectionView)
         }
         @MainActor func revealPlaybackTrack(_ id: String, in collection: NSCollectionView) {
-            guard let index = albums.firstIndex(where: { $0.rows.contains(where: { $0.id == id }) }) else { return }
+            guard let index = albums.firstIndex(where: { pageAlbum($0).rows.contains(where: { $0.id == id }) }) else { return }
             if overlay.page?.album?.id != albums[index].id { openPage(index, in: collection, animated: false) }
             if overlay.page?.revealTrack(id) == true { NativePlaybackReveal.completeAlbum() }
         }
@@ -562,7 +655,7 @@ struct AlbumBrowser: NSViewRepresentable {
         @MainActor func openPage(_ index: Int, in collection: NSCollectionView, animated: Bool) {
             guard let host, !overlay.transitioning, albums.indices.contains(index), let scroll = collection.enclosingScrollView else { return }
             finishZoom(interrupted: true)
-            overlay.open(albums[index], in: host, grid: scroll, source: tileCover(index, in: collection), folder: folder,
+            overlay.open(pageAlbum(albums[index]), in: host, grid: scroll, source: tileCover(index, in: collection), folder: folder,
                          onPlay: onPlay, onToggleFavorite: onToggleFavorite, animated: animated) { [weak self, weak collection] in
                 guard let self, let collection else { return }
                 self.closePage(in: collection)
@@ -588,7 +681,7 @@ struct AlbumBrowser: NSViewRepresentable {
         @MainActor func refreshPage() {
             guard let page = overlay.page, let album = page.album else { return }
             if let fresh = albums.first(where: { $0.id == album.id }) {
-                page.show(fresh, image: page.cover.image, folder: folder, onPlay: onPlay, onToggleFavorite: onToggleFavorite)
+                page.show(pageAlbum(fresh), image: page.cover.image, folder: folder, onPlay: onPlay, onToggleFavorite: onToggleFavorite)
             } else {
                 if let collectionView { cancelPage(in: collectionView) }
             }

@@ -10,22 +10,11 @@ import SwiftCrossUI
 // became the window's minimum height: switching modes resized the window to over 1,200 pt and
 // kept it there.
 
-private func makeDisplayedGroups(_ groups: [NamedGroup], allEntryTitle: String?) -> [NamedGroup] {
-    guard let allEntryTitle, !groups.isEmpty else { return groups }
-    let all = NamedGroup(
-        id: NamedGroup.allArtistsID,
-        count: groups.reduce(0) { $0 + $1.count },
-        albumCount: groups.reduce(0) { $0 + $1.albumCount },
-        displayName: allEntryTitle,
-        isAllEntry: true
-    )
-    return [all] + groups
-}
-
 struct GroupList: NSViewRepresentable {
     var groups: [NamedGroup]
     var tracksByGroup: [String: [TrackRow]]
-    var allEntryTitle: String? = nil
+    var sectionIcon: String? = nil
+    var favoriteIcon: FavoriteIcon = .heart
     var showsSyncCheckboxes = false
     var multipleSelection = true
     var artworkFolder: URL? = nil
@@ -82,10 +71,11 @@ struct GroupList: NSViewRepresentable {
         coordinator.playlists = playlists
         coordinator.onAddToPlaylist = onAddToPlaylist
         coordinator.onChoosePhoto = onChoosePhoto
-        if !coordinator.sourceGroups.sameStorage(as: groups) || coordinator.allEntryTitle != allEntryTitle {
-            coordinator.sourceGroups = groups
-            coordinator.allEntryTitle = allEntryTitle
-            coordinator.groups = makeDisplayedGroups(groups, allEntryTitle: allEntryTitle)
+        if !coordinator.groups.sameStorage(as: groups) || coordinator.sectionIcon != sectionIcon
+            || coordinator.favoriteIcon != favoriteIcon {
+            coordinator.sectionIcon = sectionIcon
+            coordinator.favoriteIcon = favoriteIcon
+            coordinator.groups = groups
             // Photos arrive while a group is selected: reloading must not look like the user deselecting it.
             coordinator.isSyncing = true
             table.reloadData()

@@ -7,6 +7,14 @@ Notes d'architecture et de comportement pour la section Musique complète, la si
 - `LibraryPlaylist` supporte les dossiers (`isFolder`, `parentID`) et l'ordre personnalisé de la sidebar est persisté dans `settings.json` (`sidebarOrder`).
 - `ListAppearance` (`Sources/Logic/Library/ListAppearance.swift`) centralise de façon événementielle l'icône de favori (`heart` / `star`) et les colonnes visibles des tableaux sans re-rendre l'arbre SwiftCrossUI ni réindexer la bibliothèque.
 
+## Listes et collections musicales
+
+Dans Songs, Recently Added et Favorites, la coche de synchronisation reste à gauche, même sans iPod. Les modifications hors connexion sont conservées par bibliothèque dans `Hosts/<hostID>/pending-sync-selection.json`. Le prochain iPod actif reçoit uniquement les changements explicites. Les autres choix de cet appareil sont préservés.
+
+Le favori est à droite dans les listes et à gauche du numéro ou de la pochette dans les collections. Une icône pleine reste visible. Une icône vide apparaît au survol ou à la sélection de la ligne.
+
+Pour les playlists abonnées, la flèche permet de télécharger les morceaux manquants. Une coche indique que tous les morceaux sont présents. Les collections purement locales et les abonnements vides ne montrent aucun bouton de téléchargement.
+
 ## Vues Musique et éditeur de métadonnées
 - `TrackTable`, `AlbumBrowser`, `ArtistTrackList`, `ArtistDetail`, `MusicShell` et `Sidebar` complètent la navigation Albums, Artistes, Morceaux, Favoris, Récents et Playlists (avec dossiers imbriqués).
 - `MetadataEditorMac` (`Sources/UI/Panels/MetadataEditor/MetadataEditorControllerMac.swift`) fournit la fenêtre native d'édition des métadonnées et pochettes sur macOS.

@@ -1,0 +1,290 @@
+#if os(macOS)
+import AppKit
+import AppLogic
+import Testing
+@testable import AppUI
+
+@MainActor
+@Suite struct TrackColumnTests {
+    @Test func onlySongListsHaveSectionControls() {
+        #expect(TrackListKind.allCases.filter(\.showsListControls) == [.allSongs, .recentMusic, .favorites])
+    }
+
+    private final class DragHeader: NSTableHeaderView {
+        var dragging = -1
+        override var resizedColumn: Int { dragging }
+    }
+
+    @Test(arguments: [true, false], [0, 1])
+    func autoSizeFitsDisplayedTitle(favorites: Bool, command: Int) throws {
+        let (scroll, table, coordinator) = fixture(kind: .allSongs, favorites: favorites)
+        let original = coordinator.columnWidths
+        defer { coordinator.saveWidths(original) }
+        var longest = song
+        longest.title = "The Longest Song in the Collection"
+        longest.isFavorite = true
+        coordinator.rows = [song, longest]
+        table.reloadData()
+        scroll.tile()
+        let header = try #require(table.headerView as? TranslucentHeaderView)
+        header.menuColumn = table.tableColumns[titleColumn]
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        coordinator.menuNeedsUpdate(menu)
+        #expect(menu.items.count == 10)
+        menu.performActionForItem(at: command)
+        table.layoutSubtreeIfNeeded()
+        let cell = try #require(table.view(atColumn: titleColumn, row: 1, makeIfNecessary: true) as? CenteredTrackCell)
+        cell.layoutSubtreeIfNeeded()
+        #expect((cell.label.stringValue == longest.title) == favorites)
+        #expect(cell.label.frame.width >= cell.label.intrinsicContentSize.width)
+        #expect(table.frame.width == scroll.contentView.bounds.width)
+        #expect(coordinator.columnWidths != original)
+    }
+
+    @Test func liveMenuFollowsHeaderAndUpdatesItsArrow() throws {
+        let (scroll, table, coordinator) = fixture(kind: .allSongs, favorites: true)
+        let host = UnderToolbarHost(scroll)
+        let controls = TrackControls(section: .init(scope: .page("songs"), text: "", onText: { _ in }),
+                                     favoritesOnly: false, onFavorites: { _ in })
+        coordinator.updateBar(in: host, kind: .allSongs, controls: controls)
+        let bar = try #require(host.headerBar as? TranslucentPageHeaderBar)
+        let view = try #require(bar.trailingControl as? SectionControlsMac)
+        let title = table.tableColumns[titleColumn]
+        coordinator.tableView(table, didClick: title)
+        let items = try #require(view.menuButton.trackItems?().last?.children)
+        #expect(items.filter(\.checked).map(\.title) == ["Title", "Ascending"])
+        view.menuButton.onChoice(.descending)
+        #expect(title.title == "Title ↓")
+    }
+
+    @Test func compactColumnsStayBoundedOnWideScreens() {
+        let (scroll, table, coordinator) = fixture(kind: .allSongs, favorites: true)
+        defer { withExtendedLifetime(coordinator) {} }
+        let caps: [String: CGFloat] = ["number": 100, "year": 140, "time": 140, "dateAdded": 200]
+        for column in table.tableColumns where caps[column.trackSpec?.id ?? ""] != nil {
+            column.isHidden = false
+        }
+        scroll.setFrameSize(NSSize(width: 5000, height: 200))
+        scroll.tile()
+        for column in table.tableColumns {
+            guard let id = column.trackSpec?.id, let cap = caps[id] else { continue }
+            #expect(column.width <= cap)
+        }
+        #expect(table.frame.width == scroll.contentView.bounds.width)
+    }
+
+    @Test func resizeAndHeaderMenu() throws {
+        let (scroll, table, coordinator) = fixture(kind: .allSongs, favorites: true)
+        let header = try #require(table.headerView as? TranslucentHeaderView)
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for i in [syncColumn, titleColumn, favoriteColumn] {
+            let column = table.tableColumns[i]
+            header.menuColumn = column
+            coordinator.menuNeedsUpdate(menu)
+            #expect(menu.items.prefix(2).map(\.title) == ["Auto Size Column", "Auto Size All Columns"])
+            #expect(menu.items[0].isEnabled == (i == titleColumn))
+            #expect(column.resizingMask.contains(.userResizingMask) == (i == titleColumn))
+            #expect(menu.items[1].isEnabled && menu.items[2].isSeparatorItem)
+        }
+        scroll.tile()
+        let title = table.tableColumns[titleColumn]
+        let artist = table.tableColumns[3]
+        let before = artist.width
+        let original = coordinator.columnWidths
+        defer { coordinator.saveWidths(original) }
+        let drag = DragHeader()
+        table.headerView = drag
+        drag.dragging = titleColumn
+        title.width += 20
+        drag.dragging = -1
+        #expect(artist.width == before - 20)
+        #expect(coordinator.columnWidths == original)
+        scroll.finishResize()
+        let saved = coordinator.columnWidths
+        #expect(saved != original)
+        let ratio = title.width / artist.width
+        scroll.setFrameSize(NSSize(width: 1000, height: 200))
+        scroll.tile()
+        #expect(abs(title.width / artist.width - ratio) < 0.02)
+        #expect(coordinator.columnWidths == saved)
+        #expect(table.frame.width == scroll.contentView.bounds.width)
+        let fitted = coordinator.tableView(table, sizeToFitWidthOfColumn: titleColumn)
+        #expect(fitted == title.width && fitted >= 88)
+        #expect(table.frame.width == scroll.contentView.bounds.width)
+    }
+
+    private let song = TrackRow(id: UUID().uuidString, title: "Song", artist: "Artist", album: "Album",
+                                number: "1", year: "2026", duration: "3:00", path: "/fixture/song.mp3")
+
+    @Test func edgesAndHeader() throws {
+        let table = MusicTrackTable()
+        let coordinator = TrackTable.Coordinator()
+        coordinator.table = table
+        coordinator.showsFavorites = true
+        coordinator.rows = [song]
+        for index in trackColumns.indices {
+            table.addTableColumn(NSTableColumn(identifier: .init(String(index))))
+        }
+        coordinator.applyColumns()
+        let shown = table.tableColumns.filter { !$0.isHidden }
+        #expect(shown.first === table.tableColumns[0])
+        #expect(shown.last === table.tableColumns[trackColumns.count - 1])
+        #expect(trackColumns[syncColumn].width == trackColumns[favoriteColumn].width)
+        #expect(trackColumns[favoriteColumn].width < 18)
+        #expect(!coordinator.tableView(table, shouldReorderColumn: titleColumn, toColumn: syncColumn))
+        #expect(!coordinator.tableView(table, shouldReorderColumn: titleColumn, toColumn: favoriteColumn))
+        #expect(coordinator.tableView(table, shouldReorderColumn: titleColumn, toColumn: 3))
+        let sync = try #require(coordinator.tableView(table, viewFor: shown.first, row: 0) as? SyncTrackCell)
+        #expect(!sync.checkbox.isHidden && sync.checkbox.isEnabled)
+        let title = NSRect(x: 22, y: 0, width: 200, height: 24)
+        let first = shown.first === table.tableColumns[titleColumn]
+        #expect(TranslucentHeaderView.divider(in: title, firstVisible: first)?.minX == title.minX)
+        #expect(TranslucentHeaderView.divider(in: title, firstVisible: true) == nil)
+        let divider = try #require(TranslucentHeaderView.divider(in: title, firstVisible: false))
+        #expect(divider.height == 16 && divider.maxY == title.maxY)
+        let gradient = try #require(FadedRule.header(color: .black))
+        #expect(gradient.interpolatedColor(atLocation: 0).alphaComponent == 0)
+        #expect(gradient.interpolatedColor(atLocation: 1).alphaComponent == 1)
+        let colors = FadedRule.colors(dark: false)
+        #expect(colors.first?.alphaComponent == 0 && colors.last?.alphaComponent == 0)
+        #expect(colors[1].alphaComponent > 0)
+    }
+
+    private func fixture(kind: TrackListKind, favorites: Bool) -> (TrackScrollView, MusicTrackTable, TrackTable.Coordinator) {
+        let table = MusicTrackTable()
+        TrackTable.configure(table)
+        let coordinator = TrackTable.Coordinator()
+        coordinator.table = table
+        coordinator.listKind = kind
+        coordinator.showsFavorites = favorites
+        coordinator.rows = [song]
+        table.coordinator = coordinator
+        table.dataSource = coordinator
+        table.delegate = coordinator
+        coordinator.applyColumns()
+        let scroll = TrackScrollView(frame: NSRect(x: 0, y: 0, width: 800, height: 200))
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        table.reloadData()
+        return (scroll, table, coordinator)
+    }
+
+    @Test(arguments: [TrackListKind.allSongs, .ipod], [true, false])
+    func geometry(kind: TrackListKind, favorites: Bool) throws {
+        let (scroll, table, coordinator) = fixture(kind: kind, favorites: favorites)
+        defer { withExtendedLifetime(coordinator) {} }
+        for style in [NSScroller.Style.overlay, .legacy] {
+            scroll.scrollerStyle = style
+            for width in [800, 241, 1201, 497] {
+                scroll.setFrameSize(NSSize(width: width, height: 200))
+                scroll.tile()
+                table.layoutSubtreeIfNeeded()
+                #expect(table.frame.width <= scroll.contentView.bounds.width)
+                let row = try #require(table.rowView(atRow: 0, makeIfNecessary: true))
+                row.layoutSubtreeIfNeeded()
+                let card = try #require(row.subviews.compactMap { $0 as? SongCard }.first).cardRect
+                let title = try #require(table.headerView?.headerRect(ofColumn: titleColumn))
+                let cell = try #require(table.view(atColumn: titleColumn, row: 0, makeIfNecessary: true) as? CenteredTrackCell)
+                cell.layoutSubtreeIfNeeded()
+                let lead = try #require(cell.lead)
+                #expect(lead.frame.minX >= 0)
+                #expect(lead.convert(lead.bounds, to: table).minX == title.minX + 6)
+                if kind.supportsSyncSelection {
+                    #expect(title.minX - card.minX == 23)
+                    if favorites {
+                        let sync = try #require(table.view(atColumn: syncColumn, row: 0, makeIfNecessary: true) as? SyncTrackCell)
+                        let fav = try #require(table.view(atColumn: favoriteColumn, row: 0, makeIfNecessary: true) as? FavoriteTrackCell)
+                        let left = sync.convert(sync.checkbox.frame, to: row).minX - card.minX
+                        let right = card.maxX - fav.convert(fav.favorite.frame, to: row).maxX
+                        #expect(left == 4 && left == right)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test func tableFavoriteFollowsRowAndReuse() throws {
+        let table = MusicTrackTable()
+        let coordinator = TrackTable.Coordinator()
+        coordinator.showsFavorites = true
+        coordinator.rows = [song]
+        let column = NSTableColumn(identifier: .init(String(favoriteColumn)))
+        let cell = try #require(coordinator.tableView(table, viewFor: column, row: 0) as? FavoriteTrackCell)
+        let row = RoundedTrackRowView()
+        row.addSubview(cell)
+        #expect(cell.favorite.isHidden)
+        row.isHovered = true
+        #expect(!cell.favorite.isHidden)
+        row.isSelected = true
+        row.isHovered = false
+        #expect(!cell.favorite.isHidden)
+        row.isSelected = false
+        #expect(cell.favorite.isHidden)
+        cell.favorite.show(true) {}
+        #expect(!cell.favorite.isHidden)
+        cell.favorite.clear()
+        row.isHovered = true
+        #expect(cell.favorite.isHidden)
+    }
+
+    @Test func collectionFavorites() {
+        let artist = ArtistSongCell()
+        artist.favorite.show(false) {}
+        #expect(artist.favorite.isHidden)
+        artist.hovered = true
+        #expect(!artist.favorite.isHidden)
+        artist.hovered = false
+        artist.selected = true
+        #expect(!artist.favorite.isHidden)
+        artist.selected = false
+        artist.favorite.show(true) {}
+        #expect(!artist.favorite.isHidden)
+        for playlist in [false, true] {
+            let cell = SongCell(frame: NSRect(x: 0, y: 0, width: 800, height: 44))
+            cell.playlistMode = playlist
+            cell.show(song, favorite: false)
+            cell.layoutSubtreeIfNeeded()
+            #expect(cell.favorite.frame.midX < cell.lead.frame.midX)
+            #expect(cell.favorite.isHidden)
+            cell.hovered = true
+            #expect(!cell.favorite.isHidden)
+            cell.hovered = false
+            cell.selected = true
+            #expect(!cell.favorite.isHidden)
+            cell.selected = false
+            #expect(cell.favorite.isHidden)
+            cell.show(song, favorite: true)
+            #expect(!cell.favorite.isHidden)
+        }
+    }
+
+    @Test func collectionDownloadButton() throws {
+        let header = AlbumPageHeaderView()
+        header.refreshDownload(.offered)
+        let button = try #require(header.subviews.compactMap { $0 as? CircleButton }.first {
+            $0.subviews.contains { $0 is DownloadGlyph }
+        })
+        #expect(!button.isHidden && button.isEnabled)
+        button.fill = .systemPink
+        header.refreshDownload(.downloaded)
+        #expect(!button.isHidden && !button.isEnabled)
+        #expect(button.toolTip == "Downloaded")
+        button.updateLayer()
+        #expect(button.layer?.shadowOpacity == 0)
+        #expect((button.layer?.backgroundColor?.alpha ?? 1) < 0.1)
+        let glyph = try #require(button.subviews.compactMap { $0 as? DownloadGlyph }.first)
+        #expect(!glyph.isOnColor)
+        button.highlight(true)
+        #expect(button.layer?.animation(forKey: "press") == nil)
+        header.refreshDownload(nil)
+        #expect(button.isHidden)
+        header.refreshDownload(.offered)
+        #expect(button.isEnabled)
+        button.updateLayer()
+        #expect(glyph.isOnColor)
+        #expect(button.layer?.backgroundColor?.alpha == 1)
+    }
+}
+#endif

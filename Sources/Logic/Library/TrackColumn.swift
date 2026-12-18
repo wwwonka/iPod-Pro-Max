@@ -31,7 +31,7 @@ public struct TrackColumn {
 }
 
 public let trackColumns: [TrackColumn] = [
-    TrackColumn(id: "favorite", title: "", value: \.title, locked: true),
+    TrackColumn(id: "sync", title: "", value: \.title, locked: true),
     TrackColumn(id: "number", title: "#", value: \.number),
     TrackColumn(id: "title", title: "Title", value: \.title, locked: true),
     TrackColumn(id: "artist", title: "Artist", value: \.artist),
@@ -40,8 +40,14 @@ public let trackColumns: [TrackColumn] = [
     TrackColumn(id: "time", title: "Time", value: \.duration),
     TrackColumn(id: "dateAdded", title: "Date Added", value: \.addedText),
     TrackColumn(id: "status", title: "Status", value: \.title),
-    TrackColumn(id: "sync", title: "", value: \.title, locked: true),
+    TrackColumn(id: "favorite", title: "", value: \.title, locked: true),
 ]
+
+public enum SongFavorite {
+    public static func isVisible(active: Bool, hovered: Bool, selected: Bool) -> Bool {
+        active || hovered || selected
+    }
+}
 
 public extension TrackRow {
     /// The day the song was added, as `2026-11-13`; "" when unknown. Only computed for visible cells.

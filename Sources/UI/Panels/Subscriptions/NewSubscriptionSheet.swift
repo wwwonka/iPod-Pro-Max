@@ -30,6 +30,11 @@ struct NewSubscriptionSheet: View {
 
             statusRow
 
+            if form.value.offersUnofficialFilter {
+                Toggle(SubscriptionController.keepUnofficialOutTitle, isOn: Binding(get: { form.value.keepsUnofficialOut }, set: { form.value.keepsUnofficialOut = $0 }))
+                    .disabled(form.value.isWorking)
+            }
+
             if let question = form.value.question {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(question.title)

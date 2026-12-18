@@ -12,6 +12,7 @@ struct PlaylistPage: NSViewRepresentable {
     var rows: [TrackRow]
     /// The search that hides all of the playlist's songs, if one does.
     var hidingSearch: String?
+    var coverURL: URL?
     var artworkFolder: URL?
     var playlists: [PlaylistInfo]
     var revision: Int
@@ -19,8 +20,11 @@ struct PlaylistPage: NSViewRepresentable {
     var onToggleFavorite: ([String], Bool) -> Void
     var onAddToPlaylist: ([String], String) -> Void
     var onRemoveFromPlaylist: ([String], String) -> Void
-    var onReorder: ([String], Int) -> Void
+    var onReorder: (([String], Int) -> Void)?
     var onSelection: ([String]) -> Void
+    var options: CollectionOptions
+    var onFilter: (String) -> Void
+    var onChoice: (AlbumBrowserMenu.Choice) -> Void
     var onChangeCover: () -> Void
     var onRename: (String) -> Void
 
@@ -59,12 +63,9 @@ struct PlaylistPage: NSViewRepresentable {
         c.playlistID = playlist.id; c.onChangeCover = onChangeCover
         // A folder shows its own cover or the folder symbol; a playlist falls back to its first song.
         let isFolder = playlist.isFolder
-        let ownCover = PlaylistCovers.shared.url(for: playlist.id, artworkFolder: artworkFolder)
-        let coverURL = subscriptions.playlists.coverURL(of: playlist.id) ?? ownCover
-            ?? (isFolder ? nil : rows.first(where: { $0.artworkKey != nil })?.artworkKey.flatMap { artworkFolder?.appendingPathComponent($0 + ".jpg") })
         c.isFolder = isFolder; c.artworkFolder = artworkFolder
         // The same empty state as the other sections, drawn inside the page under its header.
-        view.emptyState = PlaylistKind(isFolder: isFolder, isSubscribed: subscription != nil).emptyState(search: hidingSearch)
+        view.emptyState = options.emptyState ?? PlaylistKind(isFolder: isFolder, isSubscribed: subscription != nil).emptyState(search: hidingSearch)
         // Subscribed playlists this page refreshes: itself, or a folder's subscribed children.
         let subscribedIDs = isFolder
             ? playlists.filter { $0.parentID == playlist.id && $0.subscriptionID != nil }.map(\.id)
@@ -80,6 +81,8 @@ struct PlaylistPage: NSViewRepresentable {
                               ownerName: subscription?.owner, ownerLink: subscription?.ownerURL,
                               placeholderSymbol: PlaylistArtwork.symbol(isFolder: isFolder))
         c.album = album; c.onPlay = onPlay; c.folder = artworkFolder
+        view.showControls(scope: .playlist(playlist.id), options: options, count: rows.count,
+                          onText: onFilter, onChoice: onChoice)
         view.configurePlaylist(actions)
         // A refresh keeps the cover on screen until its replacement is ready.
         view.show(album, image: c.coverURL == coverURL || samePlaylist ? c.image : nil, folder: artworkFolder,
@@ -156,11 +159,16 @@ struct PlaylistPage: NSViewRepresentable {
             let subscription = subscriptions.playlists[id]
             let subscribed = subscription != nil
             let originalDescription = subscription.flatMap { (AppModel.shared.plugins.plugin($0.sourcePluginID)?.manifest?.canEditPlaylistDescriptions == true) ? ($0.description ?? "") : nil }
+            let originalUnofficial = subscriptions.keepsUnofficialOut(id)
             PlaylistEditSheet.present(on: window, name: original, cover: cover, canChangeCover: true,
-                                      description: originalDescription) { [weak self, weak view] name, image, description in
+                                      description: originalDescription,
+                                      keepsUnofficialOut: originalUnofficial) { [weak self, weak view] name, image, description, keepsUnofficialOut in
                 if name != original { self?.onRename(name) }
                 if let description, description != originalDescription {
                     subscriptions.edits.setDescription(description, of: id)
+                }
+                if let keepsUnofficialOut, keepsUnofficialOut != originalUnofficial {
+                    subscriptions.setKeepsUnofficialOut(keepsUnofficialOut, of: id)
                 }
                 guard let image else { return }
                 if subscribed { subscriptions.edits.setCover(image, of: id); return }
@@ -186,6 +194,14 @@ struct PlaylistPage: NSViewRepresentable {
                 let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
                 item.target = self; menu.addItem(item)
             }
+            if let on = subscriptions.keepsUnofficialOut(playlistID) {
+                let item = NSMenuItem(title: SubscriptionController.keepUnofficialOutTitle,
+                                      action: #selector(toggleUnofficial), keyEquivalent: "")
+                item.target = self; item.state = on ? .on : .off; menu.addItem(item)
+            }
+        }
+        @objc private func toggleUnofficial(_ sender: NSMenuItem) {
+            subscriptions.setKeepsUnofficialOut(sender.state != .on, of: playlistID)
         }
         @objc func refresh() {
             // One button for the playlist, or for every subscribed playlist in the folder.

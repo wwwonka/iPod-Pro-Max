@@ -56,6 +56,10 @@ import MacTheme
     var onEdit: (() -> Void)? { didSet { editButton.isHidden = onEdit == nil; needsLayout = true } }
     var onDownload: (() -> Void)?
 
+    func controlsFrame(preferred: CGFloat) -> CGRect {
+        AlbumPageHeaderLayout.controlsFrame(width: bounds.width, preferred: preferred)
+    }
+
     var headingViews: [NSView] { [title, artist, details, notes] }
     var transportViews: [NSView] { [play, shuffle] }
     var overflowView: NSView { more }
@@ -167,8 +171,10 @@ import MacTheme
     func refreshDownload(_ phase: DownloadPhase?) {
         guard phase != downloadGlyph.phase else { return }
         let appears = (phase == nil) != (downloadGlyph.phase == nil)
+        downloadGlyph.isOnColor = phase != .downloaded
         downloadGlyph.phase = phase
         downloadButton.isHidden = phase == nil
+        downloadButton.isEnabled = phase != .downloaded
         downloadButton.toolTip = AlbumPageText.download(phase)
         downloadButton.setAccessibilityLabel(downloadButton.toolTip)
         if appears { needsLayout = true }

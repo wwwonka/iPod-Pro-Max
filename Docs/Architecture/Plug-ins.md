@@ -80,6 +80,8 @@ Le champ `error.message` est en anglais et peut être affiché tel quel dans l'i
 
 Champs obligatoires : `id` (`[a-z0-9-]+`, identique au nom du dossier installé), `name`, `version`, `apiVersion` (`1`), `description`, `roles`, `executable` (`macos`, `windows-x64`, `windows-arm64`, `linux-x86_64`, `linux-aarch64`).
 
+`playlistFeatures.identifiesUnofficialTracks` déclare que la source renseigne `TrackRef.authenticity` (`officialAudio`, `officialVideo`, `unofficial` ; absent = inconnu, traité comme officiel) : l'app propose alors « Keep unofficial tracks out of library » ([[0016-Filtrage des pistes non officielles par plug-in et liste de lecture]]).
+
 Champs optionnels : `author`, `license`, `serviceName`, `urlPatterns`, `badge`, `requiresConsent` (`"p2p"` ou `"scraping"`), `settings`, `config`.
 
 Types de réglages supportés par les Préférences : `bool`, `string`, `secret`, `int` (`min`, `max`, `unit`), `enum` (`options: [{value, label}]`), `orderedList` (`options`), `folder` (`default: "downloads"`), `account` (`fields`, `oauth`, `autoIdentity`), `action` (`label`), `note` (`text`). Chaque réglage accepte `help` et `visibleIf: {key, equals}`.

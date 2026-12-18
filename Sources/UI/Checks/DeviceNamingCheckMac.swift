@@ -2,6 +2,7 @@ import AppLogic
 #if APP_CHECKS
 #if canImport(AppKitBackend)
 import AppKit
+import MacTheme
 import ImageIO
 import iPodKit
 
@@ -302,7 +303,7 @@ import iPodKit
     FloatingScroller.attach(to: source)
     let overlay = FloatingScroller.overlay(for: source)!
     precondition(overlay.superview === window.contentView && pane.layer?.mask === mask, "Scroller must be outside the unchanged rounded content mask")
-    precondition(abs(overlay.frame.maxY - (400 - CGFloat(titleBarHeight))) < 1, "Scroller must reach the visible top below the toolbar")
+    precondition(abs(overlay.frame.maxY - (400 - CGFloat(titleBarHeight))) < 1, "Scroller must start right below the toolbar")
     precondition(abs(overlay.verticalScroller!.knobProportion - source.verticalScroller!.knobProportion) < 0.01)
     let travel = overlay.documentView!.frame.height - overlay.contentView.bounds.height
     overlay.contentView.scroll(to: NSPoint(x: 0, y: travel / 2))
@@ -311,7 +312,7 @@ import iPodKit
     pane.clipsToBounds = true
     pane.setFrameSize(NSSize(width: 200, height: 400))
     try? await Task.sleep(nanoseconds: 30_000_000)
-    precondition(abs(overlay.frame.maxX - 200) < 1, "Scroller must follow the visible viewport while a retained page is clipped during resizing")
+    precondition(abs(overlay.frame.maxX - (200 - CGFloat(ScrollerTrackStyle.edgeInset))) < 1, "Scroller must follow the visible viewport while a retained page is clipped during resizing")
     var times: [Double] = []
     for step in 0..<80 {
         source.contentView.scroll(to: NSPoint(x: 0, y: CGFloat(step) * 16))

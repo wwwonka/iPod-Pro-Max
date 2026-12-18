@@ -75,16 +75,23 @@ import AppKit
 }
 
 @MainActor enum CollectionContextMenu {
+    /// The unofficial songs option of a subscribed playlist, and how to change it.
+    struct UnofficialOption {
+        var on: Bool
+        var set: (Bool) -> Void
+    }
+
     static func menu(
         title: String?,
         tracks: [TrackRow],
-        onPlay: @escaping (TrackRow, [TrackRow]) -> Void
+        onPlay: @escaping (TrackRow, [TrackRow]) -> Void,
+        unofficial: UnofficialOption? = nil
     ) -> NSMenu? {
         let infoItem = TrackInfoCommand.menuItem(for: tracks)
         let batchItem = BatchLookupCommand.menuItem(for: tracks)
         let playable = tracks.contains { $0.path != nil }
-        let syncConnected = AppModel.shared.devices.selection.isConnected && !tracks.isEmpty
-        guard playable || infoItem != nil || batchItem != nil || syncConnected else { return nil }
+        let syncConnected = !tracks.isEmpty && AppModel.shared.devices.selection.isConnected
+        guard playable || infoItem != nil || batchItem != nil || syncConnected || unofficial != nil else { return nil }
         let menu = NSMenu()
         if playable {
             let suffix = title.map { " \"\($0)\"" } ?? ""
@@ -110,6 +117,15 @@ import AppKit
             syncItem.representedObject = include
             menu.addItem(syncItem)
         }
+        if let unofficial {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            Target.shared.setUnofficial = unofficial.set
+            let item = NSMenuItem(title: SubscriptionController.keepUnofficialOutTitle,
+                                  action: #selector(Target.toggleUnofficial(_:)), keyEquivalent: "")
+            item.target = Target.shared
+            item.state = unofficial.on ? .on : .off
+            menu.addItem(item)
+        }
         if infoItem != nil || batchItem != nil {
             if !menu.items.isEmpty { menu.addItem(.separator()) }
             if let batchItem { menu.addItem(batchItem) }
@@ -122,6 +138,9 @@ import AppKit
         static let shared = Target()
         var tracks: [TrackRow] = []
         var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
+        var setUnofficial: (Bool) -> Void = { _ in }
+
+        @objc func toggleUnofficial(_ sender: NSMenuItem) { setUnofficial(sender.state != .on) }
 
         @objc func play(_ sender: NSMenuItem) {
             playTracksInOrder(tracks, onPlay: onPlay)

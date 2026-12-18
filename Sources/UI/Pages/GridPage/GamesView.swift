@@ -13,6 +13,10 @@ struct GamesView: View {
     var onRemoveFolder: (UUID) async -> Bool
     var browserOptions: AlbumBrowserOptions
     var onBrowserOptionsChange: (AlbumBrowserOptions) -> Void
+    var scope: SectionScope
+    /// The section filter's text.
+    var filter: String
+    var onFilter: (String) -> Void
     @Environment(\.chooseFile) private var chooseFile
     @State private var watched = Watched(GameBrowser(
         load: { await GameCatalog.shared.load($0, refresh: $1) },
@@ -39,16 +43,22 @@ struct GamesView: View {
             if catalog.games.isEmpty {
                 EmptyState(icon: "gamecontroller", title: browser.emptyTitle, message: GameBrowser.emptyMessage)
             } else {
-                GridPage(section: .games, items: browser.games(arranged: browserOptions), artworkFolder: catalog.artworkFolder, query: query,
-                         artworkSizes: artworkSizes, store: store, action: .open { id in openInstructions(id) },
-                         browserOptions: browserOptions, onBrowserOptionsChange: onBrowserOptionsChange,
-                         onArtworkSizesChange: onArtworkSizesChange)
+                grid
             }
         }
         .task {
             TrackDrag.onGamesDropped = { browser.refuseDrop(count: $0.count, device: $1) }
             await browser.refresh(store)
         }
+    }
+
+    private var grid: GridPage {
+        let grid = browser.grid(arranged: browserOptions, filter: filter, search: query)
+        return GridPage(section: .games, items: grid.items, artworkFolder: catalog.artworkFolder, query: "",
+                        artworkSizes: artworkSizes, store: store, action: .open { id in openInstructions(id) },
+                        browserOptions: browserOptions, onBrowserOptionsChange: onBrowserOptionsChange,
+                        sectionControls: SectionControls(scope: scope, counter: grid.counter, text: filter, onText: onFilter),
+                        emptyCover: grid.cover, onArtworkSizesChange: onArtworkSizesChange)
     }
 
     private func openInstructions(_ id: String) {

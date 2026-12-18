@@ -1,5 +1,6 @@
 import AppLogic
 import Foundation
+import MacTheme
 
 #if canImport(AppKitBackend)
 import AppKit
@@ -25,9 +26,13 @@ final class AlbumFilterMenuTarget: NSObject {
     }
 
     func buildMenu(kind: PageLayout.GridKind, options: AlbumBrowserOptions, coverSize: Double) -> NSMenu {
+        buildMenu(AlbumBrowserMenu.items(kind: kind, options: options, coverSize: coverSize))
+    }
+
+    func buildMenu(_ items: [AlbumBrowserMenu.Item]) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        populate(menu, with: AlbumBrowserMenu.items(kind: kind, options: options, coverSize: coverSize))
+        populate(menu, with: items)
         return menu
     }
 
@@ -53,37 +58,31 @@ final class AlbumFilterMenuTarget: NSObject {
     }
 }
 
-/// Compact `line.3.horizontal.decrease` + `chevron.down` button of the grids' frosted bar.
+/// Compact `line.3.horizontal.decrease` + `chevron.down` button of a section's controls.
 @MainActor
-final class AlbumFilterButtonMac: NSButton {
+final class AlbumFilterButtonMac: SectionBarButtonMac {
     var options = AlbumBrowserOptions() { didSet { updateTint() } }
+    var trackItems: (() -> [AlbumBrowserMenu.Item])?
+    var browseTitle: String?
     var coverSize: Double = 160
     var kind: PageLayout.GridKind = .albums
     var onChoice: (AlbumBrowserMenu.Choice) -> Void = { _ in }
 
-    private let iconView = NSImageView()
-    private let chevronView = NSImageView()
+    let iconView = NSImageView()
+    let chevronView = NSImageView()
     private let menuTarget = AlbumFilterMenuTarget { _ in }
-    private var hovered = false
-    private var trackingAreaRef: NSTrackingArea?
 
     init() {
-        super.init(frame: NSRect(x: 0, y: 0, width: 34, height: 20))
-        isBordered = false
-        title = ""
-        imagePosition = .noImage
-        wantsLayer = true
-        layer?.cornerRadius = 5
-        setButtonType(.momentaryChange)
-
-        iconView.image = systemSymbol(AlbumBrowserMenu.buttonSymbol, description: AlbumBrowserMenu.buttonLabel, pointSize: 13)
+        super.init(width: SectionControlsStyle.menuWidth)
+        iconView.image = systemSymbol(AlbumBrowserMenu.buttonSymbol, description: AlbumBrowserMenu.buttonLabel, pointSize: SectionControlsStyle.menuSymbolSize)
         iconView.imageScaling = .scaleNone
         addSubview(iconView)
 
-        chevronView.image = systemSymbol(AlbumBrowserMenu.chevronSymbol, description: nil, pointSize: 8)
+        chevronView.image = systemSymbol(AlbumBrowserMenu.chevronSymbol, description: nil, pointSize: SectionControlsStyle.chevronSymbolSize)
         chevronView.imageScaling = .scaleNone
         addSubview(chevronView)
 
+        setAccessibilityLabel(AlbumBrowserMenu.buttonLabel)
         target = self
         action = #selector(openMenu)
         updateTint()
@@ -91,40 +90,13 @@ final class AlbumFilterButtonMac: NSButton {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override var intrinsicContentSize: NSSize { NSSize(width: 34, height: 20) }
-    override var wantsUpdateLayer: Bool { true }
-
-    override func updateLayer() {
-        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.16 : hovered ? 0.09 : 0).cgColor
-    }
-
     override func layout() {
         super.layout()
-        iconView.frame = NSRect(x: 4, y: 0, width: 17, height: bounds.height)
-        chevronView.frame = NSRect(x: 21, y: 1, width: 10, height: bounds.height)
+        iconView.frame = SectionControlsStyle.menuIcon
+        chevronView.frame = SectionControlsStyle.menuChevron
     }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
-        addTrackingArea(area)
-        trackingAreaRef = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        hovered = true
-        updateTint()
-        needsDisplay = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hovered = false
-        updateTint()
-        needsDisplay = true
-    }
-
-    private func updateTint() {
+    override func updateTint() {
         let tint: NSColor = options.favoritesOnly ? .controlAccentColor : (hovered ? .labelColor : .secondaryLabelColor)
         iconView.contentTintColor = tint
         chevronView.contentTintColor = tint
@@ -132,8 +104,10 @@ final class AlbumFilterButtonMac: NSButton {
 
     @objc private func openMenu() {
         menuTarget.onChoice = onChoice
-        let menu = menuTarget.buildMenu(kind: kind, options: options, coverSize: coverSize)
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: isFlipped ? bounds.height + 4 : -4), in: self)
+        let menu = trackItems.map { menuTarget.buildMenu($0()) }
+            ?? browseTitle.map { menuTarget.buildMenu(AlbumBrowserMenu.browseItems(allTitle: $0, options: options)) }
+            ?? menuTarget.buildMenu(kind: kind, options: options, coverSize: coverSize)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height + 4), in: self)
     }
 }
 #endif

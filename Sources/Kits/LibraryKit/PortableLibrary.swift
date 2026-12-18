@@ -274,13 +274,17 @@ public struct PortableSettings: Codable, Equatable, Sendable {
     public var favoriteIcon = "heart"
     /// Identifiers of the list columns the user hid, shared by every list view; nil keeps the defaults.
     public var hiddenTrackColumns: [String]?
+    /// Relative text widths by list kind and stable column ID.
+    public var trackColumnWidthsByList: [String: [String: Double]] = [:]
     /// Per-list-kind column overrides (`TrackListKind.rawValue` -> hidden column IDs).
     public var hiddenTrackColumnsByList: [String: [String]] = [:]
     /// Custom row order per sidebar section title, keyed by `SidebarItem.persistentName`.
     public var sidebarOrder: [String: [String]] = [:]
     /// Library entries the user hid with Edit Sidebar (`SidebarEntries`); nil keeps the defaults.
     public var hiddenSidebarEntries: [String]?
-    /// Width of each list column beside the content (a Browse view's groups, podcast shows), by page.
+    /// App preferences only. Never part of song tags or device sync.
+    public var favoriteArtists: Set<String> = []
+    /// Browse and Podcasts share the legacy Artists width.
     public var listWidths: [String: Double] = [:]
     /// Albums grid filter, sort keys and direction.
     public var albumFavoritesOnly = false
@@ -296,7 +300,7 @@ public struct PortableSettings: Codable, Equatable, Sendable {
     public var simultaneousDownloads: Int?
     public init() {}
     private enum CodingKeys: String, CodingKey {
-        case version, syncArtwork, musicViewMode, sidebarWidth, lastTab, sectionTabs, sidebarOpen, gridArtworkSizes, favoriteIcon, hiddenTrackColumns, hiddenTrackColumnsByList, sidebarOrder, hiddenSidebarEntries, listWidths
+        case version, syncArtwork, musicViewMode, sidebarWidth, lastTab, sectionTabs, sidebarOpen, gridArtworkSizes, favoriteIcon, hiddenTrackColumns, hiddenTrackColumnsByList, trackColumnWidthsByList, sidebarOrder, hiddenSidebarEntries, listWidths, favoriteArtists
         case albumFavoritesOnly, albumSortPrimary, albumSortSecondary, albumSortAscending, gridSorts
         case temporaryCacheLimitMB, clearSpectrumOnExit, clearWaveformsOnExit, playerLCDMode, playerShowsRemaining
         case preferredFormats, minimumBitrateKbps, acceptYouTubeFallback, simultaneousDownloads
@@ -324,9 +328,11 @@ public struct PortableSettings: Codable, Equatable, Sendable {
         }
         favoriteIcon = try values.decodeIfPresent(String.self, forKey: .favoriteIcon) ?? "heart"
         hiddenTrackColumns = try values.decodeIfPresent([String].self, forKey: .hiddenTrackColumns)
+        trackColumnWidthsByList = try values.decodeIfPresent([String: [String: Double]].self, forKey: .trackColumnWidthsByList) ?? [:]
         hiddenTrackColumnsByList = try values.decodeIfPresent([String: [String]].self, forKey: .hiddenTrackColumnsByList) ?? [:]
         sidebarOrder = try values.decodeIfPresent([String: [String]].self, forKey: .sidebarOrder) ?? [:]
         hiddenSidebarEntries = try values.decodeIfPresent([String].self, forKey: .hiddenSidebarEntries)
+        favoriteArtists = try values.decodeIfPresent(Set<String>.self, forKey: .favoriteArtists) ?? []
         listWidths = try values.decodeIfPresent([String: Double].self, forKey: .listWidths) ?? [:]
         albumFavoritesOnly = try values.decodeIfPresent(Bool.self, forKey: .albumFavoritesOnly) ?? false
         albumSortPrimary = try values.decodeIfPresent(String.self, forKey: .albumSortPrimary) ?? "title"
@@ -408,5 +414,24 @@ public struct PortableLibraryStore: Sendable {
         registry.hosts.removeAll { $0.id == hostID }
         registry.hosts.append(host)
         try data.write(registry, to: "known_hosts.json")
+    }
+}
+
+extension PortableLibraryCache {
+    /// Songs kept out of the general library: a playlist holds them as unlisted, and no playlist
+    /// holds them otherwise. Only songs a plug-in brought; the user's own files are always listed.
+    public var unlistedTrackIDs: Set<UUID> {
+        var unlisted = Set<UUID>()
+        for playlist in playlists {
+            guard let out = playlist.unlistedTrackIDs else { continue }
+            unlisted.formUnion(Set(out).intersection(playlist.trackIDs))
+        }
+        guard !unlisted.isEmpty else { return [] }
+        for playlist in playlists {
+            let out = Set(playlist.unlistedTrackIDs ?? [])
+            for id in playlist.trackIDs where !out.contains(id) { unlisted.remove(id) }
+        }
+        guard !unlisted.isEmpty else { return [] }
+        return Set(tracks.lazy.filter { unlisted.contains($0.id) && $0.sourcePluginID?.isEmpty == false }.map(\.id))
     }
 }

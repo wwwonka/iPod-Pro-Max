@@ -3,6 +3,45 @@ import Testing
 @testable import AppLogic
 
 @Suite struct TrackListSortTests {
+    @Test func menuAndHeadersShareDirection() {
+        var sort = TrackListSort()
+        sort.apply(.trackColumn(2))
+        #expect(sort.title("Title", column: 2) == "Title ↑")
+        sort.clickHeader(2, inPlaylist: false)
+        #expect(!sort.ascending)
+        sort.apply(.ascending)
+        #expect(sort.ascending)
+        sort.choose(column: nil, ascending: false)
+        #expect(sort == TrackListSort())
+    }
+
+    @Test func widthAllocationAndNeighborCompensation() {
+        let layout = TrackColumnLayout([
+            .init(id: "title", limits: 80 ... 2000, weight: 0.5),
+            .init(id: "artist", limits: 60 ... 500, weight: 0.3),
+            .init(id: "year", limits: 40 ... 100, weight: 0.2)
+        ])
+        let initial = layout.widths(available: 400, saved: [:])
+        #expect(initial == [200, 120, 80])
+        let dragged = layout.resizing(0, to: 225, widths: initial)
+        #expect(dragged == [225, 95, 80])
+        #expect(layout.resizing(0, to: 500, widths: initial) == [300, 60, 40])
+        #expect(layout.resizing(2, to: 200, widths: initial) == [200, 100, 100])
+        let saved = layout.proportions(dragged, preserving: [:])
+        let hidden = TrackColumnLayout(Array(layout.columns.prefix(2)))
+        let pair = hidden.widths(available: 400, saved: saved)
+        #expect(pair.reduce(0, +) == 400)
+        let changed = hidden.proportions([200, 200], preserving: saved)
+        #expect(layout.widths(available: 400, saved: changed) == [160, 160, 80])
+        for budget in [0, 101, 180, 233, 967, 2001] {
+            let widths = layout.widths(available: Double(budget), saved: saved)
+            #expect(widths.reduce(0, +) == Double(budget))
+            if budget >= 180 {
+                #expect(zip(layout.columns, widths).allSatisfy { $0.limits.contains($1) })
+            }
+        }
+    }
+
     struct Row: Equatable { var id: String; var text: String; var date: Date? = nil }
 
     @Test func headerClicksCycleAndPlaylistsReturnToTheirOrder() {

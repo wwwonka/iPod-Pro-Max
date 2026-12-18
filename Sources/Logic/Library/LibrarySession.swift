@@ -17,7 +17,9 @@ public final class LibrarySession {
     public enum Scope { case playlists, full }
 
     /// The library as displayed. Playlist edits update it at once; the save confirms it.
-    public var library: Library? { didSet { didChange.send() } }
+    public var library: Library? { didSet { revision &+= 1; didChange.send() } }
+    /// Grows with every change of `library`, so what is worked out from it knows when it is stale.
+    public private(set) var revision = 0
     /// The loaded portable library (store + saved cache). Changes together with `library`.
     public private(set) var loaded: LoadedPortableLibrary?
     /// True while edits are queued or being saved.
@@ -25,6 +27,8 @@ public final class LibrarySession {
 
     /// After a full reindex (tracks changed): artist photos, sharing, metadata editor.
     public var onReindexed: (@MainActor () -> Void)?
+    /// Validate displayed indices again when a delayed drag reaches the writer.
+    var allowsPlaylistReorder: (String) -> Bool = { _ in true }
     /// Takes the edits made to subscribed playlists, so they reach their service.
     weak var subscriptions: SubscriptionController?
     /// A save failed; the message is for the player LCD.
@@ -180,7 +184,10 @@ public final class LibrarySession {
         let current = library
         let start = Date()
         let indexed = await Task.detached(priority: .utility) {
-            if scope == .playlists, let current { return current.reindexingPlaylists(from: saved.cache) }
+            // A playlist edit that lists or unlists songs changes the whole library.
+            if scope == .playlists, let current, current.unlistedIDs == Set(saved.cache.unlistedTrackIDs.map(\.uuidString)) {
+                return current.reindexingPlaylists(from: saved.cache)
+            }
             return Library.portable(saved.cache, source: saved.store.hostFolder.url.path, artworkFolder: saved.store.artwork)
         }.value
         log("[library] saved and reindexed (\(scope == .playlists ? "playlists" : "full")) in \(Int(Date().timeIntervalSince(start) * 1000)) ms")
@@ -253,6 +260,7 @@ public final class LibrarySession {
 
     /// Drag-reorder in a playlist: `ids` land before `targetRow` of the displayed order.
     public func reorderTracks(_ ids: [String], to targetRow: Int, inPlaylist playlistID: String) {
+        guard allowsPlaylistReorder(playlistID) else { return }
         if let online = onlineEdits(of: playlistID) { return online.move(ids, to: targetRow, in: playlistID) }
         guard let uuid = UUID(uuidString: playlistID) else { return }
         let moving = ids.compactMap(UUID.init(uuidString:))

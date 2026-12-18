@@ -29,6 +29,22 @@ import LibraryKit
         return arranged
     }
 
+    private var titleFilter = IncrementalSearch<AlbumInfo>(words: { FastSearch.fold($0.title) })
+    private var search = IncrementalSearch.albums
+
+    /// The grid's games: those the section filter keeps by title, then those of the window's search.
+    public func grid(arranged options: AlbumBrowserOptions, filter: String, search query: String)
+        -> (items: [AlbumInfo], counter: String?, cover: EmptyStateContent?) {
+        let filter = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let source = games(arranged: options)
+        let filtered = titleFilter.filter(source, query: filter)
+        let items = search.filter(filtered, query: query)
+        let counter = SectionCounter.shown(items.count, .games, query: filter)
+        let cover = items.isEmpty && !source.isEmpty ? EmptyStateContent.noResults("games", filtered.isEmpty ? filter : query) : nil
+        return (items, counter, cover)
+    }
+
     public var summary: String {
         let count = catalog.games.count
         return count == 0 ? "No games" : "\(count) game\(count == 1 ? "" : "s")"

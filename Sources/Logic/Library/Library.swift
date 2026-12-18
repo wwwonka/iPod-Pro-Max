@@ -9,12 +9,18 @@ private struct LibraryDocument: Decodable {
     var tracks: [Track]
     var playlists: [PlaylistInfo]?
     var favoriteReferences: [FavoriteReference]?
+    /// Ids of the songs kept out of the general library (`PortableLibraryCache.unlistedTrackIDs`).
+    var unlisted: Set<String>? = nil
 }
 
 /// Everything the views need, computed once off the main thread so a render never regroups.
 public struct Library {
     public var source: String
     public var allRows: [TrackRow]
+    /// Every song, to find one by its id: `allRows` and those kept out of the library (playlists
+    /// and Favorites still show them). The same storage as `allRows` when none is kept out.
+    public var songRows: [TrackRow] = []
+    var unlistedIDs: Set<String> = []
     public var artists: [NamedGroup]
     public var rowsByArtist: [String: [TrackRow]]
     public var albumsByArtist: [String: [AlbumInfo]]
@@ -27,6 +33,8 @@ public struct Library {
     public var videoRowsByCategory: [VideoCategory: [TrackRow]] = [:]
     public var rowsByVideoPlaylist: [String: [TrackRow]] = [:]
     public var trackIDs: Set<String> = []
+    /// What a section's `Filter` looks through, by song id: folded once while indexing.
+    public var filterIndex: [String: FilterEntry] = [:]
     public var loadMs: Int
     public var indexMs: Int
     public var favoriteRows: [TrackRow] = []
@@ -40,12 +48,12 @@ public struct Library {
     /// Decoded music tracks kept for instant in-memory metadata updates.
     public var tracks: [Track] = []
 
-    /// The same library with this photo on each artist that has one, its cover on the others: a new
+    /// The same library with photos where available and the section symbol otherwise: a new
     /// list, so the pages showing artists reload.
     func withArtistPhotos(_ photo: (String) -> URL?) -> Library {
         var library = self
-        library.artists = artists.map { var artist = $0; artist.photo = photo(artist.id) ?? artist.cover; return artist }
-        library.shelfBrowse = shelfBrowse.mapValues { $0.withPhotos { photo($0.id) ?? $0.cover } }
+        library.artists = artists.map { var artist = $0; artist.photo = photo(artist.id); return artist }
+        library.shelfBrowse = shelfBrowse.mapValues { $0.withPhotos { photo($0.id) } }
         return library
     }
 
@@ -61,9 +69,10 @@ public struct Library {
                 update(&list[index].rows)
             }
         }
+        update(&songRows)
         update(&allRows)
         update(&recentRows)
-        favoriteRows = allRows.filter(\.isFavorite)
+        favoriteRows = songRows.filter(\.isFavorite)
         for key in rowsByArtist.keys { if var r = rowsByArtist[key] { update(&r); rowsByArtist[key] = r } }
         for key in rowsByPlaylist.keys { if var r = rowsByPlaylist[key] { update(&r); rowsByPlaylist[key] = r } }
         updateAlbums(&albums)
@@ -93,7 +102,7 @@ public struct Library {
         let tracks = cache.tracks.filter { $0.kind == nil || $0.kind == .song }.map {
             Track(id: $0.id.uuidString, title: $0.title, path: $0.path, artist: $0.artist, album: $0.album,
                   albumArtist: $0.albumArtist, year: $0.year, trackNumber: $0.trackNumber,
-                  discNumber: $0.discNumber, durationMs: $0.durationMs, genre: $0.genre, artworkKey: $0.artworkKey, lyrics: $0.lyrics, hasLyrics: $0.hasLyrics, dateAdded: $0.dateAdded, rating: $0.rating, isFavorite: $0.isFavorite, section: $0.section, audioFingerprint: $0.audioFingerprint, isVideoSound: $0.isVideoSound)
+                  discNumber: $0.discNumber, durationMs: $0.durationMs, genre: $0.genre, artworkKey: $0.artworkKey, lyrics: $0.lyrics, hasLyrics: $0.hasLyrics, dateAdded: $0.dateAdded, rating: $0.rating, isFavorite: $0.isFavorite, section: $0.section, audioFingerprint: $0.audioFingerprint, isVideoSound: $0.isVideoSound, composer: $0.composer)
         }
         let playlists = cache.playlists.map {
             PlaylistInfo(
@@ -106,7 +115,8 @@ public struct Library {
             )
         }
         let videoPlaylists = cache.videoPlaylists.map { PlaylistInfo(id: $0.id.uuidString, name: $0.name, trackIDs: $0.trackIDs.map(\.uuidString)) }
-        var library = index(LibraryDocument(tracks: tracks, playlists: playlists), source: source)
+        let unlisted = Set(cache.unlistedTrackIDs.map(\.uuidString))
+        var library = index(LibraryDocument(tracks: tracks, playlists: playlists, unlisted: unlisted), source: source)
         library.videoPlaylists = videoPlaylists
         let videos = cache.tracks.filter { $0.kind == .video }.map { track in
             TrackRow(id: track.id.uuidString, title: track.title,
@@ -131,7 +141,7 @@ public struct Library {
             return (playlist.id, playlistRows)
         })
         library = library.applyingArtworkFolder(artworkFolder)
-        library.trackIDs = Set(library.allRows.map(\.id))
+        library.trackIDs = Set(library.songRows.map(\.id))
         return library
     }
 
@@ -143,7 +153,7 @@ public struct Library {
                 var artist = artist
                 if let key = artist.artworkKey {
                     let url = artworkFolder.appendingPathComponent("\(key).jpg")
-                    if FileManager.default.fileExists(atPath: url.path) { artist.cover = url; artist.photo = url }
+                    if FileManager.default.fileExists(atPath: url.path) { artist.cover = url }
                 }
                 return artist
             }
@@ -169,6 +179,7 @@ public struct Library {
             copy.trackNumber = edited.trackNumber > 0 ? edited.trackNumber : nil
             copy.discNumber = edited.discNumber > 0 ? edited.discNumber : nil
             copy.genre = edited.genre
+            copy.composer = edited.composer
             copy.section = edited.section
             copy.lyrics = edited.lyrics
             copy.hasLyrics = edited.hasLyrics
@@ -179,7 +190,8 @@ public struct Library {
         let doc = LibraryDocument(
             tracks: nextTracks,
             playlists: playlists,
-            favoriteReferences: favoriteRows.map { LibraryDocument.FavoriteReference(id: $0.id) }
+            favoriteReferences: favoriteRows.map { LibraryDocument.FavoriteReference(id: $0.id) },
+            unlisted: unlistedIDs
         )
         var indexed = Self.index(doc, source: source).applyingArtworkFolder(artworkFolder)
         indexed.videoPlaylists = videoPlaylists
@@ -208,7 +220,7 @@ public struct Library {
                 })
             }, uniquingKeysWith: { first, _ in first })
         }
-        library.rowsByPlaylist = numbered(library.playlists, allRows)
+        library.rowsByPlaylist = numbered(library.playlists, songRows)
         library.rowsByVideoPlaylist = numbered(library.videoPlaylists, videoRows)
         return library
     }
@@ -281,12 +293,15 @@ public struct Library {
             (fold(t.albumArtist ?? t.artist), fold(t.album), t.discNumber ?? 0, t.trackNumber ?? 0)
         }
         let sorted = tracks.map { (key($0), $0) }.sorted { $0.0 < $1.0 }.map(\.1)
-        var all: [TrackRow] = []
+        let unlisted = document.unlisted ?? []
+        var all: [TrackRow] = [], songs: [TrackRow] = []
         all.reserveCapacity(sorted.count)
         var byArtist: [String: [TrackRow]] = [:]
         var tracksByArtist: [String: [Track]] = [:]
         var byID: [String: TrackRow] = [:]
         byID.reserveCapacity(sorted.count)
+        var filterIndex: [String: FilterEntry] = [:]
+        filterIndex.reserveCapacity(sorted.count)
         for t in sorted {
             let row = TrackRow(
                 id: t.id, title: t.title,
@@ -296,11 +311,18 @@ public struct Library {
                 year: (t.year ?? 0) > 0 ? "\(t.year!)" : "",
                 duration: formatDuration(t.durationMs ?? 0), path: t.path, lyrics: t.lyrics, hasLyrics: t.hasLyrics ?? false, artworkKey: t.artworkKey, dateAdded: t.dateAdded, isFavorite: t.isFavorite ?? false
             )
+            byID[t.id] = row
+            filterIndex[t.id] = FilterEntry(words: FastSearch.filterKey(row, albumArtist: t.albumArtist, genre: t.genre, composer: t.composer),
+                                            durationMs: t.durationMs ?? 0, rating: t.rating ?? 0)
+            if !unlisted.isEmpty {
+                songs.append(row)
+                if unlisted.contains(t.id) { continue }
+            }
             all.append(row)
             byArtist[t.albumArtist ?? row.artist, default: []].append(row)
             tracksByArtist[t.albumArtist ?? row.artist, default: []].append(t)
-            byID[t.id] = row
         }
+        if unlisted.isEmpty { songs = all }
         let playlists = document.playlists ?? []
         var byPlaylist: [String: [TrackRow]] = [:]
         for p in playlists {
@@ -323,12 +345,15 @@ public struct Library {
                        albumsByArtist: albums, artworkFolder: nil,
                        playlists: playlists, rowsByPlaylist: byPlaylist,
                        loadMs: 0, indexMs: 0)
+        library.songRows = songs
+        library.unlistedIDs = unlisted
+        library.filterIndex = filterIndex
         if let refs = document.favoriteReferences, !refs.isEmpty {
             let refIDs = Set(refs.map(\.id))
             library.favoriteRows = refs.compactMap { byID[$0.id] }.filter(\.isFavorite)
-                + all.filter { $0.isFavorite && !refIDs.contains($0.id) }
+                + songs.filter { $0.isFavorite && !refIDs.contains($0.id) }
         } else {
-            library.favoriteRows = all.filter(\.isFavorite)
+            library.favoriteRows = songs.filter(\.isFavorite)
         }
         // Newest day first; within a day, the library's own order (artist, album, disc, track), so
         // an album imported in one go stays together whatever order its files were read in.
@@ -352,7 +377,7 @@ public struct Library {
         }
         datedAlbums.sort { $0.latest == $1.latest ? $0.index < $1.index : $0.latest > $1.latest }
         library.recentAlbums = datedAlbums.map { $0.album }
-        library.trackIDs = Set(library.allRows.map(\.id))
+        library.trackIDs = Set(library.songRows.map(\.id))
         library.tracks = tracks
         return library
     }
@@ -413,6 +438,7 @@ public struct Library {
                 tracks: [Track] = []) {
         self.source = source
         self.allRows = allRows
+        songRows = allRows
         self.artists = artists
         self.rowsByArtist = rowsByArtist
         self.albumsByArtist = albumsByArtist

@@ -34,6 +34,15 @@ import Testing
 }
 
 @Suite struct ArtworkGeometryTests {
+    @Test func wholeThumbnailIsCenteredInItsSlot() {
+        let slot = CGRect(x: 5, y: 7, width: 160, height: 160)
+        #expect(ArtworkGeometry.fittedRect(image: CGSize(width: 16, height: 9), in: slot)
+                == CGRect(x: 5, y: 42, width: 160, height: 90))
+        #expect(ArtworkGeometry.fittedRect(image: CGSize(width: 900, height: 1600), in: slot)
+                == CGRect(x: 40, y: 7, width: 90, height: 160))
+        #expect(ArtworkGeometry.fittedRect(image: CGSize(width: 80, height: 80), in: slot) == slot)
+    }
+
     @Test func portraitAndLandscapeKeepTheirAspect() {
         #expect(ArtworkGeometry.fittedWidthFraction(imageWidth: 100, imageHeight: 200) == 0.5)
         #expect(ArtworkGeometry.fittedWidthFraction(imageWidth: 200, imageHeight: 100) == 1)
@@ -216,8 +225,143 @@ import Testing
 }
 
 @Suite struct AlbumGridStyleTests {
-    @Test func headerTrailingInsetIsNonNegativeAndTighterThanBefore() {
-        #expect(AlbumGridStyle.headerTrailingInset == 6)
-        #expect(AlbumGridStyle.headerTrailingInset >= 0)
+    @Test func theSectionControlsSitFivePointsFromThePanelAndFillTheBar() {
+        #expect(AlbumGridStyle.headerTrailingInset == 5)
+        #expect(SectionControlsStyle.inset * 2 + SectionControlsStyle.height == 28)
+        #expect(SectionControlsStyle.height == 18)
+    }
+
+    @Test(arguments: [(CGFloat(13), CGFloat(8)), (23, 18)])
+    func onlyTheCornerInThePanelCornerFollowsIt(panel: CGFloat, large: CGFloat) {
+        let attached = SectionControlsStyle.corners(inTopRightPanelCorner: true, panelRadius: panel)
+        #expect(attached == .init(topLeft: 3, topRight: large, bottomRight: 3, bottomLeft: 3))
+        let free = SectionControlsStyle.corners(inTopRightPanelCorner: false, panelRadius: panel)
+        #expect(free == .init(topLeft: 3, topRight: 3, bottomRight: 3, bottomLeft: 3))
+    }
+
+    @Test(arguments: [CGFloat(13), 23])
+    func theOutlineNeverTurnsBackOnItself(panel: CGFloat) {
+        let corners = SectionControlsStyle.corners(inTopRightPanelCorner: true, panelRadius: panel)
+        #expect(corners.topRight == panel - SectionControlsStyle.inset)
+        let border = SectionControlsStyle.fieldBorder / 2
+        // The loupe, the menu button, and the open field's stroked outline with its reduced radii.
+        var inset = corners
+        inset.topLeft -= border; inset.topRight -= border; inset.bottomRight -= border; inset.bottomLeft -= border
+        let shapes = [(CGRect(x: 0, y: 0, width: SectionControlsStyle.loupeWidth, height: 18), corners),
+                      (CGRect(x: 0, y: 0, width: SectionControlsStyle.menuWidth, height: 18), corners),
+                      (CGRect(x: 0, y: 0, width: SectionControlsStyle.fieldWidth, height: 18).insetBy(dx: border, dy: border), inset)]
+        for (rect, corners) in shapes {
+            let path = SectionControlsStyle.path(in: rect, corners: corners)
+            expectConvexOutline(path, in: rect)
+            // All four corners are still rounded, even where the two right arcs are taller than the control.
+            for point in [CGPoint(x: rect.minX + 0.3, y: rect.minY + 0.3), CGPoint(x: rect.maxX - 0.3, y: rect.minY + 0.3),
+                          CGPoint(x: rect.maxX - 0.3, y: rect.maxY - 0.3), CGPoint(x: rect.minX + 0.3, y: rect.maxY - 0.3)] {
+                #expect(!path.contains(point), "sharp corner at \(point)")
+            }
+        }
+    }
+
+    /// 18 pt and 3 pt on an 18 pt height: the arc stays concentric until the tangent that runs down to the
+    /// small one, whose normal is (12/13, -5/13).
+    @Test func theTwentyThreePointPanelKeepsAnEighteenPointArcAndATangent() {
+        let rect = CGRect(x: 0, y: 0, width: 22, height: 18)
+        let path = SectionControlsStyle.path(in: rect, corners: SectionControlsStyle.corners(inTopRightPanelCorner: true, panelRadius: 23))
+        // Panel corner: centre 23 pt in from the top and right edges, 5 pt out from the control.
+        let centre = CGPoint(x: rect.maxX - 18, y: rect.minY + 18)
+        func point(_ centre: CGPoint, _ radius: Double, _ nx: Double, _ ny: Double) -> CGPoint {
+            CGPoint(x: centre.x + radius * nx, y: centre.y + radius * ny)
+        }
+        let limit = atan2(12.0, 5.0)  // from straight up to the tangent point, 67.4°
+        for step in 1..<10 {
+            let angle = limit * Double(step) / 10
+            #expect(path.contains(point(centre, 17.9, sin(angle), -cos(angle))))
+            #expect(!path.contains(point(centre, 18.1, sin(angle), -cos(angle))))
+        }
+        // The straight run: from the large circle's point to the small one's, along the same normal.
+        let small = CGPoint(x: rect.maxX - 3, y: rect.maxY - 3)
+        let start = point(centre, 18, 12.0 / 13, -5.0 / 13), end = point(small, 3, 12.0 / 13, -5.0 / 13)
+        #expect(abs((end.x - start.x) * 12 - (end.y - start.y) * 5) < 0.000_1, "tangent to both")
+        for fraction in [0.25, 0.5, 0.75] {
+            let on = CGPoint(x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction)
+            #expect(path.contains(point(on, 0.05, -12.0 / 13, 5.0 / 13)))
+            #expect(!path.contains(point(on, 0.05, 12.0 / 13, -5.0 / 13)))
+        }
+        // Then the small arc: it touches the right edge and ends on the bottom one.
+        #expect(abs(path.boundingBoxOfPath.maxX - rect.maxX) < 0.001 && abs(path.boundingBoxOfPath.maxY - rect.maxY) < 0.001)
+        #expect(path.contains(CGPoint(x: rect.maxX - 0.05, y: rect.maxY - 3)))
+        #expect(!path.contains(point(small, 3.1, 0.6, 0.8)) && path.contains(point(small, 2.9, 0.6, 0.8)))
+    }
+
+    /// Radii larger than the control, or two that don't fit along its top, still give a sound outline.
+    @Test(arguments: [(CGFloat(18), CGFloat(19)), (18, 22), (40, 22), (18, 150)])
+    func oversizedRadiiStayInsideTheRect(radius: CGFloat, width: CGFloat) {
+        let rect = CGRect(x: 0, y: 0, width: width, height: 18)
+        var corners = SectionControlsStyle.corners(inTopRightPanelCorner: false, panelRadius: 0)
+        corners.topRight = radius
+        expectConvexOutline(SectionControlsStyle.path(in: rect, corners: corners), in: rect)
+    }
+
+    /// Walks the outline: it stays in `rect`, always turns the same way, and turns exactly once.
+    private func expectConvexOutline(_ path: CGPath, in rect: CGRect) {
+        var points: [CGPoint] = [], current = CGPoint.zero, start = CGPoint.zero
+        func add(_ point: CGPoint) {
+            if let last = points.last, hypot(point.x - last.x, point.y - last.y) < 0.001 { return }
+            points.append(point)
+        }
+        path.applyWithBlock { pointer in
+            let element = pointer.pointee, p = element.points
+            switch element.type {
+            case .moveToPoint: current = p[0]; start = p[0]; add(current)
+            case .addLineToPoint: current = p[0]; add(current)
+            case .addQuadCurveToPoint, .addCurveToPoint:
+                let cubic = element.type == .addCurveToPoint
+                let c1 = cubic ? p[0] : CGPoint(x: current.x + 2 / 3 * (p[0].x - current.x), y: current.y + 2 / 3 * (p[0].y - current.y))
+                let end = cubic ? p[2] : p[1]
+                let c2 = cubic ? p[1] : CGPoint(x: end.x + 2 / 3 * (p[0].x - end.x), y: end.y + 2 / 3 * (p[0].y - end.y))
+                for step in 1...16 {
+                    let t = CGFloat(step) / 16, u = 1 - t
+                    let w0: CGFloat = u * u * u, w1: CGFloat = 3 * u * u * t
+                    let w2: CGFloat = 3 * u * t * t, w3: CGFloat = t * t * t
+                    let x: CGFloat = w0 * current.x + w1 * c1.x + w2 * c2.x + w3 * end.x
+                    let y: CGFloat = w0 * current.y + w1 * c1.y + w2 * c2.y + w3 * end.y
+                    add(CGPoint(x: x, y: y))
+                }
+                current = end
+            case .closeSubpath: current = start; add(current)
+            @unknown default: break
+            }
+        }
+        if let first = points.first, let last = points.last, hypot(first.x - last.x, first.y - last.y) < 0.001 { points.removeLast() }
+        #expect(points.count > 8)
+        var turned = 0.0
+        for index in points.indices {
+            let a = points[index], b = points[(index + 1) % points.count], c = points[(index + 2) % points.count]
+            let ux = Double(b.x - a.x), uy = Double(b.y - a.y), vx = Double(c.x - b.x), vy = Double(c.y - b.y)
+            let cross: Double = ux * vy - uy * vx
+            let dot: Double = ux * vx + uy * vy
+            let turn: Double = atan2(cross, dot)
+            #expect(turn > -0.01, "the outline turns back at \(b)")
+            turned += turn
+            #expect(rect.insetBy(dx: -0.001, dy: -0.001).contains(a))
+        }
+        #expect(abs(turned - 2 * .pi) < 0.01)
+    }
+
+    @Test func theHighlightTopRightCornerIsConcentricWithThePanel() {
+        let rect = CGRect(x: 0, y: 0, width: 22, height: 18)
+        let path = SectionControlsStyle.path(in: rect, corners: SectionControlsStyle.corners(inTopRightPanelCorner: true, panelRadius: 13))
+        // Panel corner: centre 13 pt in from the top and right edges. The highlight sits 5 pt in,
+        // so its 8 pt arc shares that centre and the gap stays 5 pt along the whole curve.
+        let centre = CGPoint(x: rect.maxX - 8, y: rect.minY + 8)
+        for degrees in stride(from: 5.0, through: 85, by: 10) {
+            let angle = degrees * .pi / 180
+            func point(_ radius: Double) -> CGPoint { CGPoint(x: centre.x + radius * cos(angle), y: centre.y - radius * sin(angle)) }
+            #expect(path.contains(point(7.9)))
+            #expect(!path.contains(point(8.1)))
+        }
+        // The three other corners keep the small radius.
+        for corner in [CGPoint(x: 1.5, y: 1.5), CGPoint(x: 1.5, y: 16.5), CGPoint(x: 20.5, y: 16.5)] { #expect(path.contains(corner)) }
+        #expect(!path.contains(CGPoint(x: 0.3, y: 0.3)))
+        #expect(abs(path.boundingBoxOfPath.width - rect.width) < 0.001 && abs(path.boundingBoxOfPath.height - rect.height) < 0.001)
     }
 }

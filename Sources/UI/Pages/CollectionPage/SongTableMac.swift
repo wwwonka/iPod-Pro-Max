@@ -123,9 +123,13 @@ struct PlaylistColumns {
 
     func show(_ rows: [TrackRow]) {
         guard !self.rows.sameStorage(as: rows) && self.rows != rows else { return }
-        let selection = selectedRowIndexes
+        let selected = Set(selectedRowIndexes.compactMap { index -> String? in
+            guard self.rows.indices.contains(index) else { return nil }
+            return self.rows[index].subscriptionKey ?? self.rows[index].id
+        })
         self.rows = rows; reloadData()
-        selectRowIndexes(IndexSet(selection.filter { rows.indices.contains($0) }), byExtendingSelection: false)
+        let restored = TrackListSort.reselect(selected, in: rows) { $0.subscriptionKey ?? $0.id }
+        selectRowIndexes(IndexSet(restored), byExtendingSelection: false)
     }
     func refreshFavorites() {
         enumerateAvailableRowViews { view, row in
@@ -228,12 +232,21 @@ struct PlaylistColumns {
                 return
             }
         }
+        if clicked < 0 || point.x < PageMetrics.margin || point.x >= bounds.width - PageMetrics.rightMargin {
+            focusAndClearSelection()
+            return
+        }
         super.mouseDown(with: event)
     }
-    @objc private func playClicked() { play(clickedRow) }
-    private func play(_ index: Int) {
+
+    func focusAndClearSelection() {
+        window?.makeFirstResponder(self)
+        if !selectedRowIndexes.isEmpty { deselectAll(nil) }
+    }
+    @objc private func playClicked() { play(clickedRow, toggleCurrent: false) }
+    private func play(_ index: Int, toggleCurrent: Bool = true) {
         guard rows.indices.contains(index), rows[index].path != nil else { return }
-        if AppModel.shared.playback.toggle(ifCurrentIn: [rows[index]]) { return }
+        if toggleCurrent && AppModel.shared.playback.toggle(ifCurrentIn: [rows[index]]) { return }
         onPlay(rows[index], rows)
     }
 
@@ -247,7 +260,9 @@ struct PlaylistColumns {
         }
     }
 
+    var dismissFilter: () -> Bool = { false }
     func handleEscape() {
+        if dismissFilter() { return }
         if !selectedRowIndexes.isEmpty { deselectAll(nil) }
         else { onCancel() }
     }
@@ -274,10 +289,16 @@ struct PlaylistColumns {
         if !selectedRowIndexes.contains(clicked) { selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false) }
         return songMenu()
     }
+    func collectionMenu() -> NSMenu {
+        if coordinator != nil {
+            return menuForRow(0, targets: IndexSet(rows.indices)) ?? NSMenu()
+        }
+        return songMenu(songs: rows)
+    }
+
     func songMenu(songs: [TrackRow]? = nil) -> NSMenu {
         let targets = songs ?? selectedSongs()
         if coordinator != nil, !rows.isEmpty {
-            if songs?.count == rows.count { selectAll(nil) }
             return menuForRow(selectedRowIndexes.first ?? 0) ?? NSMenu()
         }
         return rowMenu.make(

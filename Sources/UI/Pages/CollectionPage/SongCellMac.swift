@@ -88,7 +88,7 @@ import MacTheme
         more.contentTintColor = emphasized ? strong : .controlAccentColor
         favorite.image = symbol(favoriteSymbol(isFavorite), size: 12, weight: .medium)
         favorite.contentTintColor = .controlAccentColor
-        favorite.isHidden = isAway || !(hovered || isFavorite)
+        favorite.isHidden = isAway || !SongFavorite.isVisible(active: isFavorite, hovered: hovered, selected: selected)
         favorite.toolTip = isFavorite ? "Remove from Favorites" : "Add to Favorites"
     }
     override var backgroundStyle: NSView.BackgroundStyle { didSet { refresh() } }

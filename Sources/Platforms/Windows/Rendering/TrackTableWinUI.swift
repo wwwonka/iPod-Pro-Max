@@ -27,6 +27,7 @@ struct TrackTable: WinUIElementRepresentable {
     var viewKey = ""
     var sortScope = ""
     var listKind: TrackListKind = .allSongs
+    var trackControls: TrackControls? = nil
     /// nil hides the favorite mark. Rows are one line of text for now, so the mark can't be
     /// clicked here yet: the title bar's Favorite buttons do it.
     var onToggleFavorite: (([String], Bool) -> Void)?

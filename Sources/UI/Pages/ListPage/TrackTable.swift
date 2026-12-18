@@ -9,12 +9,12 @@ import SwiftCrossUI
 // NSTableView instead, which only makes the visible rows and reuses them while scrolling.
 
 let columns = trackColumns
-let favoriteColumn = 0
+let syncColumn = 0
 
 /// The title column carries the cover and the lyrics mark.
 let titleColumn = 2
 let statusColumn = 8
-let syncColumn = 9
+let favoriteColumn = 9
 
 func subscriptionStatusPresentation(for state: SubscribedTrackState) -> (text: String, tooltip: String, isError: Bool) {
     switch state {
@@ -55,6 +55,7 @@ func favoriteSymbol(_ favorite: Bool) -> String {
         var viewKey = ""
         var sortScope = ""
         var listKind: TrackListKind = .allSongs
+        var trackControls: TrackControls? = nil
         var onToggleFavorite: (([String], Bool) -> Void)?
         var subscriptionPlaylistID: String? = nil
         var subscriptionStates: [String: SubscribedTrackState] = [:]

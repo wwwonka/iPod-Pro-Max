@@ -1,5 +1,14 @@
 import Foundation
 
+/// Where an entry of a service comes from. A plug-in that can tell says so (`playlistFeatures`);
+/// nil means unknown and counts as official.
+public enum TrackAuthenticity: String, Codable, Sendable, Equatable, Hashable {
+    case officialAudio
+    case officialVideo
+    /// Someone's upload or re-upload, not released by the artist or their label.
+    case unofficial
+}
+
 public struct TrackRef: Codable, Sendable, Equatable, Hashable {
     public var source: String
     public var sourceID: String
@@ -18,6 +27,7 @@ public struct TrackRef: Codable, Sendable, Equatable, Hashable {
     public var remoteItemUID: String?
     /// True when the upstream entry is a video version rather than a studio album audio track (`MUSIC_VIDEO_TYPE_OMV`/`UGC`).
     public var isVideo: Bool?
+    public var authenticity: TrackAuthenticity?
 
     public init(
         source: String,
@@ -34,7 +44,8 @@ public struct TrackRef: Codable, Sendable, Equatable, Hashable {
         artworkURL: URL? = nil,
         explicit: Bool? = nil,
         remoteItemUID: String? = nil,
-        isVideo: Bool? = nil
+        isVideo: Bool? = nil,
+        authenticity: TrackAuthenticity? = nil
     ) {
         self.source = source
         self.sourceID = sourceID
@@ -51,6 +62,7 @@ public struct TrackRef: Codable, Sendable, Equatable, Hashable {
         self.explicit = explicit
         self.remoteItemUID = remoteItemUID
         self.isVideo = isVideo
+        self.authenticity = authenticity
     }
 }
 

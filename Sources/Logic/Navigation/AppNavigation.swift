@@ -20,6 +20,9 @@ public final class AppNavigation {
     public let didChange = ChangeSignal()
     /// The window's search filters both the page and the player's selection.
     public var search = "" { didSet { if search != oldValue { didChange.send() } } }
+    /// The `Filter` of each section: apart from `search`, and forgotten when the page changes.
+    let filters = SectionFilterStore()
+    public var sectionFilter: SectionFilter { filters.value }
     public private(set) var place = Place()
     public private(set) var selectedSongs: [String] = []
     /// The Podcasts page shows how to add one instead of its episodes.
@@ -55,12 +58,51 @@ public final class AppNavigation {
 
     /// The groups picked in this page's Browse view.
     public var selectedGroups: Set<String> {
-        get { place.groups[browseKey] ?? [] }
+        get {
+            if let selection = place.groups[browseKey] { return selection }
+            if case .browse(let options) = page.layout, options.allEntryTitle != nil { return [NamedGroup.allArtistsID] }
+            return []
+        }
         set { place.groups[browseKey] = newValue; didChange.send() }
     }
     private var browseKey: String {
-        if case .browse(let browse) = page.layout { return browse.widthKey }
         return page.persistentName ?? ""
+    }
+
+    private var browseOptionsByPage: [String: AlbumBrowserOptions] = [:]
+    public var browseOptions: AlbumBrowserOptions { browseOptionsByPage[browseKey] ?? .artistAlbums }
+
+    public func chooseBrowseOption(_ choice: AlbumBrowserMenu.Choice) {
+        var next = browseOptions
+        guard AlbumBrowserMenu.apply(choice, to: &next) else { return }
+        browseOptionsByPage[browseKey] = next
+        didChange.send()
+    }
+
+    // MARK: Filtering a section
+
+    /// The page's own section: a grid keeps it while an album page is open over it.
+    public var pageScope: SectionScope {
+        playlistID.map { .playlist($0) } ?? .page(page.persistentName ?? "")
+    }
+    /// The section in front: the album open over the grid, or the page's.
+    public var sectionScope: SectionScope { album.map { .album($0) } ?? pageScope }
+
+    public func filter(_ text: String, in scope: SectionScope) {
+        if filters.value.setText(text, in: scope) { didChange.send() }
+    }
+    public func chooseCollection(_ choice: AlbumBrowserMenu.Choice, in scope: SectionScope) {
+        guard scope == sectionScope else { return }
+        filters.value.choose(choice, in: scope)
+        didChange.send()
+    }
+
+    func canReorderPlaylist(_ id: String) -> Bool {
+        playlistID == id && sectionFilter.collection(in: .playlist(id)).permitsReorder(search: search)
+    }
+
+    public func filterFavoritesOnly(_ on: Bool, in scope: SectionScope) {
+        if filters.value.setFavoritesOnly(on, in: scope) { didChange.send() }
     }
 
     // MARK: Going somewhere
@@ -75,7 +117,10 @@ public final class AppNavigation {
         place.album = nil
         place.playlistFolder = nil
         selectedSongs = []
-        if page == .artists, place.groups["artists"]?.isEmpty != false { place.groups["artists"] = [NamedGroup.allArtistsID] }
+        if case .browse(let options) = page.layout, options.allEntryTitle != nil,
+           let key = page.persistentName, place.groups[key]?.isEmpty != false {
+            place.groups[key] = [NamedGroup.allArtistsID]
+        }
         show(page)
         onGo(page)
     }
@@ -88,6 +133,7 @@ public final class AppNavigation {
 
     /// Shows a page without closing what is open in the others (an iPod just connected).
     public func show(_ page: SidebarItem) {
+        if page != place.page { filters.value.reset() }
         place.page = page
         if let section = page.media?.persistentName, let name = page.persistentName { lastPages[section] = name }
         save()
@@ -96,17 +142,29 @@ public final class AppNavigation {
 
     /// Back to a place, with this song picked in it.
     public func go(backTo place: Place, selecting song: String) {
+        // The song revealed must not stay hidden by a filter.
+        filters.value.reset()
         self.place = place
         selectedSongs = [song]
         save()
         didChange.send()
     }
 
-    public func open(album: String?) { place.album = album; didChange.send() }
-    public func open(playlistFolder: String?) { place.playlistFolder = playlistFolder; didChange.send() }
+    public func open(album: String?) {
+        if album != place.album { filters.value.resetDetails() }
+        place.album = album
+        didChange.send()
+    }
+    public func open(playlistFolder: String?) {
+        // A folder is another grid: it starts unfiltered.
+        if playlistFolder != place.playlistFolder { filters.value.reset() }
+        place.playlistFolder = playlistFolder
+        didChange.send()
+    }
     /// Closes any item or folder opened inside the current grid page.
     public func closeDetail() {
         guard place.album != nil || place.playlistFolder != nil else { return }
+        if place.playlistFolder != nil { filters.value.reset() } else { filters.value.resetDetails() }
         place.album = nil
         place.playlistFolder = nil
         didChange.send()

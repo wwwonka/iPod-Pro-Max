@@ -43,6 +43,27 @@ final class ShownPageTests: XCTestCase {
         XCTAssertEqual(model.shown.openAlbum?.rows.count, 3)
     }
 
+    func testListFilterKeepsIdentityAndPlaybackRows() async throws {
+        let nav = model.navigation
+        nav.go(to: .music)
+        let key = model.shown.tableViewKey
+        model.session.setFavorite(true, ids: [ids[1]])
+        _ = try await library.saved()
+        nav.filterFavoritesOnly(true, in: nav.sectionScope)
+        nav.filter("pop", in: nav.sectionScope)
+        let rows = try XCTUnwrap(model.shown.visibleRows)
+        XCTAssertEqual(rows.map(\.title), ["B"])
+        XCTAssertTrue(rows.sameStorage(as: try XCTUnwrap(model.shown.visibleRows)))
+        nav.select(songs: ids)
+        XCTAssertEqual(model.shown.playbackSelection?.rows, rows)
+        XCTAssertEqual(model.shown.trackCounter(rows.count), "1 song")
+        nav.filter("missing", in: nav.sectionScope)
+        XCTAssertEqual(model.shown.visibleRows, [])
+        XCTAssertEqual(model.shown.filteredListEmptyState?.title, "No Results")
+        XCTAssertEqual(model.shown.trackCounter(0), "No items")
+        XCTAssertEqual(model.shown.tableViewKey, key)
+    }
+
     func testTheSearchNarrowsTheTable() {
         model.navigation.go(to: .music)
         XCTAssertEqual(model.shown.rows(matching: " bjork ")?.map(\.title), ["A", "B", "C"])
@@ -176,6 +197,19 @@ final class ShownPageTests: XCTestCase {
         XCTAssertEqual(model.shown.musicGrid(matching: "").items.last?.rows.count, 2)
     }
 
+    /// Like Albums: asking again hands back the same array, and only a real change makes another one.
+    func testTheGridOfPlaylistsIsCachedUntilWhatItComesFromChanges() async throws {
+        let id = playlist("Zulu", [ids[0]])
+        _ = try await library.saved()
+        model.navigation.go(to: .allPlaylists)
+        let first = model.shown.musicGrid(matching: "").items
+        model.session.library = model.session.library
+        XCTAssertTrue(model.shown.musicGrid(matching: "").items.sameStorage(as: first), "same cells, same array")
+        model.session.addTracks([ids[1]], toPlaylist: id)
+        _ = try await library.saved()
+        XCTAssertEqual(model.shown.musicGrid(matching: "").items.first?.rows.count, 2)
+    }
+
     func testTheGridOfPlaylistsOpensFoldersAndPages() throws {
         let folder = model.session.createPlaylist(base: "Folder", isFolder: true), inside = playlist("Inside", [ids[1]])
         model.session.movePlaylist(inside, toFolder: folder, atIndex: nil)
@@ -252,6 +286,96 @@ final class ShownPageTests: XCTestCase {
     }
 
     // MARK: Playlists
+
+    func testAlbumOverlaySharesSectionStateAndKeepsGridFilter() throws {
+        let nav = model.navigation
+        nav.go(to: .albums)
+        nav.filter("grid", in: nav.pageScope)
+        let detail = model.shown.makeAlbumDetail()
+        let album = try XCTUnwrap(model.shown.albums.first)
+        let scope = SectionScope.album(album.id)
+        _ = detail.show(album)
+        detail.filter("pop")
+        detail.choose(.collection(.title))
+        detail.choose(.descending)
+        XCTAssertEqual(nav.sectionFilter.text(in: scope), "pop")
+        XCTAssertEqual(detail.show(album).album.rows.map(\.title), ["C", "B", "A"])
+        detail.filter("missing")
+        XCTAssertTrue(detail.show(album).album.rows.isEmpty)
+        XCTAssertTrue(detail.revealHiddenTrack(ids[1]))
+        XCTAssertEqual(nav.sectionFilter.collection(in: scope).key, .title)
+        // Going back to the page clears the filters first; the page still has to redraw.
+        detail.filter("missing")
+        nav.go(backTo: nav.place, selecting: ids[1])
+        XCTAssertEqual(nav.sectionFilter.text(in: scope), "")
+        XCTAssertTrue(detail.revealHiddenTrack(ids[1]))
+        XCTAssertFalse(detail.revealHiddenTrack("elsewhere"))
+        nav.filter("grid", in: nav.pageScope)
+        detail.close()
+        XCTAssertEqual(nav.sectionFilter.collection(in: scope), CollectionOptions())
+        XCTAssertEqual(nav.sectionFilter.text(in: nav.pageScope), "grid")
+    }
+
+    func testPlaylistCoverAndFolderCacheUseOriginalRows() throws {
+        var indexed = try XCTUnwrap(model.session.library)
+        var rows = indexed.allRows
+        rows[0].artworkKey = "first"
+        rows[2].artworkKey = "last"
+        let folder = PlaylistInfo(id: "folder", name: "Folder", trackIDs: [], isFolder: true)
+        let mix = PlaylistInfo(id: "mix", name: "Mix", trackIDs: ids, parentID: folder.id)
+        indexed.playlists = [folder, mix]
+        indexed.rowsByPlaylist[mix.id] = rows
+        model.session.library = indexed
+        let nav = model.navigation
+        nav.go(to: .playlist(mix.id))
+        nav.chooseCollection(.collection(.title), in: nav.sectionScope)
+        nav.chooseCollection(.descending, in: nav.sectionScope)
+        XCTAssertEqual(model.shown.visibleRows?.first?.artworkKey, "last")
+        XCTAssertEqual(model.shown.playlistCover(mix)?.lastPathComponent, "first.jpg")
+        nav.filter("missing", in: nav.sectionScope)
+        XCTAssertEqual(model.shown.visibleRows, [])
+        XCTAssertEqual(model.shown.playlistCover(mix)?.lastPathComponent, "first.jpg")
+        nav.go(to: .playlist(folder.id))
+        XCTAssertNil(model.shown.playlistCover(folder))
+        let first = try XCTUnwrap(model.shown.visibleRows)
+        XCTAssertEqual(first.map(\.number), ["1", "2", "3"])
+        XCTAssertTrue(first.sameStorage(as: try XCTUnwrap(model.shown.visibleRows)))
+        indexed.rowsByPlaylist[mix.id] = [rows[2]]
+        model.session.library = indexed
+        XCTAssertEqual(model.shown.visibleRows?.map(\.title), ["C"])
+        XCTAssertEqual(model.shown.playlistCover(mix)?.lastPathComponent, "last.jpg")
+    }
+
+    func testPlaylistOrderAndDelayedDragUnderFilters() async throws {
+        let id = playlist("Mix", ids)
+        _ = try await library.saved()
+        let nav = model.navigation
+        nav.go(to: .playlist(id))
+        let scope = nav.sectionScope
+        let drag = try XCTUnwrap(model.shown.listPage?.reorder)
+        nav.filter("pop", in: scope)
+        XCTAssertNil(model.shown.listPage?.reorder)
+        drag([ids[2]], 0)
+        model.session.reorderTracks([ids[2]], to: 0, inPlaylist: id)
+        nav.filter("", in: scope)
+        nav.search = "A"
+        XCTAssertNil(model.shown.listPage?.reorder)
+        drag([ids[2]], 0)
+        nav.search = ""
+        nav.chooseCollection(.onlyFavorites, in: scope)
+        XCTAssertNil(model.shown.listPage?.reorder)
+        XCTAssertEqual(model.shown.visibleRows, [])
+        nav.chooseCollection(.showAll, in: scope)
+        nav.chooseCollection(.collection(.title), in: scope)
+        nav.chooseCollection(.descending, in: scope)
+        XCTAssertNil(model.shown.listPage?.reorder)
+        drag([ids[2]], 0)
+        _ = try await library.saved()
+        XCTAssertEqual(model.shown.visibleRows?.map(\.title), ["C", "B", "A"])
+        nav.chooseCollection(.collection(.order), in: scope)
+        XCTAssertNotNil(model.shown.listPage?.reorder)
+        XCTAssertEqual(model.shown.visibleRows?.map(\.title), ["A", "B", "C"])
+    }
 
     func testANewPlaylistOpensAndWaitsForItsName() {
         model.playlists.create(isFolder: false)

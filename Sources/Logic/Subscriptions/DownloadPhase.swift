@@ -1,11 +1,12 @@
 import Foundation
 import SubscriptionKit
 
-/// What a download button shows, for one song or a whole playlist. There is no button, and no phase,
-/// for what is already here.
+/// What a download button shows, for one song or a whole playlist. Local songs have no phase.
 public enum DownloadPhase: Equatable, Sendable {
     /// Not here: ↓.
     case offered
+    /// All songs in a subscription are here.
+    case downloaded
     /// Couldn't be downloaded, and why.
     case failed(String)
     /// Its turn hasn't come.
@@ -18,7 +19,7 @@ public enum DownloadPhase: Equatable, Sendable {
     /// A click stops it; otherwise a click starts it.
     public var isUnderWay: Bool {
         switch self {
-        case .offered, .failed: false
+        case .downloaded, .offered, .failed: false
         case .waiting, .connecting, .downloading: true
         }
     }
@@ -30,6 +31,7 @@ public enum DownloadPhase: Equatable, Sendable {
     public var help: String {
         switch self {
         case .offered: "Download"
+        case .downloaded: "Downloaded"
         case .failed(let reason): "\(reason.hasSuffix(".") ? String(reason.dropLast()) : reason) — click to try again"
         case .waiting: "Waiting to download — click to stop"
         case .connecting: "Connecting — click to stop"
@@ -50,10 +52,11 @@ public enum DownloadPhase: Equatable, Sendable {
         }
     }
 
-    /// Several songs together. Nil when all of them are here.
+    /// Several songs together. An empty collection has no download status.
     init?(songs: some Sequence<SubscribedTrackState>, finished: Int, total: Int) {
-        var missing = false, underWay = false, started = false, arrived = 0.0
+        var hasSongs = false, missing = false, underWay = false, started = false, arrived = 0.0
         for state in songs {
+            hasSongs = true
             guard let phase = DownloadPhase(state) else { continue }
             missing = true
             if phase.isUnderWay { underWay = true }
@@ -65,6 +68,8 @@ public enum DownloadPhase: Equatable, Sendable {
             self = done > 0 ? .downloading(min(1, done)) : started ? .connecting : .waiting
         } else if missing {
             self = .offered
+        } else if hasSongs {
+            self = .downloaded
         } else {
             return nil
         }

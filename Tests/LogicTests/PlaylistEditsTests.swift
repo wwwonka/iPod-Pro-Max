@@ -11,6 +11,22 @@ import LibraryKit
 
     private func names(_ list: [LibraryPlaylist]) -> [String] { list.map(\.name) }
 
+    @Test func reorderRequiresTheUnfilteredPlaylistOrder() {
+        var options = CollectionOptions()
+        #expect(options.permitsReorder(search: ""))
+        #expect(!options.permitsReorder(search: "A"))
+        options.text = "A"
+        #expect(!options.permitsReorder(search: ""))
+        options.text = ""
+        options.apply(.onlyFavorites)
+        #expect(!options.permitsReorder(search: ""))
+        options.apply(.showAll)
+        options.apply(.collection(.time))
+        #expect(!options.permitsReorder(search: ""))
+        options.apply(.collection(.order))
+        #expect(options.permitsReorder(search: ""))
+    }
+
     @Test func moveIntoFolderAtIndex() {
         var list = [folder, a, b, c]
         list[2].parentID = folder.id // B is in Folder

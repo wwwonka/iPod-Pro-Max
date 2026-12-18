@@ -3,6 +3,20 @@ import Testing
 @testable import MacTheme
 
 @Suite struct CompactHeaderStyleTests {
+    @Test func counterAndOpenFieldFitBeforeButtons() {
+        for width: CGFloat in [500, 760, 1200] {
+            for preferred: CGFloat in [70, 190, 290] {
+                let controls = CompactHeaderStyle.controlsFrame(width: width, buttonCount: 3, preferred: preferred)
+                let text = CompactHeaderStyle.textFrames(width: width, buttonCount: 3, controlsWidth: preferred)
+                #expect(controls.midY == 28)
+                #expect(text.title.maxX <= controls.minX && text.subtitle.maxX <= controls.minX)
+                for button in CompactHeaderStyle.buttonFrames(width: width, count: 3) {
+                    #expect(controls.maxX <= button.minX)
+                }
+            }
+        }
+    }
+
     private func visible(_ offset: CGFloat, was: Bool, threshold: CGFloat = 300, maxOffset: CGFloat = 1000) -> Bool {
         CompactHeaderStyle.isVisible(offset: offset, threshold: threshold, maxOffset: maxOffset, wasVisible: was)
     }

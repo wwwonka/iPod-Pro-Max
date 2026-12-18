@@ -1,9 +1,16 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Grid gestures, tile appearance, and finite transitions; the grid layout itself is in AlbumArtworkStyle.
 public enum AlbumGridStyle {
     public static let initialSpacing: CGFloat = AlbumArtworkStyle.gridGap
-    public static let headerTrailingInset: CGFloat = 6
+    /// The bar's controls sit this far from the top and the right of the panel.
+    public static let headerTrailingInset: CGFloat = SectionControlsStyle.inset
+    /// A changed column count during a pinch: covers glide to their new place.
+    public static let pinchReflow = 0.2
+
     public static let thumbnailPixels = 344
     public static let pinchSpeed = 1.35
     public static let windowReflow = 0.24

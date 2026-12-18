@@ -46,9 +46,18 @@ public enum CompactHeaderStyle {
         }
     }
 
+    public static func controlsFrame(width: CGFloat, buttonCount: Int, preferred: CGFloat) -> CGRect {
+        let buttons = buttonFrames(width: width, count: buttonCount)
+        let right = buttons.last.map { $0.minX - textToButtonsGap } ?? width - margin
+        let size = min(preferred, max(0, right - margin))
+        return CGRect(x: right - size, y: (height - SectionControlsStyle.height) / 2,
+                      width: size, height: SectionControlsStyle.height)
+    }
+
     /// Title over subtitle, from the leading margin to the buttons.
-    public static func textFrames(width: CGFloat, buttonCount: Int) -> (title: CGRect, subtitle: CGRect) {
-        let right = buttonFrames(width: width, count: buttonCount).last.map { $0.minX - textToButtonsGap } ?? width - margin
+    public static func textFrames(width: CGFloat, buttonCount: Int, controlsWidth: CGFloat = 0) -> (title: CGRect, subtitle: CGRect) {
+        let controls = controlsFrame(width: width, buttonCount: buttonCount, preferred: controlsWidth)
+        let right = controls.minX - (controlsWidth > 0 ? textToButtonsGap : 0)
         let x = margin - AlbumPageStyle.textInset
         let top = ((height - titleHeight - subtitleHeight) / 2).rounded()
         let textWidth = max(0, right - x)

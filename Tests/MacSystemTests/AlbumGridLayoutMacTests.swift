@@ -138,7 +138,7 @@ import Testing
         let (window, host, collection, coordinator) = makeHosted(albumCount: 60, kind: kind)
         defer { window.close() }
         #expect(host.headerBar === coordinator.headerBar)
-        #expect(host.headerBar?.subviews.contains { $0 === coordinator.filterButton } == true)
+        #expect(host.headerBar?.subviews.contains { $0 === coordinator.sectionControls } == true)
         try expectFirstRowBelowBar(host, collection, "at rest")
         for size in [NSSize(width: 1000, height: 420), NSSize(width: 1000, height: 900),
                      NSSize(width: 620, height: 900), NSSize(width: 1500, height: 500)] {
@@ -160,6 +160,118 @@ import Testing
             try expectFirstRowBelowBar(host, collection, "pinch \(coordinator.artworkSize)")
         }
         coordinator.magnify(by: 0, phase: .ended, at: point, in: collection)
+    }
+
+    private func showControls(_ host: UnderToolbarHost, _ coordinator: AlbumBrowser.Coordinator, counter: String? = nil) throws -> SectionControlsMac {
+        let controls = try #require(coordinator.sectionControls)
+        controls.show(SectionControls(scope: .page("albums"), counter: counter, text: "", onText: { _ in }))
+        let bar = try #require(host.headerBar)
+        bar.layoutSubtreeIfNeeded()
+        controls.layoutSubtreeIfNeeded()
+        return controls
+    }
+
+    @Test func theLoupeSitsFivePointsFromThePanelsTopAndRightAndFollowsItsCorner() throws {
+        let (window, host, _, coordinator) = makeHosted(albumCount: 4, kind: .playlists)
+        defer { window.close() }
+        let bar = try #require(host.headerBar)
+        for counter in [nil, "104 songs"] {
+            let controls = try showControls(host, coordinator, counter: counter)
+            let loupe = bar.convert(controls.loupe.bounds, from: controls.loupe)
+            #expect(loupe.minY == 5 && loupe.height == 18)
+            #expect(bar.bounds.width - loupe.maxX == 5)
+            let menu = bar.convert(controls.menuButton.bounds, from: controls.menuButton)
+            #expect(loupe.minX - menu.maxX == 2)
+            #expect(controls.loupe.corners == SectionControlsStyle.corners(inTopRightPanelCorner: true,
+                                                                         panelRadius: CGFloat(floatingPanelRadius)))
+            #expect(controls.menuButton.corners.topRight == 3)
+        }
+        let controls = try showControls(host, coordinator)
+        controls.openFilter()
+        bar.layoutSubtreeIfNeeded()
+        controls.layoutSubtreeIfNeeded()
+        #expect(bar.bounds.width - bar.convert(controls.filterView.bounds, from: controls.filterView).maxX == 5)
+        #expect(controls.filterView.inTopRightPanelCorner)
+    }
+
+    @Test func anEmptyFilteredGridLeavesItsControlsClickable() throws {
+        let (window, host, _, coordinator) = makeHosted(albumCount: 0)
+        defer { window.close() }
+        coordinator.showEmpty(.noResults("albums", "zzz"), in: host)
+        settle(window)
+        let cover = try #require(host.emptyCover)
+        let bar = try #require(host.headerBar)
+        #expect(cover.convert(cover.bounds, to: nil).maxY <= bar.convert(bar.bounds, to: nil).minY + 0.5)
+        let controls = try showControls(host, coordinator, counter: "No items")
+        #expect(controls.isReachable)
+        coordinator.showEmpty(nil, in: host)
+        #expect(host.emptyCover == nil && cover.superview == nil)
+    }
+
+    @Test func aFilteredGridPlaysItsRowsAndOpensTheWholeAlbum() throws {
+        let (window, host, collection, coordinator) = makeHosted(albumCount: 0)
+        defer { window.close() }
+        let rows = ["One", "Two"].map { TrackRow(id: $0, title: $0, artist: "A", album: "Alpha", number: "", year: "", duration: "", path: "/\($0)") }
+        let whole = AlbumInfo(id: "alpha", title: "Alpha", year: "", rows: rows, durationMs: 0, artist: "A")
+        var kept = whole
+        kept.rows = [rows[1]]
+        var played: [[String]] = []
+        var browser = AlbumBrowser(albums: [kept], artworkFolder: nil, query: "", onSelect: { _ in },
+                                   onPlay: { _, queue in played.append(queue.map(\.id)) })
+        browser.pageAlbums = [whole]
+        browser.update(host, coordinator: coordinator)
+        settle(window)
+        coordinator.playAlbum(at: IndexPath(item: 0, section: 0))
+        #expect(played == [["Two"]])
+        coordinator.openPage(0, in: collection, animated: false)
+        #expect(coordinator.overlay.page?.album?.rows.map(\.id) == ["One", "Two"])
+        #expect(coordinator.sectionControls?.isReachable == false, "the page covers the bar")
+        coordinator.cancelPage(in: collection)
+    }
+
+    @Test func aFastPinchAcrossColumnsKeepsSizingWhileCoversGlide() throws {
+        let (window, host, collection, coordinator) = makeHosted(albumCount: 60, kind: .playlists)
+        defer { window.close() }
+        let layout = try #require(collection.collectionViewLayout as? AlbumGridFlowLayout)
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let width = Double(host.scroll.contentView.bounds.width)
+        let second = IndexPath(item: 4, section: 0)
+        func glides() -> [CABasicAnimation] {
+            guard let layer = collection.item(at: second)?.view.layer else { return [] }
+            return (layer.animationKeys() ?? []).filter { $0.hasPrefix(AlbumTile.glidePrefix) }.sorted()
+                .compactMap { layer.animation(forKey: $0) as? CABasicAnimation }
+        }
+        func pinch(to size: Double, columns: Int) throws {
+            coordinator.updateZoom(size, in: collection)
+            let expected = AlbumGridLayout(width: width, artworkSize: size)
+            #expect(expected.columns == columns)
+            #expect(coordinator.columns == columns)
+            #expect(abs(Double(layout.itemSize.width) - expected.tileWidth) < 0.01, "size follows at once")
+            #expect(abs(Double(layout.sectionInset.left) - expected.margin) < 0.01)
+            let view = try #require(collection.item(at: second)).view
+            #expect(abs(Double(view.frame.width) - expected.tileWidth) < 0.5, "the tile itself is not held back")
+        }
+        coordinator.updateZoom(270, in: collection)
+        collection.item(at: second)?.view.layer?.removeAllAnimations()
+        let view = try #require(collection.item(at: second)).view
+        let before = try #require(view.layer).position
+        try pinch(to: 220, columns: 4)
+        if !reduced {
+            // Item 4 moves up a row: its glide starts exactly where it was.
+            let glide = try #require(glides().last)
+            let offset = try #require(glide.fromValue as? NSValue).pointValue
+            let now = try #require(view.layer).position
+            #expect(abs(now.x + offset.x - before.x) < 0.5)
+            #expect(abs(now.y + offset.y - before.y) < 0.5)
+            #expect(glide.isAdditive)
+        }
+        // Without waiting: a size step in the same row arrangement, then another threshold.
+        try pinch(to: 210, columns: 4)
+        try pinch(to: 170, columns: 5)
+        #expect(glides().count == (reduced ? 0 : 2), "glides add up instead of restarting")
+        coordinator.finishZoom()
+        RunLoop.current.run(until: Date().addingTimeInterval(AlbumGridStyle.pinchReflow + 0.1))
+        #expect(!coordinator.zoomActive)
     }
 
     @Test func aScrolledGridStillSlidesUnderTheGlass() {

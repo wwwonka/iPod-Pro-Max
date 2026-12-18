@@ -79,6 +79,7 @@ import MacTheme
         var symbolName: String?, done: Double?, connects = false, isRing = false
         switch phase {
         case nil: break
+        case .downloaded: symbolName = "checkmark"
         case .offered: symbolName = "arrow.down"
         case .failed: symbolName = "exclamationmark.circle"
         case .waiting: isRing = true
