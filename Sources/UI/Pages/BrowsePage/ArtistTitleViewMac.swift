@@ -17,6 +17,11 @@ import SwiftCrossUI
     private let summary = NSTextField(labelWithString: "")
     private let play = CircleButton(symbolName: "play.fill", size: 11, tint: .controlAccentColor)
     private let shuffle = CircleButton(symbolName: "shuffle", size: 11, tint: .controlAccentColor)
+    let favorite = CircleButton(symbolName: "heart", size: 12, tint: .controlAccentColor)
+    let filter = AlbumFilterButtonMac()
+    let counter = NSTextField(labelWithString: "")
+    private var favoriteSymbol: String?
+    private var onToggle: () -> Void = {}
     private let more = CircleButton(symbolName: "ellipsis", size: 13, tint: .controlAccentColor)
     private var allowsPhotoSelection = false
     private var devices: [String] = []
@@ -38,13 +43,18 @@ import SwiftCrossUI
         summary.font = .systemFont(ofSize: 11, weight: .semibold)
         summary.textColor = .secondaryLabelColor
         summary.lineBreakMode = .byTruncatingTail
+        favorite.isHidden = true
+        favorite.target = self
+        favorite.action = #selector(toggleArtist)
+        counter.font = .systemFont(ofSize: 12)
+        counter.textColor = .secondaryLabelColor
         play.toolTip = "Play"
         shuffle.toolTip = "Shuffle"
         more.toolTip = "More"
         play.target = self; play.action = #selector(playClicked)
         shuffle.target = self; shuffle.action = #selector(shuffleClicked)
         more.target = self; more.action = #selector(moreClicked)
-        for view: NSView in [title, divider, summary, play, shuffle, more] { addSubview(view) }
+        for view: NSView in [title, divider, summary, play, shuffle, favorite, more, counter, filter] { addSubview(view) }
     }
     required init?(coder: NSCoder) { fatalError() }
     override func viewDidMoveToWindow() {
@@ -53,6 +63,30 @@ import SwiftCrossUI
             // The source-list's first heading may receive its Auto Layout frame later in this pass.
             DispatchQueue.main.async { [weak self] in self?.needsLayout = true }
         }
+    }
+
+    @objc private func toggleArtist() { onToggle() }
+
+    func updateBrowse(_ controls: BrowseControls) {
+        onToggle = controls.onToggle
+        filter.onChoice = controls.onChoice
+        filter.browseTitle = controls.allTitle
+        if filter.options != controls.options { filter.options = controls.options }
+        let symbol = controls.favorite.map { $0 ? controls.icon.filled : controls.icon.outline }
+        guard favoriteSymbol != symbol || counter.stringValue != (controls.counter ?? "")
+            || counter.isHidden != (controls.counter == nil) else { return }
+        favoriteSymbol = symbol
+        counter.stringValue = controls.counter ?? ""
+        counter.isHidden = controls.counter == nil
+        favorite.isHidden = controls.favorite == nil
+        if let marked = controls.favorite, let symbol {
+            favorite.image = albumSymbol(symbol, size: 12, weight: .bold)
+            favorite.fill = marked ? .controlAccentColor : nil
+            let label = AlbumBrowserMenu.artistFavoriteLabel(marked)
+            favorite.toolTip = label
+            favorite.setAccessibilityLabel(label)
+        }
+        needsLayout = true
     }
 
     func configure(title artistName: String, summary summaryText: String, hasPlayableTracks: Bool,
@@ -85,9 +119,10 @@ import SwiftCrossUI
         let effectiveWidth = contentWidth > 0 ? contentWidth : bounds.width
         let left = ArtistLayoutMetrics.leftMargin
         let right = effectiveWidth - ArtistLayoutMetrics.rightMargin
-        let buttonSize: CGFloat = 28
-        let gap: CGFloat = 8
-        let controlsWidth = buttonSize * 3 + gap * 2
+        let buttonSize = ArtistLayoutMetrics.actionSide
+        let gap = ArtistLayoutMetrics.actionGap
+        let buttons = [play, shuffle, favorite, more].filter { !$0.isHidden }
+        let controlsWidth = CGFloat(buttons.count) * (buttonSize + gap) - gap
         let controlsX = max(left, right - controlsWidth)
         let titleH = ceil(title.intrinsicContentSize.height)
         title.frame = NSRect(x: left, y: 12, width: max(0, controlsX - left - 16), height: titleH)
@@ -97,12 +132,20 @@ import SwiftCrossUI
         let drop: CGFloat = 6
         title.frame.origin.y = headingCapTop - capOffset + drop
         let buttonY = title.frame.midY - buttonSize / 2
-        play.frame = NSRect(x: controlsX, y: buttonY, width: buttonSize, height: buttonSize)
-        shuffle.frame = NSRect(x: controlsX + buttonSize + gap, y: buttonY, width: buttonSize, height: buttonSize)
-        more.frame = NSRect(x: controlsX + (buttonSize + gap) * 2, y: buttonY, width: buttonSize, height: buttonSize)
+        for (index, button) in buttons.enumerated() {
+            button.frame = NSRect(x: controlsX + (buttonSize + gap) * CGFloat(index), y: buttonY,
+                                  width: buttonSize, height: buttonSize)
+        }
         divider.frame = NSRect(x: left, y: 54 + drop, width: max(0, right - left), height: 1)
         let sumH = ceil(summary.intrinsicContentSize.height)
-        summary.frame = NSRect(x: left, y: 64 + drop, width: max(0, right - left), height: sumH)
+        let midY = 64 + drop + sumH / 2
+        let size = filter.intrinsicContentSize
+        filter.frame = NSRect(x: right - size.width, y: midY - size.height / 2, width: size.width, height: size.height)
+        let label = counter.intrinsicContentSize
+        counter.frame = NSRect(x: filter.frame.minX - gap - label.width, y: midY - label.height / 2,
+                               width: label.width, height: label.height)
+        let end = counter.isHidden ? filter.frame.minX : counter.frame.minX
+        summary.frame = NSRect(x: left, y: 64 + drop, width: max(0, end - gap - left), height: sumH)
     }
 
     @objc private func playClicked() { onPlay() }

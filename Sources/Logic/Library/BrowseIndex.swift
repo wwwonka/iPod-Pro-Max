@@ -26,6 +26,47 @@ public struct BrowseIndex {
         }
     }
 
+    /// Keep punctuation significant (AC/DC and ACDC may be distinct credits).
+    public static func artistKey(_ name: String) -> String {
+        name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .folding(options: .caseInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+            .precomposedStringWithCanonicalMapping
+    }
+
+    public struct List {
+        public let index: BrowseIndex
+        public let allTitle: String
+        public let displayed: [NamedGroup]
+        public let counter: String?
+        private let visibleIDs: Set<String>?
+
+        init(_ source: BrowseIndex, allTitle: String, favorites: Set<String>, onlyFavorites: Bool) {
+            self.allTitle = allTitle
+            var filtered = source
+            if !favorites.isEmpty || onlyFavorites {
+                filtered.groups = source.groups.compactMap { group in
+                    var item = group
+                    item.isFavoriteArtist = favorites.contains(artistKey(item.id))
+                    return onlyFavorites && !item.isFavoriteArtist ? nil : item
+                }
+            }
+            index = filtered
+            visibleIDs = onlyFavorites ? Set(filtered.groups.map(\.id)) : nil
+            let total = filtered.groups.reduce(0) { $0 + $1.count }
+            let all = NamedGroup(id: NamedGroup.allArtistsID, count: total,
+                                 albumCount: filtered.groups.reduce(0) { $0 + $1.albumCount },
+                                 displayName: allTitle, isAllEntry: true)
+            displayed = [all] + filtered.groups
+            counter = onlyFavorites ? (total == 0 ? "No items" : songCount(total)) : nil
+        }
+
+        public func selection(_ requested: Set<String>) -> Set<String> {
+            guard let visibleIDs else { return requested }
+            let kept = requested.intersection(visibleIDs)
+            return kept.isEmpty ? [NamedGroup.allArtistsID] : kept
+        }
+    }
+
     /// Same groups with fresh artist photos.
     public func withPhotos(_ photo: (NamedGroup) -> URL?) -> BrowseIndex {
         var copy = self

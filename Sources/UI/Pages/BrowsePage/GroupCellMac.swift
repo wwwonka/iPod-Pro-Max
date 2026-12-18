@@ -8,6 +8,7 @@ extension GroupList {
     final class GroupCell: NSTableCellView {
         let avatar = GroupAvatarView()
         let name = NSTextField(labelWithString: "")
+        let badge = NSImageView()
         let count = NSTextField(labelWithString: "")
         private let separator = FadedRule()
         var separatorHidden = false { didSet { separator.isHidden = separatorHidden } }
@@ -23,7 +24,10 @@ extension GroupList {
             didSet { avatar.emphasized = backgroundStyle == .emphasized }
         }
 
-        func showGroup(_ group: NamedGroup) {
+        func showGroup(_ group: NamedGroup, sectionIcon: String? = nil, favoriteIcon: FavoriteIcon = .heart) {
+            avatar.sectionIcon = sectionIcon
+            badge.image = group.isFavoriteArtist ? systemSymbol(favoriteIcon.filled, pointSize: 11) : nil
+            badge.isHidden = !group.isFavoriteArtist
             let sameGroup = groupID == group.id
             groupID = group.id
             name.stringValue = group.displayName ?? group.id
@@ -42,7 +46,7 @@ extension GroupList {
                 photoURL = nil
                 hasConfiguredPhoto = false
                 photoTask?.cancel()
-                avatar.showAllEntry()
+                avatar.showPhoto(nil)
             } else {
                 showPhoto(group.photo, fade: sameGroup)
             }
@@ -70,6 +74,10 @@ extension GroupList {
             identifier = id
             avatar.translatesAutoresizingMaskIntoConstraints = false
             addSubview(avatar)
+            badge.contentTintColor = .controlAccentColor
+            badge.translatesAutoresizingMaskIntoConstraints = false
+            badge.setContentCompressionResistancePriority(.required, for: .horizontal)
+            addSubview(badge)
             name.lineBreakMode = .byTruncatingTail
             name.font = .systemFont(ofSize: 13)
             count.lineBreakMode = .byTruncatingTail
@@ -89,7 +97,9 @@ extension GroupList {
                 avatar.centerYAnchor.constraint(equalTo: centerYAnchor),
                 avatar.widthAnchor.constraint(equalToConstant: 34), avatar.heightAnchor.constraint(equalToConstant: 34),
                 name.leadingAnchor.constraint(equalTo: avatar.trailingAnchor, constant: 10),
-                name.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+                badge.leadingAnchor.constraint(equalTo: name.trailingAnchor, constant: 4),
+                badge.centerYAnchor.constraint(equalTo: name.centerYAnchor),
+                badge.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -4),
                 nameCenterY,
                 count.leadingAnchor.constraint(equalTo: name.leadingAnchor),
                 count.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),

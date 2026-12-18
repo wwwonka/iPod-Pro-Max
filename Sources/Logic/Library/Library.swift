@@ -40,12 +40,12 @@ public struct Library {
     /// Decoded music tracks kept for instant in-memory metadata updates.
     public var tracks: [Track] = []
 
-    /// The same library with this photo on each artist that has one, its cover on the others: a new
+    /// The same library with photos where available and the section symbol otherwise: a new
     /// list, so the pages showing artists reload.
     func withArtistPhotos(_ photo: (String) -> URL?) -> Library {
         var library = self
-        library.artists = artists.map { var artist = $0; artist.photo = photo(artist.id) ?? artist.cover; return artist }
-        library.shelfBrowse = shelfBrowse.mapValues { $0.withPhotos { photo($0.id) ?? $0.cover } }
+        library.artists = artists.map { var artist = $0; artist.photo = photo(artist.id); return artist }
+        library.shelfBrowse = shelfBrowse.mapValues { $0.withPhotos { photo($0.id) } }
         return library
     }
 
@@ -143,7 +143,7 @@ public struct Library {
                 var artist = artist
                 if let key = artist.artworkKey {
                     let url = artworkFolder.appendingPathComponent("\(key).jpg")
-                    if FileManager.default.fileExists(atPath: url.path) { artist.cover = url; artist.photo = url }
+                    if FileManager.default.fileExists(atPath: url.path) { artist.cover = url }
                 }
                 return artist
             }

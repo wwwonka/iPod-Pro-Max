@@ -22,6 +22,21 @@ public enum FavoriteIcon: String, CaseIterable {
 public final class ListAppearance {
     public let didChange = ChangeSignal()
 
+    public private(set) var favoriteArtists: Set<String> = []
+
+    public func toggleArtist(_ name: String) {
+        let key = BrowseIndex.artistKey(name)
+        guard !key.isEmpty else { return }
+        let adding = favoriteArtists.insert(key).inserted
+        if !adding { favoriteArtists.remove(key) }
+        if let store {
+            PortablePreferences.shared.change(in: store) {
+                if adding { $0.favoriteArtists.insert(key) } else { $0.favoriteArtists.remove(key) }
+            }
+        }
+        didChange.send()
+    }
+
     public private(set) var favoriteIcon = FavoriteIcon.heart
     /// Identifiers of the hidden columns for the default list (`All Songs`), kept for callers without a kind.
     public var hiddenColumns: Set<String> { hiddenColumns(for: .allSongs) }
@@ -54,7 +69,9 @@ public final class ListAppearance {
                 loadedByList[kind] = resolved
             }
         }
-        guard icon != favoriteIcon || loadedByList != hiddenColumnsByList else { return }
+        let artists = settings?.favoriteArtists ?? []
+        guard artists != favoriteArtists || icon != favoriteIcon || loadedByList != hiddenColumnsByList else { return }
+        favoriteArtists = artists
         favoriteIcon = icon
         hiddenColumnsByList = loadedByList
         didChange.send()

@@ -280,7 +280,9 @@ public struct PortableSettings: Codable, Equatable, Sendable {
     public var sidebarOrder: [String: [String]] = [:]
     /// Library entries the user hid with Edit Sidebar (`SidebarEntries`); nil keeps the defaults.
     public var hiddenSidebarEntries: [String]?
-    /// Width of each list column beside the content (a Browse view's groups, podcast shows), by page.
+    /// App preferences only. Never part of song tags or device sync.
+    public var favoriteArtists: Set<String> = []
+    /// Browse and Podcasts share the legacy Artists width.
     public var listWidths: [String: Double] = [:]
     /// Albums grid filter, sort keys and direction.
     public var albumFavoritesOnly = false
@@ -296,7 +298,7 @@ public struct PortableSettings: Codable, Equatable, Sendable {
     public var simultaneousDownloads: Int?
     public init() {}
     private enum CodingKeys: String, CodingKey {
-        case version, syncArtwork, musicViewMode, sidebarWidth, lastTab, sectionTabs, sidebarOpen, gridArtworkSizes, favoriteIcon, hiddenTrackColumns, hiddenTrackColumnsByList, sidebarOrder, hiddenSidebarEntries, listWidths
+        case version, syncArtwork, musicViewMode, sidebarWidth, lastTab, sectionTabs, sidebarOpen, gridArtworkSizes, favoriteIcon, hiddenTrackColumns, hiddenTrackColumnsByList, sidebarOrder, hiddenSidebarEntries, listWidths, favoriteArtists
         case albumFavoritesOnly, albumSortPrimary, albumSortSecondary, albumSortAscending, gridSorts
         case temporaryCacheLimitMB, clearSpectrumOnExit, clearWaveformsOnExit, playerLCDMode, playerShowsRemaining
         case preferredFormats, minimumBitrateKbps, acceptYouTubeFallback, simultaneousDownloads
@@ -327,6 +329,7 @@ public struct PortableSettings: Codable, Equatable, Sendable {
         hiddenTrackColumnsByList = try values.decodeIfPresent([String: [String]].self, forKey: .hiddenTrackColumnsByList) ?? [:]
         sidebarOrder = try values.decodeIfPresent([String: [String]].self, forKey: .sidebarOrder) ?? [:]
         hiddenSidebarEntries = try values.decodeIfPresent([String].self, forKey: .hiddenSidebarEntries)
+        favoriteArtists = try values.decodeIfPresent(Set<String>.self, forKey: .favoriteArtists) ?? []
         listWidths = try values.decodeIfPresent([String: Double].self, forKey: .listWidths) ?? [:]
         albumFavoritesOnly = try values.decodeIfPresent(Bool.self, forKey: .albumFavoritesOnly) ?? false
         albumSortPrimary = try values.decodeIfPresent(String.self, forKey: .albumSortPrimary) ?? "title"

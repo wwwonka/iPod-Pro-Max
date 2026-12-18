@@ -207,10 +207,34 @@ public final class ShownPage {
         var library: Int, subscriptions: Int, covers: Int, folder: String?
     }
 
+    private var browseRevision = -1
+    private var browseFavorites: Set<String> = []
+    private var cachedBrowse: BrowseIndex.List?
+
+    public var browseList: BrowseIndex.List? {
+        guard case .browse(let layout) = layout, let title = layout.allEntryTitle,
+              let index = session.library?.browse(for: page), !index.groups.isEmpty else { return nil }
+        let only = navigation.browseOptions.favoritesOnly
+        let favorites = appearance.favoriteArtists
+        if let cachedBrowse, browseRevision == session.revision, favorites == browseFavorites,
+           cachedBrowse.allTitle == title, (cachedBrowse.counter != nil) == only {
+            return cachedBrowse
+        }
+        browseRevision = session.revision
+        browseFavorites = favorites
+        cachedBrowse = BrowseIndex.List(index, allTitle: title, favorites: favorites, onlyFavorites: only)
+        return cachedBrowse
+    }
+
+    public var browseSelection: Set<String> {
+        browseList?.selection(navigation.selectedGroups) ?? navigation.selectedGroups
+    }
+
     /// In a Browse page: the artists picked, as one, with their albums.
     public var artists: ArtistSelectionCache.Group? {
-        guard let library = session.library, let index = library.browse(for: page) else { return nil }
-        return picked.group(library, index: index, selected: navigation.selectedGroups)
+        guard let library = session.library, let list = browseList else { return nil }
+        return picked.group(library, index: list.index, selected: list.selection(navigation.selectedGroups),
+                            allTitle: list.allTitle, options: navigation.browseOptions)
     }
 
     /// The show picked in the list, or the first one.

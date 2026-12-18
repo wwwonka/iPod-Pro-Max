@@ -9,6 +9,7 @@ import SwiftCrossUI
 /// The "By Artist" page: sticky artist heading with circular controls at the top, soft
 /// gradient fade into a virtualized two-column album + card song list with responsive cover sizing.
 struct ArtistTrackList: NSViewRepresentable {
+    var controls: BrowseControls
     var artistID: String = ""
     var artistTitle: String = ""
     var artistTrackCount: Int = 0
@@ -81,6 +82,7 @@ struct ArtistTrackList: NSViewRepresentable {
         let scroll = host.scroll
         let c = context.coordinator
         defer { NativePlaybackReveal.applyArtist(c) }
+        host.header.updateBrowse(controls)
         let artistChanged = c.artistID != artistID
         let changedRows = artistChanged
             || c.artistTitle != artistTitle

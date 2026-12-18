@@ -16,7 +16,7 @@ extension ContentView {
     }
 
     private var pickedGroups: Binding<Set<String>> {
-        Binding(get: { navigation.selectedGroups }, set: { navigation.selectedGroups = $0 })
+        Binding(get: { model.shown.browseSelection }, set: { navigation.selectedGroups = $0 })
     }
 
     /// The edge of a list column: on the Mac a 1 pt black line that resizes the column when dragged.
@@ -147,10 +147,10 @@ extension ContentView {
         let width = listWidth(options.widthKey, default: options.defaultWidth)
         switch options.source {
         case .libraryGroups:
-            if let browse = library.browse(for: page), !browse.groups.isEmpty {
+            if let browse = model.shown.browseList {
                 GroupList(
-                    groups: browse.groups, tracksByGroup: browse.rowsByGroup,
-                    allEntryTitle: options.allEntryTitle,
+                    groups: browse.displayed, tracksByGroup: browse.index.rowsByGroup,
+                    sectionIcon: page.icon, favoriteIcon: model.appearance.favoriteIcon,
                     showsSyncCheckboxes: true,
                     artworkFolder: library.artworkFolder,
                     playlists: library.playlists,
@@ -255,8 +255,13 @@ extension ContentView {
                 }
             }
         case .browse(let options) where options.source == .libraryGroups:
-            if let group = shown.artists {
+            if let group = shown.artists, let title = options.allEntryTitle {
                 ArtistDetail(
+                    controls: BrowseControls(allTitle: title, options: navigation.browseOptions,
+                                             counter: shown.browseList?.counter, icon: model.appearance.favoriteIcon,
+                                             favorite: group.favorite,
+                                             onToggle: { if let name = group.photoArtist { model.appearance.toggleArtist(name) } },
+                                             onChoice: navigation.chooseBrowseOption),
                     artist: group.artist, albums: group.albums, artworkFolder: library.artworkFolder,
                     playlists: library.playlists,
                     devices: devices.ids, isBusy: { devices.busy.contains($0) },

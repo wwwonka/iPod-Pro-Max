@@ -138,10 +138,11 @@ public struct NamedGroup: Identifiable {
     public var artworkKey: String?
     /// The first album's cover, when there is one.
     public var cover: URL?
-    /// What the lists and the page show: the artist's Deezer photo, else the cover.
+    /// A custom or remote photo. Music rows without one use the section symbol.
     public var photo: URL?
     /// Synthetic "All Artists" entry prepended at the top of the Artists list.
     public var isAllEntry = false
+    public var isFavoriteArtist = false
 
     public init(id: String, count: Int, albumCount: Int = 0, displayName: String? = nil,
                 subtitle: String? = nil, artworkKey: String? = nil, cover: URL? = nil, photo: URL? = nil,

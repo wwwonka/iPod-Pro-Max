@@ -55,12 +55,25 @@ public final class AppNavigation {
 
     /// The groups picked in this page's Browse view.
     public var selectedGroups: Set<String> {
-        get { place.groups[browseKey] ?? [] }
+        get {
+            if let selection = place.groups[browseKey] { return selection }
+            if case .browse(let options) = page.layout, options.allEntryTitle != nil { return [NamedGroup.allArtistsID] }
+            return []
+        }
         set { place.groups[browseKey] = newValue; didChange.send() }
     }
     private var browseKey: String {
-        if case .browse(let browse) = page.layout { return browse.widthKey }
         return page.persistentName ?? ""
+    }
+
+    private var browseOptionsByPage: [String: AlbumBrowserOptions] = [:]
+    public var browseOptions: AlbumBrowserOptions { browseOptionsByPage[browseKey] ?? .artistAlbums }
+
+    public func chooseBrowseOption(_ choice: AlbumBrowserMenu.Choice) {
+        var next = browseOptions
+        guard AlbumBrowserMenu.apply(choice, to: &next) else { return }
+        browseOptionsByPage[browseKey] = next
+        didChange.send()
     }
 
     // MARK: Going somewhere
@@ -75,7 +88,10 @@ public final class AppNavigation {
         place.album = nil
         place.playlistFolder = nil
         selectedSongs = []
-        if page == .artists, place.groups["artists"]?.isEmpty != false { place.groups["artists"] = [NamedGroup.allArtistsID] }
+        if case .browse(let options) = page.layout, options.allEntryTitle != nil,
+           let key = page.persistentName, place.groups[key]?.isEmpty != false {
+            place.groups[key] = [NamedGroup.allArtistsID]
+        }
         show(page)
         onGo(page)
     }

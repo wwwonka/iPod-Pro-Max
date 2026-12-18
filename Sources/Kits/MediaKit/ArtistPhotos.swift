@@ -38,6 +38,7 @@ public actor ArtistPhotoStore {
         var file: String?
         var checked: Date
         var custom: Bool = false
+        var checkedSilhouette: Bool?
     }
 
     private static let missRetryInterval: TimeInterval = 30 * 24 * 3600
@@ -47,6 +48,23 @@ public actor ArtistPhotoStore {
         indexURL = folder.appendingPathComponent("index.json")
         if let data = try? Data(contentsOf: indexURL), let decoded = try? JSONDecoder().decode([String: Entry].self, from: data) {
             index = decoded
+            // Older entries have no source URL. Check them once, off the main thread, without
+            // touching custom images or deleting files from the user's cache.
+            var changed = false
+            for (key, entry) in decoded where !entry.custom && entry.checkedSilhouette != true {
+                guard let file = entry.file else { continue }
+                let url = folder.appendingPathComponent(file)
+                guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { continue }
+                if size <= 16_384, let data = try? Data(contentsOf: url), Self.isSilhouette(data) {
+                    index[key] = Entry(file: nil, checked: Date())
+                } else {
+                    index[key]?.checkedSilhouette = true
+                }
+                changed = true
+            }
+            if changed, let data = try? JSONEncoder().encode(index) {
+                try? data.write(to: indexURL, options: .atomic)
+            }
         }
     }
 
@@ -96,7 +114,7 @@ public actor ArtistPhotoStore {
                 }
                 switch lookup {
                 case .found(let file):
-                    index[Self.normalize(name)] = Entry(file: file, checked: Date())
+                    index[Self.normalize(name)] = Entry(file: file, checked: Date(), checkedSilhouette: true)
                     unpublished = true
                 case .notFound:
                     index[Self.normalize(name)] = Entry(file: nil, checked: Date())
@@ -162,7 +180,11 @@ public actor ArtistPhotoStore {
             case .notFound: continue
             case .found(let picture):
                 guard let url = URL(string: picture), let data = try? await PodcastHTTP.data(PodcastHTTP.request(url)) else { return .failed }
-                return store(data, as: fileName(for: key), in: folder).map(Lookup.found) ?? .failed
+                guard let jpeg = ImageLoading.jpegData(from: data, maxDimension: 400) else { return .failed }
+                if isSilhouette(jpeg) { continue }
+                let file = fileName(for: key)
+                guard (try? jpeg.write(to: folder.appendingPathComponent(file), options: .atomic)) != nil else { return .failed }
+                return .found(file)
             }
         }
         return .notFound
@@ -185,7 +207,7 @@ public actor ArtistPhotoStore {
             let wanted = normalize(artist)
             guard let match = response.data?.first(where: { normalize($0.name) == wanted }),
                   let picture = match.picture_xl,
-                  !picture.contains("/artist//") else { return .notFound }  // Deezer's generic silhouette
+                  isArtistPicture(picture) else { return .notFound }
             return .found(picture)
         }
         return .failed
@@ -201,11 +223,32 @@ public actor ArtistPhotoStore {
         return lead.isEmpty ? nil : lead
     }
 
-    private static func store(_ data: Data, as name: String, in folder: URL) -> String? {
-        // Bounded: the list and the header decode these on screen.
-        guard let jpeg = ImageLoading.jpegData(from: data, maxDimension: 400) else { return nil }
-        guard (try? jpeg.write(to: folder.appendingPathComponent(name), options: .atomic)) != nil else { return nil }
-        return name
+    static func isArtistPicture(_ picture: String) -> Bool {
+        guard let url = URL(string: picture), let range = url.path.range(of: "/artist/") else { return false }
+        let hash = url.path[range.upperBound...].prefix { $0 != "/" }
+        return hash.count == 32 && hash.allSatisfy(\.isHexDigit) && hash.contains { $0 != "0" }
+    }
+
+    /// Deezer serves both a filled person and an outline under apparently valid hashes.
+    /// Sample their flat background, head and shoulders after scaling to tolerate JPEG differences.
+    static func isSilhouette(_ jpeg: Data) -> Bool {
+        guard jpeg.count <= 16_384, let image = ImageLoading.pixels(from: jpeg),
+              image.width == image.height, image.width >= 100 else { return false }
+        func shade(_ x: Int, _ y: Int) -> Int? {
+            let i = ((image.width * y / 100) * image.width + image.width * x / 100) * 4
+            let r = Int(image.bytes[i]), g = Int(image.bytes[i + 1]), b = Int(image.bytes[i + 2])
+            return abs(r - g) <= 5 && abs(r - b) <= 14 ? r : nil
+        }
+        guard let base = shade(5, 5), (212...248).contains(base),
+              [(95, 5), (5, 95), (95, 95), (50, 15), (25, 50), (75, 50), (50, 85)]
+                .allSatisfy({ abs((shade($0, $1) ?? 0) - base) <= 4 }) else { return false }
+        func matches(_ points: [(Int, Int)]) -> Bool {
+            guard let ink = shade(points[0].0, points[0].1), (20...65).contains(base - ink) else { return false }
+            return points.allSatisfy { abs((shade($0, $1) ?? 0) - ink) <= 7 }
+        }
+        return matches([(50, 36), (50, 43), (50, 61), (38, 64), (62, 64)])
+            || (matches([(50, 27), (42, 35), (58, 35), (50, 52), (29, 64), (71, 64), (50, 71)])
+                && abs((shade(50, 35) ?? 0) - base) <= 4 && abs((shade(50, 62) ?? 0) - base) <= 4)
     }
 
     private static func fileName(for key: String) -> String {

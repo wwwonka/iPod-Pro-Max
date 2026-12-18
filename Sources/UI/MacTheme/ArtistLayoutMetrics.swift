@@ -2,6 +2,8 @@ import Foundation
 
 /// The artist page uses the same two columns at every width.
 public enum ArtistLayoutMetrics {
+    public static let actionSide: CGFloat = 28
+    public static let actionGap: CGFloat = 8
     public static let leftMargin: CGFloat = 40
     public static let minCoverSide: CGFloat = 160
     public static let maxCoverSide: CGFloat = 260

@@ -18,7 +18,18 @@ private func songsSummary(count: Int, durationMs: Int) -> String {
     return "\(songs), \(time)"
 }
 
+struct BrowseControls {
+    let allTitle: String
+    let options: AlbumBrowserOptions
+    let counter: String?
+    let icon: FavoriteIcon
+    let favorite: Bool?
+    let onToggle: () -> Void
+    let onChoice: (AlbumBrowserMenu.Choice) -> Void
+}
+
 struct ArtistDetail: View {
+    var controls: BrowseControls
     var artist: NamedGroup
     var albums: [AlbumInfo]
     var artworkFolder: URL?
@@ -44,13 +55,14 @@ struct ArtistDetail: View {
         VStack(spacing: 0) {
             #if canImport(AppKitBackend)
                 ArtistTrackList(
+                    controls: controls,
                     artistID: artist.id,
                     artistTitle: artist.displayName ?? artist.id,
                     artistTrackCount: artist.count,
                     albums: albums,
                     artworkFolder: artworkFolder,
                     playlists: playlists,
-                    showArtistInAlbumHeader: !allowsPhotoSelection,
+                    showArtistInAlbumHeader: controls.favorite == nil,
                     allowsPhotoSelection: allowsPhotoSelection,
                     query: query,
                     devices: devices,

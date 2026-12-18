@@ -26,9 +26,13 @@ final class AlbumFilterMenuTarget: NSObject {
     }
 
     func buildMenu(kind: PageLayout.GridKind, options: AlbumBrowserOptions, coverSize: Double) -> NSMenu {
+        buildMenu(AlbumBrowserMenu.items(kind: kind, options: options, coverSize: coverSize))
+    }
+
+    func buildMenu(_ items: [AlbumBrowserMenu.Item]) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        populate(menu, with: AlbumBrowserMenu.items(kind: kind, options: options, coverSize: coverSize))
+        populate(menu, with: items)
         return menu
     }
 
@@ -58,6 +62,7 @@ final class AlbumFilterMenuTarget: NSObject {
 @MainActor
 final class AlbumFilterButtonMac: NSButton {
     var options = AlbumBrowserOptions() { didSet { updateTint() } }
+    var browseTitle: String?
     var coverSize: Double = 160
     var kind: PageLayout.GridKind = .albums
     var onChoice: (AlbumBrowserMenu.Choice) -> Void = { _ in }
@@ -135,7 +140,8 @@ final class AlbumFilterButtonMac: NSButton {
 
     @objc private func openMenu() {
         menuTarget.onChoice = onChoice
-        let menu = menuTarget.buildMenu(kind: kind, options: options, coverSize: coverSize)
+        let menu = browseTitle.map { menuTarget.buildMenu(AlbumBrowserMenu.browseItems(allTitle: $0, options: options)) }
+            ?? menuTarget.buildMenu(kind: kind, options: options, coverSize: coverSize)
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height + 4), in: self)
     }
 }
