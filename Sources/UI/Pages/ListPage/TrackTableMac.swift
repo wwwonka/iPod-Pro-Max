@@ -101,7 +101,13 @@ struct TrackTable: NSViewRepresentable {
         scroll.contentView.postsBoundsChangedNotifications = true
         context.coordinator.scrolling = NotificationCenter.default.addObserver(
             forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main
-        ) { [weak table] _ in MainActor.assumeIsolated { table?.listScrolled() } }
+        ) { [weak table] _ in
+            MainActor.assumeIsolated {
+                guard let table else { return }
+                table.coordinator?.reveal.scrolled(table)
+                table.listScrolled()
+            }
+        }
         return UnderToolbarHost(scroll)
     }
 
@@ -148,6 +154,7 @@ struct TrackTable: NSViewRepresentable {
         var onToggleFavorite: (([String], Bool) -> Void)?
         var rows: [TrackRow] = []
         var sourceRows: [TrackRow] = []
+        let reveal = TrackRowReveal()
         var isActive = true
         var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
         var artworkFolder: URL?
@@ -471,12 +478,14 @@ struct TrackTable: NSViewRepresentable {
 
         func suspend(in scroll: NSScrollView) {
             if sortState == .sorting { invalidateSort() }
+            reveal.beginVisit()
             setActive(false, in: scroll)
         }
 
         func reconcile(_ source: [TrackRow]?, in table: NSTableView, key: String, scope: String, columnsChanged: Bool) {
             let sameList = viewKey == key
             viewKey = key
+            if !sameList { reveal.beginVisit() }
             refreshCells = refreshCells || columnsChanged
             if refreshCells {
                 applyColumns(deferReload: true)
@@ -513,6 +522,7 @@ struct TrackTable: NSViewRepresentable {
             pendingSelection = nil
             restoringSelection = true
             rows = updated
+            reveal.install(updated)
             refreshCells = false // A full reload already reads the latest favorites and sync state.
             table.reloadData()
             select(selected, in: table)
@@ -533,6 +543,7 @@ struct TrackTable: NSViewRepresentable {
                 NativePlaybackReveal.apply()
                 restoringSelection = false
             }
+            reveal.settle(table)
             if publish {
                 syncSelectionCards(in: table)
                 publishSelection(in: table)
@@ -561,6 +572,7 @@ struct TrackTable: NSViewRepresentable {
                     rowView.isHovered = row == musicTable.hoveredRow
                 }
             }
+            reveal.added(rowView, row: row)
             onRowAdded?(rowView, row)
         }
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {

@@ -31,6 +31,7 @@ final class RoundedTrackRowView: NSTableRowView {
 
     override func prepareForReuse() {
         super.prepareForReuse()
+        TrackRowReveal.stop(self)
         isHovered = false
         joinsAbove = false
         joinsBelow = false
@@ -307,6 +308,8 @@ final class TrackScrollView: NSScrollView {
 
     override func tile() {
         super.tile()
+        // A resize posts no scroll event, and can uncover a row that was waiting to enter.
+        if let table = documentView as? MusicTrackTable { table.coordinator?.reveal.scrolled(table) }
         guard !applying, let table = documentView as? MusicTrackTable,
               table.headerView?.resizedColumn == -1 else { return }
         fit(table)

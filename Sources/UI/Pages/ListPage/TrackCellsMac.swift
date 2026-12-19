@@ -16,6 +16,10 @@ final class FavoriteTrackCell: NSTableCellView {
         addSubview(favorite)
     }
     required init?(coder: NSCoder) { fatalError() }
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        RevealMac.stop(layer)
+    }
     override func layout() {
         super.layout()
         let size = TrackTableGeometry.controlSize
@@ -33,6 +37,10 @@ final class SyncTrackCell: NSTableCellView {
         addSubview(checkbox)
     }
     required init?(coder: NSCoder) { fatalError() }
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        RevealMac.stop(layer)
+    }
     func show(_ included: Bool, onToggle: @escaping () -> Void) {
         checkbox.applyIncluded(included)
         checkbox.onToggle = onToggle
@@ -109,5 +117,9 @@ final class CenteredTrackCell: NSTableCellView {
         lyrics?.frame = NSRect(x: max(0, bounds.width - 16), y: (bounds.height - 14) / 2, width: 14, height: 14)
     }
     required init?(coder: NSCoder) { fatalError() }
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        RevealMac.stop(layer)
+    }
 }
 #endif
