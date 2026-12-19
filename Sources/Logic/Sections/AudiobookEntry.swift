@@ -28,7 +28,9 @@ public struct AudiobookEntry: Identifiable {
                          duration: duration(chapter.durationMs), path: chapter.path,
                          lyrics: chapter.lyrics,
                          playbackSubtitle: book.title + (chapter.trackNumber > 0 ? " — Chapter \(chapter.trackNumber)" : ""),
-                         playbackKind: .audiobook, artworkKey: chapter.artworkKey)
+                         playbackKind: .audiobook, artworkKey: chapter.artworkKey,
+                         albumArtist: chapter.albumArtist ?? "", genre: chapter.genre ?? "", composer: chapter.composer ?? "",
+                         discNumber: chapter.discNumber, rating: chapter.rating)
             }
         }
     }

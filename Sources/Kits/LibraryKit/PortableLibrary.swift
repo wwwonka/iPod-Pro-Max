@@ -278,6 +278,8 @@ public struct PortableSettings: Codable, Equatable, Sendable {
     public var trackColumnWidthsByList: [String: [String: Double]] = [:]
     /// Per-list-kind column overrides (`TrackListKind.rawValue` -> hidden column IDs).
     public var hiddenTrackColumnsByList: [String: [String]] = [:]
+    /// Optional columns the user added, per list kind: a list that doesn't name one hides it.
+    public var shownTrackColumnsByList: [String: [String]] = [:]
     /// Per-list-kind column order (`TrackListKind.rawValue` -> column IDs); a missing kind keeps the default.
     public var trackColumnOrderByList: [String: [String]] = [:]
     /// Custom row order per sidebar section title, keyed by `SidebarItem.persistentName`.
@@ -302,7 +304,7 @@ public struct PortableSettings: Codable, Equatable, Sendable {
     public var simultaneousDownloads: Int?
     public init() {}
     private enum CodingKeys: String, CodingKey {
-        case version, syncArtwork, musicViewMode, sidebarWidth, lastTab, sectionTabs, sidebarOpen, gridArtworkSizes, favoriteIcon, hiddenTrackColumns, hiddenTrackColumnsByList, trackColumnWidthsByList, trackColumnOrderByList, sidebarOrder, hiddenSidebarEntries, listWidths, favoriteArtists
+        case version, syncArtwork, musicViewMode, sidebarWidth, lastTab, sectionTabs, sidebarOpen, gridArtworkSizes, favoriteIcon, hiddenTrackColumns, hiddenTrackColumnsByList, shownTrackColumnsByList, trackColumnWidthsByList, trackColumnOrderByList, sidebarOrder, hiddenSidebarEntries, listWidths, favoriteArtists
         case albumFavoritesOnly, albumSortPrimary, albumSortSecondary, albumSortAscending, gridSorts
         case temporaryCacheLimitMB, clearSpectrumOnExit, clearWaveformsOnExit, playerLCDMode, playerShowsRemaining
         case preferredFormats, minimumBitrateKbps, acceptYouTubeFallback, simultaneousDownloads
@@ -332,6 +334,7 @@ public struct PortableSettings: Codable, Equatable, Sendable {
         hiddenTrackColumns = try values.decodeIfPresent([String].self, forKey: .hiddenTrackColumns)
         trackColumnWidthsByList = try values.decodeIfPresent([String: [String: Double]].self, forKey: .trackColumnWidthsByList) ?? [:]
         hiddenTrackColumnsByList = try values.decodeIfPresent([String: [String]].self, forKey: .hiddenTrackColumnsByList) ?? [:]
+        shownTrackColumnsByList = try values.decodeIfPresent([String: [String]].self, forKey: .shownTrackColumnsByList) ?? [:]
         trackColumnOrderByList = try values.decodeIfPresent([String: [String]].self, forKey: .trackColumnOrderByList) ?? [:]
         sidebarOrder = try values.decodeIfPresent([String: [String]].self, forKey: .sidebarOrder) ?? [:]
         hiddenSidebarEntries = try values.decodeIfPresent([String].self, forKey: .hiddenSidebarEntries)

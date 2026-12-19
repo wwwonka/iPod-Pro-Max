@@ -10,6 +10,8 @@ public struct TrackListSort: Equatable, Sendable {
         case text
         /// "m:ss" or "h:mm:ss".
         case duration
+        /// A number; missing ones are 0 and sort first.
+        case number
         /// A date; missing dates sort first.
         case date
     }
@@ -50,7 +52,8 @@ public struct TrackListSort: Equatable, Sendable {
 
     /// `rows` sorted on the current column; equal values keep their list order. Unsorted: as is.
     /// Runs off the main thread for large lists.
-    public func sorted<Row>(_ rows: [Row], kind: Kind, text: (Row) -> String, date: (Row) -> Date? = { _ in nil }) -> [Row] {
+    public func sorted<Row>(_ rows: [Row], kind: Kind, text: (Row) -> String, date: (Row) -> Date? = { _ in nil },
+                            number: (Row) -> Int = { _ in 0 }) -> [Row] {
         guard column != nil else { return rows }
         let forward = ascending
         return rows.enumerated().sorted { a, b in
@@ -58,6 +61,9 @@ public struct TrackListSort: Equatable, Sendable {
             switch kind {
             case .date:
                 let l = date(a.element) ?? .distantPast, r = date(b.element) ?? .distantPast
+                order = l == r ? .orderedSame : (l < r ? .orderedAscending : .orderedDescending)
+            case .number:
+                let l = number(a.element), r = number(b.element)
                 order = l == r ? .orderedSame : (l < r ? .orderedAscending : .orderedDescending)
             case .duration:
                 let l = Self.seconds(text(a.element)), r = Self.seconds(text(b.element))
@@ -101,7 +107,9 @@ public enum TrackListKind: String, CaseIterable, Sendable {
     }
 
     /// Column identifiers hidden by default for this list kind. `"title"` is never hidden.
-    public var defaultHiddenColumns: Set<String> {
+    public var defaultHiddenColumns: Set<String> { hiddenStandardColumns.union(TrackListColumns.optional) }
+
+    private var hiddenStandardColumns: Set<String> {
         switch self {
         case .allSongs, .favorites, .ipod:
             return ["number", "dateAdded"]
@@ -126,10 +134,15 @@ public enum TrackListKind: String, CaseIterable, Sendable {
 /// Resolves visible/hidden columns per `TrackListKind`, keeping `"title"` locked visible, and
 /// the columns' order: `"sync"` stays first, `"status"` and `"favorite"` stay last.
 public enum TrackListColumns {
+    /// Saved settings can't tell a column the user kept from one they never heard of, so these are
+    /// hidden unless `shown` (`PortableSettings.shownTrackColumnsByList`) names them.
+    static let optional = Set(trackColumns.filter(\.optional).map(\.id))
+
     public static func hiddenColumns(
         for kind: TrackListKind,
         overrides: [String: [String]],
-        legacyHidden: [String]? = nil
+        legacyHidden: [String]? = nil,
+        shown: [String: [String]] = [:]
     ) -> Set<String> {
         let raw: Set<String>
         if let listOverride = overrides[kind.rawValue] {
@@ -139,7 +152,7 @@ public enum TrackListColumns {
         } else {
             raw = kind.defaultHiddenColumns
         }
-        return raw.subtracting(["title"])
+        return raw.union(optional).subtracting(optional.intersection(shown[kind.rawValue] ?? [])).subtracting(["title"])
     }
 
     /// Every known column in display order, hidden ones included.

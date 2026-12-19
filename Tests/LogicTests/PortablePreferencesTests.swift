@@ -33,9 +33,10 @@ final class PortablePreferencesTests: XCTestCase {
         XCTAssert(appearance.insertColumn("dateAdded", before: "artist", for: .allSongs))
         XCTAssert(!appearance.insertColumn("dateAdded", before: "artist", for: .allSongs))
         XCTAssertEqual(seen.count, 1, "One change, and none when nothing moves")
-        let order = ["sync", "number", "title", "dateAdded", "artist", "album", "year", "time", "status", "favorite"]
+        let order = ["sync", "number", "title", "dateAdded", "artist", "album", "year", "time",
+                     "albumArtist", "genre", "composer", "discNumber", "rating", "status", "favorite"]
         XCTAssertEqual(seen.first?.order, order)
-        XCTAssertEqual(seen.first?.hidden, ["bpm"])
+        XCTAssertEqual(seen.first?.hidden, TrackListColumns.optional.union(["bpm"]))
 
         try await PortablePreferences.shared.flush()
         let after = try XCTUnwrap(saved())
@@ -48,6 +49,37 @@ final class PortablePreferencesTests: XCTestCase {
         let reopened = ListAppearance()
         reopened.load(after, store: library.store)
         XCTAssertEqual(reopened.columnOrder(for: .allSongs), order)
+    }
+
+    func testOptionalColumnsStayHiddenWithOldSettingsAndSaveWhenShown() async throws {
+        let old = Data(#"{"version":1,"hiddenTrackColumns":["year"],"hiddenTrackColumnsByList":{"allSongs":["year"],"playlist":[]},"trackColumnOrderByList":{"allSongs":["title","artist"]}}"#.utf8)
+        var before = try JSONDecoder().decode(PortableSettings.self, from: old)
+        XCTAssertTrue(before.shownTrackColumnsByList.isEmpty)
+        before.shownTrackColumnsByList = ["later": ["x"], "playlist": ["later"]]
+        try library.store.data.write(before, to: "settings.json")
+        let appearance = ListAppearance(), optional = TrackListColumns.optional
+        appearance.load(saved(), store: library.store)
+        XCTAssertEqual(appearance.hiddenColumns(for: .allSongs), optional.union(["year"]))
+        XCTAssertEqual(appearance.hiddenColumns(for: .playlist), optional)
+
+        XCTAssert(appearance.insertColumn("genre", before: "artist", for: .allSongs))
+        appearance.setColumn("rating", hidden: false, for: .playlist)
+        appearance.setColumnWidths(["genre": 0.2], for: .allSongs)
+        try await PortablePreferences.shared.flush()
+        let after = try XCTUnwrap(saved())
+        XCTAssertEqual(after.shownTrackColumnsByList, ["later": ["x"], "playlist": ["later", "rating"], "allSongs": ["genre"]])
+        XCTAssertEqual(after.hiddenTrackColumnsByList, ["allSongs": ["year"], "playlist": []])
+        let reopened = ListAppearance()
+        reopened.load(after, store: library.store)
+        XCTAssertEqual(reopened.hiddenColumns(for: .allSongs), optional.subtracting(["genre"]).union(["year"]))
+        XCTAssertEqual(reopened.hiddenColumns(for: .playlist), optional.subtracting(["rating"]))
+        XCTAssertEqual(reopened.hiddenColumns(for: .favorites), TrackListKind.favorites.defaultHiddenColumns)
+        XCTAssertEqual(Array(reopened.columnOrder(for: .allSongs).prefix(5)), ["sync", "number", "title", "genre", "artist"])
+        XCTAssertEqual(reopened.columnWidths(for: .allSongs), ["genre": 0.2])
+
+        reopened.setColumn("genre", hidden: true, for: .allSongs)
+        try await PortablePreferences.shared.flush()
+        XCTAssertNil(saved()?.shownTrackColumnsByList["allSongs"])
     }
 
     func testSettingsWithoutColumnOrderKeepEveryListsDefaults() throws {

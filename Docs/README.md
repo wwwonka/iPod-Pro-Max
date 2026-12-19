@@ -39,6 +39,7 @@ Plan directeur pour faire d'iPod Pro Max une app qui **vit sur l'iPod**, se lanc
 - [[Empreinte audio]] : reconnaître la même chanson d'un ordi à l'autre
 
 ## Fonctionnalités
+- [[Colonnes des listes]] : catalogue, colonnes facultatives et champs disponibles
 - [[Onglet iPod]] : parcourir, modifier, supprimer ce qui est sur l'iPod, façon iTunes
 - [[Soundtracks, Classical et tags sur l'iPod]] : champ `Section`, `IPPM_SECTION`, `mhod` privé et compatibilité firmware
 

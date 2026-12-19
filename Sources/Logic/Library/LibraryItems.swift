@@ -102,12 +102,21 @@ public struct TrackRow: Equatable {
     /// Non-nil only for rows belonging to a subscribed playlist (`SUB-6`).
     public var subscriptionKey: String? = nil
     public var audioFingerprint: String? = nil
+    /// "" when unknown.
+    public var albumArtist = ""
+    public var genre = ""
+    public var composer = ""
+    /// 0 when unknown.
+    public var discNumber = 0
+    /// 1 to 5 stars, 0 when not rated.
+    public var rating = 0
 
     public init(id: String = "", title: String, artist: String, album: String, number: String, year: String,
                 duration: String, path: String? = nil, lyrics: String? = nil, playbackTitle: String? = nil,
                 playbackSubtitle: String? = nil, playbackKind: PlaybackContentKind = .music,
                 hasLyrics: Bool = false, artworkKey: String? = nil, dateAdded: Date? = nil,
-                isFavorite: Bool = false, subscriptionKey: String? = nil, audioFingerprint: String? = nil) {
+                isFavorite: Bool = false, subscriptionKey: String? = nil, audioFingerprint: String? = nil,
+                albumArtist: String = "", genre: String = "", composer: String = "", discNumber: Int = 0, rating: Int = 0) {
         self.id = id
         self.title = title
         self.artist = artist
@@ -125,6 +134,11 @@ public struct TrackRow: Equatable {
         self.dateAdded = dateAdded
         self.isFavorite = isFavorite
         self.subscriptionKey = subscriptionKey
+        self.albumArtist = albumArtist
+        self.genre = genre
+        self.composer = composer
+        self.discNumber = discNumber
+        self.rating = rating
         self.audioFingerprint = audioFingerprint
     }
 }

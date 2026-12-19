@@ -32,7 +32,7 @@ import Testing
         let menu = NSMenu()
         menu.autoenablesItems = false
         coordinator.menuNeedsUpdate(menu)
-        #expect(menu.items.count == 10)
+        #expect(menu.items.count == 15)
         menu.performActionForItem(at: command)
         table.layoutSubtreeIfNeeded()
         let cell = try #require(table.view(atColumn: titleColumn, row: 1, makeIfNecessary: true) as? CenteredTrackCell)
@@ -190,13 +190,54 @@ import Testing
             #expect(table.tableColumns.first { $0.trackSpec?.id == id }?.isHidden == false)
         }
         try activate("year", on: "artist")
-        #expect(order(table) == ["sync", "number", "title", "year", "artist", "album", "time", "dateAdded", "status", "favorite"])
+        #expect(order(table) == ["sync", "number", "title", "year", "artist", "album", "time", "dateAdded",
+                                 "albumArtist", "genre", "composer", "discNumber", "rating", "status", "favorite"])
         try activate("year", on: "sync")
         #expect(order(table).prefix(2) == ["sync", "year"])
         try activate("year", on: "favorite")
         #expect(order(table).suffix(3) == ["year", "status", "favorite"])
         try activate("number", on: nil)
         #expect(order(table).suffix(4) == ["year", "number", "status", "favorite"])
+    }
+
+    @Test func optionalColumnsAppearFromTheMenuAndSort() async throws {
+        // A kind no other test uses: the choices live in the shared app model.
+        let (scroll, table, coordinator) = fixture(kind: .podcasts, favorites: true)
+        AppModel.shared.appearance.didChange.observe(coordinator) { [weak coordinator] in coordinator?.appearanceChanged() }
+        func column(_ id: String) throws -> NSTableColumn { try #require(table.tableColumns.first { $0.trackSpec?.id == id }) }
+        let optional = trackColumns.filter(\.optional)
+        var two = song, ten = song, none = song
+        two.id = "two"; two.discNumber = 2; two.rating = 5; two.genre = "Rock"
+        ten.id = "ten"; ten.discNumber = 10; ten.rating = 1; ten.genre = "Jazz"
+        none.id = "none"
+        coordinator.setRows([ten, two, none], in: table)
+        let header = try #require(table.headerView as? TranslucentHeaderView)
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for spec in optional {
+            #expect(try column(spec.id).isHidden)
+            header.menuColumn = try column("time")
+            coordinator.menuNeedsUpdate(menu)
+            let item = try #require(menu.items.firstIndex { $0.representedObject as? String == spec.id })
+            #expect(menu.items[item].state == .off && menu.items[item].title == spec.menuTitle)
+            menu.performActionForItem(at: item)
+            #expect(try !column(spec.id).isHidden)
+        }
+        let start = try #require(order(table).firstIndex(of: "time")) - optional.count
+        #expect(Array(order(table)[start...].prefix(optional.count)) == optional.map(\.id), "Each lands left of the clicked header")
+        scroll.tile()
+        #expect(table.frame.width == scroll.contentView.bounds.width)
+
+        func text(_ id: String, _ row: Int) throws -> String {
+            try #require(coordinator.tableView(table, viewFor: column(id), row: row) as? CenteredTrackCell).label.stringValue
+        }
+        #expect(try text("rating", 1) == "★★★★★" && text("discNumber", 0) == "10" && text("genre", 1) == "Rock")
+        #expect(try optional.allSatisfy { try text($0.id, 2).isEmpty })
+        for (id, sorted) in [("discNumber", ["none", "two", "ten"]), ("rating", ["none", "ten", "two"]), ("genre", ["none", "ten", "two"])] {
+            coordinator.tableView(table, didClick: try column(id))
+            for _ in 0..<200 where coordinator.rows.map(\.id) != sorted { try await Task.sleep(nanoseconds: 5_000_000) }
+            #expect(coordinator.rows.map(\.id) == sorted, "\(id)")
+        }
     }
 
     @Test func draggingAHeaderMovesSavesOnceAndEscapeCancels() throws {
@@ -234,7 +275,8 @@ import Testing
 
         press("title", then: [mouse(.leftMouseDragged, x("title") + 30), mouse(.leftMouseDragged, x("time") + 90), mouse(.leftMouseUp, x("time") + 90)])
         #expect(changes == 1)
-        #expect(order(table) == ["sync", "number", "artist", "album", "year", "time", "dateAdded", "title", "status", "favorite"])
+        #expect(order(table) == ["sync", "number", "artist", "album", "year", "time", "dateAdded",
+                                 "albumArtist", "genre", "composer", "discNumber", "rating", "title", "status", "favorite"])
         #expect(title.title == "Title ↑" && header.columnDrag == nil)
         #expect(abs(title.width - widths[titleColumn]) <= 1)
         #expect(table.frame.width == scroll.contentView.bounds.width)

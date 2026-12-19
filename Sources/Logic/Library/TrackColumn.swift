@@ -8,8 +8,13 @@ public struct TrackColumn {
     public let value: KeyPath<TrackRow, String>
     /// Always shown, so a list can never end up without a column.
     public var locked = false
+    /// Hidden in every list until the user adds it, settings saved before the column existed included.
+    public var optional = false
+    /// What a numeric column sorts on; 0 when unknown.
+    public var number: KeyPath<TrackRow, Int>? = nil
     public var sortKind: TrackListSort.Kind? {
-        switch id {
+        if number != nil { return .number }
+        return switch id {
         case "favorite", "sync", "status": nil
         case "dateAdded": .date
         case "time": .duration
@@ -27,7 +32,13 @@ public struct TrackColumn {
     }
 
     /// The name in the header's menu, when the header itself is too short to read alone.
-    public var menuTitle: String { id == "number" ? "Track Number" : title }
+    public var menuTitle: String {
+        switch id {
+        case "number": "Track Number"
+        case "discNumber": "Disc Number"
+        default: title
+        }
+    }
 }
 
 public let trackColumns: [TrackColumn] = [
@@ -39,6 +50,11 @@ public let trackColumns: [TrackColumn] = [
     TrackColumn(id: "year", title: "Year", value: \.year),
     TrackColumn(id: "time", title: "Time", value: \.duration),
     TrackColumn(id: "dateAdded", title: "Date Added", value: \.addedText),
+    TrackColumn(id: "albumArtist", title: "Album Artist", value: \.albumArtist, optional: true),
+    TrackColumn(id: "genre", title: "Genre", value: \.genre, optional: true),
+    TrackColumn(id: "composer", title: "Composer", value: \.composer, optional: true),
+    TrackColumn(id: "discNumber", title: "Disc", value: \.discText, optional: true, number: \.discNumber),
+    TrackColumn(id: "rating", title: "Rating", value: \.ratingText, optional: true, number: \.rating),
     TrackColumn(id: "status", title: "Status", value: \.title),
     TrackColumn(id: "favorite", title: "", value: \.title, locked: true),
 ]
@@ -50,6 +66,10 @@ public enum SongFavorite {
 }
 
 public extension TrackRow {
+    var discText: String { discNumber > 0 ? "\(discNumber)" : "" }
+    /// One star per point, like the metadata editor; "" when the song isn't rated.
+    var ratingText: String { String(repeating: "★", count: min(5, max(0, rating))) }
+
     /// The day the song was added, as `2026-11-13`; "" when unknown. Only computed for visible cells.
     var addedText: String {
         guard let dateAdded else { return "" }

@@ -124,7 +124,9 @@ public struct Library {
                      number: track.trackNumber > 0 ? "\(track.trackNumber)" : "",
                      year: track.year > 0 ? "\(track.year)" : "",
                      duration: formatDuration(track.durationMs), path: track.path,
-                     artworkKey: track.artworkKey, dateAdded: track.dateAdded)
+                     artworkKey: track.artworkKey, dateAdded: track.dateAdded,
+                     albumArtist: track.albumArtist ?? "", genre: track.genre ?? "", composer: track.composer ?? "",
+                     discNumber: track.discNumber, rating: track.rating)
         }
         library.videoRows = videos
         let categoryByID = Dictionary(uniqueKeysWithValues: cache.tracks.filter { $0.kind == .video }.map {
@@ -309,7 +311,9 @@ public struct Library {
                 album: t.album ?? "",
                 number: (t.trackNumber ?? 0) > 0 ? "\(t.trackNumber!)" : "",
                 year: (t.year ?? 0) > 0 ? "\(t.year!)" : "",
-                duration: formatDuration(t.durationMs ?? 0), path: t.path, lyrics: t.lyrics, hasLyrics: t.hasLyrics ?? false, artworkKey: t.artworkKey, dateAdded: t.dateAdded, isFavorite: t.isFavorite ?? false
+                duration: formatDuration(t.durationMs ?? 0), path: t.path, lyrics: t.lyrics, hasLyrics: t.hasLyrics ?? false, artworkKey: t.artworkKey, dateAdded: t.dateAdded, isFavorite: t.isFavorite ?? false,
+                albumArtist: t.albumArtist ?? "", genre: t.genre ?? "", composer: t.composer ?? "",
+                discNumber: t.discNumber ?? 0, rating: t.rating ?? 0
             )
             byID[t.id] = row
             filterIndex[t.id] = FilterEntry(words: FastSearch.filterKey(row, albumArtist: t.albumArtist, genre: t.genre, composer: t.composer),

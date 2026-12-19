@@ -648,12 +648,13 @@ struct TrackTable: NSViewRepresentable {
             sortState = sort.isSorted ? .sorting : .ready
             let source = sourceRows
             guard let sortColumn = sort.column else { install(source, in: table); return }
-            let key = columns[sortColumn].value
+            let key = columns[sortColumn].value, number = columns[sortColumn].number
             guard let kind = columns[sortColumn].sortKind else { return }
             let sort = sort
             Task { [weak self, weak table] in
                 let sorted = await Task.detached(priority: .userInitiated) {
-                    sort.sorted(source, kind: kind, text: { $0[keyPath: key] }, date: \.dateAdded)
+                    sort.sorted(source, kind: kind, text: { $0[keyPath: key] }, date: \.dateAdded,
+                                number: { row in number.map { row[keyPath: $0] } ?? 0 })
                 }.value
                 guard let self, let table, self.sortRevision == revision else { return }
                 // An observer may have marked columns dirty during the sort. If the

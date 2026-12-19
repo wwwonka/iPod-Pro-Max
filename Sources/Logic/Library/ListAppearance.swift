@@ -86,9 +86,10 @@ public final class ListAppearance {
         let icon = FavoriteIcon(rawValue: settings?.favoriteIcon ?? "") ?? .heart
         var loadedByList: [TrackListKind: Set<String>] = [:]
         let overrides = settings?.hiddenTrackColumnsByList ?? [:]
+        let shown = settings?.shownTrackColumnsByList ?? [:]
         for kind in TrackListKind.allCases {
-            let resolved = TrackListColumns.hiddenColumns(for: kind, overrides: overrides, legacyHidden: settings?.hiddenTrackColumns)
-            if overrides[kind.rawValue] != nil || (kind == .allSongs && settings?.hiddenTrackColumns != nil) {
+            let resolved = TrackListColumns.hiddenColumns(for: kind, overrides: overrides, legacyHidden: settings?.hiddenTrackColumns, shown: shown)
+            if overrides[kind.rawValue] != nil || shown[kind.rawValue] != nil || (kind == .allSongs && settings?.hiddenTrackColumns != nil) {
                 loadedByList[kind] = resolved
             }
         }
@@ -117,8 +118,7 @@ public final class ListAppearance {
         if hidden { current.insert(id) } else { current.remove(id) }
         hiddenColumnsByList[kind] = current
         if let store {
-            let sorted = current.sorted()
-            PortablePreferences.shared.change(in: store) { $0.setHiddenColumns(sorted, for: kind) }
+            PortablePreferences.shared.change(in: store) { [current] in $0.setHiddenColumns(current, for: kind) }
         }
         didChange.send()
     }
@@ -136,10 +136,9 @@ public final class ListAppearance {
         if moved { orderByList[kind.rawValue] = order }
         if shown { hiddenColumnsByList[kind] = hidden }
         if let store {
-            let sorted = hidden.sorted()
-            PortablePreferences.shared.change(in: store) {
+            PortablePreferences.shared.change(in: store) { [hidden] in
                 if moved { $0.trackColumnOrderByList[kind.rawValue] = order }
-                if shown { $0.setHiddenColumns(sorted, for: kind) }
+                if shown { $0.setHiddenColumns(hidden, for: kind) }
             }
         }
         didChange.send()
@@ -168,9 +167,14 @@ public final class ListAppearance {
 }
 
 private extension PortableSettings {
-    /// All Songs also keeps the key older versions read.
-    mutating func setHiddenColumns(_ ids: [String], for kind: TrackListKind) {
+    /// Optional columns are saved when shown, the others when hidden. Optional columns only another
+    /// version knows stay shown. All Songs also keeps the key older versions read.
+    mutating func setHiddenColumns(_ hidden: Set<String>, for kind: TrackListKind) {
+        let optional = TrackListColumns.optional
+        let ids = hidden.subtracting(optional).sorted()
         hiddenTrackColumnsByList[kind.rawValue] = ids
+        let shown = Set(shownTrackColumnsByList[kind.rawValue] ?? []).subtracting(optional).union(optional.subtracting(hidden))
+        shownTrackColumnsByList[kind.rawValue] = shown.isEmpty ? nil : shown.sorted()
         if kind == .allSongs { hiddenTrackColumns = ids }
     }
 }
