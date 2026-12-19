@@ -11,16 +11,17 @@ import MacTheme
 /// button gets its own tint. The effects are drawn here (the system's toolbar bezel didn't follow
 /// the icons' shape), and nothing runs while the pointer is still.
 final class RailButton: NSButton {
-    /// During a sidebar swipe, how much of the highlight is this button's: 0 to 1. Nil outside a swipe,
+    /// During a sidebar swipe, how much of the lit tint this button's glyph has: 0 to 1. Nil outside a swipe,
     /// when the button draws its own plate. The colors never change, only these layers' opacity.
     private(set) var swipeWeight: Double?
     static let swipeKey = "swipeWeight"
-    private let swipePlate = CALayer()
+    /// Only with Reduce Motion: otherwise the rail's one plate travels.
+    let swipePlate = CALayer()
     /// The lit glyph, over the resting one.
-    private let swipeGlyph = NSImageView()
-    var swipeLayers: [CALayer] { [swipePlate, swipeGlyph.layer].compactMap { $0 } }
+    let swipeGlyph = NSImageView()
+    private var swipeLayers: [CALayer] { [swipePlate, swipeGlyph.layer].compactMap { $0 } }
 
-    func setSwipeWeight(_ weight: Double?) {
+    func setSwipeWeight(_ weight: Double?, withPlate: Bool = false) {
         let switches = (weight == nil) != (swipeWeight == nil)
         swipeWeight = weight
         CATransaction.begin()
@@ -33,21 +34,22 @@ final class RailButton: NSButton {
             swipeGlyph.image = symbolImage
         }
         swipeLayers.forEach { $0.removeAnimation(forKey: Self.swipeKey) }
-        swipePlate.opacity = Float(weight ?? 0)
+        swipePlate.opacity = withPlate ? Float(weight ?? 0) : 0
         swipeGlyph.alphaValue = weight ?? 0
         if switches { refresh() }
         CATransaction.commit()
     }
 
     /// One animation, replaced by whatever comes next, on its way to the weight already set.
-    func playSwipeWeights(_ values: [Double], at times: [Double], duration: Double) {
+    func playSwipeWeights(_ values: [Double], at times: [NSNumber], duration: Double, withPlate: Bool) {
         guard values.contains(where: { $0 != values.last }) else { return }
         let play = CAKeyframeAnimation(keyPath: "opacity")
         play.values = values
-        play.keyTimes = times.map { NSNumber(value: $0) }
+        play.keyTimes = times
         play.calculationMode = .linear
         play.duration = duration
-        swipeLayers.forEach { $0.add(play, forKey: Self.swipeKey) }
+        swipeGlyph.layer?.add(play, forKey: Self.swipeKey)
+        if withPlate { swipePlate.add(play, forKey: Self.swipeKey) }
     }
     var isCurrent = false {
         didSet {

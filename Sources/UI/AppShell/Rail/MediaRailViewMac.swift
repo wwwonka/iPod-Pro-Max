@@ -36,7 +36,7 @@ final class MediaRailView: NSView, NSMenuDelegate {
     private var animatingDevicePresence = false
     private var dropActive = false
     private var extrasPopover: ExtrasPopover?
-    private let swipeHighlight = RailSwipeHighlight()
+    let swipeHighlight = RailSwipeHighlight()
 
     init(frame: NSRect = .zero, model: MediaRailModel = MediaRailModel()) {
         self.model = model
@@ -343,13 +343,13 @@ final class MediaRailView: NSView, NSMenuDelegate {
 
     /// `position`: the strip's, in pages of `sections`.
     func followSwipe(at position: Double, sections: [SidebarItem]) {
-        swipeHighlight.follow(position, slots: sections.map(button(for:)), buttons: buttons)
+        swipeHighlight.follow(position, in: self, slots: sections.map(button(for:)), buttons: buttons)
     }
 
     func cancelSwipe() { swipeHighlight.cancel(buttons: buttons) }
 
     func settleSwipe(_ path: [(time: Double, position: Double)], duration: Double, sections: [SidebarItem], landingOn item: SidebarItem) {
-        swipeHighlight.settle(path, duration: duration, slots: sections.map(button(for:)), buttons: buttons) { [weak self] in
+        swipeHighlight.settle(path, duration: duration, in: self, slots: sections.map(button(for:)), buttons: buttons) { [weak self] in
             self?.model.pendingSection == nil && self?.model.currentSection == item
         }
     }
