@@ -4,43 +4,69 @@ import AppKitBackend
 import Foundation
 import MacTheme
 
-/// Shared bottom-to-top reveal matching `AlbumPageTransition.enter` (`ViewTransitionTiming`).
+/// Plays `RevealMotion` on layers. Only animations: the views themselves always stay visible, so that
+/// stopping one, or reusing its view, leaves nothing to restore.
+@MainActor enum RevealMac {
+    private static let key = "scrollReveal"
+    private static let textKey = "scrollRevealText"
+
+    static var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    /// `downward`: y grows downward in the layer that holds `layer`.
+    static func play(_ motion: RevealMotion, on layer: CALayer, texts: [CALayer] = [], downward: Bool) {
+        var animations: [CAAnimation] = [fade()]
+        if motion.rise != 0 {
+            let move = CABasicAnimation(keyPath: "transform.translation.y")
+            move.fromValue = CGFloat(downward ? motion.rise : -motion.rise)
+            move.toValue = 0
+            animations.append(move)
+        }
+        animations.forEach { $0.duration = motion.card.duration }
+        let group = CAAnimationGroup()
+        group.animations = animations
+        add(group, motion.card, to: layer, key: key)
+        for text in texts { add(fade(), motion.text, to: text, key: textKey) }
+    }
+
+    /// Invisible until `play` or `stop`. A finished animation that holds: nothing runs meanwhile.
+    static func hold(_ layer: CALayer) {
+        let hidden = CABasicAnimation(keyPath: "opacity")
+        hidden.fromValue = 0
+        hidden.toValue = 0
+        hidden.duration = 0.001
+        hidden.fillMode = .both
+        hidden.isRemovedOnCompletion = false
+        layer.add(hidden, forKey: key)
+    }
+
+    static func stop(_ layer: CALayer?) {
+        layer?.removeAnimation(forKey: key)
+        layer?.removeAnimation(forKey: textKey)
+    }
+
+    private static func fade() -> CABasicAnimation {
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        return fade
+    }
+
+    private static func add(_ animation: CAAnimation, _ track: RevealMotion.Track, to layer: CALayer, key: String) {
+        let curve = RevealMotion.curve
+        animation.duration = track.duration
+        animation.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + track.delay
+        animation.fillMode = .backwards
+        animation.timingFunction = CAMediaTimingFunction(controlPoints: Float(curve.0), Float(curve.1), Float(curve.2), Float(curve.3))
+        layer.add(animation, forKey: key)
+    }
+}
+
+/// The reveal of album tiles and artist rows.
 @MainActor func addBottomToTopScrollReveal(to view: NSView, flipped: Bool, textLayer: CALayer? = nil,
                                            rise: CGFloat = CGFloat(ViewTransitionTiming.rowRise), duration: Double = ViewTransitionTiming.rowFade) {
     view.wantsLayer = true
     guard let layer = view.layer else { return }
-    let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    let duration = reduceMotion ? ViewTransitionTiming.reducedFade : duration
-    let timing = CAMediaTimingFunction(name: .easeOut)
-    let opacity = CABasicAnimation(keyPath: "opacity")
-    opacity.fromValue = 0
-    opacity.toValue = 1
-    var animations: [CAAnimation] = [opacity]
-    if !reduceMotion {
-        let move = CABasicAnimation(keyPath: "transform.translation.y")
-        move.fromValue = flipped ? rise : -rise
-        move.toValue = 0
-        animations.append(move)
-    }
-    let group = CAAnimationGroup()
-    group.animations = animations
-    group.duration = duration
-    group.animations?.forEach { $0.duration = duration }
-    group.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil)
-    group.fillMode = .backwards
-    group.timingFunction = timing
-    layer.add(group, forKey: "scrollReveal")
-
-    if let textLayer {
-        let lead = reduceMotion ? 0 : ViewTransitionTiming.rowTextLead
-        let textOpacity = CABasicAnimation(keyPath: "opacity")
-        textOpacity.fromValue = 0
-        textOpacity.toValue = 1
-        textOpacity.duration = max(0.1, duration - lead)
-        textOpacity.beginTime = textLayer.convertTime(CACurrentMediaTime(), from: nil) + lead
-        textOpacity.fillMode = .backwards
-        textOpacity.timingFunction = timing
-        textLayer.add(textOpacity, forKey: "scrollRevealText")
-    }
+    let motion = RevealMotion(rise: Double(rise), duration: duration).respecting(reduceMotion: RevealMac.reducesMotion)
+    RevealMac.play(motion, on: layer, texts: textLayer.map { [$0] } ?? [], downward: flipped)
 }
 #endif
