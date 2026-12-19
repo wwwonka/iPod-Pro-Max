@@ -254,6 +254,41 @@ import Testing
         #expect(TrackColumnDragMac(at: NSPoint(x: x("favorite"), y: 15), in: header) == nil)
     }
 
+    @Test func aDropNeverReplaysTheMove() throws {
+        // A kind no other test uses: the order lives in the shared app model.
+        let (scroll, table, coordinator) = fixture(kind: .recentPodcasts, favorites: true)
+        AppModel.shared.appearance.didChange.observe(coordinator) { [weak coordinator] in coordinator?.appearanceChanged() }
+        let window = NSWindow(contentRect: scroll.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = scroll
+        scroll.tile()
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+        let header = try #require(table.headerView as? TranslucentHeaderView)
+        func index(_ id: String) -> Int { order(table).firstIndex(of: id)! }
+        func views(_ id: String) throws -> [NSView] {
+            [try #require(header.titleView(of: table.tableColumns[index(id)])),
+             try #require(table.view(atColumn: index(id), row: 0, makeIfNecessary: true))]
+        }
+        let title = header.headerRect(ofColumn: index("title")), album = header.headerRect(ofColumn: index("album"))
+        _ = try views("title") + views("album")
+        let drag = try #require(TrackColumnDragMac(at: NSPoint(x: title.midX, y: 15), in: header))
+        let moved = album.width - 20
+        drag.move(by: moved)
+        drag.drop()
+        #expect(index("album") < index("title"))
+        let left = title.minX + moved - header.headerRect(ofColumn: index("title")).minX
+        for view in try views("title") + views("album") {
+            let layer = try #require(view.layer)
+            #expect(Set(layer.animationKeys() ?? []).isSubset(of: ["columnDrag"]), "Nothing but the last points to the column's place")
+            #expect(view.alphaValue == 1)
+        }
+        for view in try views("title") where !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let slide = try #require(view.layer?.animation(forKey: "columnDrag") as? CABasicAnimation)
+            #expect(slide.fromValue as? CGFloat == left && slide.toValue as? CGFloat == 0, "From where it was released")
+        }
+    }
+
     @Test func edgesAndHeader() throws {
         let table = MusicTrackTable()
         let coordinator = TrackTable.Coordinator()

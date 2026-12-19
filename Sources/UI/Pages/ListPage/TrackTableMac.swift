@@ -36,6 +36,16 @@ struct TrackTable: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    /// When columns move, AppKit slides the cells to their new places while the titles jump there.
+    /// In `change`, both land together.
+    @MainActor static func withoutColumnSlides(_ change: () -> Void) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            context.allowsImplicitAnimation = false
+            change()
+        }
+    }
+
     static func configure(_ table: MusicTrackTable) {
         if #available(macOS 11, *) { table.style = .inset }
         table.intercellSpacing.width = TrackTableGeometry.spacing
@@ -394,10 +404,7 @@ struct TrackTable: NSViewRepresentable {
                 appearance.setColumn(id, hidden: true, for: listKind)
             } else {
                 let clicked = (table?.headerView as? TranslucentHeaderView)?.menuColumn
-                // AppKit slides the cells to their new places while the titles jump there: both must land together.
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0
-                    context.allowsImplicitAnimation = false
+                TrackTable.withoutColumnSlides {
                     if appearance.insertColumn(id, before: clicked?.trackSpec?.id, for: listKind) { revealColumn(id) }
                 }
             }

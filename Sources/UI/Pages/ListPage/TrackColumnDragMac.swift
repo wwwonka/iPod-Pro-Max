@@ -143,9 +143,12 @@ final class TrackColumnDragMac {
         }
         isDragging = false
         header.columnDrag = nil
-        change()
-        header.placeTitles()
-        table.layoutSubtreeIfNeeded()
+        // The drag already showed the move: AppKit must not play it again from the old places.
+        TrackTable.withoutColumnSlides {
+            change()
+            header.placeTitles()
+            table.layoutSubtreeIfNeeded()
+        }
         eachColumn { column, views in
             let start = seen[column].map { $0 - table.rect(ofColumn: table.tableColumns.firstIndex(of: column)!).minX } ?? 0
             for view in views {
