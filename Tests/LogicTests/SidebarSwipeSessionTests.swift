@@ -211,13 +211,11 @@ import Testing
         #expect(SidebarSwipeSession.pageOffset(0, at: 50, width: 200) == -50)
     }
 
-    @Test func theHighlightLeansByWhatTheFingersMovedOnly() {
-        let caught = SidebarSwipeSession.lean(from: 130, to: 130, width: 200)
-        #expect(caught.progress == 0, "an interrupted spring takes nothing back")
-        let on = SidebarSwipeSession.lean(from: 130, to: 180, width: 200)
-        #expect(on.step == 1 && on.progress == 0.25)
-        let back = SidebarSwipeSession.lean(from: 130, to: 80, width: 200)
-        #expect(back.step == -1 && back.progress == 0.25)
-        #expect(SidebarSwipeSession.lean(from: 0, to: 900, width: 200).progress == 1)
+    @Test(arguments: [(0.0, 1.0, 0.0), (0.25, 0.75, 0.25), (0.5, 0.5, 0.5), (0.75, 0.25, 0.75), (1, 0, 1)])
+    func theHighlightIsSharedAsThePagesAre(_ progress: Double, _ source: Double, _ destination: Double) {
+        func all(_ position: Double) -> [Double] { (0..<4).map { SidebarSwipeSession.highlight(of: $0, at: position, count: 4) } }
+        #expect(all(1 + progress) == [0, source, destination, 0])
+        #expect(all(2 - progress) == [0, destination, source, 0], "the same the other way")
+        #expect(all(-progress) == [1, 0, 0, 0] && all(3 + progress) == [0, 0, 0, 1], "past an end, all of it stays")
     }
 }

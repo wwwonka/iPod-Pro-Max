@@ -36,7 +36,7 @@ final class MediaRailView: NSView, NSMenuDelegate {
     private var animatingDevicePresence = false
     private var dropActive = false
     private var extrasPopover: ExtrasPopover?
-    private let swipePlate = RailSwipePlate()
+    private let swipeHighlight = RailSwipeHighlight()
 
     init(frame: NSRect = .zero, model: MediaRailModel = MediaRailModel()) {
         self.model = model
@@ -341,25 +341,22 @@ final class MediaRailView: NSView, NSMenuDelegate {
         return item.flatMap { item in buttons.first { $0.item == item } }
     }
 
-    func previewSwipe(from source: SidebarItem, toward target: SidebarItem?, step: Int, progress: CGFloat) {
-        guard let home = button(for: source) else { return }
-        swipePlate.preview(in: self, from: home, toward: button(for: target),
-                           step: step, progress: progress, buttons: buttons)
+    /// `position`: the strip's, in pages of `sections`.
+    func followSwipe(at position: Double, sections: [SidebarItem]) {
+        swipeHighlight.follow(position, slots: sections.map(button(for:)), buttons: buttons)
     }
 
-    func cancelSwipePreview() { swipePlate.cancel(buttons: buttons) }
+    func cancelSwipe() { swipeHighlight.cancel(buttons: buttons) }
 
-    func endSwipePreview(landingOn item: SidebarItem?) {
-        guard let home = button(for: model.currentSection) else { return }
-        swipePlate.end(in: self, from: home, landingOn: button(for: item) ?? home,
-                       buttons: buttons) { [weak self] in
+    func settleSwipe(_ path: [(time: Double, position: Double)], duration: Double, sections: [SidebarItem], landingOn item: SidebarItem) {
+        swipeHighlight.settle(path, duration: duration, slots: sections.map(button(for:)), buttons: buttons) { [weak self] in
             self?.model.pendingSection == nil && self?.model.currentSection == item
         }
     }
 
     func show(_ selection: SidebarItem) {
         model.show(selection)
-        defer { swipePlate.handBackIfReady(buttons: buttons) { [weak self] in self?.model.pendingSection == nil } }
+        defer { swipeHighlight.handBackIfReady(buttons: buttons) { [weak self] in self?.model.pendingSection == nil } }
         buttons[0].isEnabled = !devices.isEmpty
         buttons[0].label = model.deviceLabel(names: ConnectedDeviceTitles.names)
         for (index, button) in buttons.enumerated() {

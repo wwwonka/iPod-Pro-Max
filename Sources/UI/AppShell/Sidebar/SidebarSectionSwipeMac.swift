@@ -9,7 +9,7 @@ import QuartzCore
 /// neighbouring section's real list beside it, so the user can peek; past a point (or with a
 /// flick) the next or previous page snaps into place (at most one page per gesture). Only then
 /// is the section selected, behind a page that already shows it, so nothing ever cuts. The
-/// rail's highlight leans with the swipe and fades to the new section at release. Page dots rise
+/// rail's highlight passes from one section to the next as their pages do. Page dots rise
 /// at the bottom of the sidebar; they can be clicked, and fade away once the user settles.
 @MainActor
 final class SidebarSectionSwipe {
@@ -22,8 +22,6 @@ final class SidebarSectionSwipe {
     private var destination = 0
     /// The last drag's bounds, kept through its spring; a dot click has none.
     private var allowed: ClosedRange<Double>?
-    /// Where the strip was seen when the fingers took it.
-    private var grabbed: CGFloat = 0
     private var generation = 0
     private var settling = false
     private var requestedSection: SidebarItem?
@@ -107,7 +105,6 @@ final class SidebarSectionSwipe {
                             position: startStrip() ? position : 0) {
                 guard !sections.isEmpty else { session.begin(); return false }
                 if !horizontal {
-                    grabbed = position
                     generation += 1
                     settling = false
                     showDots()
@@ -183,10 +180,7 @@ final class SidebarSectionSwipe {
         let next = base + step
         let progress = abs(fraction - CGFloat(base))
         previewRail = rail
-        let lean = SidebarSwipeSession.lean(from: grabbed, to: x, width: width)
-        let neighbour = destination + lean.step
-        rail.previewSwipe(from: sections[destination], toward: sections.indices.contains(neighbour) ? sections[neighbour] : nil,
-                          step: lean.step, progress: lean.progress)
+        rail.followSwipe(at: x / width, sections: sections)
         dots?.blend(from: base, toward: next, progress: progress)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -212,7 +206,6 @@ final class SidebarSectionSwipe {
         ghostRange = nil
         dots?.select(index)
         previewRail = rail
-        rail.endSwipePreview(landingOn: sections[index])
         place(at: x, through: index)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -229,20 +222,28 @@ final class SidebarSectionSwipe {
                 self.reset()
             }
         }
+        let damping = advancing ? SidebarSwipeStyle.pageSpringDamping : SidebarSwipeStyle.settleSpringDamping
+        let stiffness = advancing ? SidebarSwipeStyle.pageSpringStiffness : SidebarSwipeStyle.settleSpringStiffness
+        var duration = SidebarSwipeStyle.pageSpringMaxDuration
         func slide(_ view: NSView, _ page: Int) {
             guard let layer = view.layer else { return }
             let end = CGFloat(SidebarSwipeSession.pageOffset(page, at: Double(index) * width, width: width))
             let spring = CASpringAnimation(keyPath: "sublayerTransform.translation.x")
-            spring.damping = advancing ? SidebarSwipeStyle.pageSpringDamping : SidebarSwipeStyle.settleSpringDamping
-            spring.stiffness = advancing ? SidebarSwipeStyle.pageSpringStiffness : SidebarSwipeStyle.settleSpringStiffness
+            spring.damping = damping
+            spring.stiffness = stiffness
             spring.fromValue = layer.sublayerTransform.m41
             spring.toValue = end
             spring.duration = min(spring.settlingDuration, SidebarSwipeStyle.pageSpringMaxDuration)
+            duration = spring.duration
             layer.sublayerTransform = CATransform3DMakeTranslation(end, 0, 0)
             layer.add(spring, forKey: "page")
         }
         slide(scroll, home)
         for (page, view) in pages { slide(view, page) }
+        // In the same transaction: the highlight and the pages it stands for share one clock.
+        rail.settleSwipe(SidebarSwipeStyle.springPath(from: x / width, to: Double(index), damping: damping,
+                                                      stiffness: stiffness, duration: duration),
+                         duration: duration, sections: sections, landingOn: sections[index])
         CATransaction.commit()
     }
 
@@ -255,7 +256,7 @@ final class SidebarSectionSwipe {
             session.begin()
             ghost.end()
             ghostRange = nil
-            rail?.endSwipePreview(landingOn: media)
+            rail?.cancelSwipe()
             scheduleDotsHide()
             reset()
             return
@@ -284,7 +285,7 @@ final class SidebarSectionSwipe {
         reset()
         session.begin()
         scroll = nil
-        previewRail?.cancelSwipePreview()
+        previewRail?.cancelSwipe()
         previewRail = nil
         ghost.detach()
         ghostRange = nil

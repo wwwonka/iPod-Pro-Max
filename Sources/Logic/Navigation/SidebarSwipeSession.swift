@@ -86,12 +86,11 @@ public struct SidebarSwipeSession: Equatable, Sendable {
         Double(index) * width - x
     }
 
-    /// Where the rail's highlight leans from the page the gesture counts from, for a strip caught at
-    /// `grabbed` and now at `x`. Only what the fingers moved counts, as in `finish`: the rest of an
-    /// interrupted spring is a page already turned.
-    public static func lean(from grabbed: Double, to x: Double, width: Double) -> (step: Int, progress: Double) {
-        let moved = (x - grabbed) / max(width, 1)
-        return (moved < 0 ? -1 : 1, min(abs(moved), 1))
+    /// How much of the rail's highlight page `index` has when the strip is at `position`, in pages:
+    /// what it shows of itself. The two pages in view share all of it, and no third one has any.
+    public static func highlight(of index: Int, at position: Double, count: Int) -> Double {
+        let shown = min(max(position, 0), Double(max(count - 1, 0)))
+        return max(0, 1 - abs(shown - Double(index)))
     }
 
     /// Keep both partially visible pages, plus all pages crossed on the way to a snap.
