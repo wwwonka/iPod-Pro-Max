@@ -90,7 +90,8 @@ import Testing
     }
 
     @Test func optionalColumnsAreHiddenUntilShown() {
-        let optional: Set = ["albumArtist", "genre", "composer", "discNumber", "rating"]
+        let optional: Set = ["albumArtist", "genre", "composer", "discNumber", "rating",
+                             "comment", "grouping", "bpm", "bitrate", "size", "kind", "dateModified"]
         #expect(TrackListColumns.optional == optional)
         for kind in TrackListKind.allCases {
             #expect(optional.isSubset(of: kind.defaultHiddenColumns))
@@ -98,20 +99,39 @@ import Testing
         }
         #expect(TrackListColumns.hiddenColumns(for: .playlist, overrides: ["playlist": ["year"]], shown: ["playlist": ["genre", "later"]])
             == optional.subtracting(["genre"]).union(["year"]))
+        for kind in [TrackListKind.podcasts, .recentPodcasts, .ipod] {
+            #expect(!kind.supportsOptionalColumns)
+            #expect(TrackListColumns.availableOptional(for: kind).isEmpty)
+            #expect(TrackListColumns.hiddenColumns(for: kind, overrides: [:], shown: [kind.rawValue: ["genre", "bpm"]]) == kind.defaultHiddenColumns,
+                    "A saved choice can't show an optional column in a list that can't fill it")
+            #expect(!TrackListColumns.isAvailable("genre", for: kind) && TrackListColumns.isAvailable("artist", for: kind))
+        }
+        for kind in [TrackListKind.allSongs, .videos, .audiobooks, .tvShows] {
+            #expect(kind.supportsOptionalColumns && TrackListColumns.availableOptional(for: kind) == optional)
+            #expect(TrackListColumns.isAvailable("comment", for: kind))
+        }
     }
 
     @Test func optionalColumnsShowOnlyWhatTheLibraryKnows() throws {
-        var full = LibraryTrack(path: "/a.mp3", title: "A", fileExtension: "mp3")
+        let modified = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 14, hour: 12))!
+        var full = LibraryTrack(path: "/a.flac", title: "A", fileExtension: "flac")
         full.albumArtist = "Band"; full.genre = "Rock"; full.composer = "Writer"; full.discNumber = 2; full.rating = 3
+        full.comment = "Note"; full.grouping = "Group"; full.bpm = 120; full.bitrate = 320
+        full.fileSize = 2_000_000; full.isLossless = true; full.dateModified = modified
         var video = full
         video.id = UUID(); video.kind = .video
         let bare = LibraryTrack(path: "/b.mp3", title: "B", artist: "Solo", fileExtension: "mp3")
         let library = Library.portable(PortableLibraryCache(tracks: [full, bare, video]), source: "test")
         func values(_ row: TrackRow) -> [String] { trackColumns.filter(\.optional).map { row[keyPath: $0.value] } }
-        #expect(values(try #require(library.allRows.first { $0.title == "A" })) == ["Band", "Rock", "Writer", "2", "★★★"])
-        #expect(values(try #require(library.videoRows.first)) == ["Band", "Rock", "Writer", "2", "★★★"])
-        #expect(values(try #require(library.allRows.first { $0.title == "B" })) == ["", "", "", "", ""],
-                "Artist never stands in for a missing Album Artist")
+        let size = ByteCountFormatter.string(fromByteCount: 2_000_000, countStyle: .file)
+        let expected = ["Band", "Rock", "Writer", "2", "★★★", "Note", "Group", "120", "320 kbps", size, "FLAC (Lossless)", "2026-03-14"]
+        #expect(values(try #require(library.allRows.first { $0.title == "A" })) == expected)
+        #expect(values(try #require(library.videoRows.first)) == expected)
+        #expect(values(try #require(library.allRows.first { $0.title == "B" }))
+            == ["", "", "", "", "", "", "", "", "", "", "MP3", ""],
+            "Artist never stands in for a missing Album Artist; an extension alone still names the kind")
+        let missing = TrackRow(id: "missing", title: "Missing", artist: "", album: "", number: "", year: "", duration: "")
+        #expect(trackColumns.filter(\.optional).allSatisfy { missing[keyPath: $0.value].isEmpty })
     }
 
     @Test func unsortedKeepsRowsAndSelectionFollowsIDs() {
@@ -143,25 +163,26 @@ import Testing
             overrides: [:],
             legacyHidden: ["album"]
         )
-        #expect(legacyAllSongs == ["album", "albumArtist", "genre", "composer", "discNumber", "rating"])
+        #expect(legacyAllSongs == ["album", "albumArtist", "genre", "composer", "discNumber", "rating",
+                                   "comment", "grouping", "bpm", "bitrate", "size", "kind", "dateModified"])
     }
 
     @Test func columnOrderIsNormalizedBetweenFixedEdges() {
         let defaults = trackColumns.map(\.id)
         #expect(TrackListColumns.order(saved: nil) == defaults)
         #expect(TrackListColumns.order(saved: []) == defaults)
-        #expect(TrackListColumns.order(saved: ["favorite", "year", "title", "year", "bpm", "sync", "artist"])
+        #expect(TrackListColumns.order(saved: ["favorite", "year", "title", "year", "mystery", "sync", "artist"])
             == ["sync", "number", "year", "time", "dateAdded", "albumArtist", "genre", "composer", "discNumber", "rating",
-                "title", "artist", "album", "status", "favorite"],
+                "comment", "grouping", "bpm", "bitrate", "size", "kind", "dateModified", "title", "artist", "album", "status", "favorite"],
             "Duplicates go, fixed columns return to the edges, missing ones sit beside their default neighbor")
     }
 
     @Test func insertingStaysInsideTheEdgesAndKeepsUnknownColumns() {
-        let saved = ["number", "title", "bpm", "artist", "album", "year", "time", "dateAdded", "albumArtist", "genre", "composer", "discNumber", "rating"]
+        let saved = ["number", "title", "mystery", "artist", "album", "year", "time", "dateAdded", "albumArtist", "genre", "composer", "discNumber", "rating", "comment", "grouping", "bpm", "bitrate", "size", "kind", "dateModified"]
         func insert(_ id: String, _ anchor: String?) -> [String]? {
             TrackListColumns.order(saved: saved, inserting: id, before: anchor)
         }
-        #expect(insert("year", "artist") == ["number", "title", "bpm", "year", "artist", "album", "time", "dateAdded", "albumArtist", "genre", "composer", "discNumber", "rating"])
+        #expect(insert("year", "artist") == ["number", "title", "mystery", "year", "artist", "album", "time", "dateAdded", "albumArtist", "genre", "composer", "discNumber", "rating", "comment", "grouping", "bpm", "bitrate", "size", "kind", "dateModified"])
         #expect(insert("year", "sync")?.first == "year")
         #expect(insert("year", "favorite")?.last == "year")
         #expect(insert("year", nil)?.last == "year")

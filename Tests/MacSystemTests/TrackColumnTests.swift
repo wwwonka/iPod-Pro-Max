@@ -32,7 +32,7 @@ import Testing
         let menu = NSMenu()
         menu.autoenablesItems = false
         coordinator.menuNeedsUpdate(menu)
-        #expect(menu.items.count == 15)
+        #expect(menu.items.count == 3 + trackColumns.filter { $0.sortKind != nil }.count)
         menu.performActionForItem(at: command)
         table.layoutSubtreeIfNeeded()
         let cell = try #require(table.view(atColumn: titleColumn, row: 1, makeIfNecessary: true) as? CenteredTrackCell)
@@ -191,7 +191,9 @@ import Testing
         }
         try activate("year", on: "artist")
         #expect(order(table) == ["sync", "number", "title", "year", "artist", "album", "time", "dateAdded",
-                                 "albumArtist", "genre", "composer", "discNumber", "rating", "status", "favorite"])
+                                 "albumArtist", "genre", "composer", "discNumber", "rating",
+                                 "comment", "grouping", "bpm", "bitrate", "size", "kind", "dateModified",
+                                 "status", "favorite"])
         try activate("year", on: "sync")
         #expect(order(table).prefix(2) == ["sync", "year"])
         try activate("year", on: "favorite")
@@ -202,7 +204,7 @@ import Testing
 
     @Test func optionalColumnsAppearFromTheMenuAndSort() async throws {
         // A kind no other test uses: the choices live in the shared app model.
-        let (scroll, table, coordinator) = fixture(kind: .podcasts, favorites: true)
+        let (scroll, table, coordinator) = fixture(kind: .videos, favorites: true)
         AppModel.shared.appearance.didChange.observe(coordinator) { [weak coordinator] in coordinator?.appearanceChanged() }
         func column(_ id: String) throws -> NSTableColumn { try #require(table.tableColumns.first { $0.trackSpec?.id == id }) }
         let optional = trackColumns.filter(\.optional)
@@ -237,6 +239,81 @@ import Testing
             coordinator.tableView(table, didClick: try column(id))
             for _ in 0..<200 where coordinator.rows.map(\.id) != sorted { try await Task.sleep(nanoseconds: 5_000_000) }
             #expect(coordinator.rows.map(\.id) == sorted, "\(id)")
+        }
+    }
+
+    @Test func podcastsAndIPodDoNotOfferOptionalColumns() throws {
+        let optional = trackColumns.filter(\.optional).map(\.id)
+        for kind in [TrackListKind.podcasts, .recentPodcasts, .ipod] {
+            let (_, table, coordinator) = fixture(kind: kind, favorites: true)
+            AppModel.shared.appearance.didChange.observe(coordinator) { [weak coordinator] in coordinator?.appearanceChanged() }
+            for id in optional {
+                #expect(table.tableColumns.first { $0.trackSpec?.id == id }?.isHidden == true)
+            }
+            let header = try #require(table.headerView as? TranslucentHeaderView)
+            header.menuColumn = table.tableColumns[titleColumn]
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            coordinator.menuNeedsUpdate(menu)
+            let ids = menu.items.compactMap { $0.representedObject as? String }
+            #expect(ids == trackColumns.filter { $0.sortKind != nil && !$0.optional }.map(\.id))
+            #expect(ids.allSatisfy { !optional.contains($0) })
+        }
+    }
+
+    @Test func newColumnsShowFormattedValuesAndSortByType() async throws {
+        // A kind no other test uses: the choices live in the shared app model.
+        let (scroll, table, coordinator) = fixture(kind: .recentMusic, favorites: true)
+        AppModel.shared.appearance.didChange.observe(coordinator) { [weak coordinator] in coordinator?.appearanceChanged() }
+        func column(_ id: String) throws -> NSTableColumn { try #require(table.tableColumns.first { $0.trackSpec?.id == id }) }
+        for id in ["comment", "grouping", "bpm", "bitrate", "size", "kind", "dateModified"] {
+            AppModel.shared.appearance.setColumn(id, hidden: false, for: .recentMusic)
+        }
+        let first = Date(timeIntervalSince1970: 1_700_000_000)
+        let second = first.addingTimeInterval(3 * 86_400)
+        let earlier = first.addingTimeInterval(-5 * 86_400)
+        var older = song, newer = song, none = song
+        older.id = "older"; older.comment = "Alpha"; older.grouping = "G1"; older.bpm = 90; older.bitrate = 128
+        older.fileSize = 10_000_000; older.fileExtension = "mp3"; older.isLossless = false
+        older.dateAdded = second; older.dateModified = first
+        newer.id = "newer"; newer.comment = "Beta"; newer.grouping = "G2"; newer.bpm = 120; newer.bitrate = 320
+        newer.fileSize = 2_000_000; newer.fileExtension = "flac"; newer.isLossless = true
+        newer.dateAdded = earlier; newer.dateModified = second
+        none.id = "none"
+        coordinator.setRows([older, newer, none], in: table)
+        scroll.tile()
+        #expect(table.frame.width == scroll.contentView.bounds.width)
+        func text(_ id: String, _ row: Int) throws -> String {
+            try #require(coordinator.tableView(table, viewFor: column(id), row: row) as? CenteredTrackCell).label.stringValue
+        }
+        func day(_ date: Date) -> String {
+            let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
+            return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+        }
+        #expect(try text("comment", 0) == "Alpha" && text("comment", 1) == "Beta" && text("comment", 2).isEmpty)
+        #expect(try text("grouping", 0) == "G1" && text("grouping", 1) == "G2" && text("grouping", 2).isEmpty)
+        #expect(try text("bpm", 0) == "90" && text("bpm", 1) == "120" && text("bpm", 2).isEmpty)
+        #expect(try text("bitrate", 0) == "128 kbps" && text("bitrate", 1) == "320 kbps" && text("bitrate", 2).isEmpty)
+        let big = ByteCountFormatter.string(fromByteCount: 10_000_000, countStyle: .file)
+        let small = ByteCountFormatter.string(fromByteCount: 2_000_000, countStyle: .file)
+        #expect(try text("size", 0) == big && text("size", 1) == small && text("size", 2).isEmpty)
+        #expect(try text("kind", 0) == "MP3" && text("kind", 1) == "FLAC (Lossless)" && text("kind", 2).isEmpty)
+        #expect(try text("dateModified", 0) == day(first) && text("dateModified", 1) == day(second) && text("dateModified", 2).isEmpty)
+        for (id, ascending, descending) in [
+            ("comment", ["none", "older", "newer"], ["newer", "older", "none"]),
+            ("grouping", ["none", "older", "newer"], ["newer", "older", "none"]),
+            ("bpm", ["none", "older", "newer"], ["newer", "older", "none"]),
+            ("bitrate", ["none", "older", "newer"], ["newer", "older", "none"]),
+            ("size", ["none", "newer", "older"], ["older", "newer", "none"]),
+            ("kind", ["none", "newer", "older"], ["older", "newer", "none"]),
+            ("dateModified", ["none", "older", "newer"], ["newer", "older", "none"])
+        ] {
+            coordinator.tableView(table, didClick: try column(id))
+            for _ in 0..<200 where coordinator.rows.map(\.id) != ascending { try await Task.sleep(nanoseconds: 5_000_000) }
+            #expect(coordinator.rows.map(\.id) == ascending, "\(id) ascending")
+            coordinator.tableView(table, didClick: try column(id))
+            for _ in 0..<200 where coordinator.rows.map(\.id) != descending { try await Task.sleep(nanoseconds: 5_000_000) }
+            #expect(coordinator.rows.map(\.id) == descending, "\(id) descending")
         }
     }
 
@@ -276,7 +353,9 @@ import Testing
         press("title", then: [mouse(.leftMouseDragged, x("title") + 30), mouse(.leftMouseDragged, x("time") + 90), mouse(.leftMouseUp, x("time") + 90)])
         #expect(changes == 1)
         #expect(order(table) == ["sync", "number", "artist", "album", "year", "time", "dateAdded",
-                                 "albumArtist", "genre", "composer", "discNumber", "rating", "title", "status", "favorite"])
+                                 "albumArtist", "genre", "composer", "discNumber", "rating",
+                                 "comment", "grouping", "bpm", "bitrate", "size", "kind", "dateModified",
+                                 "title", "status", "favorite"])
         #expect(title.title == "Title ↑" && header.columnDrag == nil)
         #expect(abs(title.width - widths[titleColumn]) <= 1)
         #expect(table.frame.width == scroll.contentView.bounds.width)

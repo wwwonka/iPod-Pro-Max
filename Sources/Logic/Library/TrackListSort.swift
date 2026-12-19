@@ -106,6 +106,14 @@ public enum TrackListKind: String, CaseIterable, Sendable {
         self == .allSongs || self == .recentMusic || self == .favorites
     }
 
+    /// Podcasts and the iPod rows don't carry the optional fields yet, so their lists never offer them.
+    public var supportsOptionalColumns: Bool {
+        switch self {
+        case .podcasts, .recentPodcasts, .ipod: false
+        default: true
+        }
+    }
+
     /// Column identifiers hidden by default for this list kind. `"title"` is never hidden.
     public var defaultHiddenColumns: Set<String> { hiddenStandardColumns.union(TrackListColumns.optional) }
 
@@ -138,6 +146,16 @@ public enum TrackListColumns {
     /// hidden unless `shown` (`PortableSettings.shownTrackColumnsByList`) names them.
     static let optional = Set(trackColumns.filter(\.optional).map(\.id))
 
+    /// The optional columns this list kind can actually fill.
+    public static func availableOptional(for kind: TrackListKind) -> Set<String> {
+        kind.supportsOptionalColumns ? optional : []
+    }
+
+    /// Whether `kind` can show `id`; optional columns are refused where rows don't carry them.
+    public static func isAvailable(_ id: String, for kind: TrackListKind) -> Bool {
+        kind.supportsOptionalColumns || !optional.contains(id)
+    }
+
     public static func hiddenColumns(
         for kind: TrackListKind,
         overrides: [String: [String]],
@@ -152,7 +170,10 @@ public enum TrackListColumns {
         } else {
             raw = kind.defaultHiddenColumns
         }
-        return raw.union(optional).subtracting(optional.intersection(shown[kind.rawValue] ?? [])).subtracting(["title"])
+        let visibleOptional = optional
+            .intersection(shown[kind.rawValue] ?? [])
+            .intersection(availableOptional(for: kind))
+        return raw.union(optional).subtracting(visibleOptional).subtracting(["title"])
     }
 
     /// Every known column in display order, hidden ones included.

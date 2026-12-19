@@ -423,7 +423,13 @@ private extension TrackRow {
     init(downloaded song: LibraryTrack) {
         self.init(id: song.id.uuidString, title: song.title, artist: song.artist ?? "", album: song.album ?? "", number: "",
                   year: song.year > 0 ? "\(song.year)" : "", duration: formatDuration(song.durationMs), path: song.path,
-                  hasLyrics: song.hasLyrics, artworkKey: song.artworkKey, dateAdded: song.dateAdded, isFavorite: song.isFavorite == true)
+                  hasLyrics: song.hasLyrics, artworkKey: song.artworkKey, dateAdded: song.dateAdded, isFavorite: song.isFavorite == true,
+                  albumArtist: song.albumArtist ?? "", genre: song.genre ?? "", composer: song.composer ?? "",
+                  discNumber: song.discNumber, rating: song.rating,
+                  comment: song.comment ?? "", grouping: song.grouping ?? "",
+                  bpm: song.bpm, bitrate: song.bitrate, fileSize: song.fileSize,
+                  fileExtension: song.fileExtension, isLossless: song.isLossless,
+                  dateModified: song.dateModified)
     }
 
     /// A song of the service that isn't on this computer.

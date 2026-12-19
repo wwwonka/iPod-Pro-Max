@@ -113,6 +113,7 @@ public final class ListAppearance {
     }
 
     public func setColumn(_ id: String, hidden: Bool, for kind: TrackListKind = .allSongs) {
+        guard TrackListColumns.isAvailable(id, for: kind) else { return }
         var current = hiddenColumns(for: kind)
         guard hidden != current.contains(id) else { return }
         if hidden { current.insert(id) } else { current.remove(id) }
@@ -128,7 +129,8 @@ public final class ListAppearance {
     /// new column, which reveals itself, rather than one that moves.
     @discardableResult
     public func insertColumn(_ id: String, before anchor: String?, for kind: TrackListKind) -> Bool {
-        guard let order = TrackListColumns.order(saved: orderByList[kind.rawValue], inserting: id, before: anchor) else { return false }
+        guard TrackListColumns.isAvailable(id, for: kind),
+              let order = TrackListColumns.order(saved: orderByList[kind.rawValue], inserting: id, before: anchor) else { return false }
         var hidden = hiddenColumns(for: kind)
         let shown = hidden.remove(id) != nil
         let moved = TrackListColumns.order(saved: order) != columnOrder(for: kind)
@@ -168,12 +170,17 @@ public final class ListAppearance {
 
 private extension PortableSettings {
     /// Optional columns are saved when shown, the others when hidden. Optional columns only another
-    /// version knows stay shown. All Songs also keeps the key older versions read.
+    /// version knows, and those a list kind can't show, stay as they were saved. All Songs also keeps
+    /// the key older versions read.
     mutating func setHiddenColumns(_ hidden: Set<String>, for kind: TrackListKind) {
         let optional = TrackListColumns.optional
+        let unavailable = optional.subtracting(TrackListColumns.availableOptional(for: kind))
         let ids = hidden.subtracting(optional).sorted()
         hiddenTrackColumnsByList[kind.rawValue] = ids
-        let shown = Set(shownTrackColumnsByList[kind.rawValue] ?? []).subtracting(optional).union(optional.subtracting(hidden))
+        let existing = Set(shownTrackColumnsByList[kind.rawValue] ?? [])
+        let shown = existing.subtracting(optional)
+            .union(optional.subtracting(hidden))
+            .union(existing.intersection(unavailable))
         shownTrackColumnsByList[kind.rawValue] = shown.isEmpty ? nil : shown.sorted()
         if kind == .allSongs { hiddenTrackColumns = ids }
     }

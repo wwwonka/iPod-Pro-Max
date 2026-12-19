@@ -12,11 +12,15 @@ public struct TrackColumn {
     public var optional = false
     /// What a numeric column sorts on; 0 when unknown.
     public var number: KeyPath<TrackRow, Int>? = nil
+    /// What a size column sorts on; 0 when unknown.
+    public var byteCount: KeyPath<TrackRow, Int64>? = nil
+    /// What a date column sorts on; nil when unknown.
+    public var date: KeyPath<TrackRow, Date?>? = nil
     public var sortKind: TrackListSort.Kind? {
-        if number != nil { return .number }
+        if number != nil || byteCount != nil { return .number }
+        if date != nil { return .date }
         return switch id {
         case "favorite", "sync", "status": nil
-        case "dateAdded": .date
         case "time": .duration
         default: .text
         }
@@ -49,12 +53,19 @@ public let trackColumns: [TrackColumn] = [
     TrackColumn(id: "album", title: "Album", value: \.album),
     TrackColumn(id: "year", title: "Year", value: \.year),
     TrackColumn(id: "time", title: "Time", value: \.duration),
-    TrackColumn(id: "dateAdded", title: "Date Added", value: \.addedText),
+    TrackColumn(id: "dateAdded", title: "Date Added", value: \.addedText, date: \.dateAdded),
     TrackColumn(id: "albumArtist", title: "Album Artist", value: \.albumArtist, optional: true),
     TrackColumn(id: "genre", title: "Genre", value: \.genre, optional: true),
     TrackColumn(id: "composer", title: "Composer", value: \.composer, optional: true),
     TrackColumn(id: "discNumber", title: "Disc", value: \.discText, optional: true, number: \.discNumber),
     TrackColumn(id: "rating", title: "Rating", value: \.ratingText, optional: true, number: \.rating),
+    TrackColumn(id: "comment", title: "Comments", value: \.comment, optional: true),
+    TrackColumn(id: "grouping", title: "Grouping", value: \.grouping, optional: true),
+    TrackColumn(id: "bpm", title: "BPM", value: \.bpmText, optional: true, number: \.bpm),
+    TrackColumn(id: "bitrate", title: "Bit Rate", value: \.bitrateText, optional: true, number: \.bitrate),
+    TrackColumn(id: "size", title: "Size", value: \.sizeText, optional: true, byteCount: \.fileSize),
+    TrackColumn(id: "kind", title: "Kind", value: \.kindText, optional: true),
+    TrackColumn(id: "dateModified", title: "Date Modified", value: \.modifiedText, optional: true, date: \.dateModified),
     TrackColumn(id: "status", title: "Status", value: \.title),
     TrackColumn(id: "favorite", title: "", value: \.title, locked: true),
 ]
@@ -69,12 +80,26 @@ public extension TrackRow {
     var discText: String { discNumber > 0 ? "\(discNumber)" : "" }
     /// One star per point, like the metadata editor; "" when the song isn't rated.
     var ratingText: String { String(repeating: "★", count: min(5, max(0, rating))) }
+    var bpmText: String { bpm > 0 ? "\(bpm)" : "" }
+    var bitrateText: String { bitrate > 0 ? "\(bitrate) kbps" : "" }
+    var sizeText: String { fileSize > 0 ? ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file) : "" }
+
+    /// The extension in capitals, with "(Lossless)" when the sound is lossless; "" when unknown.
+    var kindText: String {
+        let type = fileExtension.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard isLossless else { return type }
+        return type.isEmpty ? "Lossless" : "\(type) (Lossless)"
+    }
 
     /// The day the song was added, as `2026-11-13`; "" when unknown. Only computed for visible cells.
-    var addedText: String {
-        guard let dateAdded else { return "" }
+    var addedText: String { TrackRow.dayText(dateAdded) }
+    /// The day the file was modified, as `2026-11-13`; "" when unknown.
+    var modifiedText: String { TrackRow.dayText(dateModified) }
+
+    private static func dayText(_ date: Date?) -> String {
+        guard let date else { return "" }
         #if canImport(Darwin)
-        var t = time_t(dateAdded.timeIntervalSince1970)
+        var t = time_t(date.timeIntervalSince1970)
         var tm = Darwin.tm()
         localtime_r(&t, &tm)
         let year = Int(tm.tm_year) + 1900
@@ -82,7 +107,7 @@ public extension TrackRow {
         let day = Int(tm.tm_mday)
         return "\(year)-\(month < 10 ? "0" : "")\(month)-\(day < 10 ? "0" : "")\(day)"
         #else
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: dateAdded)
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
         guard let year = parts.year, let month = parts.month, let day = parts.day else { return "" }
         return "\(year)-\(month < 10 ? "0" : "")\(month)-\(day < 10 ? "0" : "")\(day)"
         #endif

@@ -102,7 +102,9 @@ public struct Library {
         let tracks = cache.tracks.filter { $0.kind == nil || $0.kind == .song }.map {
             Track(id: $0.id.uuidString, title: $0.title, path: $0.path, artist: $0.artist, album: $0.album,
                   albumArtist: $0.albumArtist, year: $0.year, trackNumber: $0.trackNumber,
-                  discNumber: $0.discNumber, durationMs: $0.durationMs, genre: $0.genre, artworkKey: $0.artworkKey, lyrics: $0.lyrics, hasLyrics: $0.hasLyrics, dateAdded: $0.dateAdded, rating: $0.rating, isFavorite: $0.isFavorite, section: $0.section, audioFingerprint: $0.audioFingerprint, isVideoSound: $0.isVideoSound, composer: $0.composer)
+                  discNumber: $0.discNumber, durationMs: $0.durationMs, genre: $0.genre, artworkKey: $0.artworkKey, lyrics: $0.lyrics, hasLyrics: $0.hasLyrics, dateAdded: $0.dateAdded, rating: $0.rating, isFavorite: $0.isFavorite, section: $0.section, audioFingerprint: $0.audioFingerprint, isVideoSound: $0.isVideoSound, composer: $0.composer,
+                  comment: $0.comment, grouping: $0.grouping, bpm: $0.bpm, bitrate: $0.bitrate,
+                  fileSize: $0.fileSize, fileExtension: $0.fileExtension, isLossless: $0.isLossless, dateModified: $0.dateModified)
         }
         let playlists = cache.playlists.map {
             PlaylistInfo(
@@ -126,7 +128,11 @@ public struct Library {
                      duration: formatDuration(track.durationMs), path: track.path,
                      artworkKey: track.artworkKey, dateAdded: track.dateAdded,
                      albumArtist: track.albumArtist ?? "", genre: track.genre ?? "", composer: track.composer ?? "",
-                     discNumber: track.discNumber, rating: track.rating)
+                     discNumber: track.discNumber, rating: track.rating,
+                     comment: track.comment ?? "", grouping: track.grouping ?? "",
+                     bpm: track.bpm, bitrate: track.bitrate, fileSize: track.fileSize,
+                     fileExtension: track.fileExtension, isLossless: track.isLossless,
+                     dateModified: track.dateModified)
         }
         library.videoRows = videos
         let categoryByID = Dictionary(uniqueKeysWithValues: cache.tracks.filter { $0.kind == .video }.map {
@@ -182,6 +188,14 @@ public struct Library {
             copy.discNumber = edited.discNumber > 0 ? edited.discNumber : nil
             copy.genre = edited.genre
             copy.composer = edited.composer
+            copy.comment = edited.comment
+            copy.grouping = edited.grouping
+            copy.bpm = edited.bpm
+            copy.bitrate = edited.bitrate
+            copy.fileSize = edited.fileSize
+            copy.fileExtension = edited.fileExtension
+            copy.isLossless = edited.isLossless
+            copy.dateModified = edited.dateModified
             copy.section = edited.section
             copy.lyrics = edited.lyrics
             copy.hasLyrics = edited.hasLyrics
@@ -305,16 +319,7 @@ public struct Library {
         var filterIndex: [String: FilterEntry] = [:]
         filterIndex.reserveCapacity(sorted.count)
         for t in sorted {
-            let row = TrackRow(
-                id: t.id, title: t.title,
-                artist: t.artist ?? "Unknown Artist",
-                album: t.album ?? "",
-                number: (t.trackNumber ?? 0) > 0 ? "\(t.trackNumber!)" : "",
-                year: (t.year ?? 0) > 0 ? "\(t.year!)" : "",
-                duration: formatDuration(t.durationMs ?? 0), path: t.path, lyrics: t.lyrics, hasLyrics: t.hasLyrics ?? false, artworkKey: t.artworkKey, dateAdded: t.dateAdded, isFavorite: t.isFavorite ?? false,
-                albumArtist: t.albumArtist ?? "", genre: t.genre ?? "", composer: t.composer ?? "",
-                discNumber: t.discNumber ?? 0, rating: t.rating ?? 0
-            )
+            let row = makeRow(for: t, year: (t.year ?? 0) > 0 ? "\(t.year!)" : "")
             byID[t.id] = row
             filterIndex[t.id] = FilterEntry(words: FastSearch.filterKey(row, albumArtist: t.albumArtist, genre: t.genre, composer: t.composer),
                                             durationMs: t.durationMs ?? 0, rating: t.rating ?? 0)
@@ -386,6 +391,26 @@ public struct Library {
         return library
     }
 
+    /// One table row for a decoded track; the lists only read these fields.
+    private static func makeRow(for t: Track, year: String) -> TrackRow {
+        TrackRow(
+            id: t.id, title: t.title,
+            artist: t.artist ?? "Unknown Artist",
+            album: t.album ?? "",
+            number: (t.trackNumber ?? 0) > 0 ? "\(t.trackNumber!)" : "",
+            year: year,
+            duration: formatDuration(t.durationMs ?? 0), path: t.path, lyrics: t.lyrics,
+            hasLyrics: t.hasLyrics ?? false, artworkKey: t.artworkKey, dateAdded: t.dateAdded,
+            isFavorite: t.isFavorite ?? false, audioFingerprint: t.audioFingerprint,
+            albumArtist: t.albumArtist ?? "", genre: t.genre ?? "", composer: t.composer ?? "",
+            discNumber: t.discNumber ?? 0, rating: t.rating ?? 0,
+            comment: t.comment ?? "", grouping: t.grouping ?? "",
+            bpm: t.bpm ?? 0, bitrate: t.bitrate ?? 0, fileSize: t.fileSize ?? 0,
+            fileExtension: t.fileExtension ?? "", isLossless: t.isLossless ?? false,
+            dateModified: t.dateModified
+        )
+    }
+
     /// An artist's albums, newest first like the iPod's own list; the songs arrive in album order.
     private static func albumInfos(_ tracks: [Track]) -> [AlbumInfo] {
         var order: [String] = []
@@ -405,10 +430,7 @@ public struct Library {
                 genre: songs.compactMap(\.genre).first { !$0.isEmpty },
                 section: songs.compactMap(\.section).first,
                 artworkKey: songs.compactMap(\.artworkKey).first,
-                rows: songs.map { t in
-                    TrackRow(id: t.id, title: t.title, artist: t.artist ?? "Unknown Artist", album: t.album ?? "",
-                             number: (t.trackNumber ?? 0) > 0 ? "\(t.trackNumber!)" : "", year: "", duration: formatDuration(t.durationMs ?? 0), path: t.path, lyrics: t.lyrics, hasLyrics: t.hasLyrics ?? false, artworkKey: t.artworkKey, dateAdded: t.dateAdded, isFavorite: t.isFavorite ?? false, audioFingerprint: t.audioFingerprint)
-                },
+                rows: songs.map { makeRow(for: $0, year: "") },
                 durationMs: songs.reduce(0) { $0 + ($1.durationMs ?? 0) },
                 rating: rating)
         }

@@ -120,14 +120,17 @@ final class ListPageTests: XCTestCase {
 
     func testColumnOrderVisibilityAndSortKeys() {
         XCTAssertEqual(trackColumns.map(\.id), ["sync", "number", "title", "artist", "album", "year", "time", "dateAdded",
-                                                "albumArtist", "genre", "composer", "discNumber", "rating", "status", "favorite"])
+                                                "albumArtist", "genre", "composer", "discNumber", "rating",
+                                                "comment", "grouping", "bpm", "bitrate", "size", "kind", "dateModified",
+                                                "status", "favorite"])
         let hidden = TrackListKind.allSongs.defaultHiddenColumns.union(["title"])
         XCTAssertEqual(trackColumns.filter { $0.isVisible(hidden: hidden, favorites: true, sync: true) }.map(\.id),
                        ["sync", "title", "artist", "album", "year", "time", "favorite"])
         XCTAssertEqual(trackColumns.filter { $0.sortKind == nil }.map(\.id), ["sync", "status", "favorite"])
         XCTAssertEqual(trackColumns[6].sortKind, .duration)
         XCTAssertEqual(trackColumns[7].sortKind, .date)
-        XCTAssertEqual(trackColumns.filter(\.optional).map(\.sortKind), [.text, .text, .text, .number, .number])
+        XCTAssertEqual(trackColumns.filter(\.optional).map(\.sortKind),
+                       [.text, .text, .text, .number, .number, .text, .text, .number, .number, .number, .text, .date])
         XCTAssertEqual(trackColumns[1].menuTitle, "Track Number")
     }
 }

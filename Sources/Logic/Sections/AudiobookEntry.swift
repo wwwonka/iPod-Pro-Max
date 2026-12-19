@@ -30,7 +30,11 @@ public struct AudiobookEntry: Identifiable {
                          playbackSubtitle: book.title + (chapter.trackNumber > 0 ? " — Chapter \(chapter.trackNumber)" : ""),
                          playbackKind: .audiobook, artworkKey: chapter.artworkKey,
                          albumArtist: chapter.albumArtist ?? "", genre: chapter.genre ?? "", composer: chapter.composer ?? "",
-                         discNumber: chapter.discNumber, rating: chapter.rating)
+                         discNumber: chapter.discNumber, rating: chapter.rating,
+                         comment: chapter.comment ?? "", grouping: chapter.grouping ?? "",
+                         bpm: chapter.bpm, bitrate: chapter.bitrate, fileSize: chapter.fileSize,
+                         fileExtension: chapter.fileExtension, isLossless: chapter.isLossless,
+                         dateModified: chapter.dateModified)
             }
         }
     }

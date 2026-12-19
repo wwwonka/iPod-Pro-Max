@@ -378,7 +378,7 @@ struct TrackTable: NSViewRepresentable {
             menu.removeAllItems()
             let hidden = AppModel.shared.appearance.hiddenColumns(for: listKind)
             let column = (table?.headerView as? TranslucentHeaderView)?.menuColumn
-            for entry in TrackHeaderItem.menu(column: column?.trackSpec, hidden: hidden) {
+            for entry in TrackHeaderItem.menu(column: column?.trackSpec, hidden: hidden, kind: listKind) {
                 let item: NSMenuItem
                 switch entry {
                 case let .size(title, enabled):
@@ -648,13 +648,19 @@ struct TrackTable: NSViewRepresentable {
             sortState = sort.isSorted ? .sorting : .ready
             let source = sourceRows
             guard let sortColumn = sort.column else { install(source, in: table); return }
-            let key = columns[sortColumn].value, number = columns[sortColumn].number
-            guard let kind = columns[sortColumn].sortKind else { return }
+            let spec = columns[sortColumn]
+            let key = spec.value, number = spec.number, byteCount = spec.byteCount, date = spec.date
+            guard let kind = spec.sortKind else { return }
             let sort = sort
             Task { [weak self, weak table] in
                 let sorted = await Task.detached(priority: .userInitiated) {
-                    sort.sorted(source, kind: kind, text: { $0[keyPath: key] }, date: \.dateAdded,
-                                number: { row in number.map { row[keyPath: $0] } ?? 0 })
+                    sort.sorted(source, kind: kind, text: { $0[keyPath: key] },
+                                date: { row in date.flatMap { row[keyPath: $0] } },
+                                number: { row in
+                                    if let number { return row[keyPath: number] }
+                                    if let byteCount { return Int(clamping: row[keyPath: byteCount]) }
+                                    return 0
+                                })
                 }.value
                 guard let self, let table, self.sortRevision == revision else { return }
                 // An observer may have marked columns dirty during the sort. If the
