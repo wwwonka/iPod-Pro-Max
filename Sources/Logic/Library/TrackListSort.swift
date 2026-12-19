@@ -123,7 +123,8 @@ public enum TrackListKind: String, CaseIterable, Sendable {
     }
 }
 
-/// Resolves visible/hidden columns per `TrackListKind`, keeping `"title"` locked visible.
+/// Resolves visible/hidden columns per `TrackListKind`, keeping `"title"` locked visible, and
+/// the columns' order: `"sync"` stays first, `"status"` and `"favorite"` stay last.
 public enum TrackListColumns {
     public static func hiddenColumns(
         for kind: TrackListKind,
@@ -139,5 +140,43 @@ public enum TrackListColumns {
             raw = kind.defaultHiddenColumns
         }
         return raw.subtracting(["title"])
+    }
+
+    /// Every known column in display order, hidden ones included.
+    public static func order(saved: [String]?) -> [String] {
+        let known = Set(movableColumns)
+        return ["sync"] + normalizedOrder(saved).filter(known.contains) + ["status", "favorite"]
+    }
+
+    /// The order to save once `id` is placed just left of `anchor`, whatever hidden columns lie
+    /// between. At the edges it stops inside the fixed columns. Nil when either can't be used.
+    static func order(saved: [String]?, inserting id: String, before anchor: String) -> [String]? {
+        var order = normalizedOrder(saved)
+        guard movableColumns.contains(id), trackColumns.contains(where: { $0.id == anchor }) else { return nil }
+        guard id != anchor else { return order }
+        order.removeAll { $0 == id }
+        let index = anchor == "sync" ? 0 : order.firstIndex(of: anchor) ?? order.endIndex
+        order.insert(id, at: index)
+        return order
+    }
+
+    /// The columns with a header title; the others are fixed at the edges and never saved.
+    private static let movableColumns = trackColumns.filter { $0.sortKind != nil }.map(\.id)
+
+    /// The movable columns of `saved`, each once, with the missing ones back beside their default
+    /// neighbor. Columns only another version of the app knows keep their place.
+    private static func normalizedOrder(_ saved: [String]?) -> [String] {
+        var seen = Set(trackColumns.filter { $0.sortKind == nil }.map(\.id))
+        var order = (saved ?? []).filter { seen.insert($0).inserted }
+        var next = 0
+        for id in movableColumns {
+            if let index = order.firstIndex(of: id) {
+                next = index + 1
+            } else {
+                order.insert(id, at: next)
+                next += 1
+            }
+        }
+        return order
     }
 }

@@ -110,4 +110,26 @@ import Testing
         )
         #expect(legacyAllSongs == ["album"])
     }
+
+    @Test func columnOrderIsNormalizedBetweenFixedEdges() {
+        let defaults = trackColumns.map(\.id)
+        #expect(TrackListColumns.order(saved: nil) == defaults)
+        #expect(TrackListColumns.order(saved: []) == defaults)
+        #expect(TrackListColumns.order(saved: ["favorite", "year", "title", "year", "bpm", "sync", "artist"])
+            == ["sync", "number", "year", "time", "dateAdded", "title", "artist", "album", "status", "favorite"],
+            "Duplicates go, fixed columns return to the edges, missing ones sit beside their default neighbor")
+    }
+
+    @Test func insertingStaysInsideTheEdgesAndKeepsUnknownColumns() {
+        let saved = ["number", "title", "bpm", "artist", "album", "year", "time", "dateAdded"]
+        func insert(_ id: String, _ anchor: String) -> [String]? {
+            TrackListColumns.order(saved: saved, inserting: id, before: anchor)
+        }
+        #expect(insert("year", "artist") == ["number", "title", "bpm", "year", "artist", "album", "time", "dateAdded"])
+        #expect(insert("year", "sync")?.first == "year")
+        #expect(insert("year", "favorite")?.last == "year")
+        #expect(insert("year", "year") == saved)
+        #expect(insert("favorite", "title") == nil)
+        #expect(insert("year", "nowhere") == nil)
+    }
 }
