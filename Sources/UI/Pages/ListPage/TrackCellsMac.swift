@@ -19,7 +19,9 @@ final class FavoriteTrackCell: NSTableCellView {
     override func layout() {
         super.layout()
         let size = TrackTableGeometry.controlSize
-        favorite.frame = NSRect(x: (bounds.width - size) / 2, y: (bounds.height - size) / 2, width: size, height: size)
+        // As far inside the card as the sync symbol on the other side.
+        let shift = TrackTableGeometry.cardTrailing - TrackTableGeometry.cardLeading
+        favorite.frame = NSRect(x: (bounds.width - size) / 2 - shift, y: (bounds.height - size) / 2, width: size, height: size)
     }
 }
 

@@ -77,6 +77,9 @@ final class SectionLoupeGlyphMac: NSImageView {
 @MainActor
 final class SectionLoupeButtonMac: SectionBarButtonMac {
     var onTint: () -> Void = {}
+    /// While the field comes back to it, the field is what is seen there.
+    var holdsHighlight = false { didSet { needsDisplay = true } }
+    override func draw(_ dirtyRect: NSRect) { if !holdsHighlight { super.draw(dirtyRect) } }
 
     init() {
         super.init(width: SectionControlsStyle.loupeWidth)
@@ -92,13 +95,14 @@ final class SectionLoupeButtonMac: SectionBarButtonMac {
 @MainActor
 final class SectionFilterFieldMac: NSView {
     private final class Cell: NSSearchFieldCell {
+        var isBlank = true
         override func draw(withFrame frame: NSRect, in controlView: NSView) {
             drawInterior(withFrame: frame, in: controlView)
         }
         /// After the loupe, which isn't the cell's, and centred on its line.
         override func searchTextRect(forBounds rect: NSRect) -> NSRect {
             let native = super.searchTextRect(forBounds: rect)
-            let x = rect.minX + SectionControlsStyle.fieldTextX
+            let x = rect.minX + SectionControlsStyle.fieldTextX - (isBlank ? SectionControlsStyle.emptyCaretLead : 0)
             return NSRect(x: x, y: native.minY + SectionControlsStyle.fieldTextOffset, width: max(0, native.maxX - x), height: native.height)
         }
         // Without a bezel AppKit edits over the loupe: keep the text where it is drawn.
@@ -117,6 +121,7 @@ final class SectionFilterFieldMac: NSView {
         var onEndEditing: () -> Void = {}
         var onWillFocus: () -> Void = {}
         private var observers: [NSObjectProtocol] = []
+        private var outlineView: NSView? { superview?.superview }
         /// The system draws its ring over any mask: it waits for the field to be uncovered.
         var holdsRing = false {
             didSet {
@@ -141,7 +146,7 @@ final class SectionFilterFieldMac: NSView {
                 observers.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated {
                         self?.noteFocusRingMaskChanged()
-                        self?.superview?.needsDisplay = true
+                        self?.outlineView?.needsDisplay = true
                     }
                 })
             }
@@ -149,36 +154,62 @@ final class SectionFilterFieldMac: NSView {
         deinit { observers.forEach(NotificationCenter.default.removeObserver) }
         override func becomeFirstResponder() -> Bool {
             onWillFocus()
-            superview?.needsDisplay = true
+            outlineView?.needsDisplay = true
             return super.becomeFirstResponder()
         }
         override func textDidEndEditing(_ notification: Notification) {
             super.textDidEndEditing(notification)
-            superview?.needsDisplay = true
+            outlineView?.needsDisplay = true
             onEndEditing()
         }
     }
     let field = Field()
     let placeholder = Placeholder(labelWithString: SectionFilter.label)
 
-    override func draw(_ dirtyRect: NSRect) {
-        SearchFieldOutlineMac.draw(in: bounds, of: self, focused: field.currentEditor() != nil, active: SearchFieldOutlineMac.isActive(window))
+    private final class Content: NSView { override var isFlipped: Bool { true } }
+    /// The text, apart from the outline: it alone is cut at the trailing edge while it travels.
+    private let content = Content()
+    /// The outline, anchored at its trailing edge.
+    let outline = CALayer()
+
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        SearchFieldOutlineMac.style(outline, of: self, focused: field.currentEditor() != nil, active: SearchFieldOutlineMac.isActive(window))
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 
-    func updatePlaceholder() { placeholder.isHidden = !field.stringValue.isEmpty }
+    func updatePlaceholder() {
+        let blank = field.stringValue.isEmpty
+        placeholder.isHidden = !blank
+        guard let cell = field.cell as? Cell, cell.isBlank != blank else { return }
+        cell.isBlank = blank
+        // The editor was placed when the editing began.
+        if let clip = field.currentEditor()?.superview as? NSClipView {
+            let lead = SectionControlsStyle.emptyCaretLead
+            clip.setFrameOrigin(NSPoint(x: clip.frame.minX + (blank ? -lead : lead), y: clip.frame.minY))
+        }
+        field.needsDisplay = true
+    }
 
-    /// Opaque over the whole field and its ring, with a soft leading edge; moved right by what is covered.
-    /// What it moves past the trailing edge is cut there, so the prompt comes out of it.
-    func revealMask() -> CALayer {
-        let room = SectionControlsStyle.fieldRingRoom, feather = SectionControlsStyle.fieldFeather
-        let width = feather + bounds.width + 2 * room
+    /// The only moving parts: the outline's leading edge and the text, by the same distance as the loupe.
+    var travelling: [(layer: CALayer, keyPath: String, value: (CGFloat) -> CGFloat)] {
+        let width = bounds.width
+        return [(outline, "bounds.size.width", { width - $0 })]
+            + [placeholder, field].compactMap(\.layer).map { ($0, "transform.translation.x", { $0 }) }
+    }
+
+    func cutText(_ cut: Bool) {
+        guard cut else { content.layer?.mask = nil; return }
         let mask = CAGradientLayer()
         mask.startPoint = CGPoint(x: 0, y: 0.5)
         mask.endPoint = CGPoint(x: 1, y: 0.5)
-        mask.colors = [CGColor(gray: 0, alpha: 0), CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 1)]
-        mask.locations = [0, NSNumber(value: Double(feather / width)), 1]
-        mask.frame = NSRect(x: -room - feather, y: -room, width: width, height: bounds.height + 2 * room)
-        return mask
+        mask.colors = [CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 0)]
+        mask.locations = [0, NSNumber(value: Double(1 - SectionControlsStyle.fieldTextFade / max(1, bounds.width))), 1]
+        mask.frame = content.bounds
+        content.layer?.mask = mask
     }
 
     // Native NSSearchField owns the clear action; `SectionLoupeGlyphMac` is its loupe.
@@ -203,14 +234,24 @@ final class SectionFilterFieldMac: NSView {
         placeholder.font = field.font
         placeholder.textColor = .placeholderTextColor
         placeholder.setAccessibilityElement(false)
-        addSubview(field)
-        addSubview(placeholder)
+        content.wantsLayer = true
+        outline.anchorPoint = CGPoint(x: 1, y: 0)
+        layer?.addSublayer(outline)
+        addSubview(content)
+        content.addSubview(field)
+        content.addSubview(placeholder)
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     override func layout() {
         super.layout()
-        field.frame = NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        outline.bounds = CGRect(origin: .zero, size: bounds.size)
+        outline.position = CGPoint(x: bounds.width, y: 0)
+        CATransaction.commit()
+        content.frame = bounds
+        field.frame = bounds
         placeholder.frame = NSRect(x: SectionControlsStyle.placeholderX, y: SectionControlsStyle.fieldTextOffset,
                                    width: max(0, bounds.width - 40), height: 15)
     }
@@ -475,8 +516,10 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
         layoutSubtreeIfNeeded()
         if open { filterView.updatePlaceholder() }
         filterView.field.holdsRing = !reduced
+        loupe.holdsHighlight = !reduced
         guard !reduced else {
-            filterView.layer?.mask = nil
+            filterView.cutText(false)
+            for part in filterView.travelling { part.layer.removeAnimation(forKey: Self.slideKey) }
             for view in [glyph, open ? filterView : loupe] as [NSView] {
                 view.wantsLayer = true
                 let fade = CABasicAnimation(keyPath: "opacity")
@@ -507,9 +550,10 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
                 guard let self, self.openGeneration == generation else { return }
                 self.filterView.isHidden = !self.isOpen
                 self.filterView.field.holdsRing = false
-                self.filterView.layer?.mask = nil
+                self.loupe.holdsHighlight = false
+                self.filterView.cutText(false)
                 self.filterView.layer?.removeAnimation(forKey: Self.fadeKey)
-                for view in [self.filterView.placeholder, self.filterView.field] { view.layer?.removeAnimation(forKey: Self.slideKey) }
+                for part in self.filterView.travelling { part.layer.removeAnimation(forKey: Self.slideKey) }
             }
         }
         func slide(_ view: NSView, from offset: CGFloat) {
@@ -523,13 +567,12 @@ final class SectionControlsMac: NSView, NSSearchFieldDelegate {
         let fade = animation("opacity", from: CGFloat(opacity), to: open ? 1 : 0)
         if open { fade.duration = SectionControlsStyle.fieldFade }
         filterView.layer?.add(fade, forKey: Self.fadeKey)
-        // The outline stays in place. The text and the caret keep their distance to the loupe, which never passes over them.
-        let covered = (from: SectionControlsLayout.covered(glyphSeenAt: glyphSeen),
-                       to: SectionControlsLayout.covered(glyphSeenAt: SectionControlsLayout(open: open).glyph.minX))
-        let mask = filterView.revealMask()
-        filterView.layer?.mask = mask
-        for layer in [mask, filterView.placeholder.layer, filterView.field.layer] {
-            layer?.add(animation("transform.translation.x", from: covered.from, to: covered.to), forKey: Self.slideKey)
+        // One distance, one curve: the field's leading edge stays with the loupe, and so does the text.
+        let from = SectionControlsLayout.travel(glyphSeenAt: glyphSeen)
+        let to = SectionControlsLayout.travel(glyphSeenAt: SectionControlsLayout(open: open).glyph.minX)
+        filterView.cutText(true)
+        for part in filterView.travelling {
+            part.layer.add(animation(part.keyPath, from: part.value(from), to: part.value(to)), forKey: Self.slideKey)
         }
         CATransaction.commit()
     }

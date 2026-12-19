@@ -10,7 +10,7 @@ import Testing
         hasNotes: Bool = true
     ) {
         let controls = AlbumPageHeaderLayout.controlsFrame(width: width, preferred: 290)
-        #expect(controls.minY == 8 && controls.maxY == 26)
+        #expect(controls.minY == 4 && controls.maxY == 24)
         #expect(controls.maxY <= layout.title.minY)
         for circle in layout.circles { #expect(controls.maxY <= circle.minY) }
         let maxRight = width - AlbumPageStyle.rightMargin

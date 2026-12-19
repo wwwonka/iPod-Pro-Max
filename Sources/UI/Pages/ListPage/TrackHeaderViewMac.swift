@@ -11,7 +11,7 @@ final class TranslucentHeaderView: NSTableHeaderView {
             oldValue?.removeFromSuperview()
             if let sectionControls { addSubview(sectionControls) }
             let height = sectionControls == nil ? TrackTableGeometry.headerHeight : TrackTableGeometry.controlsHeaderHeight
-            resize(to: height)
+            resize(to: height + TrackTableGeometry.underHeader)
             needsLayout = true
         }
     }
@@ -34,6 +34,11 @@ final class TranslucentHeaderView: NSTableHeaderView {
     }
     var menuColumn: NSTableColumn?
 
+    /// What is drawn as the header: the frame without the space under it.
+    private var plate: NSRect {
+        NSRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - TrackTableGeometry.underHeader))
+    }
+
     /// The row above the titles neither sorts nor resizes the columns under it.
     private func isInControlsRow(_ point: NSPoint) -> Bool {
         sectionControls != nil && point.y < SectionControlsStyle.inset + SectionControlsStyle.height
@@ -53,10 +58,11 @@ final class TranslucentHeaderView: NSTableHeaderView {
         (tableView?.enclosingScrollView as? TrackScrollView)?.finishResize()
     }
 
-    static func divider(in rect: NSRect, firstVisible: Bool) -> NSRect? {
+    /// On the plate's lower half, along the column's leading edge.
+    static func divider(in rect: NSRect, plate: CGFloat, firstVisible: Bool) -> NSRect? {
         guard !firstVisible else { return nil }
-        let height = min(rect.height, TrackTableGeometry.dividerHeight)
-        return NSRect(x: rect.minX, y: rect.maxY - height, width: 1, height: height)
+        let height = TrackTableGeometry.dividerHeight(plate: plate)
+        return NSRect(x: rect.minX, y: plate - height, width: 1, height: height)
     }
 
     private final class HeaderLabelsView: NSView {
@@ -78,7 +84,7 @@ final class TranslucentHeaderView: NSTableHeaderView {
                 guard !tableColumn.isHidden else { continue }
                 let rect = header.headerRect(ofColumn: col)
                 guard !rect.isEmpty, rect.intersects(dirtyRect) else { continue }
-                if let divider = TranslucentHeaderView.divider(in: rect, firstVisible: col == first) {
+                if let divider = TranslucentHeaderView.divider(in: rect, plate: bounds.height, firstVisible: col == first) {
                     NSGraphicsContext.saveGraphicsState()
                     divider.clip()
                     rule?.draw(from: NSPoint(x: divider.midX, y: divider.minY),
@@ -94,7 +100,7 @@ final class TranslucentHeaderView: NSTableHeaderView {
                 let textHeight = ceil(font.ascender - font.descender)
                 paragraph.alignment = (Int(tableColumn.identifier.rawValue).flatMap { columns.indices.contains($0) ? columns[$0].id : nil } == "time") ? .right : .left
                 let centered = NSRect(x: padded.minX,
-                                      y: rect.maxY - TrackTableGeometry.headerHeight + TrackTableGeometry.headerTextTop,
+                                      y: bounds.height - TrackTableGeometry.headerHeight + TrackTableGeometry.headerTextTop,
                                       width: max(0, padded.width),
                                       height: textHeight)
                 let label = titles[col] ?? NSTextField(labelWithString: "")
@@ -127,14 +133,14 @@ final class TranslucentHeaderView: NSTableHeaderView {
     override func draw(_ dirtyRect: NSRect) {}
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        chrome.placeContactShadow(for: self, in: enclosingScrollView)
+        chrome.placeContactShadow(for: self, plate: plate, in: enclosingScrollView)
     }
     override func viewDidMoveToSuperview() {
         super.viewDidMoveToSuperview()
-        chrome.placeContactShadow(for: self, in: enclosingScrollView)
+        chrome.placeContactShadow(for: self, plate: plate, in: enclosingScrollView)
     }
     override func viewDidHide() { super.viewDidHide(); chrome.hideShadow() }
-    override func viewDidUnhide() { super.viewDidUnhide(); chrome.placeContactShadow(for: self, in: enclosingScrollView) }
+    override func viewDidUnhide() { super.viewDidUnhide(); chrome.placeContactShadow(for: self, plate: plate, in: enclosingScrollView) }
     override func setNeedsDisplay(_ invalidRect: NSRect) {
         super.setNeedsDisplay(invalidRect)
         labels.needsDisplay = true
@@ -142,8 +148,8 @@ final class TranslucentHeaderView: NSTableHeaderView {
     override func layout() {
         super.layout()
         // `HeaderLabelsView` draws the top/bottom hairlines together with column dividers.
-        chrome.layout(in: self, scrollView: enclosingScrollView, drawHairlines: false)
-        labels.frame = bounds
+        chrome.layout(in: self, plate: plate, scrollView: enclosingScrollView, drawHairlines: false)
+        labels.frame = plate
         if let sectionControls {
             let size = sectionControls.intrinsicContentSize
             sectionControls.frame = NSRect(x: bounds.width - SectionControlsStyle.trailingInset - size.width,

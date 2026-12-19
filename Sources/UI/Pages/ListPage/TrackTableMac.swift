@@ -65,7 +65,7 @@ struct TrackTable: NSViewRepresentable {
             c.width = column.width >= 1 ? column.width : 150
             table.addTableColumn(c)
         }
-        table.headerView = TranslucentHeaderView(frame: NSRect(x: 0, y: 0, width: 0, height: TrackTableGeometry.headerHeight))
+        table.headerView = TranslucentHeaderView(frame: NSRect(x: 0, y: 0, width: 0, height: TrackTableGeometry.headerHeight + TrackTableGeometry.underHeader))
     }
 
     func makeNSView(context: Context) -> UnderToolbarHost {

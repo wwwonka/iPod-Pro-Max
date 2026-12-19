@@ -5,37 +5,44 @@ import CoreGraphics
 
 /// A section's `[counter] [☰ ⌄] [🔍 Filter]`: sizes, corners and motion.
 public enum SectionControlsStyle {
+    /// The band they are centred in: a grid's bar, or the row above a list's column titles.
+    public static let bandHeight: CGFloat = 28
     /// From the top of the page.
-    public static let inset: CGFloat = 8
+    public static let inset: CGFloat = (bandHeight - height) / 2
     /// From a page's right edge to the window's: the 3 pt panel margin, less the point by which the
     /// split view's content is wider than the window.
     public static let pageRightGap: CGFloat = 2
-    /// From the page's right edge: the loupe's highlight, and the open field, end where the toolbar's search does.
-    public static let trailingInset = CGFloat(WindowChromeMetrics.searchFieldRightGap) - pageRightGap
-    public static let height: CGFloat = 18
+    /// The loupe's highlight, and the open field, end this far inside the toolbar's search.
+    public static let searchInset: CGFloat = 4
+    /// From the page's right edge.
+    public static let trailingInset = CGFloat(WindowChromeMetrics.searchFieldRightGap) - pageRightGap + searchInset
+    public static let height: CGFloat = 20
     /// Every corner but the one that follows the panel's.
     public static let radius: CGFloat = 3
 
     public static let menuWidth: CGFloat = 34
     /// Frames of the two symbols in the menu button, so their ink has the same margins and centre line.
-    public static let menuIcon = CGRect(x: 2.5, y: 0, width: 17, height: 18)
-    public static let menuChevron = CGRect(x: 22.25, y: 0, width: 9, height: 18)
+    public static let menuIcon = CGRect(x: 2.5, y: 0, width: 17, height: 20)
+    public static let menuChevron = CGRect(x: 22.25, y: 0, width: 9, height: 20)
     public static let menuSymbolSize = 13.0
     public static let chevronSymbolSize = 8.0
 
     public static let gap: CGFloat = 16
-    public static let loupeWidth: CGFloat = 18
+    public static let loupeWidth: CGFloat = 22
     public static let fieldWidth: CGFloat = 150
     public static let fieldSymbolSize = 11.0
-    /// The loupe's 18 pt frame inside the open field.
-    public static let fieldGlyphX: CGFloat = 3
     /// The symbol sits high in its frame.
     public static let glyphOffset: CGFloat = 0.5
     public static let fieldFontSize: CGFloat = 11
     /// Lines the typed text up with the loupe, and `Filter` with the typed text.
     public static let fieldTextOffset: CGFloat = 3
-    public static let fieldTextX: CGFloat = 24
+    public static let fieldTextX: CGFloat = 23
+    /// `Filter` starts where its first letter does once typed.
     public static let placeholderX: CGFloat = 23
+    /// The caret straddles the place of the text: in the empty field it stands back, clear of `Filter`.
+    public static let emptyCaretLead: CGFloat = 1
+    /// The text comes out of the trailing edge through this fade.
+    public static let fieldTextFade: CGFloat = 10
     public static let fieldBorder: CGFloat = 1
     public static let hoverFill: CGFloat = 0.09
     public static let pressFill: CGFloat = 0.16
@@ -47,14 +54,10 @@ public enum SectionControlsStyle {
     public static let counterOpacity = 0.28
     public static let counterTranslation: CGFloat = 12
     public static let fieldOpen = 0.38
-    public static let fieldClose = 0.26
+    public static let fieldClose = 0.46
     /// Starts gently and settles without passing its end.
     public static let fieldCurve = (0.32, 0.72, 0.0, 1.0)
     public static let fieldFade = 0.16
-    /// The field is uncovered by a soft edge, and with room around it for the focus ring.
-    public static let fieldFeather: CGFloat = 16
-    public static let fieldRingRoom: CGFloat = 6
-    public static let fieldHeight: CGFloat = 20
     /// The counter only fades as it leaves, like the sidebar's page dots.
     public static let counterFade = 0.18
 

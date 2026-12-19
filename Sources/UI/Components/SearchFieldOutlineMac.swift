@@ -24,6 +24,20 @@ enum SearchFieldOutlineMac {
         }
     }
 
+    /// The same outline as a layer's own, whose width can then be animated without stretching its corners.
+    static func style(_ layer: CALayer, of view: NSView, focused: Bool, active: Bool) {
+        let tone = SearchFieldStyle.tone(dark: view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
+        let color = CGColor(gray: tone.white, alpha: tone.alpha)
+        let filled = SearchFieldStyle.isFilled(focused: focused, active: active)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.cornerRadius = SearchFieldStyle.radius
+        layer.backgroundColor = filled ? color : nil
+        layer.borderColor = color
+        layer.borderWidth = filled ? 0 : SearchFieldStyle.border
+        CATransaction.commit()
+    }
+
     /// The field's shape, also the one the system draws its focus ring around.
     static func fillShape(_ bounds: NSRect) {
         NSBezierPath(roundedRect: bounds, xRadius: SearchFieldStyle.radius, yRadius: SearchFieldStyle.radius).fill()

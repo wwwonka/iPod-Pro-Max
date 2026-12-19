@@ -59,7 +59,7 @@ import Testing
         let button = AlbumFilterButtonMac()
         button.frame = NSRect(origin: .zero, size: button.intrinsicContentSize)
         button.layoutSubtreeIfNeeded()
-        #expect(button.frame.height == 18)
+        #expect(button.frame.height == 20)
         let split: CGFloat = 20.5
         let lines = try ink(button, from: 0, to: split), chevron = try ink(button, from: split, to: button.bounds.width)
         #expect(abs(lines.midY - chevron.midY) <= 0.5)
@@ -163,8 +163,16 @@ import Testing
         let arrival = try slide(controls.glyph)
         #expect(arrival.keyPath == "transform.translation.x" && arrival.duration == SectionControlsStyle.fieldOpen)
         #expect(arrival.fromValue as? CGFloat == closed.glyph - open.glyph && arrival.toValue as? CGFloat == 0)
-        let reveal = try #require(controls.filterView.layer?.mask?.animation(forKey: "filterSlide") as? CABasicAnimation)
-        #expect(reveal.fromValue as? CGFloat == closed.glyph - open.glyph && reveal.toValue as? CGFloat == 0, "with the loupe")
+        // The field's leading edge and the text: the loupe's own movement, so the space between them is constant.
+        let width = controls.filterView.bounds.width
+        for part in controls.filterView.travelling {
+            let animation = try #require(part.layer.animation(forKey: "filterSlide") as? CABasicAnimation)
+            let isEdge = part.keyPath == "bounds.size.width"
+            #expect(animation.fromValue as? CGFloat == (isEdge ? controls.loupe.bounds.width : closed.glyph - open.glyph))
+            #expect(animation.toValue as? CGFloat == (isEdge ? width : 0))
+            #expect(animation.duration == arrival.duration && animation.timingFunction == arrival.timingFunction)
+        }
+        #expect(controls.filterView.travelling.count == 3 && controls.filterView.outline.position.x == width, "fixed trailing edge")
         #expect(controls.field.currentEditor() != nil, "the keyboard doesn't wait for the movement")
         #expect((controls.filterView.field.cell as? NSSearchFieldCell)?.searchButtonCell == nil, "one loupe")
         let glyph = controls.glyph
@@ -210,6 +218,22 @@ import Testing
         let editor = try #require(field.currentEditor() as? NSTextView)
         editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
         #expect(!host.controls.isOpen && host.window.firstResponder === host.other, "not back to the field itself")
+    }
+
+    @Test func theCaretStandsClearOfThePromptAndTheTextTakesItsPlace() throws {
+        let host = makeHost()
+        defer { host.window.close() }
+        show(host.controls)
+        host.controls.openFilter()
+        let field = host.controls.filterView.field
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        func place() -> CGFloat { editor.convert(NSPoint.zero, to: field).x }
+        let empty = place()
+        editor.insertText("F", replacementRange: NSRange(location: 0, length: 0))
+        #expect(place() == empty + SectionControlsStyle.emptyCaretLead)
+        #expect(host.controls.filterView.placeholder.isHidden)
+        editor.insertText("", replacementRange: NSRange(location: 0, length: 1))
+        #expect(place() == empty && !host.controls.filterView.placeholder.isHidden)
     }
 
     @Test func openNativeFieldCanDrawItsSurface() throws {

@@ -23,10 +23,11 @@ La session ne connaît ni horloge, ni vue, ni répondant natif. Les effets expri
 
 `SectionControlsLayout` (MacTheme) donne les deux états, fermé et ouvert, avec des `x` mesurés depuis le bord droit du contrôle.
 
-- Le bord droit ne bouge jamais : c’est celui de Search dans la barre d’outils, pour le rectangle de survol de la loupe fermée comme pour le champ ouvert, qui est moins large (150 pt contre 170).
-- Une seule loupe existe. Elle glisse de sa place dans le bouton à sa place dans le champ, et l’invite « Filter » garde sa distance avec elle.
-- Le champ reste en place. Il est découvert du bord droit jusqu’à la loupe, par un bord fondu, en 0,38 s à l’ouverture et 0,26 s à la fermeture, avec une courbe amortie sans rebond (`fieldCurve`). Le focus est pris tout de suite. Dès la fermeture, le bouton reprend les clics.
-- La loupe, le texte et le contour ont la même ligne médiane.
+- Le bord droit ne bouge jamais. Il est 4 pt en retrait de celui de Search, pour le survol de la loupe fermée (22 × 20 pt, rayon 3) comme pour le champ ouvert (150 × 20 pt).
+- Le contrôle est centré dans une bande de 28 pt : la barre d’une grille, ou le rang au-dessus des titres d’une liste.
+- Le champ naît du rectangle de la loupe. Une seule distance (`travel`) et une seule courbe déplacent son bord gauche, la loupe et le texte : le retrait entre eux est constant. Le contour est élargi, jamais étiré. Seul le texte est coupé au bord droit, par un fondu.
+- L’ouverture dure 0,38 s et la fermeture 0,46 s, avec une courbe amortie sans rebond (`fieldCurve`). Le focus est pris tout de suite. Dès la fermeture, le bouton reprend les clics ; son survol n’est dessiné qu’à la fin.
+- « Filter » occupe la place du texte saisi. Dans le champ vide, le curseur recule de 1 pt pour ne pas le toucher.
 - La place finale est posée tout de suite ; un reclic repart de ce qui est visible.
 - Le contour est celui de Search (`SearchFieldStyle`) : filet au repos, fond et anneau système avec le focus, fond dans une fenêtre inactive. Search n’a pas d’état de survol propre, le champ non plus.
 - Avec Reduce Motion, un fondu remplace le glissement.

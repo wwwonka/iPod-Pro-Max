@@ -8,8 +8,7 @@ import MacTheme
 /// Translucent rounded card/selection row backed by the shared `SongCard`.
 final class RoundedTrackRowView: NSTableRowView {
     private lazy var card = SongCard { [weak self] width in
-        let inset: CGFloat = self?.fillsFullRow == true ? 0 : TrackTableGeometry.cardInset
-        return (inset, width - inset)
+        self?.fillsFullRow == true ? (0, width) : (CGFloat(TrackTableGeometry.cardLeading), width - CGFloat(TrackTableGeometry.cardTrailing))
     }
     var isCard = false { didSet { if isCard != oldValue { syncCardState() } } }
     var joinsAbove = false { didSet { if joinsAbove != oldValue { syncCardState() } } }

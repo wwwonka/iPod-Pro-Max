@@ -53,13 +53,13 @@ import Testing
         var view = try #require(header.sectionControls)
         #expect(host.headerBar == nil)
         header.layoutSubtreeIfNeeded()
-        #expect(header.frame.height == 46)
-        #expect(header.bounds.height - view.frame.maxY >= TrackTableGeometry.dividerHeight, "the controls stay above the titles")
+        #expect(header.frame.height == 49)
+        #expect(view.frame.midY == 14 && view.frame.maxY <= 46 - TrackTableGeometry.headerHeight + TrackTableGeometry.headerTextTop, "the controls stay above the titles")
         view.openFilter()
         header.layoutSubtreeIfNeeded()
-        #expect(view.isOpen && header.bounds.height - view.frame.maxY >= TrackTableGeometry.dividerHeight)
+        #expect(view.isOpen && view.frame.midY == 14 && view.frame.maxY <= 46 - TrackTableGeometry.headerHeight + TrackTableGeometry.headerTextTop)
         coordinator.updateBar(in: host, kind: .ipod, controls: nil)
-        #expect(header.frame.height == 28 && header.sectionControls == nil)
+        #expect(header.frame.height == 31 && header.sectionControls == nil)
         coordinator.updateBar(in: host, kind: .allSongs, controls: controls)
         view = try #require(header.sectionControls)
         let title = table.tableColumns[titleColumn]
@@ -68,6 +68,17 @@ import Testing
         #expect(items.filter(\.checked).map(\.title) == ["Title", "Ascending"])
         view.menuButton.onChoice(.descending)
         #expect(title.title == "Title ↓")
+    }
+
+    @Test func theFirstRowHasTheSameMarginAllAround() throws {
+        let (scroll, table, coordinator) = fixture(kind: .allSongs, favorites: true)
+        defer { withExtendedLifetime(coordinator) {} }
+        scroll.tile()
+        table.layoutSubtreeIfNeeded()
+        let header = try #require(table.headerView)
+        let plateBottom = header.convert(NSPoint(x: 0, y: header.bounds.height - TrackTableGeometry.underHeader), to: scroll).y
+        #expect(table.convert(table.rect(ofRow: 0), to: scroll).minY - plateBottom == 8)
+        #expect(TrackTableGeometry.cardMargin == 8 && TrackTableGeometry.cardLeading == 8 && TrackTableGeometry.cardTrailing - 1.5 == 8)
     }
 
     @Test func compactColumnsStayBoundedOnWideScreens() {
@@ -156,7 +167,7 @@ import Testing
         cell.layoutSubtreeIfNeeded()
         #expect(cell.checkbox.frame == cell.bounds)
         #expect(table.tableColumns[favoriteColumn].minWidth == table.tableColumns[favoriteColumn].maxWidth)
-        #expect(table.headerView?.frame.height == 28)
+        #expect(table.headerView?.frame.height == 31)
     }
 
     private let song = TrackRow(id: UUID().uuidString, title: "Song", artist: "Artist", album: "Album",
@@ -182,12 +193,12 @@ import Testing
         #expect(coordinator.tableView(table, shouldReorderColumn: titleColumn, toColumn: 3))
         let sync = try #require(coordinator.tableView(table, viewFor: shown.first, row: 0) as? SyncTrackCell)
         #expect(!sync.checkbox.isHidden && sync.checkbox.isEnabled)
-        let title = NSRect(x: 22, y: 0, width: 200, height: 24)
+        let title = NSRect(x: 22, y: 0, width: 200, height: 49)
         let first = shown.first === table.tableColumns[titleColumn]
-        #expect(TranslucentHeaderView.divider(in: title, firstVisible: first)?.minX == title.minX)
-        #expect(TranslucentHeaderView.divider(in: title, firstVisible: true) == nil)
-        let divider = try #require(TranslucentHeaderView.divider(in: title, firstVisible: false))
-        #expect(divider.height == 16 && divider.maxY == title.maxY)
+        #expect(TranslucentHeaderView.divider(in: title, plate: 46, firstVisible: first)?.minX == title.minX)
+        #expect(TranslucentHeaderView.divider(in: title, plate: 46, firstVisible: true) == nil)
+        let divider = try #require(TranslucentHeaderView.divider(in: title, plate: 46, firstVisible: false))
+        #expect(divider.height == 23 && divider.maxY == 46)
         let gradient = try #require(FadedRule.header(color: .black))
         #expect(gradient.interpolatedColor(atLocation: 0).alphaComponent == 0)
         #expect(gradient.interpolatedColor(atLocation: 1).alphaComponent == 1)
@@ -236,13 +247,13 @@ import Testing
                 #expect(lead.frame.minX >= 0)
                 #expect(lead.convert(lead.bounds, to: table).minX == title.minX + 6)
                 if kind.supportsSyncSelection {
-                    #expect(title.minX - card.minX == 23)
+                    #expect(title.minX - card.minX == 27)
                     if favorites {
                         let sync = try #require(table.view(atColumn: syncColumn, row: 0, makeIfNecessary: true) as? SyncTrackCell)
                         let fav = try #require(table.view(atColumn: favoriteColumn, row: 0, makeIfNecessary: true) as? FavoriteTrackCell)
                         let left = sync.convert(sync.checkbox.frame, to: row).minX - card.minX
                         let right = card.maxX - fav.convert(fav.favorite.frame, to: row).maxX
-                        #expect(left == 4 && right == left)
+                        #expect(left == 8 && right == left)
                     }
                 }
             }

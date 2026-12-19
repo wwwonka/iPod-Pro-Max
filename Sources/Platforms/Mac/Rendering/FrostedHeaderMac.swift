@@ -45,22 +45,24 @@ final class FrostedHeaderChrome {
         host.addSubview(hairlines)
     }
 
-    func layout(in host: NSView, scrollView: NSScrollView?, drawHairlines: Bool) {
-        glass.frame = host.bounds
-        tint.frame = host.bounds
+    /// `plate` is the part of the host that is drawn, when not all of it.
+    func layout(in host: NSView, plate: NSRect? = nil, scrollView: NSScrollView?, drawHairlines: Bool) {
+        let plate = plate ?? host.bounds
+        glass.frame = plate
+        tint.frame = plate
         hairlines.isHidden = !drawHairlines
         if drawHairlines {
-            hairlines.frame = host.bounds
+            hairlines.frame = plate
             hairlines.needsDisplay = true
         }
-        placeContactShadow(for: host, in: scrollView)
+        placeContactShadow(for: host, plate: plate, in: scrollView)
     }
 
     func hideShadow() {
         contactShadow.isHidden = true
     }
 
-    func placeContactShadow(for host: NSView, in scroll: NSScrollView?) {
+    func placeContactShadow(for host: NSView, plate: NSRect? = nil, in scroll: NSScrollView?) {
         guard host.window != nil, let scroll else {
             contactShadow.removeFromSuperview()
             return
@@ -70,7 +72,7 @@ final class FrostedHeaderChrome {
             contactShadow.wantsLayer = true
             scroll.addSubview(contactShadow, positioned: .above, relativeTo: nil)
         }
-        let headerRect = host.convert(host.bounds, to: scroll)
+        let headerRect = host.convert(plate ?? host.bounds, to: scroll)
         let content = scroll.contentView.frame
         let height: CGFloat = 8
         let y = scroll.isFlipped ? headerRect.maxY : headerRect.minY - height
@@ -83,7 +85,7 @@ final class FrostedHeaderChrome {
 /// Frosted sub-toolbar bar for grid/collection pages (e.g. Albums) with a trailing control.
 @MainActor
 final class TranslucentPageHeaderBar: NSView {
-    static let height: CGFloat = 28
+    static let height = SectionControlsStyle.bandHeight
 
     private var chrome: FrostedHeaderChrome!
     private weak var targetScrollView: NSScrollView?

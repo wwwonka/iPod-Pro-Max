@@ -171,18 +171,19 @@ import Testing
         return controls
     }
 
-    @Test func theLoupesHighlightEndsWhereTheToolbarSearchDoes() throws {
+    @Test func theLoupesHighlightEndsJustInsideTheToolbarSearch() throws {
         let (window, host, _, coordinator) = makeHosted(albumCount: 4, kind: .playlists)
         defer { window.close() }
         let bar = try #require(host.headerBar)
         // The toolbar's search field, as MacChrome places it, in the bar's coordinates.
         let windowWidth = bar.bounds.width + SectionControlsStyle.pageRightGap
         let searchRight = floor(windowWidth - CGFloat(WindowChromeMetrics.searchFieldTrailing)) + CGFloat(WindowChromeMetrics.searchFieldWidth)
+        let edge = searchRight - SectionControlsStyle.searchInset
         for counter in [nil, "104 songs"] {
             let controls = try showControls(host, coordinator, counter: counter)
             let loupe = bar.convert(controls.loupe.bounds, from: controls.loupe)
-            #expect(loupe.minY == 8 && loupe.height == 18 && loupe.width == 18)
-            #expect(loupe.maxX == searchRight, "its highlight fills its bounds")
+            #expect(loupe.midY == bar.bounds.midY && loupe.height == 20 && loupe.width == 22)
+            #expect(loupe.maxX == edge, "its highlight fills its bounds")
             let menu = bar.convert(controls.menuButton.bounds, from: controls.menuButton)
             #expect(loupe.minX - menu.maxX == 16)
             #expect(controls.loupe.corners == SectionControlsStyle.corners(inTopRightPanelCorner: false, panelRadius: 0))
@@ -193,7 +194,7 @@ import Testing
         bar.layoutSubtreeIfNeeded()
         controls.layoutSubtreeIfNeeded()
         let field = bar.convert(controls.filterView.bounds, from: controls.filterView)
-        #expect(field.maxX == searchRight, "opening keeps the edge")
+        #expect(field.maxX == edge, "opening keeps the edge")
         #expect(controls.filterView.inTopRightPanelCorner)
     }
 

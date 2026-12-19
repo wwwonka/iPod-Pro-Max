@@ -59,7 +59,7 @@ import Testing
         defer { window.close() }
         let table = NSTableView()
         table.addTableColumn(NSTableColumn(identifier: .init("2")))
-        let header = TranslucentHeaderView(frame: NSRect(x: 0, y: 0, width: 0, height: TrackTableGeometry.headerHeight))
+        let header = TranslucentHeaderView(frame: NSRect(x: 0, y: 0, width: 0, height: TrackTableGeometry.headerHeight + TrackTableGeometry.underHeader))
         table.headerView = header
         table.frame = NSRect(x: 0, y: 0, width: 780, height: 3000)
         let list = host(legacyScroll(table), x: 0, width: panelRight, in: root)
