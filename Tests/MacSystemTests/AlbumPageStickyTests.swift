@@ -74,7 +74,7 @@ import Testing
                     #expect(page.compactHeader.title.frame.maxX <= page.controls.frame.minX)
                 } else {
                     #expect(page.controls.frame.minY == inset + 4)
-                    #expect(page.bounds.width - page.controls.frame.maxX == 14, "just inside the toolbar search")
+                    #expect(page.bounds.width - page.controls.frame.maxX == 16, "just inside the toolbar search")
                 }
             }
             page.table.handleEscape()

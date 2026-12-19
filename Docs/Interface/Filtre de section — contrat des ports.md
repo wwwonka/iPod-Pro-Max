@@ -23,7 +23,7 @@ La session ne connaît ni horloge, ni vue, ni répondant natif. Les effets expri
 
 `SectionControlsLayout` (MacTheme) donne les deux états, fermé et ouvert, avec des `x` mesurés depuis le bord droit du contrôle.
 
-- Le bord droit ne bouge jamais. Il est 4 pt en retrait de celui de Search, pour le survol de la loupe fermée (22 × 20 pt, rayon 3) comme pour le champ ouvert (150 × 20 pt).
+- Le bord droit ne bouge jamais. Il est 6 pt en retrait de celui de Search, pour le survol de la loupe fermée (22 × 20 pt, rayon 3) comme pour le champ ouvert (150 × 20 pt).
 - Le contrôle est centré dans une bande de 28 pt : la barre d’une grille, ou le rang au-dessus des titres d’une liste.
 - Le champ naît du rectangle de la loupe. Une seule distance (`travel`) et une seule courbe déplacent son bord gauche, la loupe et le texte : le retrait entre eux est constant. Le contour est élargi, jamais étiré. Seul le texte est coupé au bord droit, par un fondu.
 - L’ouverture dure 0,38 s et la fermeture 0,46 s, avec une courbe amortie sans rebond (`fieldCurve`). Le focus est pris tout de suite. Dès la fermeture, le bouton reprend les clics ; son survol n’est dessiné qu’à la fin.

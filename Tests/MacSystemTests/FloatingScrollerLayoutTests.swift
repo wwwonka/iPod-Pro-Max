@@ -75,7 +75,7 @@ import Testing
             let clip = list.scroll.contentView
             #expect(abs(clip.bounds.minY + clip.contentInsets.top) < 0.5, "a list at its top stays there")
             #expect((header.sectionControls != nil) == kind.showsListControls)
-            #expect(abs(rect.maxY - header.convert(header.bounds, to: nil).minY) < 0.5)
+            #expect(abs(rect.maxY - header.convert(header.plate, to: nil).minY) < 0.5)
             #expect(abs(initial.maxY - rect.maxY - (kind.showsListControls ? 18 : 0)) < 0.5)
         }
     }
@@ -89,10 +89,10 @@ import Testing
         table.frame = NSRect(x: 0, y: 0, width: 780, height: 3000)
         let list = host(legacyScroll(table), x: 0, width: panelRight, in: root)
         let rect = try track(of: list)
-        let header = try #require(table.headerView)
-        let headerRect = header.convert(header.bounds, to: nil)
+        let header = try #require(table.headerView as? TranslucentHeaderView)
+        let headerRect = header.convert(header.plate, to: nil)
         #expect(headerRect.height > 0)
-        #expect(abs(rect.maxY - headerRect.minY) < 0.5)
+        #expect(abs(rect.maxY - headerRect.minY) < 0.5, "flush with what the header draws")
         #expect(rect.maxY < panelTop)
         #expect(abs(rect.maxX - (panelRight - edge)) < 0.5)
         #expect(abs(rect.minY - panelBottom) < 0.5)

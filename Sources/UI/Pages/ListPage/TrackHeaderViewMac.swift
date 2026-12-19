@@ -35,7 +35,7 @@ final class TranslucentHeaderView: NSTableHeaderView {
     var menuColumn: NSTableColumn?
 
     /// What is drawn as the header: the frame without the space under it.
-    private var plate: NSRect {
+    var plate: NSRect {
         NSRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - TrackTableGeometry.underHeader))
     }
 

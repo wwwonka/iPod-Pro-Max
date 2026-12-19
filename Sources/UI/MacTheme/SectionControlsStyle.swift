@@ -13,7 +13,7 @@ public enum SectionControlsStyle {
     /// split view's content is wider than the window.
     public static let pageRightGap: CGFloat = 2
     /// The loupe's highlight, and the open field, end this far inside the toolbar's search.
-    public static let searchInset: CGFloat = 4
+    public static let searchInset: CGFloat = 6
     /// From the page's right edge.
     public static let trailingInset = CGFloat(WindowChromeMetrics.searchFieldRightGap) - pageRightGap + searchInset
     public static let height: CGFloat = 20

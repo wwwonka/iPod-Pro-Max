@@ -148,7 +148,7 @@ import MacTheme
         let x = gutter.midX >= sourceFrame.midX ? visible.maxX - gutter.width - 1 - edge : visible.minX + edge
         let span = ScrollerTrackStyle.span(visible: Double(visible.minY)...Double(visible.maxY),
                                            panel: Double(pane.minY)...Double(pane.maxY),
-                                           headerBottoms: headers(above: source).map { Double($0.convert($0.bounds, to: nil).minY) })
+                                           headerBottoms: headers(above: source).map { Double($0.convert(Self.plate(of: $0), to: nil).minY) })
         guard span.top > span.bottom else { overlay.isHidden = true; return }
         let frame = host.convert(NSRect(x: x, y: CGFloat(span.bottom), width: gutter.width + 1, height: CGFloat(span.top - span.bottom)), from: nil)
         if overlay.isHidden { overlay.isHidden = false }
@@ -188,6 +188,10 @@ import MacTheme
         if let header = (source.documentView as? NSTableView)?.headerView { views.append(header) }
         if let host = source.superview as? UnderToolbarHost, host.scroll === source, let bar = host.headerBar { views.append(bar) }
         return views.filter { !$0.isHiddenOrHasHiddenAncestor && $0.bounds.height > 0 }
+    }
+    /// What a header draws: a list's own keeps some empty space under its plate, which the track may use.
+    private static func plate(of header: NSView) -> NSRect {
+        (header as? TranslucentHeaderView)?.plate ?? header.bounds
     }
     private func moveSource() {
         guard let source, let documentView = source.documentView else { return }

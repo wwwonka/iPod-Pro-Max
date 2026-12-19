@@ -12,7 +12,7 @@ import SwiftCrossUI
     override var isFlipped: Bool { true }
     var contentWidth: CGFloat = 0 { didSet { if abs(contentWidth - oldValue) >= 0.5 { needsLayout = true } } }
     private let title = NSTextField(labelWithString: "")
-    private let divider = NSBox()
+    private let divider = FadedRule()
     private let summary = NSTextField(labelWithString: "")
     private let play = CircleButton(symbolName: "play.fill", size: 11, tint: .controlAccentColor)
     private let shuffle = CircleButton(symbolName: "shuffle", size: 11, tint: .controlAccentColor)
@@ -35,9 +35,6 @@ import SwiftCrossUI
         super.init(frame: frameRect)
         title.font = .systemFont(ofSize: 28, weight: .bold)
         title.lineBreakMode = .byTruncatingTail
-        divider.boxType = .custom
-        divider.borderWidth = 0
-        divider.fillColor = NSColor.labelColor.withAlphaComponent(0.10)
         summary.font = .systemFont(ofSize: 11, weight: .semibold)
         summary.textColor = .secondaryLabelColor
         summary.lineBreakMode = .byTruncatingTail

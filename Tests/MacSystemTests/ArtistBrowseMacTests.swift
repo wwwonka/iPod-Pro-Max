@@ -47,10 +47,10 @@ import Testing
         let section = header.section
         section.layoutSubtreeIfNeeded()
         #expect(section.frame.minY == 4 && section.frame.height == 20)
-        #expect(header.bounds.width - section.frame.maxX == 14)
+        #expect(header.bounds.width - section.frame.maxX == 16)
         #expect(!section.inTopRightPanelCorner, "no panel corner here")
         let loupe = header.convert(section.loupe.bounds, from: section.loupe)
-        #expect(header.bounds.width - loupe.maxX == 14)
+        #expect(header.bounds.width - loupe.maxX == 16)
         let corners = section.loupe.corners
         #expect([corners.topLeft, corners.topRight, corners.bottomRight, corners.bottomLeft] == [3, 3, 3, 3])
         // Nothing of the heading collides with them, and it all stays inside the sticky header.
@@ -75,7 +75,7 @@ import Testing
         section.openFilter()
         header.layoutSubtreeIfNeeded()
         section.layoutSubtreeIfNeeded()
-        #expect(header.bounds.width - header.convert(section.filterView.bounds, from: section.filterView).maxX == 14)
+        #expect(header.bounds.width - header.convert(section.filterView.bounds, from: section.filterView).maxX == 16)
     }
 
     @Test func individualFavoriteAndPersistentFilter() {
