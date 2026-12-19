@@ -6,10 +6,11 @@ import MacTheme
 /// Plays `ScrollRevealSession` on a track table's rows, straight from its scroll events: no timer, and
 /// nothing to undo in a row but its animations.
 @MainActor final class TrackRowReveal {
-    private var session = ScrollRevealSession<SongOccurrence>(threshold: RevealMotion.threshold)
+    private var session = ScrollRevealSession<SongOccurrence>(
+        threshold: RevealMotion.threshold, fullDuration: RevealMotion.row.card.duration, shortestDuration: RevealMotion.shortest)
     private var keys: [SongOccurrence] = []
-    /// Entered by the last scroll event, before AppKit made their view.
-    private var unmade: Set<SongOccurrence> = []
+    /// How long the rows entered by the last scroll event play, before AppKit made their view.
+    private var unmade: [SongOccurrence: Double] = [:]
     private var unsettled = true
 
     /// The page was left, or the table shows another list.
@@ -28,22 +29,28 @@ import MacTheme
     func settle(_ table: NSTableView) {
         guard unsettled, let bounds = table.enclosingScrollView?.contentView.bounds else { return }
         unsettled = false
-        unmade = []
+        unmade = [:]
         table.enumerateAvailableRowViews { view, _ in Self.stop(view) }
         session.settle(top: bounds.minY, bottom: bounds.maxY, items: items(of: table, in: bounds))
     }
 
-    func scrolled(_ table: NSTableView) {
+    func scrolled(_ table: NSTableView, at time: Double = CACurrentMediaTime()) {
         // Scrolled while its rows are being replaced, to reach the playing song for one.
         guard !unsettled, let bounds = table.enclosingScrollView?.contentView.bounds else { return }
-        apply(session.scroll(top: bounds.minY, bottom: bounds.maxY, items: items(of: table, in: bounds)), in: table)
+        apply(session.scroll(top: bounds.minY, bottom: bounds.maxY, time: time, items: items(of: table, in: bounds)), in: table)
+    }
+
+    /// The gesture, or its inertia, ended.
+    func rested(_ table: NSTableView) {
+        guard !unsettled else { return }
+        apply(session.rest(), in: table)
     }
 
     /// AppKit made, or reused, the view of a row.
     func added(_ view: NSTableRowView, row: Int) {
         guard keys.indices.contains(row) else { return }
-        if unmade.remove(keys[row]) != nil {
-            Self.play(view)
+        if let duration = unmade.removeValue(forKey: keys[row]) {
+            Self.play(view, lasting: duration)
         } else if session.isWaiting(keys[row]), let layer = view.layer {
             RevealMac.hold(layer)
         }
@@ -54,16 +61,16 @@ import MacTheme
         for cell in view.subviews { RevealMac.stop(cell.layer) }
     }
 
-    static func play(_ view: NSTableRowView, reduceMotion: Bool? = nil) {
+    static func play(_ view: NSTableRowView, lasting duration: Double = RevealMotion.row.card.duration, reduceMotion: Bool? = nil) {
         guard let layer = view.layer else { return }
         let cells = view.subviews.filter { $0 is NSTableCellView }
         for cell in cells { cell.wantsLayer = true }
-        RevealMac.play(RevealMotion.row.respecting(reduceMotion: reduceMotion ?? RevealMac.reducesMotion), on: layer,
-                       texts: cells.compactMap(\.layer), downward: view.superview?.isFlipped ?? true)
+        let motion = RevealMotion.row.respecting(reduceMotion: reduceMotion ?? RevealMac.reducesMotion).lasting(duration)
+        RevealMac.play(motion, on: layer, texts: cells.compactMap(\.layer), downward: view.superview?.isFlipped ?? true)
     }
 
     private func apply(_ changes: ScrollRevealSession<SongOccurrence>.Changes, in table: NSTableView) {
-        unmade = []
+        unmade = [:]
         guard !changes.isEmpty else { return }
         var views: [SongOccurrence: NSTableRowView] = [:]
         table.enumerateAvailableRowViews { [keys] view, row in
@@ -71,8 +78,8 @@ import MacTheme
         }
         for key in changes.show { views[key].map(Self.stop) }
         for key in changes.wait { if let layer = views[key]?.layer { RevealMac.hold(layer) } }
-        for key in changes.enter {
-            if let view = views[key] { Self.play(view) } else { unmade.insert(key) }
+        for entrance in changes.enter {
+            if let view = views[entrance.key] { Self.play(view, lasting: entrance.duration) } else { unmade[entrance.key] = entrance.duration }
         }
     }
 

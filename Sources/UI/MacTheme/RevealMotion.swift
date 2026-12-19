@@ -13,12 +13,29 @@ public struct RevealMotion: Equatable, Sendable {
     public let text: Track
     /// How far below its place the item starts (points). 0: it only fades.
     public let rise: Double
+    /// The opacity the fades start from.
+    public let startOpacity: Double
 
     public init(rise: Double = ViewTransitionTiming.rowRise, duration: Double = ViewTransitionTiming.rowFade,
                 textLead: Double = ViewTransitionTiming.rowTextLead) {
+        self.init(rise: rise, card: Track(delay: 0, duration: duration),
+                  text: Track(delay: textLead, duration: max(0.1, duration - textLead)), startOpacity: 0)
+    }
+
+    private init(rise: Double, card: Track, text: Track, startOpacity: Double) {
         self.rise = rise
-        card = Track(delay: 0, duration: duration)
-        text = Track(delay: textLead, duration: max(0.1, duration - textLead))
+        self.card = card
+        self.text = text
+        self.startOpacity = startOpacity
+    }
+
+    /// The same entrance in less time: quicker, and fainter so that the text can be read throughout.
+    public func lasting(_ duration: Double) -> RevealMotion {
+        guard duration < card.duration else { return self }
+        let part = max(0, duration / card.duration)
+        func shorter(_ track: Track) -> Track { Track(delay: track.delay * part, duration: track.duration * part) }
+        return RevealMotion(rise: rise * part, card: shorter(card), text: shorter(text),
+                            startOpacity: startOpacity + (1 - startOpacity) * (1 - part) * Self.legibility)
     }
 
     /// A song scrolled to.
@@ -32,4 +49,8 @@ public struct RevealMotion: Equatable, Sendable {
     public static let curve = (0.0, 0.0, 0.58, 1.0)
     /// The part of an item that must show before it enters.
     public static let threshold = 0.15
+    /// How close to opaque the shortest entrances start.
+    static let legibility = 0.75
+    /// Shorter than this (seconds), an entrance is only a flicker.
+    public static let shortest = 0.06
 }

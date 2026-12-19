@@ -118,6 +118,9 @@ struct TrackTable: NSViewRepresentable {
                 table.listScrolled()
             }
         }
+        context.coordinator.resting = NotificationCenter.default.addObserver(
+            forName: NSScrollView.didEndLiveScrollNotification, object: scroll, queue: .main
+        ) { [weak table] _ in MainActor.assumeIsolated { if let table { table.coordinator?.reveal.rested(table) } } }
         return UnderToolbarHost(scroll)
     }
 
@@ -156,7 +159,8 @@ struct TrackTable: NSViewRepresentable {
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
         weak var table: NSTableView?
         var scrolling: NSObjectProtocol?
-        deinit { if let scrolling { NotificationCenter.default.removeObserver(scrolling) } }
+        var resting: NSObjectProtocol?
+        deinit { for observer in [scrolling, resting] { observer.map(NotificationCenter.default.removeObserver) } }
         var viewKey = ""
         var sortScope = ""
         var listKind: TrackListKind = .allSongs

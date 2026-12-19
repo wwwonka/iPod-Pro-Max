@@ -7,14 +7,28 @@ import Testing
 
 @MainActor
 @Suite(.serialized) struct TrackRowRevealTests {
+    private final class Clock { var time = 0.0 }
+
     @MainActor private struct List {
+        let clock: Clock
         let window: NSWindow, scroll: TrackScrollView, table: MusicTrackTable, coordinator: TrackTable.Coordinator
         var clip: NSClipView { scroll.contentView }
         var step: CGFloat { table.rect(ofRow: 1).minY - table.rect(ofRow: 0).minY }
 
+        /// Reaches a row step by step, at `speed` viewports per second, with the test's own clock.
+        func glide(to row: Int, speed: Double = 0.5, each: () -> Void = {}) {
+            let end = table.rect(ofRow: row).maxY - clip.bounds.height, step = clip.bounds.height * CGFloat(speed) / 60
+            while clip.bounds.minY < end {
+                clock.time += 1.0 / 60
+                clip.scroll(to: NSPoint(x: 0, y: min(end, clip.bounds.minY + step)))
+                window.layoutIfNeeded()
+                each()
+            }
+        }
         /// Puts `part` of a row above the list's lower edge.
         func show(_ part: CGFloat, of row: Int) {
             let rect = table.rect(ofRow: row)
+            clock.time += 1
             clip.scroll(to: NSPoint(x: 0, y: rect.minY + rect.height * part - clip.bounds.height))
             scroll.reflectScrolledClipView(clip)
             window.layoutIfNeeded()
@@ -35,7 +49,7 @@ import Testing
     }
 
     private func list(_ rows: [TrackRow]) -> List {
-        let table = MusicTrackTable(), coordinator = TrackTable.Coordinator()
+        let table = MusicTrackTable(), coordinator = TrackTable.Coordinator(), clock = Clock()
         TrackTable.configure(table)
         coordinator.table = table
         table.coordinator = coordinator
@@ -46,20 +60,21 @@ import Testing
         scroll.contentView.postsBoundsChangedNotifications = true
         coordinator.scrolling = NotificationCenter.default.addObserver(
             forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main
-        ) { [weak table] _ in MainActor.assumeIsolated { if let table { table.coordinator?.reveal.scrolled(table) } } }
+        ) { [weak table] _ in MainActor.assumeIsolated { if let table { table.coordinator?.reveal.scrolled(table, at: clock.time) } } }
         let window = NSWindow(contentRect: scroll.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = scroll
         window.layoutIfNeeded()
         coordinator.reconcile(rows, in: table, key: "songs", scope: "", columnsChanged: false)
         window.layoutIfNeeded()
-        return List(window: window, scroll: scroll, table: table, coordinator: coordinator)
+        return List(clock: clock, window: window, scroll: scroll, table: table, coordinator: coordinator)
     }
 
     @Test func rowsWaitThenEnterOnceAndLeaveSelectionAlone() throws {
         let list = list(songs(200))
         #expect(list.moving.isEmpty, "Nothing moves on arrival")
         list.table.selectRowIndexes([2], byExtendingSelection: false)
+        list.glide(to: 29)
         list.show(0.05, of: 30)
         #expect(list.waits(30) && list.enters(29))
         list.show(0.10, of: 30)
@@ -81,6 +96,39 @@ import Testing
         #expect(list.animation(30) == nil || list.animation(30) === before, "Coming back doesn't replay")
     }
 
+    /// In real time: Core Animation plays the entrances on its own clock.
+    @Test func aFastListStaysReadableAboveItsLowestThird() throws {
+        let list = list(songs(400)), height = list.clip.bounds.height
+        for speed in [3.0, 12] {
+            var entered: Set<Int> = []
+            // The first event after a pause tells little of the speed.
+            let steady = list.table.rows(in: list.clip.bounds).upperBound + 8
+            list.clock.time = CACurrentMediaTime()
+            let end = list.clip.bounds.minY + height * 3
+            while list.clip.bounds.minY < end {
+                RunLoop.main.run(until: Date().addingTimeInterval(1.0 / 60))
+                let now = CACurrentMediaTime(), elapsed = now - list.clock.time
+                list.clock.time = now
+                list.clip.scroll(to: NSPoint(x: 0, y: list.clip.bounds.minY + height * CGFloat(speed * elapsed)))
+                list.window.layoutIfNeeded()
+                for row in list.moving {
+                    let rect = list.table.rect(ofRow: row)
+                    guard rect.intersects(list.clip.bounds), list.enters(row), let animation = list.animation(row),
+                          animation.beginTime + animation.duration > CACurrentMediaTime() else { continue }
+                    #expect(rect.minY >= list.clip.bounds.maxY - height / 3 - 1)
+                    guard row > steady else { continue }
+                    entered.insert(row)
+                    #expect(animation.duration < RevealMotion.row.card.duration)
+                }
+            }
+            #expect(speed == 3 ? entered.count > 10 : entered.isEmpty)
+        }
+        list.show(0.05, of: 300)
+        #expect(list.waits(300))
+        list.coordinator.reveal.rested(list.table)
+        #expect(list.enters(300), "Nothing stays hidden at rest")
+    }
+
     @Test func sortFilterAndResizeKeepWhatShowsStill() {
         let rows = songs(200), list = list(rows)
         list.show(0.05, of: 40)
@@ -100,14 +148,14 @@ import Testing
 
     @Test func aNewVisitPlaysAgain() {
         let rows = songs(200), list = list(rows)
-        list.show(1, of: 30)
+        list.glide(to: 30)
         #expect(list.enters(30))
         list.coordinator.suspend(in: list.scroll)
         list.show(1, of: 8)
         list.coordinator.reconcile(nil, in: list.table, key: "songs", scope: "", columnsChanged: false)
         list.window.layoutIfNeeded()
         #expect(list.moving.isEmpty)
-        list.show(1, of: 30)
+        list.glide(to: 30)
         #expect(list.enters(30))
     }
 

@@ -14,7 +14,7 @@ import MacTheme
 
     /// `downward`: y grows downward in the layer that holds `layer`.
     static func play(_ motion: RevealMotion, on layer: CALayer, texts: [CALayer] = [], downward: Bool) {
-        var animations: [CAAnimation] = [fade()]
+        var animations: [CAAnimation] = [fade(from: motion.startOpacity)]
         if motion.rise != 0 {
             let move = CABasicAnimation(keyPath: "transform.translation.y")
             move.fromValue = CGFloat(downward ? motion.rise : -motion.rise)
@@ -25,7 +25,7 @@ import MacTheme
         let group = CAAnimationGroup()
         group.animations = animations
         add(group, motion.card, to: layer, key: key)
-        for text in texts { add(fade(), motion.text, to: text, key: textKey) }
+        for text in texts { add(fade(from: motion.startOpacity), motion.text, to: text, key: textKey) }
     }
 
     /// Reveals something the user just added, whole: it has no card for its text to follow.
@@ -51,9 +51,9 @@ import MacTheme
         layer?.removeAnimation(forKey: textKey)
     }
 
-    private static func fade() -> CABasicAnimation {
+    private static func fade(from opacity: Double) -> CABasicAnimation {
         let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
+        fade.fromValue = opacity
         fade.toValue = 1
         return fade
     }
