@@ -173,6 +173,87 @@ import Testing
     private let song = TrackRow(id: UUID().uuidString, title: "Song", artist: "Artist", album: "Album",
                                 number: "1", year: "2026", duration: "3:00", path: "/fixture/song.mp3")
 
+    private func order(_ table: NSTableView) -> [String] { table.tableColumns.compactMap { $0.trackSpec?.id } }
+
+    @Test func activatingAColumnPutsItLeftOfTheClickedHeader() throws {
+        // A kind no other test uses: the order lives in the shared app model.
+        let (_, table, coordinator) = fixture(kind: .audiobooks, favorites: true)
+        AppModel.shared.appearance.didChange.observe(coordinator) { [weak coordinator] in coordinator?.appearanceChanged() }
+        let header = try #require(table.headerView as? TranslucentHeaderView)
+        func activate(_ id: String, on clicked: String?) throws {
+            AppModel.shared.appearance.setColumn(id, hidden: true, for: .audiobooks)
+            header.menuColumn = table.tableColumns.first { $0.trackSpec?.id == clicked }
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            coordinator.menuNeedsUpdate(menu)
+            menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.representedObject as? String == id }))
+            #expect(table.tableColumns.first { $0.trackSpec?.id == id }?.isHidden == false)
+        }
+        try activate("year", on: "artist")
+        #expect(order(table) == ["sync", "number", "title", "year", "artist", "album", "time", "dateAdded", "status", "favorite"])
+        try activate("year", on: "sync")
+        #expect(order(table).prefix(2) == ["sync", "year"])
+        try activate("year", on: "favorite")
+        #expect(order(table).suffix(3) == ["year", "status", "favorite"])
+        try activate("number", on: nil)
+        #expect(order(table).suffix(4) == ["year", "number", "status", "favorite"])
+    }
+
+    @Test func draggingAHeaderMovesSavesOnceAndEscapeCancels() throws {
+        let (scroll, table, coordinator) = fixture(kind: .tvShows, favorites: true)
+        AppModel.shared.appearance.didChange.observe(coordinator) { [weak coordinator] in coordinator?.appearanceChanged() }
+        let window = NSWindow(contentRect: scroll.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = scroll
+        scroll.tile()
+        window.layoutIfNeeded()
+        let header = try #require(table.headerView as? TranslucentHeaderView)
+        var changes = 0
+        let observation = AppModel.shared.appearance.didChange.observe { changes += 1 }
+        defer { withExtendedLifetime(observation) {} }
+        func x(_ id: String) -> CGFloat { header.headerRect(ofColumn: order(table).firstIndex(of: id)!).midX }
+        func mouse(_ type: NSEvent.EventType, _ x: CGFloat) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: header.convert(NSPoint(x: x, y: 15), to: nil), modifierFlags: [], timestamp: 0,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        let escape = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                                   context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        func press(_ id: String, then events: [NSEvent]) {
+            var events = events[...]
+            TrackColumnDragMac(at: NSPoint(x: x(id), y: 15), in: header)?.track(from: mouse(.leftMouseDown, x(id))) { events.popFirst() }
+            #expect(events.isEmpty)
+        }
+        let start = order(table), widths = table.tableColumns.map(\.width)
+        let title = table.tableColumns[titleColumn]
+
+        press("title", then: [mouse(.leftMouseDragged, x("title") + 3), mouse(.leftMouseUp, x("title") + 3)])
+        #expect(title.title == "Title ↑" && order(table) == start && changes == 0, "Under the threshold it is a click")
+        press("title", then: [mouse(.leftMouseDragged, x("time")), escape, mouse(.leftMouseDragged, x("time")), mouse(.leftMouseUp, x("time"))])
+        #expect(title.title == "Title ↑" && order(table) == start && changes == 0)
+        #expect(table.tableColumns.map(\.width) == widths)
+
+        press("title", then: [mouse(.leftMouseDragged, x("title") + 30), mouse(.leftMouseDragged, x("time") + 90), mouse(.leftMouseUp, x("time") + 90)])
+        #expect(changes == 1)
+        #expect(order(table) == ["sync", "number", "artist", "album", "year", "time", "dateAdded", "title", "status", "favorite"])
+        #expect(title.title == "Title ↑" && header.columnDrag == nil)
+        #expect(abs(title.width - widths[titleColumn]) <= 1)
+        #expect(table.frame.width == scroll.contentView.bounds.width)
+
+        // Titles and cells carry the same shift while dragging.
+        let drag = try #require(TrackColumnDragMac(at: NSPoint(x: x("title"), y: 15), in: header))
+        drag.move(by: -40)
+        let cell = try #require(table.view(atColumn: order(table).firstIndex(of: "title")!, row: 0, makeIfNecessary: false))
+        let shifts = [cell, try #require(header.titleView(of: title))].map {
+            ($0.layer?.animation(forKey: "columnDrag") as? CABasicAnimation)?.toValue as? CGFloat
+        }
+        #expect(shifts == [-40, -40])
+        drag.cancel()
+        #expect(cell.alphaValue == 1 && changes == 1)
+        #expect(TrackColumnDragMac(at: NSPoint(x: header.headerRect(ofColumn: order(table).firstIndex(of: "title")!).minX + 2, y: 15), in: header) == nil,
+                "A divider still resizes")
+        #expect(TrackColumnDragMac(at: NSPoint(x: x("favorite"), y: 15), in: header) == nil)
+    }
+
     @Test func edgesAndHeader() throws {
         let table = MusicTrackTable()
         let coordinator = TrackTable.Coordinator()
@@ -188,9 +269,6 @@ import Testing
         #expect(shown.last === table.tableColumns[trackColumns.count - 1])
         #expect(trackColumns[syncColumn].width == trackColumns[favoriteColumn].width)
         #expect(trackColumns[favoriteColumn].width < 18)
-        #expect(!coordinator.tableView(table, shouldReorderColumn: titleColumn, toColumn: syncColumn))
-        #expect(!coordinator.tableView(table, shouldReorderColumn: titleColumn, toColumn: favoriteColumn))
-        #expect(coordinator.tableView(table, shouldReorderColumn: titleColumn, toColumn: 3))
         let sync = try #require(coordinator.tableView(table, viewFor: shown.first, row: 0) as? SyncTrackCell)
         #expect(!sync.checkbox.isHidden && sync.checkbox.isEnabled)
         let title = NSRect(x: 22, y: 0, width: 200, height: 49)

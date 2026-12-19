@@ -374,7 +374,6 @@ private func checkSongListAppearance() {
     toggled = nil
     favCell?.favorite.performClick(nil)
     precondition(toggled?.ids == ["song-0"] && toggled?.favorite == false, "Clicking FavoriteButton toggles favorite state")
-    precondition(list.tableView(table, shouldReorderColumn: 0, toColumn: 1) == false && list.tableView(table, shouldReorderColumn: 2, toColumn: 0) == false)
 
     // Columns: per-list defaults, the title can't be hidden, the menu shows the state.
     let savedRecentHidden = appearance.hiddenColumns(for: .recentMusic)

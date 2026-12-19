@@ -148,14 +148,14 @@ public enum TrackListColumns {
         return ["sync"] + normalizedOrder(saved).filter(known.contains) + ["status", "favorite"]
     }
 
-    /// The order to save once `id` is placed just left of `anchor`, whatever hidden columns lie
-    /// between. At the edges it stops inside the fixed columns. Nil when either can't be used.
-    static func order(saved: [String]?, inserting id: String, before anchor: String) -> [String]? {
+    /// The order to save once `id` is placed just left of `anchor` (last when nil), whatever
+    /// hidden columns lie between. At the edges it stops inside the fixed columns. Nil when either can't be used.
+    static func order(saved: [String]?, inserting id: String, before anchor: String?) -> [String]? {
         var order = normalizedOrder(saved)
-        guard movableColumns.contains(id), trackColumns.contains(where: { $0.id == anchor }) else { return nil }
+        guard movableColumns.contains(id), anchor == nil || trackColumns.contains(where: { $0.id == anchor }) else { return nil }
         guard id != anchor else { return order }
         order.removeAll { $0 == id }
-        let index = anchor == "sync" ? 0 : order.firstIndex(of: anchor) ?? order.endIndex
+        let index = anchor == "sync" ? 0 : order.firstIndex { $0 == anchor } ?? order.endIndex
         order.insert(id, at: index)
         return order
     }

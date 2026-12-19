@@ -19,4 +19,7 @@ public enum TrackTableGeometry {
     public static func dividerHeight(plate: Double) -> Double { plate / 2 }
     public static let headerTextTop = 12.0
     public static let headerTextBottom = 3.0
+    /// While a column is dragged, the others fade so its text reads above theirs, and slide to make room.
+    public static let dragNeighborOpacity = 0.35
+    public static let columnSlide = 0.18
 }

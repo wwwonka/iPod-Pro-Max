@@ -122,14 +122,37 @@ import Testing
 
     @Test func insertingStaysInsideTheEdgesAndKeepsUnknownColumns() {
         let saved = ["number", "title", "bpm", "artist", "album", "year", "time", "dateAdded"]
-        func insert(_ id: String, _ anchor: String) -> [String]? {
+        func insert(_ id: String, _ anchor: String?) -> [String]? {
             TrackListColumns.order(saved: saved, inserting: id, before: anchor)
         }
         #expect(insert("year", "artist") == ["number", "title", "bpm", "year", "artist", "album", "time", "dateAdded"])
         #expect(insert("year", "sync")?.first == "year")
         #expect(insert("year", "favorite")?.last == "year")
+        #expect(insert("year", nil)?.last == "year")
         #expect(insert("year", "year") == saved)
         #expect(insert("favorite", "title") == nil)
         #expect(insert("year", "nowhere") == nil)
+    }
+
+    @Test func aDraggedColumnPassesItsNeighborsAtTheirCenters() throws {
+        let slots: [TrackColumnDrag.Slot] = [.init(id: "title", minX: 20, width: 200), .init(id: "artist", minX: 220, width: 100),
+                                             .init(id: "year", minX: 320, width: 50)]
+        #expect(TrackColumnDrag("sync", in: slots) == nil)
+        var drag = try #require(TrackColumnDrag("artist", in: slots))
+        drag.move(by: 25)
+        #expect(drag.target == 1 && drag.landing == .unchanged && drag.offsets["year"] == 0)
+        drag.move(by: 26)
+        #expect(drag.landing == .before(nil) && drag.offsets == ["title": 0, "artist": 26, "year": -100])
+        drag.move(by: 900)
+        #expect(drag.offset == 50, "Never over the fixed columns")
+        drag.move(by: -100)
+        #expect(drag.target == 1)
+        drag.move(by: -900)
+        #expect(drag.offset == -200 && drag.landing == .before("title") && drag.leading == "artist")
+        #expect(drag.offsets["title"] == 100)
+
+        var first = try #require(TrackColumnDrag("title", in: slots))
+        first.move(by: 51)
+        #expect(first.landing == .before("year") && first.leading == "artist" && first.offsets["year"] == 0)
     }
 }

@@ -44,7 +44,8 @@ struct TrackTable: NSViewRepresentable {
         table.gridStyleMask = []
         table.rowHeight = 42
         table.allowsMultipleSelection = true
-        table.allowsColumnReordering = true
+        // The header moves columns itself (`TranslucentHeaderView`): AppKit's drag knows neither our titles nor Escape.
+        table.allowsColumnReordering = false
         table.allowsColumnResizing = true
         table.wantsLayer = true
         table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
@@ -252,11 +253,17 @@ struct TrackTable: NSViewRepresentable {
 
         // MARK: Columns
 
-        /// Shows and hides the native columns; no reload, so the scroll position stays.
+        /// Orders, shows and hides the native columns; no reload, so the scroll position stays.
         func applyColumns(deferReload: Bool = false) {
             guard let table else { return }
             let hidden = AppModel.shared.appearance.hiddenColumns(for: listKind)
             var changed = false
+            for (place, id) in AppModel.shared.appearance.columnOrder(for: listKind).enumerated() {
+                guard let current = table.tableColumns.firstIndex(where: { $0.trackSpec?.id == id }), current != place,
+                      table.tableColumns.indices.contains(place) else { continue }
+                table.moveColumn(current, toColumn: place)
+                changed = true
+            }
             for column in table.tableColumns {
                 guard let index = Int(column.identifier.rawValue), columns.indices.contains(index) else { continue }
                 let hide = !columns[index].isVisible(hidden: hidden, favorites: showsFavorites, sync: showsSyncCheckboxes)
@@ -375,7 +382,13 @@ struct TrackTable: NSViewRepresentable {
 
         @objc private func toggleColumn(_ sender: NSMenuItem) {
             guard let id = sender.representedObject as? String else { return }
-            AppModel.shared.appearance.setColumn(id, hidden: sender.state == .on, for: listKind)
+            let appearance = AppModel.shared.appearance
+            if sender.state == .on {
+                appearance.setColumn(id, hidden: true, for: listKind)
+            } else {
+                let clicked = (table?.headerView as? TranslucentHeaderView)?.menuColumn
+                appearance.insertColumn(id, before: clicked?.trackSpec?.id, for: listKind)
+            }
         }
 
         private func resetSort(in table: NSTableView, deferReload: Bool = false) {
@@ -576,17 +589,6 @@ struct TrackTable: NSViewRepresentable {
                   text == TrackDrag.payload, !TrackDrag.reorderIDs.isEmpty else { return false }
             let ids = TrackDrag.reorderIDs
             onReorderPlaylist?(ids, row)
-            return true
-        }
-
-        func tableView(_ tableView: NSTableView, shouldReorderColumn columnIndex: Int, toColumn newColumnIndex: Int) -> Bool {
-            guard tableView.tableColumns.indices.contains(columnIndex),
-                  let index = Int(tableView.tableColumns[columnIndex].identifier.rawValue),
-                  index != favoriteColumn, index != syncColumn else { return false }
-            let favCol = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier("\(favoriteColumn)"))
-            let syncCol = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier("\(syncColumn)"))
-            if favCol >= 0, newColumnIndex >= favCol { return false }
-            if syncCol >= 0, newColumnIndex <= syncCol { return false }
             return true
         }
 

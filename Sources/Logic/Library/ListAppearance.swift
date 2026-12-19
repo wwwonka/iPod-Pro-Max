@@ -123,9 +123,9 @@ public final class ListAppearance {
         didChange.send()
     }
 
-    /// Shows column `id` just left of column `anchor`: one change to the lists and one to the
+    /// Shows column `id` just left of column `anchor`, or last when nil: one change to the lists and one to the
     /// settings, so neither is ever seen moved but hidden, or shown in its old place.
-    public func insertColumn(_ id: String, before anchor: String, for kind: TrackListKind) {
+    public func insertColumn(_ id: String, before anchor: String?, for kind: TrackListKind) {
         guard let order = TrackListColumns.order(saved: orderByList[kind.rawValue], inserting: id, before: anchor) else { return }
         var hidden = hiddenColumns(for: kind)
         let shown = hidden.remove(id) != nil

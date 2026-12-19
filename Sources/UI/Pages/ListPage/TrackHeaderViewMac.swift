@@ -53,7 +53,12 @@ final class TranslucentHeaderView: NSTableHeaderView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard !isInControlsRow(convert(event.locationInWindow, from: nil)) else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        guard !isInControlsRow(point) else { return }
+        if let drag = TrackColumnDragMac(at: point, in: self) {
+            drag.track(from: event)
+            return
+        }
         super.mouseDown(with: event)
         (tableView?.enclosingScrollView as? TrackScrollView)?.finishResize()
     }
@@ -65,60 +70,90 @@ final class TranslucentHeaderView: NSTableHeaderView {
         return NSRect(x: rect.minX, y: plate - height, width: 1, height: height)
     }
 
+    /// One column's title and leading divider, moved together while a column is dragged.
+    private final class HeaderColumnView: NSView {
+        let label = NSTextField(labelWithString: "")
+        var hasDivider = false { didSet { if hasDivider != oldValue { needsDisplay = true } } }
+        override var isFlipped: Bool { true }
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            label.textColor = .secondaryLabelColor
+            label.lineBreakMode = .byTruncatingTail
+            addSubview(label)
+        }
+        required init?(coder: NSCoder) { fatalError() }
+        override func draw(_ dirtyRect: NSRect) {
+            guard let divider = TranslucentHeaderView.divider(in: bounds, plate: bounds.height, firstVisible: !hasDivider) else { return }
+            divider.clip()
+            FadedRule.header(color: HeaderLabelsView.ruleColor(for: self))?
+                .draw(from: NSPoint(x: divider.midX, y: divider.minY), to: NSPoint(x: divider.midX, y: divider.maxY), options: [])
+        }
+    }
+
     private final class HeaderLabelsView: NSView {
-        private var titles: [Int: NSTextField] = [:]
+        private var views: [String: HeaderColumnView] = [:]
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        override func draw(_ dirtyRect: NSRect) {
-            guard let header = superview as? NSTableHeaderView, let table = header.tableView else { return }
-            for label in titles.values { label.isHidden = true }
-            let count = table.tableColumns.count
-            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let dividerColor = NSColor.labelColor.withAlphaComponent(isDark ? 0.12 : 0.10)
-            let rule = FadedRule.header(color: dividerColor)
-            let first = table.tableColumns.firstIndex { !$0.isHidden }
-            let paragraph = NSMutableParagraphStyle()
-            paragraph.lineBreakMode = .byTruncatingTail
-            for col in 0..<count {
-                let tableColumn = table.tableColumns[col]
-                guard !tableColumn.isHidden else { continue }
-                let rect = header.headerRect(ofColumn: col)
-                guard !rect.isEmpty, rect.intersects(dirtyRect) else { continue }
-                if let divider = TranslucentHeaderView.divider(in: rect, plate: bounds.height, firstVisible: col == first) {
-                    NSGraphicsContext.saveGraphicsState()
-                    divider.clip()
-                    rule?.draw(from: NSPoint(x: divider.midX, y: divider.minY),
-                               to: NSPoint(x: divider.midX, y: divider.maxY), options: [])
-                    NSGraphicsContext.restoreGraphicsState()
-                }
-                if let index = Int(tableColumn.identifier.rawValue), columns.indices.contains(index),
-                   columns[index].id == "favorite" || columns[index].id == "sync" {
-                    continue
-                }
-                let padded = rect.insetBy(dx: TrackTableGeometry.headerPadding, dy: 0)
-                let font = tableColumn.headerCell.font ?? NSFont.systemFont(ofSize: 11, weight: .medium)
-                let textHeight = ceil(font.ascender - font.descender)
-                paragraph.alignment = (Int(tableColumn.identifier.rawValue).flatMap { columns.indices.contains($0) ? columns[$0].id : nil } == "time") ? .right : .left
-                let centered = NSRect(x: padded.minX,
-                                      y: bounds.height - TrackTableGeometry.headerHeight + TrackTableGeometry.headerTextTop,
-                                      width: max(0, padded.width),
-                                      height: textHeight)
-                let label = titles[col] ?? NSTextField(labelWithString: "")
-                if titles[col] == nil { titles[col] = label; addSubview(label) }
-                label.isHidden = false
+
+        static func ruleColor(for view: NSView) -> NSColor {
+            NSColor.labelColor.withAlphaComponent(isDark(view) ? 0.12 : 0.10)
+        }
+        private static func isDark(_ view: NSView) -> Bool {
+            view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        }
+
+        func view(for id: String) -> NSView? { views[id] }
+
+        func setLeading(_ id: String?) {
+            for (key, view) in views { view.hasDivider = key != id }
+        }
+
+        func place() {
+            guard let header = superview as? TranslucentHeaderView, let table = header.tableView else { return }
+            let shown = table.tableColumns.enumerated().filter { !$0.element.isHidden }
+            let ids = Set(shown.map(\.element.identifier.rawValue))
+            for (id, view) in views where !ids.contains(id) { view.isHidden = true }
+            for (index, column) in shown {
+                let id = column.identifier.rawValue
+                let view = views[id] ?? HeaderColumnView()
+                if views[id] == nil { views[id] = view; addSubview(view) }
+                let rect = header.headerRect(ofColumn: index)
+                view.isHidden = rect.isEmpty
+                view.frame = NSRect(x: rect.minX, y: 0, width: rect.width, height: bounds.height)
+                let label = view.label
+                label.isHidden = column.trackSpec?.id == "favorite" || column.trackSpec?.id == "sync"
+                let font = column.headerCell.font ?? NSFont.systemFont(ofSize: 11, weight: .medium)
                 label.font = font
-                label.textColor = .secondaryLabelColor
-                label.lineBreakMode = .byTruncatingTail
-                label.alignment = paragraph.alignment
-                label.stringValue = tableColumn.title
-                label.frame = centered
+                label.alignment = column.trackSpec?.id == "time" ? .right : .left
+                label.stringValue = column.title
+                label.frame = NSRect(x: TrackTableGeometry.headerPadding,
+                                     y: bounds.height - TrackTableGeometry.headerHeight + TrackTableGeometry.headerTextTop,
+                                     width: max(0, rect.width - TrackTableGeometry.headerPadding * 2),
+                                     height: ceil(font.ascender - font.descender))
             }
-            NSColor.white.withAlphaComponent(isDark ? 0.16 : 0.30).setFill()
+            if header.columnDrag == nil { setLeading(shown.first?.element.identifier.rawValue) }
+        }
+
+        override func layout() {
+            super.layout()
+            place()
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            NSColor.white.withAlphaComponent(Self.isDark(self) ? 0.16 : 0.30).setFill()
             NSRect(x: 0, y: 0, width: bounds.width, height: 0.5).fill()
-            dividerColor.setFill()
+            Self.ruleColor(for: self).setFill()
             NSRect(x: 0, y: bounds.height - 0.5, width: bounds.width, height: 0.5).fill()
         }
     }
+
+    /// The column drag under way, if any.
+    weak var columnDrag: TrackColumnDragMac?
+    func titleView(of column: NSTableColumn) -> NSView? { labels.view(for: column.identifier.rawValue) }
+    /// The first column shown has no divider.
+    func setLeading(_ column: NSTableColumn?) { labels.setLeading(column?.identifier.rawValue) }
+    func placeTitles() { labels.place() }
 
     private var chrome: FrostedHeaderChrome!
     private let labels = HeaderLabelsView()
@@ -144,10 +179,11 @@ final class TranslucentHeaderView: NSTableHeaderView {
     override func setNeedsDisplay(_ invalidRect: NSRect) {
         super.setNeedsDisplay(invalidRect)
         labels.needsDisplay = true
+        labels.needsLayout = true
     }
     override func layout() {
         super.layout()
-        // `HeaderLabelsView` draws the top/bottom hairlines together with column dividers.
+        // `HeaderLabelsView` draws the top/bottom hairlines, under the column dividers.
         chrome.layout(in: self, plate: plate, scrollView: enclosingScrollView, drawHairlines: false)
         labels.frame = plate
         if let sectionControls {
@@ -156,6 +192,7 @@ final class TranslucentHeaderView: NSTableHeaderView {
                                            y: SectionControlsStyle.inset, width: size.width, height: size.height)
         }
         labels.needsDisplay = true
+        labels.needsLayout = true
     }
 }
 #endif
