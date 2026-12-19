@@ -29,6 +29,7 @@ Les alphas viennent de mesures sur un `NSToolbarItem` natif en mode sombre ; le 
 
 - **Pas de clignotement** : un clic relâché dans le bouton le garde « allumé » (`activated`) jusqu’à ce que la sélection arrive.
 - **Animations** : la plaque et la couleur du glyphe utilisent un fondu calme et presque symétrique, 0,18 s à l'entrée et 0,16 s à la sortie, tous deux en ease-in-out. Quitter une section ou choisir un extra laisse donc le highlight se dissiper au lieu de le couper net.
+- **Balayage de la sidebar** : sous les doigts, le highlight se penche au plus à mi-chemin du voisin. Dès qu'ils se lèvent, il s'éteint là où on le voit pendant que celui de la section d'arrivée s'allume (0,26 s au plus, 0,14 s au moins s'il est repris en cours de route) ; la navigation, elle, attend toujours que la page se pose. Un nouveau geste reprend le highlight tel qu'il est affiché, sans rien mettre en file. Avec *Reduce Motion*, il ne se déplace pas : il ne reste que le fondu.
 - **Forme** : le carré de 36 pt a un rayon continu de 8 pt, comme une plaque de `NSToolbarItem` compact plutôt qu'un bouton très arrondi.
 - **Zone de réaction élargie** : 6 pt de chaque côté et 4 pt en haut et en bas du carré de 36 pt. Les 8 pt entre deux boutons appartiennent à l’un ou à l’autre, comme dans le Dock. Le carré dessiné ne change pas.
 - Aucun timer au repos : le délai de survol est un `DispatchWorkItem` annulable.

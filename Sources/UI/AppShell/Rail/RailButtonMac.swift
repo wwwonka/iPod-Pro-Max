@@ -10,8 +10,11 @@ import Foundation
 /// button gets its own tint. The effects are drawn here (the system's toolbar bezel didn't follow
 /// the icons' shape), and nothing runs while the pointer is still.
 final class RailButton: NSButton {
-    /// While a sidebar swipe moves the rail's own floating plate, the buttons draw none.
-    var plateHidden = false { didSet { if plateHidden != oldValue { refresh() } } }
+    /// During a sidebar swipe the rail draws the highlight itself: whether the glyph is the lit one.
+    /// Nil outside a swipe, when the button draws its own plate.
+    var swipeLit: Bool? {
+        didSet { if swipeLit != oldValue { refresh(animated: oldValue != nil && swipeLit != nil) } }
+    }
     var isCurrent = false {
         didSet {
             guard isCurrent != oldValue else { return }
@@ -26,7 +29,8 @@ final class RailButton: NSButton {
     /// Set when a click released inside: the button keeps its selected look until the selection
     /// catches up, so the glyph doesn't fall back to the hover color in between.
     private var activated = false { didSet { if activated != oldValue { refresh() } } }
-    var isDropTarget = false { didSet { refresh() } }
+    /// Set on every update of the rail: only a change redraws, or it would cut a fade short.
+    var isDropTarget = false { didSet { if isDropTarget != oldValue { refresh() } } }
 
     /// Pause under the pointer before the hover plate starts to fade in.
     static let hoverDelay = 0.4
@@ -304,7 +308,8 @@ final class RailButton: NSButton {
         let tint: NSColor
         if isDropTarget { plate = .controlAccentColor; tint = .white }
         else if (pressed || menuOpen) && active { plate = Self.overlay(0.13); tint = .white }
-        else if plateHidden && isCurrent { plate = .clear; tint = .white }
+        else if swipeLit == true { plate = .clear; tint = .white }
+        else if swipeLit == false && isCurrent { plate = .clear; tint = active ? .secondaryLabelColor : NSColor.labelColor.withAlphaComponent(0.3) }
         else if (isCurrent || activated) && active { plate = Self.overlay(0.065); tint = .white }
         else if isCurrent { plate = NSColor.white.withAlphaComponent(0.08); tint = NSColor.labelColor.withAlphaComponent(0.35) }
         else if hovering && active { plate = Self.overlay(0.065); tint = .secondaryLabelColor }

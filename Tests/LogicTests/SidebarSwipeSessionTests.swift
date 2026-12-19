@@ -210,4 +210,14 @@ import Testing
         #expect(SidebarSwipeSession.pageOffset(1, at: 200, width: 200) == 0)
         #expect(SidebarSwipeSession.pageOffset(0, at: 50, width: 200) == -50)
     }
+
+    @Test func theHighlightLeansByWhatTheFingersMovedOnly() {
+        let caught = SidebarSwipeSession.lean(from: 130, to: 130, width: 200)
+        #expect(caught.progress == 0, "an interrupted spring takes nothing back")
+        let on = SidebarSwipeSession.lean(from: 130, to: 180, width: 200)
+        #expect(on.step == 1 && on.progress == 0.25)
+        let back = SidebarSwipeSession.lean(from: 130, to: 80, width: 200)
+        #expect(back.step == -1 && back.progress == 0.25)
+        #expect(SidebarSwipeSession.lean(from: 0, to: 900, width: 200).progress == 1)
+    }
 }

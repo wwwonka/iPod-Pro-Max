@@ -14,9 +14,18 @@ public enum MediaRailStyle {
     public static let dropHitOutset = 8.0
     public static let swipePlateOpacity = 0.065
     public static let swipeNudge = 6.0
-    public static let swipeSpringDamping = 22.0
-    public static let swipeSpringStiffness = 320.0
-    public static let swipeMaxDuration = 0.5
+    /// The highlight goes at most half way to the neighbour under the fingers, so that a fade from
+    /// one to the other is always left to see when they lift, even after a drag to the very end.
+    public static let swipeMaxLean = 0.5
+    /// No longer than the sidebar's page takes to land; a fade caught half way has less left to do.
+    public static let swipeFade = 0.26
+    public static let swipeMinFade = 0.14
+
+    public static func swipeLean(progress: Double) -> Double { min(max(progress, 0), 1) * swipeMaxLean }
+    /// `distance`: how much opacity is left to cross, from 0 to 1.
+    public static func swipeFadeDuration(distance: Double) -> Double {
+        min(swipeFade, max(swipeMinFade, swipeFade * distance))
+    }
 }
 
 public enum MediaRailLayout {

@@ -86,6 +86,14 @@ public struct SidebarSwipeSession: Equatable, Sendable {
         Double(index) * width - x
     }
 
+    /// Where the rail's highlight leans from the page the gesture counts from, for a strip caught at
+    /// `grabbed` and now at `x`. Only what the fingers moved counts, as in `finish`: the rest of an
+    /// interrupted spring is a page already turned.
+    public static func lean(from grabbed: Double, to x: Double, width: Double) -> (step: Int, progress: Double) {
+        let moved = (x - grabbed) / max(width, 1)
+        return (moved < 0 ? -1 : 1, min(abs(moved), 1))
+    }
+
     /// Keep both partially visible pages, plus all pages crossed on the way to a snap.
     /// `within` leaves the elastic band past a gesture's bounds empty: no page is made for it.
     public static func pageRange(at x: Double, width: Double, count: Int, through target: Int? = nil,

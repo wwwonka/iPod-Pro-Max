@@ -343,7 +343,7 @@ final class MediaRailView: NSView, NSMenuDelegate {
 
     func previewSwipe(from source: SidebarItem, toward target: SidebarItem?, step: Int, progress: CGFloat) {
         guard let home = button(for: source) else { return }
-        swipePlate.preview(in: self, homeFrame: home.frame, targetFrame: button(for: target)?.frame,
+        swipePlate.preview(in: self, from: home, toward: button(for: target),
                            step: step, progress: progress, buttons: buttons)
     }
 
@@ -351,7 +351,7 @@ final class MediaRailView: NSView, NSMenuDelegate {
 
     func endSwipePreview(landingOn item: SidebarItem?) {
         guard let home = button(for: model.currentSection) else { return }
-        swipePlate.end(in: self, homeFrame: home.frame, targetFrame: button(for: item ?? model.currentSection)?.frame,
+        swipePlate.end(in: self, from: home, landingOn: button(for: item) ?? home,
                        buttons: buttons) { [weak self] in
             self?.model.pendingSection == nil && self?.model.currentSection == item
         }

@@ -9,8 +9,8 @@ import QuartzCore
 /// neighbouring section's real list beside it, so the user can peek; past a point (or with a
 /// flick) the next or previous page snaps into place (at most one page per gesture). Only then
 /// is the section selected, behind a page that already shows it, so nothing ever cuts. The
-/// rail's plate follows the swipe, and page dots rise at the bottom of the sidebar; they can be
-/// clicked, and fade away once the user settles.
+/// rail's highlight leans with the swipe and fades to the new section at release. Page dots rise
+/// at the bottom of the sidebar; they can be clicked, and fade away once the user settles.
 @MainActor
 final class SidebarSectionSwipe {
     private var session = SidebarSwipeSession()
@@ -22,6 +22,8 @@ final class SidebarSectionSwipe {
     private var destination = 0
     /// The last drag's bounds, kept through its spring; a dot click has none.
     private var allowed: ClosedRange<Double>?
+    /// Where the strip was seen when the fingers took it.
+    private var grabbed: CGFloat = 0
     private var generation = 0
     private var settling = false
     private var requestedSection: SidebarItem?
@@ -105,6 +107,7 @@ final class SidebarSectionSwipe {
                             position: startStrip() ? position : 0) {
                 guard !sections.isEmpty else { session.begin(); return false }
                 if !horizontal {
+                    grabbed = position
                     generation += 1
                     settling = false
                     showDots()
@@ -173,15 +176,17 @@ final class SidebarSectionSwipe {
         let x = session.position(width: width, count: sections.count, page: destination)
         allowed = session.bounds(width: width, count: sections.count, page: destination)
         place(at: x)
-        // The plate, dots and ghost never point more than one section away.
+        // The dots and ghost never point more than one section away.
         let fraction = min(max(x / width, CGFloat(destination - 1)), CGFloat(destination + 1))
         let base = min(max(Int(floor(fraction)), 0), sections.count - 1)
         let step = fraction < 0 ? -1 : 1
         let next = base + step
-        let target = sections.indices.contains(next) ? sections[next] : nil
         let progress = abs(fraction - CGFloat(base))
         previewRail = rail
-        rail.previewSwipe(from: sections[base], toward: target, step: step, progress: progress)
+        let lean = SidebarSwipeSession.lean(from: grabbed, to: x, width: width)
+        let neighbour = destination + lean.step
+        rail.previewSwipe(from: sections[destination], toward: sections.indices.contains(neighbour) ? sections[neighbour] : nil,
+                          step: lean.step, progress: lean.progress)
         dots?.blend(from: base, toward: next, progress: progress)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
