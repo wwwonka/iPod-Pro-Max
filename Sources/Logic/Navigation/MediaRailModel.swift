@@ -142,6 +142,7 @@ public struct MediaRailModel {
         saveOrder(railItems)
     }
 
+    /// True when the rail changed: a new pin then reveals itself.
     @discardableResult
     public mutating func setPinned(_ item: SidebarItem, _ pinned: Bool) -> Bool {
         guard railItems.contains(item) != pinned else { return false }

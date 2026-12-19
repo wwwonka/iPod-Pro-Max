@@ -394,8 +394,28 @@ struct TrackTable: NSViewRepresentable {
                 appearance.setColumn(id, hidden: true, for: listKind)
             } else {
                 let clicked = (table?.headerView as? TranslucentHeaderView)?.menuColumn
-                appearance.insertColumn(id, before: clicked?.trackSpec?.id, for: listKind)
+                // AppKit slides the cells to their new places while the titles jump there: both must land together.
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0
+                    context.allowsImplicitAnimation = false
+                    if appearance.insertColumn(id, before: clicked?.trackSpec?.id, for: listKind) { revealColumn(id) }
+                }
             }
+        }
+
+        /// The column the user just added: its title and cells move as one, the others are simply in their new place.
+        private func revealColumn(_ id: String) {
+            guard let table, let index = table.tableColumns.firstIndex(where: { $0.trackSpec?.id == id }) else { return }
+            table.layoutSubtreeIfNeeded()
+            let header = table.headerView as? TranslucentHeaderView
+            header?.placeTitles()
+            var views = [header?.titleView(of: table.tableColumns[index])]
+            table.enumerateAvailableRowViews { row, _ in
+                views.append(row.view(atColumn: index) as? NSView)
+                // A slide left over from hiding a column just before.
+                for cell in row.subviews { for key in ["position", "bounds"] { cell.layer?.removeAnimation(forKey: key) } }
+            }
+            for view in views.compactMap({ $0 }) { RevealMac.play(on: view) }
         }
 
         private func resetSort(in table: NSTableView, deferReload: Bool = false) {

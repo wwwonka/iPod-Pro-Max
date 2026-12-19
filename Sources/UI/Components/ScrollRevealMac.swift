@@ -28,6 +28,13 @@ import MacTheme
         for text in texts { add(fade(), motion.text, to: text, key: textKey) }
     }
 
+    /// Reveals something the user just added, whole: it has no card for its text to follow.
+    static func play(_ motion: RevealMotion = .row, on view: NSView, reduceMotion: Bool? = nil) {
+        view.wantsLayer = true
+        guard let layer = view.layer else { return }
+        play(motion.respecting(reduceMotion: reduceMotion ?? reducesMotion), on: layer, downward: view.superview?.isFlipped ?? false)
+    }
+
     /// Invisible until `play` or `stop`. A finished animation that holds: nothing runs meanwhile.
     static func hold(_ layer: CALayer) {
         let hidden = CABasicAnimation(keyPath: "opacity")

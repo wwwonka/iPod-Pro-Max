@@ -72,13 +72,6 @@ public struct ScrollRevealSession<Key: Hashable> {
         }
         return changes
     }
-
-    /// Enters `keys` now, seen or not: something just added (a column, a pin) rather than scrolled to.
-    public mutating func trigger(_ keys: [Key]) -> Changes {
-        seen.formUnion(keys)
-        waiting.subtract(keys)
-        return Changes(enter: keys)
-    }
 }
 
 /// One place of a song in a list: a playlist can hold the same song twice.

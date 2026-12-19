@@ -70,7 +70,7 @@ final class RailButton: NSButton {
         frame.insetBy(dx: -Self.hitPadding.width, dy: -Self.hitPadding.height).contains(point) ? self : nil
     }
 
-    /// The symbol's "appear" effect, as when a section is pinned to the rail (a fade before macOS 14).
+    /// A section just pinned to the rail.
     func playAppear() {
         // A button that has just appeared isn't hovered, whatever the pointer's position (it may be
         // resting where the button lands).
@@ -79,16 +79,7 @@ final class RailButton: NSButton {
         hoverRested = false
         hovering = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.appearing = false }
-        if #available(macOS 14, *) {
-            glyphView.addSymbolEffect(.disappear, options: .default, animated: false)
-            DispatchQueue.main.async { [weak self] in self?.glyphView.addSymbolEffect(.appear) }
-        } else {
-            alphaValue = 0
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.25
-                animator().alphaValue = 1
-            }
-        }
+        RevealMac.play(on: self)
     }
 
     /// The "disappear" effect, as when a section is unpinned; `completion` runs once it has played.

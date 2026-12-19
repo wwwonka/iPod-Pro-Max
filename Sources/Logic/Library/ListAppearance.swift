@@ -124,13 +124,15 @@ public final class ListAppearance {
     }
 
     /// Shows column `id` just left of column `anchor`, or last when nil: one change to the lists and one to the
-    /// settings, so neither is ever seen moved but hidden, or shown in its old place.
-    public func insertColumn(_ id: String, before anchor: String?, for kind: TrackListKind) {
-        guard let order = TrackListColumns.order(saved: orderByList[kind.rawValue], inserting: id, before: anchor) else { return }
+    /// settings, so neither is ever seen moved but hidden, or shown in its old place. True when it was hidden: a
+    /// new column, which reveals itself, rather than one that moves.
+    @discardableResult
+    public func insertColumn(_ id: String, before anchor: String?, for kind: TrackListKind) -> Bool {
+        guard let order = TrackListColumns.order(saved: orderByList[kind.rawValue], inserting: id, before: anchor) else { return false }
         var hidden = hiddenColumns(for: kind)
         let shown = hidden.remove(id) != nil
         let moved = TrackListColumns.order(saved: order) != columnOrder(for: kind)
-        guard shown || moved else { return }
+        guard shown || moved else { return false }
         if moved { orderByList[kind.rawValue] = order }
         if shown { hiddenColumnsByList[kind] = hidden }
         if let store {
@@ -141,6 +143,7 @@ public final class ListAppearance {
             }
         }
         didChange.send()
+        return shown
     }
 
     // MARK: Favorites being written

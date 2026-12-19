@@ -30,8 +30,8 @@ final class PortablePreferencesTests: XCTestCase {
             seen.append((appearance.columnOrder(for: .allSongs), appearance.hiddenColumns(for: .allSongs)))
         }
         defer { withExtendedLifetime(observation) {} }
-        appearance.insertColumn("dateAdded", before: "artist", for: .allSongs)
-        appearance.insertColumn("dateAdded", before: "artist", for: .allSongs)
+        XCTAssert(appearance.insertColumn("dateAdded", before: "artist", for: .allSongs))
+        XCTAssert(!appearance.insertColumn("dateAdded", before: "artist", for: .allSongs))
         XCTAssertEqual(seen.count, 1, "One change, and none when nothing moves")
         let order = ["sync", "number", "title", "dateAdded", "artist", "album", "year", "time", "status", "favorite"]
         XCTAssertEqual(seen.first?.order, order)

@@ -98,10 +98,4 @@ import Testing
         list.settle()
         #expect(ids(list.scroll(to: 40).enter) == ["d"])
     }
-
-    @Test func anAdditionEntersOnDemandThenOnlyOnce() {
-        var list = List(letters)
-        #expect(list.session.trigger([list.keys[0], list.keys[3]]).enter == [list.keys[0], list.keys[3]])
-        #expect(list.scroll(to: 30) == .init())
-    }
 }

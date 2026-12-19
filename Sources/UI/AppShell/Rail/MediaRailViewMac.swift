@@ -25,7 +25,7 @@ final class MediaRailView: NSView, NSMenuDelegate {
     var mountPoints: [String: URL] = [:]
     var onEject: (String) -> Void = { _ in }
 
-    private var model = MediaRailModel()
+    private var model: MediaRailModel
     private var buttons: [RailButton] = []
     /// Under the libraries: a menu of the sections that aren't shown in the rail.
     private let moreButton = RailButton(title: "", target: nil, action: nil)
@@ -38,7 +38,8 @@ final class MediaRailView: NSView, NSMenuDelegate {
     private var extrasPopover: ExtrasPopover?
     private let swipePlate = RailSwipePlate()
 
-    override init(frame: NSRect) {
+    init(frame: NSRect = .zero, model: MediaRailModel = MediaRailModel()) {
+        self.model = model
         super.init(frame: frame)
         registerForDraggedTypes([.string])
         buttons = [makeButton(for: nil)] + model.railItems.map { makeButton(for: $0) }
@@ -220,7 +221,7 @@ final class MediaRailView: NSView, NSMenuDelegate {
         show(model.lastSelection)
     }
 
-    private func setPinned(_ item: SidebarItem, _ pinned: Bool) {
+    func setPinned(_ item: SidebarItem, _ pinned: Bool) {
         guard model.setPinned(item, pinned) else { return }
         typealias M = MediaRailMetrics
         if pinned {

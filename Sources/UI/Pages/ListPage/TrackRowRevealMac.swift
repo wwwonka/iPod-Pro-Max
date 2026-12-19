@@ -39,11 +39,6 @@ import MacTheme
         apply(session.scroll(top: bounds.minY, bottom: bounds.maxY, items: items(of: table, in: bounds)), in: table)
     }
 
-    /// Enters these rows now, for something just added rather than scrolled to.
-    func trigger(_ rows: IndexSet, in table: NSTableView) {
-        apply(session.trigger(rows.compactMap { keys.indices.contains($0) ? keys[$0] : nil }), in: table)
-    }
-
     /// AppKit made, or reused, the view of a row.
     func added(_ view: NSTableRowView, row: Int) {
         guard keys.indices.contains(row) else { return }
