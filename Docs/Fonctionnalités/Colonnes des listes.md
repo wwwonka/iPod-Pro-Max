@@ -4,7 +4,7 @@ Le catalogue est `trackColumns` (`Sources/Logic/Library/TrackColumn.swift`). Les
 
 ## Colonnes facultatives
 
-`albumArtist`, `genre`, `composer`, `discNumber`, `rating`, `comment`, `grouping`, `bpm`, `bitrate`, `size`, `kind`, `dateModified`, `trackCount`, `discCount`, `compilation`, `lyrics` et `section` sont masquées partout tant que l’utilisateur ne les ajoute pas depuis le menu de l’en-tête.
+`albumArtist`, `genre`, `composer`, `discNumber`, `rating`, `comment`, `grouping`, `bpm`, `bitrate`, `size`, `kind` et `dateModified` sont masquées partout tant que l’utilisateur ne les ajoute pas depuis le menu de l’en-tête.
 
 - Les anciens réglages n’enregistrent que les colonnes masquées. Une colonne nouvelle y serait donc prise pour une colonne visible. Les colonnes facultatives affichées sont enregistrées à part, dans `shownTrackColumnsByList` ; sans cette mention, elles restent masquées.
 - Une valeur absente reste vide et se trie en premier dans l’ordre croissant. Album Artist ne reprend jamais Artist.
@@ -13,22 +13,50 @@ Le catalogue est `trackColumns` (`Sources/Logic/Library/TrackColumn.swift`). Les
 - Size s’affiche avec `ByteCountFormatter` (style fichier) et se trie sur la taille en octets.
 - Kind affiche l’extension en majuscules, suivie de `(Lossless)` quand `isLossless` est vrai (`Lossless` seul si l’extension manque).
 - Date Modified s’affiche comme Date Added (`AAAA-MM-JJ`) mais se trie sur `dateModified`.
-- Track Count et Disc Count se lisent dans les métadonnées du fichier et se trient par valeur numérique.
-- Compilation, Lyrics et Section affichent respectivement l’indicateur de compilation, la présence de paroles et la section résolue du morceau. Lyrics reste vide sans paroles fiables.
 - Les listes de l’onglet iPod et les podcasts ne remplissent pas encore ces colonnes : ils ne proposent aucune colonne facultative dans le menu et les gardent masqués même si une préférence enregistrée les mentionne. Changer une autre colonne dans ces listes conserve ces préférences intactes.
 - Windows et Linux gardent les colonnes d’origine jusqu’à leur portage (`columns`, dans `TrackTable.swift`).
 
-## Inventaire final des colonnes demandées
+## Inventaire exact de la liste validée
 
-| État | Champs | Motif |
-|---|---|---|
-| Déjà disponibles | Track Number, Date Added | `Track Number` est la colonne `number`; `Date Added` est déjà alimentée, affichée et triée par date. |
-| Ajoutées | Track Count, Disc Count, Compilation, Lyrics, Section | Sources confirmées dans les métadonnées de fichier et/ou dans `LibraryTrack`; elles sont facultatives, masquées par défaut et refusées dans les listes Podcasts/iPod. |
-| Valeur présente mais non alimentée | Play Count, Last Played | `LibraryTrack` les porte, mais `SyncEngine` remplit uniquement `SyncResult.trackStats`; aucun appel ne reporte ces compteurs dans la bibliothèque. |
-| Métadonnées fichier à importer | Sample Rate | `LibraryTrack.sampleRate` est rempli par l’extracteur, mais sa valeur vaut 44 100 par défaut : elle ne permet pas de distinguer une mesure réelle d’une inconnue. |
-| Métadonnées fichier à importer | Sort Title/Artist/Album/Album Artist/Composer | Les champs existent dans le modèle/éditeur, mais restent saisis dans l’éditeur ou absents de l’import actuel. |
-| Métadonnées fichier à importer | ISRC | Le champ existe dans `LibraryTrack`, mais aucune source confirmée ne l’alimente actuellement. |
-| Compteurs/événements manquants | Skip Count, Last Skipped | Aucun champ ni événement de lecture disponible dans le modèle actuel. |
-| Compteurs/événements manquants | Remember Position, Skip When Shuffling | Champs Apple/iPod présents dans le modèle, mais sans compteur ni événement fiable à exposer comme colonne. |
-| Champs spécifiques Apple Music | Equalizer, Volume Adjustment, Start Time, Stop Time | Pas de source vérifiée dans les métadonnées importées; ne sont pas simulés par une colonne. |
-| Champs spécifiques Apple Music | Release Date, Work, Movement, Dimensions, Category | Pas de source vérifiée dans le modèle ou l’import actuel. |
+### Livrées ou déjà disponibles
+
+- Album
+- Album Artist
+- Rating
+- Artist
+- Beats Per Minute
+- Bit Rate
+- Comments
+- Composer
+- Date Added
+- Date Modified
+- Disc Number
+- Favorite
+- Genre
+- Grouping
+- Kind
+- Size
+- Time
+- Track Number
+- Year
+
+Ces colonnes sont alimentées par `LibraryTrack`/`TrackRow`; Track Number utilise `number` et Date Added est déjà affichée et triée par date.
+
+### Livrées après le lot, sans compteur iPod ajouté
+
+- Last Played et Plays : aucune colonne ajoutée dans ce lot. `SyncEngine` lit Play Counts iPod dans `SyncResult.trackStats`, avec compteurs, date de dernière lecture et note, mais rien ne reporte `trackStats` vers `LibraryTrack.playCount`/`lastPlayed`. Ce fonctionnement reste donc constaté sans branchement nouveau.
+
+### Champs demandés restant sans colonne sûre
+
+| Champ(s) | Raisons exactes |
+|---|---|
+| Album Rating | `LibraryTrack.rating` couvre la note du morceau (0 à 5 étoiles), pas une note distincte d’album. Aucun champ Album Rating confirmé n’est disponible. |
+| Category | `LibraryTrack.videoCategory` existe pour les vidéos, mais n’est pas projeté dans `TrackRow` avec une source vérifiée pour toutes les listes. |
+| Cloud Download, Cloud Status | Aucun état fiable vérifié dans le modèle des listes; les sources de téléchargement ne fournissent pas ces colonnes. |
+| Description | Aucun champ de description vérifié dans `LibraryTrack` ou `TrackRow`. |
+| Equalizer, Volume Adjustment | Ces champs peuvent exister dans l’éditeur ou sur l’iPod, mais ne sont pas alimentés de manière fiable depuis les fichiers importés. |
+| Last Skipped, Skips | Aucun champ ni événement de saut disponible dans le modèle ou le résultat de sync. |
+| Movement Name, Movement Number, Work | Absents du modèle vérifié. |
+| Purchase Date, Release Date | Absents du modèle vérifié; aucune métadonnée importée confirmée. |
+| Sample Rate | L’import lit une valeur réelle depuis les fichiers, mais `LibraryTrack.sampleRate` vaut aussi 44 100 par défaut. La valeur ne permet pas de distinguer une mesure fiable d’une inconnue, donc aucune colonne sûre n’a été ajoutée. |
+| Sort Album, Sort Album Artist, Sort Artist, Sort Composer, Sort Title | Les champs existent dans `LibraryTrack`, mais sont saisis dans l’éditeur ou absents de l’import vérifié. |

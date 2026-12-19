@@ -11,9 +11,6 @@ extension TrackColumn {
         case "artist", "album", "albumArtist", "composer": 0.3
         case "genre": 0.2
         case "discNumber": 48
-        case "trackCount", "discCount": 88
-        case "compilation", "lyrics": 84
-        case "section": 100
         case "rating": 88
         case "comment", "grouping": 0.3
         case "bpm", "year", "time": 56
@@ -37,7 +34,6 @@ extension TrackColumn {
         case "title": limits = 88 ... .greatestFiniteMagnitude
         case "artist", "album", "albumArtist", "genre", "composer", "comment", "grouping": limits = 64 ... 800
         case "number": limits = 28 ... 100
-        case "trackCount", "discCount": limits = 48 ... 140
         case "dateAdded", "dateModified": limits = 80 ... 200
         default: limits = 42 ... 140
         }

@@ -11,9 +11,7 @@ public struct Track: Decodable {
     public var albumArtist: String?
     public var year: Int?
     public var trackNumber: Int?
-    public var trackCount: Int?
     public var discNumber: Int?
-    public var discCount: Int?
     public var durationMs: Int?
     public var genre: String?
     public var artworkKey: String?
@@ -35,17 +33,15 @@ public struct Track: Decodable {
     var fileExtension: String? = nil
     var isLossless: Bool? = nil
     var dateModified: Date? = nil
-    var compilation: Bool? = nil
 
     init(id: String, title: String, path: String? = nil, artist: String? = nil, album: String? = nil,
-                albumArtist: String? = nil, year: Int? = nil, trackNumber: Int? = nil, trackCount: Int? = nil,
-                discNumber: Int? = nil, discCount: Int? = nil,
+                albumArtist: String? = nil, year: Int? = nil, trackNumber: Int? = nil, discNumber: Int? = nil,
                 durationMs: Int? = nil, genre: String? = nil, artworkKey: String? = nil, lyrics: String? = nil,
                 hasLyrics: Bool? = nil, dateAdded: Date? = nil, rating: Int? = nil, isFavorite: Bool? = nil,
                 section: MusicSection? = nil, audioFingerprint: String? = nil, isVideoSound: Bool? = nil,
                 composer: String? = nil, comment: String? = nil, grouping: String? = nil, bpm: Int? = nil,
                 bitrate: Int? = nil, fileSize: Int64? = nil, fileExtension: String? = nil,
-                isLossless: Bool? = nil, dateModified: Date? = nil, compilation: Bool? = nil) {
+                isLossless: Bool? = nil, dateModified: Date? = nil) {
         self.isVideoSound = isVideoSound
         self.composer = composer
         self.comment = comment
@@ -64,9 +60,7 @@ public struct Track: Decodable {
         self.albumArtist = albumArtist
         self.year = year
         self.trackNumber = trackNumber
-        self.trackCount = trackCount
         self.discNumber = discNumber
-        self.discCount = discCount
         self.durationMs = durationMs
         self.genre = genre
         self.artworkKey = artworkKey
@@ -147,11 +141,6 @@ public struct TrackRow: Equatable {
     public var fileExtension = ""
     public var isLossless = false
     public var dateModified: Date? = nil
-    public var trackCount = 0
-    public var discCount = 0
-    public var compilation = false
-    public var lyricsPresent = false
-    public var section = ""
 
     public init(id: String = "", title: String, artist: String, album: String, number: String, year: String,
                 duration: String, path: String? = nil, lyrics: String? = nil, playbackTitle: String? = nil,
@@ -161,8 +150,7 @@ public struct TrackRow: Equatable {
                 albumArtist: String = "", genre: String = "", composer: String = "", discNumber: Int = 0, rating: Int = 0,
                 comment: String = "", grouping: String = "", bpm: Int = 0, bitrate: Int = 0,
                 fileSize: Int64 = 0, fileExtension: String = "", isLossless: Bool = false,
-                dateModified: Date? = nil, trackCount: Int = 0, discCount: Int = 0,
-                compilation: Bool = false, lyricsPresent: Bool = false, section: String = "") {
+                dateModified: Date? = nil) {
         self.id = id
         self.title = title
         self.artist = artist
@@ -193,11 +181,6 @@ public struct TrackRow: Equatable {
         self.fileExtension = fileExtension
         self.isLossless = isLossless
         self.dateModified = dateModified
-        self.trackCount = trackCount
-        self.discCount = discCount
-        self.compilation = compilation
-        self.lyricsPresent = lyricsPresent
-        self.section = section
         self.audioFingerprint = audioFingerprint
     }
 }

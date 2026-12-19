@@ -193,7 +193,6 @@ import Testing
         #expect(order(table) == ["sync", "number", "title", "year", "artist", "album", "time", "dateAdded",
                                  "albumArtist", "genre", "composer", "discNumber", "rating",
                                  "comment", "grouping", "bpm", "bitrate", "size", "kind", "dateModified",
-                                 "trackCount", "discCount", "compilation", "lyrics", "section",
                                  "status", "favorite"])
         try activate("year", on: "sync")
         #expect(order(table).prefix(2) == ["sync", "year"])
@@ -267,8 +266,7 @@ import Testing
         let (scroll, table, coordinator) = fixture(kind: .recentMusic, favorites: true)
         AppModel.shared.appearance.didChange.observe(coordinator) { [weak coordinator] in coordinator?.appearanceChanged() }
         func column(_ id: String) throws -> NSTableColumn { try #require(table.tableColumns.first { $0.trackSpec?.id == id }) }
-        for id in ["comment", "grouping", "bpm", "bitrate", "size", "kind", "dateModified",
-                   "trackCount", "discCount", "compilation", "lyrics", "section"] {
+        for id in ["comment", "grouping", "bpm", "bitrate", "size", "kind", "dateModified"] {
             AppModel.shared.appearance.setColumn(id, hidden: false, for: .recentMusic)
         }
         let first = Date(timeIntervalSince1970: 1_700_000_000)
@@ -278,13 +276,9 @@ import Testing
         older.id = "older"; older.comment = "Alpha"; older.grouping = "G1"; older.bpm = 90; older.bitrate = 128
         older.fileSize = 10_000_000; older.fileExtension = "mp3"; older.isLossless = false
         older.dateAdded = second; older.dateModified = first
-        older.trackCount = 12; older.discCount = 2; older.compilation = true
-        older.lyricsPresent = true; older.section = "Classical"
         newer.id = "newer"; newer.comment = "Beta"; newer.grouping = "G2"; newer.bpm = 120; newer.bitrate = 320
         newer.fileSize = 2_000_000; newer.fileExtension = "flac"; newer.isLossless = true
         newer.dateAdded = earlier; newer.dateModified = second
-        newer.trackCount = 8; newer.discCount = 1; newer.compilation = false
-        newer.lyricsPresent = false; newer.section = "Pop"
         none.id = "none"
         coordinator.setRows([older, newer, none], in: table)
         scroll.tile()
@@ -305,11 +299,6 @@ import Testing
         #expect(try text("size", 0) == big && text("size", 1) == small && text("size", 2).isEmpty)
         #expect(try text("kind", 0) == "MP3" && text("kind", 1) == "FLAC (Lossless)" && text("kind", 2).isEmpty)
         #expect(try text("dateModified", 0) == day(first) && text("dateModified", 1) == day(second) && text("dateModified", 2).isEmpty)
-        #expect(try text("trackCount", 0) == "12" && text("trackCount", 1) == "8" && text("trackCount", 2).isEmpty)
-        #expect(try text("discCount", 0) == "2" && text("discCount", 1) == "1" && text("discCount", 2).isEmpty)
-        #expect(try text("compilation", 0) == "Yes" && text("compilation", 1).isEmpty && text("compilation", 2).isEmpty)
-        #expect(try text("lyrics", 0) == "Yes" && text("lyrics", 1).isEmpty && text("lyrics", 2).isEmpty)
-        #expect(try text("section", 0) == "Classical" && text("section", 1) == "Pop" && text("section", 2).isEmpty)
         for (id, ascending, descending) in [
             ("comment", ["none", "older", "newer"], ["newer", "older", "none"]),
             ("grouping", ["none", "older", "newer"], ["newer", "older", "none"]),
@@ -317,10 +306,7 @@ import Testing
             ("bitrate", ["none", "older", "newer"], ["newer", "older", "none"]),
             ("size", ["none", "newer", "older"], ["older", "newer", "none"]),
             ("kind", ["none", "newer", "older"], ["older", "newer", "none"]),
-            ("dateModified", ["none", "older", "newer"], ["newer", "older", "none"]),
-            ("trackCount", ["none", "newer", "older"], ["older", "newer", "none"]),
-            ("discCount", ["none", "newer", "older"], ["older", "newer", "none"]),
-            ("section", ["none", "older", "newer"], ["newer", "older", "none"])
+            ("dateModified", ["none", "older", "newer"], ["newer", "older", "none"])
         ] {
             coordinator.tableView(table, didClick: try column(id))
             for _ in 0..<200 where coordinator.rows.map(\.id) != ascending { try await Task.sleep(nanoseconds: 5_000_000) }
@@ -369,7 +355,6 @@ import Testing
         #expect(order(table) == ["sync", "number", "artist", "album", "year", "time", "dateAdded",
                                  "albumArtist", "genre", "composer", "discNumber", "rating",
                                  "comment", "grouping", "bpm", "bitrate", "size", "kind", "dateModified",
-                                 "trackCount", "discCount", "compilation", "lyrics", "section",
                                  "title", "status", "favorite"])
         #expect(title.title == "Title ↑" && header.columnDrag == nil)
         #expect(abs(title.width - widths[titleColumn]) <= 1)

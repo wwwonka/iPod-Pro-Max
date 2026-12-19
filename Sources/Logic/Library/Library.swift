@@ -101,10 +101,10 @@ public struct Library {
     public static func portable(_ cache: PortableLibraryCache, source: String, artworkFolder: URL? = nil) -> Library {
         let tracks = cache.tracks.filter { $0.kind == nil || $0.kind == .song }.map {
             Track(id: $0.id.uuidString, title: $0.title, path: $0.path, artist: $0.artist, album: $0.album,
-                  albumArtist: $0.albumArtist, year: $0.year, trackNumber: $0.trackNumber, trackCount: $0.trackCount,
-                  discNumber: $0.discNumber, discCount: $0.discCount, durationMs: $0.durationMs, genre: $0.genre, artworkKey: $0.artworkKey, lyrics: $0.lyrics, hasLyrics: $0.hasLyrics, dateAdded: $0.dateAdded, rating: $0.rating, isFavorite: $0.isFavorite, section: $0.section, audioFingerprint: $0.audioFingerprint, isVideoSound: $0.isVideoSound, composer: $0.composer,
+                  albumArtist: $0.albumArtist, year: $0.year, trackNumber: $0.trackNumber,
+                  discNumber: $0.discNumber, durationMs: $0.durationMs, genre: $0.genre, artworkKey: $0.artworkKey, lyrics: $0.lyrics, hasLyrics: $0.hasLyrics, dateAdded: $0.dateAdded, rating: $0.rating, isFavorite: $0.isFavorite, section: $0.section, audioFingerprint: $0.audioFingerprint, isVideoSound: $0.isVideoSound, composer: $0.composer,
                   comment: $0.comment, grouping: $0.grouping, bpm: $0.bpm, bitrate: $0.bitrate,
-                  fileSize: $0.fileSize, fileExtension: $0.fileExtension, isLossless: $0.isLossless, dateModified: $0.dateModified, compilation: $0.compilation)
+                  fileSize: $0.fileSize, fileExtension: $0.fileExtension, isLossless: $0.isLossless, dateModified: $0.dateModified)
         }
         let playlists = cache.playlists.map {
             PlaylistInfo(
@@ -185,10 +185,7 @@ public struct Library {
             copy.albumArtist = edited.albumArtist
             copy.year = edited.year > 0 ? edited.year : nil
             copy.trackNumber = edited.trackNumber > 0 ? edited.trackNumber : nil
-            copy.trackCount = edited.trackCount > 0 ? edited.trackCount : nil
             copy.discNumber = edited.discNumber > 0 ? edited.discNumber : nil
-            copy.discCount = edited.discCount > 0 ? edited.discCount : nil
-            copy.compilation = edited.compilation
             copy.genre = edited.genre
             copy.composer = edited.composer
             copy.comment = edited.comment
@@ -410,9 +407,7 @@ public struct Library {
             comment: t.comment ?? "", grouping: t.grouping ?? "",
             bpm: t.bpm ?? 0, bitrate: t.bitrate ?? 0, fileSize: t.fileSize ?? 0,
             fileExtension: t.fileExtension ?? "", isLossless: t.isLossless ?? false,
-            dateModified: t.dateModified, trackCount: t.trackCount ?? 0, discCount: t.discCount ?? 0,
-            compilation: t.compilation ?? false, lyricsPresent: t.hasLyrics ?? false,
-            section: (t.section ?? MusicSection.resolve(explicit: nil, genre: t.genre, compilation: t.compilation ?? false)).title
+            dateModified: t.dateModified
         )
     }
 

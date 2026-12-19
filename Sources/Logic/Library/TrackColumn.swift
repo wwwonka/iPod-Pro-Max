@@ -66,11 +66,6 @@ public let trackColumns: [TrackColumn] = [
     TrackColumn(id: "size", title: "Size", value: \.sizeText, optional: true, byteCount: \.fileSize),
     TrackColumn(id: "kind", title: "Kind", value: \.kindText, optional: true),
     TrackColumn(id: "dateModified", title: "Date Modified", value: \.modifiedText, optional: true, date: \.dateModified),
-    TrackColumn(id: "trackCount", title: "Track Count", value: \.trackCountText, optional: true, number: \.trackCount),
-    TrackColumn(id: "discCount", title: "Disc Count", value: \.discCountText, optional: true, number: \.discCount),
-    TrackColumn(id: "compilation", title: "Compilation", value: \.compilationText, optional: true, number: \.compilationNumber),
-    TrackColumn(id: "lyrics", title: "Lyrics", value: \.lyricsText, optional: true),
-    TrackColumn(id: "section", title: "Section", value: \.section, optional: true),
     TrackColumn(id: "status", title: "Status", value: \.title),
     TrackColumn(id: "favorite", title: "", value: \.title, locked: true),
 ]
@@ -88,11 +83,6 @@ public extension TrackRow {
     var bpmText: String { bpm > 0 ? "\(bpm)" : "" }
     var bitrateText: String { bitrate > 0 ? "\(bitrate) kbps" : "" }
     var sizeText: String { fileSize > 0 ? ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file) : "" }
-    var trackCountText: String { trackCount > 0 ? "\(trackCount)" : "" }
-    var discCountText: String { discCount > 0 ? "\(discCount)" : "" }
-    var compilationText: String { compilation ? "Yes" : "" }
-    var compilationNumber: Int { compilation ? 1 : 0 }
-    var lyricsText: String { lyricsPresent ? "Yes" : "" }
 
     /// The extension in capitals, with "(Lossless)" when the sound is lossless; "" when unknown.
     var kindText: String {
