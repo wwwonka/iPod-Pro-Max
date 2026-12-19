@@ -38,8 +38,10 @@ public struct RevealMotion: Equatable, Sendable {
                             startOpacity: startOpacity + (1 - startOpacity) * (1 - part) * Self.legibility)
     }
 
-    /// A song scrolled to.
+    /// An item the user just added: a pin, a column.
     public static let row = RevealMotion()
+    /// A song scrolled to: it rises further, since the list is already moving.
+    public static let scroll = RevealMotion(rise: ViewTransitionTiming.scrollRise)
     /// Reduce Motion: the fade alone.
     public static let reduced = RevealMotion(rise: 0, duration: ViewTransitionTiming.reducedFade, textLead: 0)
 
@@ -50,7 +52,7 @@ public struct RevealMotion: Equatable, Sendable {
     /// The part of an item that must show before it enters.
     public static let threshold = 0.15
     /// How close to opaque the shortest entrances start.
-    static let legibility = 0.75
+    static let legibility = 0.6
     /// Shorter than this (seconds), an entrance is only a flicker.
     public static let shortest = 0.06
 }

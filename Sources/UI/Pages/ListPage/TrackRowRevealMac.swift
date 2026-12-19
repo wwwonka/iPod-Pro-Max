@@ -7,7 +7,7 @@ import MacTheme
 /// nothing to undo in a row but its animations.
 @MainActor final class TrackRowReveal {
     private var session = ScrollRevealSession<SongOccurrence>(
-        threshold: RevealMotion.threshold, fullDuration: RevealMotion.row.card.duration, shortestDuration: RevealMotion.shortest)
+        threshold: RevealMotion.threshold, fullDuration: RevealMotion.scroll.card.duration, shortestDuration: RevealMotion.shortest)
     private var keys: [SongOccurrence] = []
     /// How long the rows entered by the last scroll event play, before AppKit made their view.
     private var unmade: [SongOccurrence: Double] = [:]
@@ -61,11 +61,11 @@ import MacTheme
         for cell in view.subviews { RevealMac.stop(cell.layer) }
     }
 
-    static func play(_ view: NSTableRowView, lasting duration: Double = RevealMotion.row.card.duration, reduceMotion: Bool? = nil) {
+    static func play(_ view: NSTableRowView, lasting duration: Double = RevealMotion.scroll.card.duration, reduceMotion: Bool? = nil) {
         guard let layer = view.layer else { return }
         let cells = view.subviews.filter { $0 is NSTableCellView }
         for cell in cells { cell.wantsLayer = true }
-        let motion = RevealMotion.row.respecting(reduceMotion: reduceMotion ?? RevealMac.reducesMotion).lasting(duration)
+        let motion = RevealMotion.scroll.respecting(reduceMotion: reduceMotion ?? RevealMac.reducesMotion).lasting(duration)
         RevealMac.play(motion, on: layer, texts: cells.compactMap(\.layer), downward: view.superview?.isFlipped ?? true)
     }
 

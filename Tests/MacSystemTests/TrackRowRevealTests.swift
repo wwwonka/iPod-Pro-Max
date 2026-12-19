@@ -85,7 +85,7 @@ import Testing
         #expect(view.alphaValue == 1 && view.layer?.opacity == 1, "Only animations hide a row")
         let group = try #require(list.animation(30) as? CAAnimationGroup)
         let rise = group.animations?.compactMap { $0 as? CABasicAnimation }.first { $0.keyPath == "transform.translation.y" }
-        #expect((rise?.fromValue as? CGFloat) == CGFloat(RevealMotion.row.rise))
+        #expect((rise?.fromValue as? CGFloat) == CGFloat(RevealMotion.scroll.rise))
         let text = try #require((view.view(atColumn: titleColumn) as? NSView)?.layer?.animation(forKey: "scrollRevealText"))
         #expect(text.beginTime > group.beginTime)
         #expect(list.table.selectedRowIndexes == [2])
@@ -102,7 +102,7 @@ import Testing
         for speed in [3.0, 12] {
             var entered: Set<Int> = []
             // The first event after a pause tells little of the speed.
-            let steady = list.table.rows(in: list.clip.bounds).upperBound + 8
+            let steady = list.table.rows(in: list.clip.bounds).upperBound + (speed > 0 && speed < 1 ? 2 : 8)
             list.clock.time = CACurrentMediaTime()
             let end = list.clip.bounds.minY + height * 3
             while list.clip.bounds.minY < end {
@@ -118,7 +118,7 @@ import Testing
                     #expect(rect.minY >= list.clip.bounds.maxY - height / 3 - 1)
                     guard row > steady else { continue }
                     entered.insert(row)
-                    #expect(animation.duration < RevealMotion.row.card.duration)
+                    #expect(animation.duration < RevealMotion.scroll.card.duration)
                 }
             }
             #expect(speed == 3 ? entered.count > 10 : entered.isEmpty)
