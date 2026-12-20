@@ -19,6 +19,11 @@ public struct SidebarSwipeSession: Equatable, Sendable {
     public static let flickSpeed = 550.0
     public static let flickTravel = 28.0
     private static let flickLifetime = 0.08
+    /// The fastest the strip is seen to go, in pages per second: under it the strip is under the
+    /// fingers, and a page never goes by in less than the shortest time it can be seen passing.
+    public static let shownSpeed = 5.0
+    /// The time one event may stand for, whatever the pause before it.
+    private static let longestSample = 1.0 / 30
 
     public private(set) var axis: Axis = .undecided
     public private(set) var consumesMomentum = false
@@ -28,6 +33,9 @@ public struct SidebarSwipeSession: Equatable, Sendable {
     private var velocity = 0.0
     private var lastSample: TimeInterval?
     private var origin = 0.0
+    private var shown: Double?
+    /// How far, in pages, the strip may still go to catch up with the fingers.
+    private var allowance = 0.0
 
     public init() {}
 
@@ -42,6 +50,9 @@ public struct SidebarSwipeSession: Equatable, Sendable {
         guard axis != .vertical else { return false }
         let interval = lastSample.map { time - $0 } ?? 0
         velocity = dx / (interval > 0 ? interval : 1.0 / 60)
+        // Capped as a whole too: the small moves before the axis is known save nothing up for a burst.
+        allowance = min(allowance + (lastSample == nil ? 1.0 / 60 : max(interval, 0)) * Self.shownSpeed,
+                        Self.longestSample * Self.shownSpeed)
         lastSample = time
         travel += dx
         if axis == .undecided {
@@ -79,6 +90,17 @@ public struct SidebarSwipeSession: Equatable, Sendable {
         travel = raw - start
         let bounded = min(max(raw, range.lowerBound), range.upperBound)
         return bounded + Self.rubberBandMax * tanh((raw - bounded) / Self.rubberBandScale)
+    }
+
+    /// `position`, for the screen: a burst that would cross a page at once is held back, and the release
+    /// goes on from there. Only what is seen: `finish` judges the fingers' own travel.
+    public mutating func shownPosition(width: Double, count: Int, page: Int) -> Double {
+        let wanted = position(width: width, count: count, page: page)
+        let from = shown ?? origin, reach = allowance * width
+        allowance = 0
+        let next = min(max(wanted, from - reach), from + reach)
+        shown = next
+        return next
     }
 
     /// Where page `index` is drawn when the rail is at `x`: positive is to the right.

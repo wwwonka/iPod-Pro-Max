@@ -125,7 +125,7 @@ import Testing
         let places = stage.buttons.map(\.frame)
         // Out by quarters, then back over the same ones.
         for p in [0.25, 0.5, 0.75, 1, 0.75, 0.5, 0.25, 0] {
-            stage.send(p - travel)
+            for _ in 0..<5 { stage.send((p - travel) / 5, after: 0.02) }
             travel = p
             #expect(close(Array(stage.model().prefix(3)), [1 - p, p, 0]), "tint at \(p): \(stage.model())")
             #expect(abs(stage.plateAt(model: true) - p) < 0.001, "plate at \(p): \(stage.plateAt(model: true))")
@@ -157,8 +157,8 @@ import Testing
         defer { stage.close() }
         stage.holdClock()
         stage.send(0, .began)
-        stage.send(0.1, after: 0.01)
-        stage.send(0.1, after: 0.01)
+        stage.send(0.1, after: 0.025)
+        stage.send(0.1, after: 0.025)
         #expect(close(Array(stage.model().prefix(3)), [0.8, 0.2, 0]))
         stage.send(0, .ended, after: 0.01)
         let first = try #require(stage.buttons[1].swipeGlyph.layer?.animation(forKey: RailButton.swipeKey) as? CAKeyframeAnimation)
@@ -212,12 +212,50 @@ import Testing
         #expect(stage.buttons[3].isCurrent && stage.buttons.allSatisfy { $0.swipeWeight == nil })
     }
 
+    /// `events` of one gesture, as (pages, seconds since the last one).
+    @Test(arguments: [[(40.0, 0.008)], [(0.3, 0.004), (0.5, 0.004), (0.4, 0.004)], [(0.5, 0), (0.6, 0)]])
+    func aBurstIsSeenPassingThenLands(_ events: [(Double, Double)]) async throws {
+        let stage = Stage()
+        defer { stage.close() }
+        stage.holdClock()
+        stage.send(0, .began)
+        for (pages, seconds) in events {
+            stage.send(pages, after: seconds)
+            #expect(stage.model()[0] > 0.6, "not there at once: \(stage.model())")
+            #expect(abs(stage.plateAt(model: true) - stage.model()[1]) < 0.001)
+        }
+        let released = stage.plateAt(model: true)
+        stage.send(0, .ended, after: 0.004)
+        stage.advance(0)
+        #expect(abs(stage.plateAt() - released) < 0.01, "from what is seen")
+        let flight = watch(stage, steps: 33)
+        #expect(flight.filter { $0[1] > 0.1 && $0[1] < 0.9 }.count >= 8, "several frames in between")
+        #expect(zip(flight, flight.dropFirst()).allSatisfy { $1[1] - $0[1] < 0.2 }, "no jump")
+        #expect(flight.last![1] > 0.98 && stage.selected.isEmpty)
+        stage.releaseClock()
+        try await stage.land()
+        #expect(stage.selected == [stage.sections[1]] && stage.buttons[1].isCurrent && stage.plates == 1)
+    }
+
+    @Test func aBurstTurnedBackAnswersAtOnce() {
+        let stage = Stage()
+        defer { stage.close() }
+        stage.holdClock()
+        stage.send(0, .began)
+        stage.send(0.9, after: 0.01)
+        let place = stage.plateAt(model: true)
+        stage.send(-1.0, after: 0.01)
+        #expect(stage.plateAt(model: true) < place)
+        stage.send(0, .ended, after: 0.2)
+        #expect(watch(stage, steps: 30).last![0] > 0.98 && stage.selected.isEmpty)
+    }
+
     @Test func cancellingTakesThePlateBackFromWhereItIs() {
         let stage = Stage()
         defer { stage.close() }
         stage.holdClock()
         stage.send(0, .began)
-        stage.send(0.45)
+        for _ in 0..<9 { stage.send(0.05, after: 0.02) }
         stage.send(0, .cancelled)
         stage.advance(0)
         #expect(abs(stage.plateAt() - 0.45) < 0.01 && close(Array(stage.seen().prefix(2)), [0.55, 0.45], 0.01))
@@ -230,7 +268,7 @@ import Testing
         defer { stage.close() }
         stage.rail.swipeHighlight.reduceMotion = { true }
         stage.send(0, .began)
-        stage.send(0.25)
+        for _ in 0..<5 { stage.send(0.05, after: 0.02) }
         #expect(stage.rail.swipeHighlight.plate == nil)
         #expect(close(Array(stage.model().prefix(3)), [0.75, 0.25, 0]))
         #expect(close(stage.buttons.map { Double($0.swipePlate.opacity) }, stage.model()), "each plate fades in place")

@@ -170,7 +170,7 @@ final class SidebarSectionSwipe {
 
     private func drag() {
         guard let scroll, let rail else { return }
-        let x = session.position(width: width, count: sections.count, page: destination)
+        let x = session.shownPosition(width: width, count: sections.count, page: destination)
         allowed = session.bounds(width: width, count: sections.count, page: destination)
         place(at: x)
         // The dots and ghost never point more than one section away.

@@ -218,4 +218,28 @@ import Testing
         #expect(all(2 - progress) == [0, destination, source, 0], "the same the other way")
         #expect(all(-progress) == [1, 0, 0, 0] && all(3 + progress) == [0, 0, 0, 1], "past an end, all of it stays")
     }
+
+    @Test func ordinaryDragsStayUnderTheFingers() {
+        var session = SidebarSwipeSession()
+        session.move(dx: 0, dy: 0, time: 0, position: 200)
+        for step in 1...20 {
+            // 600 points per second, above a flick's speed.
+            session.move(dx: 5, dy: 0, time: Double(step) / 120, position: 200)
+            guard session.axis == .horizontal else { continue }
+            let x = session.shownPosition(width: 200, count: 3, page: 1)
+            if step > 3 { #expect(abs(x - 200 - Double(step) * 5) < 0.001) }
+        }
+    }
+
+    @Test(arguments: [1.0, -1.0]) func aBurstIsHeldBackOnScreenButCountsInFull(_ sign: Double) {
+        var session = SidebarSwipeSession()
+        for step in -9...0 { session.move(dx: 0.1, dy: 0, time: Double(step) / 10, position: 200) }
+        session.move(dx: sign * 5_000, dy: 0, time: 0.008, position: 200)
+        let shown = session.shownPosition(width: 200, count: 3, page: 1)
+        #expect(abs(shown - 200) > 2 && abs(shown - 200) < 60)
+        // Events stamped together bring no time, so no distance either.
+        session.move(dx: sign * 100, dy: 0, time: 0.008, position: 200)
+        #expect(session.shownPosition(width: 200, count: 3, page: 1) == shown)
+        #expect(session.finish(from: 1, width: 200, count: 3, time: 0.01, cancelled: false) == (sign > 0 ? 2 : 0))
+    }
 }
