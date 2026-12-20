@@ -44,7 +44,7 @@ import ImageIO
                 let load = PendingLoad(operation)
                 load.waiters.append((waiterID, continuation))
                 pending[key] = load
-                operation.addExecutionBlock { [weak operation] in
+                operation.addExecutionBlock { [weak operation, weak load] in
                     var image: CGImage?
                     var wasCancelled = operation?.isCancelled ?? true
                     if !wasCancelled, let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
@@ -60,7 +60,10 @@ import ImageIO
                     }
                     DispatchQueue.main.async {
                         MainActor.assumeIsolated {
-                            let finished = ThumbnailStore.shared.pending.removeValue(forKey: key)
+                            // Cancelled, then asked for again: the new load answers for itself.
+                            let current = ThumbnailStore.shared.pending[key]
+                            let finished = current === load ? current : nil
+                            if finished != nil { ThumbnailStore.shared.pending[key] = nil }
                             if let image {
                                 _ = ThumbnailStore.shared.store(image, key: key)
                             } else if !wasCancelled {

@@ -57,4 +57,21 @@ public extension AlbumGridLayout {
                y: AlbumArtworkStyle.gridMargin + Double(item / columns) * rowHeight,
                width: tileWidth, height: tileHeight)
     }
+
+    /// The items of every row that shows between two heights.
+    func items(from top: Double, to bottom: Double, count: Int) -> Range<Int> {
+        guard count > 0, bottom > top else { return 0..<0 }
+        let origin = AlbumArtworkStyle.gridMargin
+        let first = max(0, Int(((top - origin + rowGap) / rowHeight).rounded(.down)))
+        let end = max(first, Int(((bottom - origin) / rowHeight).rounded(.up)))
+        return min(count, first * columns)..<min(count, end * columns)
+    }
+
+    /// The visible items and those to decode ahead of scrolling: a screen and a half each way, but
+    /// never more covers than `room`, or decoding the last ones would evict the first.
+    func decoded(around visible: Range<Int>, count: Int, room: Int) -> Range<Int> {
+        let rows = (visible.count + columns - 1) / columns
+        let ahead = min(rows + rows / 2, max(1, (room - visible.count) / (2 * columns))) * columns
+        return max(0, visible.lowerBound - ahead)..<min(count, visible.upperBound + ahead)
+    }
 }

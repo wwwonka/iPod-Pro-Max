@@ -327,7 +327,7 @@ final class AlbumTile: NSCollectionViewItem {
             artworkURL = nil; hasRealArtwork = false
             cover.image = fallbackArtwork; return
         }
-        let url = folder.appendingPathComponent(key + ".jpg")
+        let url = AlbumGridArtwork.url(key, in: folder)
         artworkURL = url
         // The same album with a new cover (one was dropped on it): keep the old one until the new one fades in.
         let replacing = previousURL != nil && previousURL != url

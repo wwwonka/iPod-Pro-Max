@@ -474,7 +474,7 @@ struct AlbumBrowser: NSViewRepresentable {
             tile.ringEmphasized = selectionRingEmphasized
             tile.show(album, folder: folder, selected: selection.ids.contains(album.id) || album.id == overlay.selectedID,
                       interactionBlocked: true,
-                      retained: album.artworkKey.flatMap { key in folder.flatMap { covers.retained($0.appendingPathComponent(key + ".jpg", isDirectory: false)) } })
+                      retained: album.artworkKey.flatMap { key in folder.flatMap { covers.retained(AlbumGridArtwork.url(key, in: $0)) } })
             tile.view.setAccessibilityElement(false)
             collection.addSubview(tile.view, positioned: .below, relativeTo: nil)
             return tile
@@ -657,6 +657,7 @@ struct AlbumBrowser: NSViewRepresentable {
             }
             if reload {
                 covers.retain(in: collection)
+                covers.forgetNearby()
                 revealGeneration &+= 1
                 let gen = revealGeneration
                 scrollRevealArmed = false
@@ -710,10 +711,12 @@ struct AlbumBrowser: NSViewRepresentable {
             }
         }
 
-        /// Decodes the covers about a screen and a half above and below the visible ones, so they're
-        /// ready before they scroll in.
+        /// Decodes the covers above and below the visible ones, so they're ready before they scroll in.
         @MainActor func prefetchCovers(around collection: NSCollectionView) {
-            covers.prefetch(albums, folder: folder, around: collection)
+            guard let grid, let visible = collection.enclosingScrollView?.contentView.bounds else { return }
+            let shown = grid.items(from: Double(visible.minY), to: Double(visible.maxY), count: albums.count)
+            covers.prefetch(albums, folder: folder,
+                            items: grid.decoded(around: shown, count: albums.count, room: AlbumGridStyle.decodedCovers))
         }
         func numberOfSections(in collectionView: NSCollectionView) -> Int { 1 }
         func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
@@ -723,7 +726,7 @@ struct AlbumBrowser: NSViewRepresentable {
             self.collectionView = collectionView
             let tile = collectionView.makeItem(withIdentifier: .init("album"), for: indexPath) as! AlbumTile
             let album = albums[indexPath.item]
-            let url = album.artworkKey.flatMap { key in folder.map { $0.appendingPathComponent(key + ".jpg", isDirectory: false) } }
+            let url = album.artworkKey.flatMap { key in folder.map { AlbumGridArtwork.url(key, in: $0) } }
             tile.onActivate = { [weak self, weak collectionView, weak tile] in
                 guard let self, let collectionView, let tile, let path = collectionView.indexPath(for: tile) else { return }
                 self.activate(path, in: collectionView)
@@ -939,7 +942,7 @@ struct AlbumBrowser: NSViewRepresentable {
         @MainActor private func artworkImage(for album: AlbumInfo, fallbackTile: AlbumTile?) -> NSImage {
             if fallbackTile?.albumID == album.id, let tileImage = fallbackTile?.transitionArtwork { return tileImage }
             if let key = album.artworkKey, let folder {
-                let url = folder.appendingPathComponent(key + ".jpg")
+                let url = AlbumGridArtwork.url(key, in: folder)
                 if let cached = covers.retained(url) ?? ThumbnailStore.shared.cached(url, pixels: AlbumGridStyle.thumbnailPixels) {
                     return cached
                 }

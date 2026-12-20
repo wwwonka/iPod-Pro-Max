@@ -95,6 +95,22 @@ import Testing
             s += 0.5
         }
     }
+    @Test func gridFindsTheItemsOfARangeAndKeepsDecodingWithinTheCache() {
+        let grid = AlbumGridLayout(width: 1700, artworkSize: 96)
+        for (top, bottom) in [(-80.0, 900.0), (5000, 6000), (24, 25)] {
+            let expected = (0..<3000).filter { grid.frame(of: $0).maxY > top && grid.frame(of: $0).minY < bottom }
+            #expect(Array(grid.items(from: top, to: bottom, count: 3000)) == expected)
+        }
+        #expect(grid.items(from: -500, to: 0, count: 3000).isEmpty)
+        #expect(grid.items(from: 90_000_000, to: 90_001_000, count: 3000).isEmpty)
+        #expect(grid.items(from: 0, to: 900, count: 0).isEmpty)
+        let dense = grid.items(from: 5000, to: 6000, count: 3000)
+        let decoded = grid.decoded(around: dense, count: 3000, room: 180)
+        #expect(decoded.count <= 180 && decoded.lowerBound < dense.lowerBound && decoded.upperBound > dense.upperBound)
+        let large = AlbumGridLayout(width: 1000, artworkSize: 280)
+        #expect(large.decoded(around: 9..<18, count: 3000, room: 180) == 0..<30)
+    }
+
     @Test func aNarrowGridFillsItsOnlyColumn() {
         let grid = AlbumGridLayout(width: 148, artworkSize: 160)
         #expect(grid.columns == 1 && grid.tileWidth == 100 && grid.columnGap == 0)
