@@ -84,10 +84,11 @@ struct ArtistTrackList: NSViewRepresentable {
         defer { NativePlaybackReveal.applyArtist(c) }
         host.header.updateBrowse(controls)
         let artistChanged = c.artistID != artistID
+        let albumsChanged = !c.albums.sameStorage(as: albums)
         let changedRows = artistChanged
             || c.artistTitle != artistTitle
             || c.artistTrackCount != artistTrackCount
-            || !c.albums.sameStorage(as: albums)
+            || albumsChanged
             || c.query != query
             || c.artworkFolder != artworkFolder
             || c.showArtistInAlbumHeader != showArtistInAlbumHeader
@@ -155,7 +156,7 @@ struct ArtistTrackList: NSViewRepresentable {
             if changedRows { table.resetScrollReveal() }
             let kept = c.songs.reselect(selected)
             if kept.isEmpty { table.deselectAll(nil) } else { table.selectRowIndexes(kept, byExtendingSelection: false) }
-            if artistChanged {
+            if artistChanged || albumsChanged {
                 scroll.contentView.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
                 scroll.reflectScrolledClipView(scroll.contentView)
             }

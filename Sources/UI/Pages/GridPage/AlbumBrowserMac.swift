@@ -120,6 +120,11 @@ struct AlbumBrowser: NSViewRepresentable {
         if changed { c.albums = query.isEmpty ? albums : c.filterAlbums(albums, query: query); c.refreshPage() }
         let firstContent = !c.hasShownContent && !albums.isEmpty
         c.reflow(collection, reload: changed)
+        if changed && !c.zoomActive {
+            scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX,
+                                                   y: -scroll.contentView.contentInsets.top))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
         // A grid opens at its top, whatever AppKit did to the origin while it was still empty.
         if firstContent {
             c.hasShownContent = true

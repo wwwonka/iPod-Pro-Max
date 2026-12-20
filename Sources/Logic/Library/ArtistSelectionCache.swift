@@ -37,7 +37,15 @@ public final class ArtistSelectionCache {
         sort.favoritesOnly = false
         let sameSort = self.options == sort
         if sameSort, self.allTitle == allTitle, self.selected == selected,
-           rows.sameStorage(as: library.allRows), groups.sameStorage(as: index.groups) { return result }
+           rows.sameStorage(as: library.allRows), groups.sameStorage(as: index.groups) {
+            let all = selected.contains(NamedGroup.allArtistsID)
+            let picked = all ? index.groups : index.groups.filter { selected.contains($0.id) }
+            let parts = picked.map { (id: $0.id, albums: index.albumsByGroup[$0.id] ?? []) }
+            if parts.count == merged.count
+                && zip(parts, merged).allSatisfy({ $0.id == $1.id && $0.albums.sameStorage(as: $1.albums) }) {
+                return result
+            }
+        }
         self.options = sort
         self.allTitle = allTitle
         self.selected = selected
