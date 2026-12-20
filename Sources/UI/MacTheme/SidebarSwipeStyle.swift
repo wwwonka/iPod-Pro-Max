@@ -106,13 +106,10 @@ public enum PageDotsLayout {
     }
 }
 
-/// The section title's vertical roll on a rail click: a short Apple-like spring, with a light fade.
+/// The section title's vertical roll on a rail click: each title travels its full height,
+/// with an Apple-like ease-out (cubic-bezier 0.16, 1, 0.3, 1) and a quicker fade.
 public enum SectionTitleRollStyle {
-    public static let springDamping = 26.0
-    public static let springStiffness = 380.0
-    public static let springMass = 1.0
-    public static let maxDuration = 0.32
-    /// How far the titles travel, as a share of the label's height.
-    public static let travel = 0.9
-    public static let fadeDuration = 0.18
+    public static let moveDuration = 0.28
+    public static let fadeDuration = 0.22
+    public static let curvePoints: (Float, Float, Float, Float) = (0.16, 1, 0.3, 1)
 }
