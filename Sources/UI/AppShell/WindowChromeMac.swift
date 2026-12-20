@@ -170,6 +170,7 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
     var hasPrimedFocusRing = false
     var searchResizeObserver: NSObjectProtocol?
     var findMonitor: Any?
+    var navigationKeyMonitor: Any?
     private var outsideSearchMonitor: Any?
     var searchFilterWork: DispatchWorkItem?
     lazy var globalSearchPanel = GlobalSearchPanelMac(
@@ -234,6 +235,7 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
         }
         installFindMenuItem()
         installFindShortcut(window)
+        installNavigationKeys(window)
         installFocusRingPrimer(on: window)
         observeWindowWidthForSearch(window)
         benchSidebarWhenReady()

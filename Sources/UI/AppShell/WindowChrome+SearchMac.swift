@@ -235,6 +235,34 @@ extension MacChrome {
         }
     }
 
+    /// ⌘[ / ⌘← go back like the Back chevron; Tab / Shift-Tab move between the sidebar and the content.
+    func installNavigationKeys(_ window: NSWindow) {
+        guard navigationKeyMonitor == nil else { return }
+        navigationKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak window] event in
+            guard let window, event.window === window, window.attachedSheet == nil else { return event }
+            return MainActor.assumeIsolated { Self.handleNavigationKey(event, in: window) ? nil : event }
+        }
+    }
+
+    static func handleNavigationKey(_ event: NSEvent, in window: NSWindow) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let responder = window.firstResponder
+        let editing = responder is NSText || responder is NSTextView || responder is NSTextField
+        guard let action = KeyboardNavigation.action(keyCode: event.keyCode, command: flags.contains(.command),
+                                                     shift: flags.contains(.shift), option: flags.contains(.option),
+                                                     control: flags.contains(.control), editingText: editing) else { return false }
+        switch action {
+        case .back:
+            let navigation = AppModel.shared.navigation
+            guard navigation.canGoBack else { return false }
+            navigation.closeDetail()
+        case .switchFocus:
+            if responder is MusicDropOutlineView { PageFocusMemory.shared.restoreContent() }
+            else { PageFocusMemory.focusSidebar(in: window) }
+        }
+        return true
+    }
+
     /// Adds "Find…" ⌘F to the Edit menu, once the app's menus exist.
     func installFindMenuItem(attempt: Int = 0) {
         guard #available(macOS 11.0, *) else { return }

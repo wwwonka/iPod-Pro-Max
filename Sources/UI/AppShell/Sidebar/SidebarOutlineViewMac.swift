@@ -285,6 +285,7 @@ final class MusicDropOutlineView: NSOutlineView {
                 return
             }
         }
+        if KeyboardNavigation.sidebarSwallows(keyCode: event.keyCode) { return }
         super.keyDown(with: event)
     }
 
