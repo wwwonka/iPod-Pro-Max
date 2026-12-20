@@ -105,3 +105,14 @@ public enum PageDotsLayout {
         return rest + (1 - rest) * lit
     }
 }
+
+/// The section title's vertical roll on a rail click: a short Apple-like spring, with a light fade.
+public enum SectionTitleRollStyle {
+    public static let springDamping = 26.0
+    public static let springStiffness = 380.0
+    public static let springMass = 1.0
+    public static let maxDuration = 0.32
+    /// How far the titles travel, as a share of the label's height.
+    public static let travel = 0.9
+    public static let fadeDuration = 0.18
+}

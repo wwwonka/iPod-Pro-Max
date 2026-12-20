@@ -261,7 +261,7 @@ extension Sidebar {
                 if case .device(let id) = item { eject.isBusy = busyDevices.contains(id) }
             }
             cell.textField?.stringValue = node.isMain ? "" : node.title
-            if node.isMain { (cell as? SidebarCell)?.headerLabel?.stringValue = node.title }
+            if node.isMain, let label = (cell as? SidebarCell)?.headerLabel { SectionTitleRollMac.show(node.title, in: label) }
             if let plus = (cell as? SidebarCell)?.plusButton, let sidebarCell = cell as? SidebarCell {
                 let showMainPlus = node.isMain && SidebarEditing.canAdd(to: media)
                 let showPlaylistsPlus = node.isGroup && !node.isMain && node.title == SidebarEditing.playlistsTitle

@@ -325,7 +325,13 @@ final class MediaRailView: NSView, NSMenuDelegate {
     }
 
     @objc private func selectMedia(_ sender: NSButton) {
-        if let item = (sender as? RailButton)?.item { onSelect(item); return }
+        if let item = (sender as? RailButton)?.item {
+            SectionTitleRollMac.pending = .choose(byRailClick: true, from: model.sectionPosition?.index,
+                                                 to: model.sections.firstIndex(of: item),
+                                                 reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            onSelect(item)
+            return
+        }
         if devices.count == 1, let id = devices.first { onSelect(.device(id)); return }
         let menu = NSMenu()
         for (index, id) in devices.enumerated() {
