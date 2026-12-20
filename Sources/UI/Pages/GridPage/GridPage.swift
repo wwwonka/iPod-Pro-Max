@@ -30,6 +30,8 @@ struct GridPage: View {
     var emptyCover: EmptyStateContent? = nil
     var makeAlbumDetail: @MainActor () -> AlbumDetail = { AlbumDetail() }
     var pageAlbums: [AlbumInfo]? = nil
+    /// Distinguishes retained playlist grids (the root and each folder) for their local transition.
+    var contentIdentity: String? = nil
     /// Keeps the app's copy of the sizes current once a pinch ends.
     var onArtworkSizesChange: ([String: Double]) -> Void
 
@@ -77,6 +79,7 @@ struct GridPage: View {
         result.emptyCover = emptyCover
         result.makeAlbumDetail = makeAlbumDetail
         result.pageAlbums = pageAlbums
+        result.contentIdentity = contentIdentity
         #endif
         return result
     }

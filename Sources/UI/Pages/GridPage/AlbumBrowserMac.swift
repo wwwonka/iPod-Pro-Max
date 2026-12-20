@@ -29,6 +29,7 @@ struct AlbumBrowser: NSViewRepresentable {
     /// The albums with all their songs, when `albums` holds only the filtered ones: a page shows those.
     var makeAlbumDetail: @MainActor () -> AlbumDetail = { AlbumDetail() }
     var pageAlbums: [AlbumInfo]? = nil
+    var contentIdentity: String? = nil
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> UnderToolbarHost { Self.makeHost(coordinator: context.coordinator) }
     /// Every cover grid: the list under the toolbar, with the frosted bar and its sort button.
@@ -106,6 +107,10 @@ struct AlbumBrowser: NSViewRepresentable {
         c.overlay.makeAlbumDetail = makeAlbumDetail
         c.pageAlbums = full
         guard let collection = scroll.documentView as? AlbumCollectionView else { return }
+        let pageChange = c.pageStates.change(
+            to: contentIdentity,
+            capturing: .init(origin: scroll.contentView.bounds.origin, selection: c.selection.ids)
+        )
         let changed = !c.source.sameStorage(as: albums) || c.query != query || c.folder != artworkFolder
         // An unrelated update must not restore the pre-gesture size over a live pinch.
         let sizeChanged = !c.zoomActive && abs(c.artworkSize - artworkSize) > 0.5
@@ -114,16 +119,32 @@ struct AlbumBrowser: NSViewRepresentable {
         defer {
             if kind == .albums, let id = NativePlaybackReveal.pendingAlbumID { c.revealPlaybackTrack(id, in: collection) }
         }
-        guard changed || sizeChanged else { return }
+        guard changed || sizeChanged || pageChange != nil else { return }
         c.source = albums; c.query = query; c.folder = artworkFolder
         if !c.zoomActive { c.artworkSize = artworkSize }
         if changed { c.albums = query.isEmpty ? albums : c.filterAlbums(albums, query: query); c.refreshPage() }
         let firstContent = !c.hasShownContent && !albums.isEmpty
-        c.reflow(collection, reload: changed)
+        if changed || sizeChanged { c.reflow(collection, reload: changed) }
         if changed && !c.zoomActive {
             scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX,
                                                    y: -scroll.contentView.contentInsets.top))
             scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        if let pageChange {
+            if let state = pageChange.restored {
+                let validIDs = state.selection.intersection(Set(c.albums.map(\.id)))
+                c.selection.set(validIDs)
+                c.refreshSelectionRings(in: collection)
+                scroll.contentView.scroll(to: state.origin)
+            } else {
+                c.setSelectedIDs([], in: collection)
+                scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX,
+                                                       y: -scroll.contentView.contentInsets.top))
+            }
+            scroll.reflectScrolledClipView(scroll.contentView)
+            if pageChange.shouldAnimate {
+                GridPageTransition.play(on: collection, reduceMotion: RevealMac.reducesMotion)
+            }
         }
         // A grid opens at its top, whatever AppKit did to the origin while it was still empty.
         if firstContent {
@@ -134,6 +155,7 @@ struct AlbumBrowser: NSViewRepresentable {
     @MainActor final class Coordinator: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout, NSDraggingSource {
         var source: [AlbumInfo] = []
         private var search = IncrementalSearch.albums
+        let pageStates = GridPageTransition.StateCache()
 
         func filterAlbums(_ albums: [AlbumInfo], query: String) -> [AlbumInfo] {
             search.filter(albums, query: query.trimmingCharacters(in: .whitespacesAndNewlines))

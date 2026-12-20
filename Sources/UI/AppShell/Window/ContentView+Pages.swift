@@ -263,6 +263,7 @@ extension ContentView {
                         emptyCover: grid.cover,
                         makeAlbumDetail: shown.makeAlbumDetail,
                         pageAlbums: kind == .albums ? shown.wholeAlbums : nil,
+                        contentIdentity: kind == .playlists ? navigation.playlistFolder ?? "root" : nil,
                         onArtworkSizesChange: { gridArtworkSizes = $0 }
                     )
                     #if !canImport(AppKitBackend)
