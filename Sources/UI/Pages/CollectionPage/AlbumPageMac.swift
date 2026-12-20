@@ -1,6 +1,5 @@
 #if canImport(AppKitBackend)
 import AppKit
-import AppKitBackend
 import AppLogic
 import MacTheme
 import SwiftCrossUI
@@ -34,6 +33,9 @@ final class PageBackButtonMac: SectionBarButtonMac {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func layout() {
         super.layout()
         glyph.frame = NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16)
@@ -41,31 +43,6 @@ final class PageBackButtonMac: SectionBarButtonMac {
 
     override func updateTint() {
         glyph.contentTintColor = hovered ? .labelColor : .secondaryLabelColor
-    }
-}
-
-@MainActor struct PageNavigationBackButtonMac: NSViewRepresentable {
-    var onBack: () -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(onBack: onBack) }
-    func makeNSView(context: Context) -> PageBackButtonMac {
-        let button = PageBackButtonMac(label: AlbumPageText.back)
-        button.target = context.coordinator
-        button.action = #selector(Coordinator.clicked(_:))
-        RevealMac.play(.row, on: button)
-        return button
-    }
-    func updateNSView(_ button: PageBackButtonMac, context: Context) {
-        context.coordinator.onBack = onBack
-    }
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: PageBackButtonMac, context: Context) -> ViewSize {
-        ViewSize(AlbumPageStyle.backSize, AlbumPageStyle.backSize)
-    }
-
-    @MainActor final class Coordinator: NSObject {
-        var onBack: () -> Void
-        init(onBack: @escaping () -> Void) { self.onBack = onBack }
-        @objc func clicked(_ sender: NSButton) { onBack() }
     }
 }
 
@@ -269,6 +246,13 @@ enum AlbumPageBackGesture {
     var backInNavigationBar = false
     private var showsBack: Bool { !table.playlistMode || overGrid }
     private var showsDetailBack: Bool { showsBack && !backInNavigationBar }
+
+    func setBackInNavigationBar(_ inBar: Bool) {
+        guard backInNavigationBar != inBar else { return }
+        backInNavigationBar = inBar
+        compactHeader.backButton.isHidden = !showsDetailBack
+        backButton.isHidden = !showsDetailBack || !compactHeader.isHidden
+    }
 
     func configurePlaylist(_ context: TrackTable.Coordinator, overGrid: Bool = false, backInNavigationBar: Bool = false) {
         self.overGrid = overGrid

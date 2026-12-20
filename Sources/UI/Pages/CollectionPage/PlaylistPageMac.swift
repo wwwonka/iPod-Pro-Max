@@ -27,7 +27,9 @@ struct PlaylistPage: NSViewRepresentable {
     var onChoice: (AlbumBrowserMenu.Choice) -> Void
     var onChangeCover: () -> Void
     var onRename: (String) -> Void
-    /// Set when the page is over the grid it was opened from: it then shows the back button.
+    /// True when the page sits over the grid it was opened from (defaults to `onBack != nil` when omitted).
+    var overGrid: Bool? = nil
+    /// Back action triggered by the Back button or AppKit two-finger swipe.
     var onBack: (() -> Void)? = nil
     var backInNavigationBar = false
 
@@ -90,9 +92,16 @@ struct PlaylistPage: NSViewRepresentable {
                               ownerName: subscription?.owner, ownerLink: subscription?.ownerURL,
                               placeholderSymbol: PlaylistArtwork.symbol(isFolder: isFolder))
         c.album = album; c.onPlay = onPlay; c.folder = artworkFolder
+        let isOverGrid = overGrid ?? (onBack != nil)
+        if !isOverGrid {
+            view.onBack = { [onBack] in onBack?() }
+            view.onCancel = { [weak view, onBack] in
+                if view?.dismissFilterIfNeeded() != true { onBack?() }
+            }
+        }
         view.showControls(scope: .playlist(playlist.id), options: options, count: rows.count,
                           onText: onFilter, onChoice: onChoice)
-        view.configurePlaylist(actions, overGrid: onBack != nil, backInNavigationBar: backInNavigationBar)
+        view.configurePlaylist(actions, overGrid: isOverGrid, backInNavigationBar: backInNavigationBar)
         // A refresh keeps the cover on screen until its replacement is ready.
         view.show(album, image: c.coverURL == coverURL || samePlaylist ? c.image : nil, folder: artworkFolder,
                   onPlay: onPlay, onToggleFavorite: onToggleFavorite)

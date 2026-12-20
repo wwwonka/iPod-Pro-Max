@@ -31,9 +31,11 @@ struct AlbumBrowser: NSViewRepresentable {
     var pageAlbums: [AlbumInfo]? = nil
     var contentIdentity: String? = nil
     var playlistPage: PlaylistPage? = nil
-    var showsNavigationBack = false
+    var backInNavigationBar = false
     var albumDetailID: String? = nil
+    var onOpenAlbum: (String?) -> Void = { _ in }
     var onCloseDetail: () -> Void = {}
+    var registerBackInterceptor: ((@escaping () -> Bool) -> Void)? = nil
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> UnderToolbarHost { Self.makeHost(coordinator: context.coordinator) }
     /// Every cover grid: the list under the toolbar, with the frosted bar and its sort button.
@@ -110,11 +112,21 @@ struct AlbumBrowser: NSViewRepresentable {
         let pagesChanged = !c.pageAlbums.sameStorage(as: full)
         c.makeAlbumDetail = makeAlbumDetail
         c.pageAlbums = full
-        c.showsNavigationBack = showsNavigationBack
+        c.backInNavigationBar = backInNavigationBar
         let albumDetailClosed = c.albumDetailID != nil && albumDetailID == nil
         c.albumDetailID = albumDetailID
+        c.onOpenAlbum = onOpenAlbum
         c.onCloseDetail = onCloseDetail
         guard let collection = scroll.documentView as? AlbumCollectionView else { return }
+        registerBackInterceptor? { [weak c, weak collection] in
+            guard let c, let collection, collection.window != nil, c.overlay.page != nil else { return false }
+            if c.overlay.closingPage { return true }
+            c.closePage(in: collection)
+            return false
+        }
+        if c.overlay.page?.table.playlistMode == false {
+            c.overlay.page?.setBackInNavigationBar(backInNavigationBar)
+        }
         if albumDetailClosed, c.overlay.page?.table.playlistMode != true { c.closePage(in: collection) }
         let pageChange = c.pageStates.change(
             to: contentIdentity,
@@ -278,7 +290,8 @@ struct AlbumBrowser: NSViewRepresentable {
         /// `userScrolls` of a grid resting at the top when the slide started; nil otherwise.
         private var wrapPinnedAt: Int?
         var hasShownContent = false
-        var showsNavigationBack = false
+        var backInNavigationBar = false
+        var onOpenAlbum: (String?) -> Void = { _ in }
         var onCloseDetail: () -> Void = {}
         /// Pins the grid now and after AppKit's deferred layout, unless the user scrolls meanwhile.
         @MainActor func pinUnlessScrolled(_ collection: NSCollectionView) {
@@ -872,16 +885,18 @@ struct AlbumBrowser: NSViewRepresentable {
             guard let host, !overlay.transitioning, albums.indices.contains(index), let scroll = collection.enclosingScrollView else { return }
             finishZoom(interrupted: true)
             let album = pageAlbum(albums[index])
+            albumDetailID = album.id
             overlay.open(album.id, in: host, grid: scroll, source: tileCover(index, in: collection), animated: animated,
                          onClose: { [weak self, weak collection] in
-                             guard let self, let collection else { return }
+                             guard let self, let collection, !self.overlay.closingPage else { return }
                              self.onCloseDetail()
                              self.closePage(in: collection)
                          }, fill: { page, image in
                              page.albumDetail = makeAlbumDetail()
-                             page.backInNavigationBar = showsNavigationBack
+                             page.backInNavigationBar = backInNavigationBar
                              page.show(album, image: image, folder: folder, onPlay: onPlay, onToggleFavorite: onToggleFavorite)
                          })
+            onOpenAlbum(album.id)
         }
 
         @MainActor func closePage(in collection: NSCollectionView) {
@@ -903,8 +918,13 @@ struct AlbumBrowser: NSViewRepresentable {
 
         @MainActor func cancelPage(in collection: NSCollectionView) {
             guard let scroll = collection.enclosingScrollView else { return }
+            let clearOpenAlbum = playlist == nil && albumDetailID != nil
             overlay.cancel(in: host, grid: scroll, collection: collection)
             playlist = nil
+            if clearOpenAlbum {
+                albumDetailID = nil
+                onOpenAlbum(nil)
+            }
             selection.clearTransientActivation()
             refreshSelectionRings(in: collection)
         }

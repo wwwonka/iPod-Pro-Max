@@ -75,7 +75,10 @@ extension ContentView {
                                 standardTrackTable(library, rows: cachedTableRows, active: list.standardTableActive, list: list)
                                 // One opened from a tile is drawn by its grid, over it.
                                 if navigation.gridDetail == nil, let playlist = list.collection, let favorite = list.toggleFavorite {
-                                    playlistPage(playlist, rows: cachedTableRows, favorite: favorite, library: library, list: list)
+                                    playlistPage(playlist, rows: cachedTableRows, favorite: favorite, library: library, list: list,
+                                                 overGrid: false,
+                                                 onBack: navigation.canGoBack ? { [navigation] in navigation.closeDetail() } : nil,
+                                                 backInNavigationBar: true)
                                 }
                                 #else
                                 standardTrackTable(library, rows: cachedTableRows, active: pane.tableActive, list: list)
@@ -217,7 +220,7 @@ extension ContentView {
 
     #if canImport(AppKitBackend)
     private func playlistPage(_ playlist: PlaylistInfo, rows: [TrackRow]?, favorite: @escaping ([String], Bool) -> Void,
-                              library: Library, list: ListPage, onBack: (() -> Void)? = nil,
+                              library: Library, list: ListPage, overGrid: Bool? = nil, onBack: (() -> Void)? = nil,
                               backInNavigationBar: Bool = false) -> PlaylistPage {
         let id = playlist.id
         return PlaylistPage(
@@ -235,7 +238,7 @@ extension ContentView {
             onChoice: { [navigation] in navigation.chooseCollection($0, in: .playlist(id)) },
             onChangeCover: { pickCoverImage(forPlaylistID: id) },
             onRename: { session.renamePlaylist(id, to: $0) },
-            onBack: onBack, backInNavigationBar: backInNavigationBar
+            overGrid: overGrid, onBack: onBack, backInNavigationBar: backInNavigationBar
         )
     }
 
@@ -243,10 +246,11 @@ extension ContentView {
     private func openedPlaylist(_ library: Library, list: ListPage, rows: [TrackRow]?) -> PlaylistPage? {
         guard navigation.gridDetail != nil, let playlist = list.collection, let favorite = list.toggleFavorite else { return nil }
         return playlistPage(playlist, rows: rows, favorite: favorite, library: library, list: list,
+                            overGrid: true,
                             onBack: { [navigation] in
                                 // A second Back while the page fades must not also leave the folder.
                                 if navigation.gridDetail != nil { navigation.closeDetail() }
-                            }, backInNavigationBar: navigation.canGoBack)
+                            }, backInNavigationBar: true)
     }
     #endif
 
@@ -289,9 +293,11 @@ extension ContentView {
                         makeAlbumDetail: shown.makeAlbumDetail,
                         pageAlbums: kind == .albums ? shown.wholeAlbums : nil,
                         contentIdentity: kind == .playlists ? navigation.gridFolder ?? "root" : nil,
-                        showsNavigationBack: navigation.canGoBack,
-                        albumDetailID: kind == .albums ? navigation.album : nil,
+                        backInNavigationBar: true,
+                        albumDetailID: kind == .albums ? navigation.gridAlbum : nil,
+                        onOpenAlbum: { [navigation] in navigation.open(gridAlbum: $0) },
                         onCloseDetail: { [navigation] in navigation.closeDetail() },
+                        registerBackInterceptor: { [navigation] in navigation.interceptGridBack = $0 },
                         onArtworkSizesChange: { gridArtworkSizes = $0 }
                     )
                     #if canImport(AppKitBackend)
@@ -392,8 +398,6 @@ extension ContentView {
             ToolbarButton(icon: "plus") { navigation.isAddingPodcast.toggle() }
         case .refreshPodcasts:
             ToolbarButton(icon: "arrow.clockwise") { Task { await model.podcasts.refreshAll() } }
-        case .backToAll(let title):
-            Button(title) { navigation.closeDetail() }.titleBarControl()
         case .renameVideoPlaylist(let id):
             #if canImport(AppKitBackend)
             Button("Rename…") { model.playlists.renameVideoPlaylist(id) }.titleBarControl()

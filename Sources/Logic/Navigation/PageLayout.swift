@@ -65,7 +65,6 @@ public enum PageToolbarAction: Equatable, Hashable, Sendable {
     case addAudiobooks
     case addPodcast
     case refreshPodcasts
-    case backToAll(title: String)
     case renameVideoPlaylist(String)
     case deleteVideoPlaylist(String)
 }
@@ -109,10 +108,10 @@ extension SidebarItem {
             return [.addMusic, .refreshLibrary]
         case .albums:
             return albumOpen
-                ? [.addMusic, .refreshLibrary, .backToAll(title: "All Albums")]
+                ? [.addMusic, .refreshLibrary]
                 : [.addMusic, .refreshLibrary, .albumFilter]
         case .allPlaylists:
-            return playlistFolderOpen ? [.backToAll(title: "All Playlists")] : []
+            return []
         case .podcasts, .recentPodcasts:
             return [.addPodcast, .refreshPodcasts]
         case .audiobooks:

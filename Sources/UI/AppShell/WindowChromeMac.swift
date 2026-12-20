@@ -89,6 +89,7 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
     private var queueToken: ChangeObservation?
     let player = ToolbarPlayerMac(controller: AppModel.shared.playback)
     var playerHeader: PlayerHeaderMac?
+    private var onBackAction: (() -> Void)?
     private lazy var frameBackdrop = ContentReflectionView(frame: .zero)
     private var headerContentObservation: NSKeyValueObservation?
     private var liveResizeObserver: NSObjectProtocol?
@@ -98,6 +99,31 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
     var canStartSelectionPlayback: Bool { player.canPlaySelection }
     func startSelectionPlayback() { player.toggle() }
     @objc private func showPlayerQueue() { PlayerQueuePopover.shared.toggle(from: queueButton) }
+    @objc private func navigateBack() { onBackAction?() }
+
+    func setBackAction(_ action: (() -> Void)?) {
+        onBackAction = action
+        let shouldShow = action != nil
+        let changed = player.showsBackButton != shouldShow
+        let animated = playerHeader?.window != nil && !MacLaunchTransition.shared.isRunning
+        player.setShowsBackButton(shouldShow, animated: animated)
+        if changed { layoutPlayerHeader() }
+    }
+
+    /// Mounts the real `PlayerHeaderMac` (window controls, Back chevron, player, search) on an
+    /// isolated test window connected to `model`, without global app lifecycle side effects.
+    static func installHeaderForTesting(on window: NSWindow, model: AppModel) -> MacChrome {
+        let chrome = MacChrome()
+        chrome.window = window
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.toolbar = nil
+        chrome.installPlayerHeader(in: window)
+        chrome.keepTrafficLightsCentered(in: window)
+        chrome.observe(model)
+        return chrome
+    }
 
     private var pageObservers: [ChangeObservation] = []
 
@@ -108,6 +134,8 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
             let available = model.shown.sidebarAvailable
             if isSidebarAvailable != available { setSidebarAvailable(available) }
             player.playbackSelection = model.shown.playbackSelection
+            let canGoBack = model.navigation.canGoBack && !model.navigation.isDevicePage
+            setBackAction(canGoBack ? { [weak model] in model?.navigation.closeDetail() } : nil)
         }
         let loadIcons = { model.devices.all.forEach { MacVolumeIconLoader.shared.prewarm($0.mountPoint) } }
         pageObservers = [model.didChange.observe(update), model.podcasts.didChange.observe(update),
@@ -434,7 +462,10 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
         searchField.isHidden = !search.hasOwner
         searchButton.isHidden = true
 
-        for view in [player.transport, player.volumeView, player.route, player.lcd, queueButton, searchField, searchButton] {
+        player.backButton.target = self
+        player.backButton.action = #selector(navigateBack)
+
+        for view in [player.backButton, player.transport, player.volumeView, player.route, player.lcd, queueButton, searchField, searchButton] {
             header.addSubview(view)
         }
         content.addSubview(header, positioned: .above, relativeTo: nil)
@@ -457,11 +488,16 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
     private func attachPlayerHeader() {
         attachWindowGlass()
         guard let header = playerHeader, let content = window?.contentView else { return }
-        if header.superview !== content {
+        let topNonSearch = content.subviews.last { $0 !== globalSearchPanel }
+        if header.superview !== content || topNonSearch !== header {
             header.removeFromSuperview()
             header.frame = NSRect(x: 0, y: content.bounds.height - CGFloat(titleBarHeight),
                                   width: content.bounds.width, height: CGFloat(titleBarHeight))
-            content.addSubview(header, positioned: .above, relativeTo: nil)
+            if globalSearchPanel.superview === content {
+                content.addSubview(header, positioned: .below, relativeTo: globalSearchPanel)
+            } else {
+                content.addSubview(header, positioned: .above, relativeTo: nil)
+            }
         }
         attachFrameBackdrop(to: content, below: header)
         layoutPlayerHeader()
@@ -479,6 +515,10 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
 
     func layoutPlayerHeader() {
         guard let header = playerHeader else { return }
+        if let content = header.superview, content.subviews.last(where: { $0 !== globalSearchPanel }) !== header {
+            attachPlayerHeader()
+            return
+        }
         typealias M = WindowChromeMetrics
         player.trailingControlsWidth = !searchField.isHidden ? M.trailingControlsWithField
             : !searchButton.isHidden ? M.trailingControlsWithButton : M.trailingControlsEmpty

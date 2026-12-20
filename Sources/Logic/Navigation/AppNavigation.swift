@@ -10,6 +10,8 @@ public final class AppNavigation {
         public internal(set) var page: SidebarItem = .music
         /// The album open in the Albums grid.
         var album: String?
+        /// The album overlay open over the native Albums grid while the grid stays mounted.
+        var gridAlbum: String?
         /// The folder open in the All Playlists grid; nil at its top level.
         var playlistFolder: String?
         /// The playlist opened from a grid's tile: `page` is that playlist's.
@@ -43,6 +45,10 @@ public final class AppNavigation {
     public private(set) var hiddenEntries: [String]?
     /// The user went to this page (not one the app shows by itself).
     public var onGo: (SidebarItem) -> Void = { _ in }
+    /// Runs before `closeDetail()` when a native grid overlay is mounted: starts its close transition
+    /// immediately and returns `true` while that fade-out is still running so duplicate Back triggers
+    /// never pop the underlying folder or previous page.
+    public var interceptGridBack: (() -> Bool)?
 
     /// The page last shown in each section, by section name.
     private var lastPages: [String: String] = [:]
@@ -62,13 +68,14 @@ public final class AppNavigation {
 
     public var page: SidebarItem { place.page }
     public var album: String? { place.album }
+    public var gridAlbum: String? { place.gridAlbum }
     public var playlistFolder: String? { place.playlistFolder }
     public var podcastShow: UUID? { place.podcastShow }
     public var isDevicePage: Bool { if case .device = page { true } else { false } }
     public var playlistID: String? { if case .playlist(let id) = page { id } else { nil } }
     public var videoPlaylistID: String? { if case .videoPlaylist(let id) = page { id } else { nil } }
     public var canGoBack: Bool {
-        gridDetail != nil || album != nil || playlistFolder != nil || previousPage != nil
+        gridDetail != nil || gridAlbum != nil || album != nil || playlistFolder != nil || previousPage != nil
     }
 
     /// The groups picked in this page's Browse view.
@@ -138,7 +145,10 @@ public final class AppNavigation {
     /// The user picked a page. Picking the one already shown closes what is open in it.
     public func go(to page: SidebarItem) {
         if page == place.page {
-            if page.isAlbumGrid, album != nil { open(album: nil) }
+            if page.isAlbumGrid, album != nil || gridAlbum != nil {
+                place.gridAlbum = nil
+                open(album: nil)
+            }
             if page == .allPlaylists, playlistFolder != nil { open(playlistFolder: nil) }
             return
         }
@@ -148,6 +158,7 @@ public final class AppNavigation {
 
     private func leave(for page: SidebarItem, detail: GridDetail? = nil) {
         place.album = nil
+        place.gridAlbum = nil
         place.playlistFolder = nil
         place.detail = detail
         selectedSongs = []
@@ -189,15 +200,26 @@ public final class AppNavigation {
         place.album = album
         didChange.send()
     }
+    public func open(gridAlbum: String?) {
+        guard gridAlbum != place.gridAlbum else { return }
+        place.gridAlbum = gridAlbum
+        didChange.send()
+    }
     public func open(playlistFolder: String?) {
         // A folder is another grid: it starts unfiltered.
         if playlistFolder != place.playlistFolder { filters.value.reset() }
         place.playlistFolder = playlistFolder
         didChange.send()
     }
-    /// Closes any item or folder opened inside the current grid page.
+    /// Closes any item or folder opened inside the current grid page, or returns to the previous page.
     public func closeDetail() {
+        if interceptGridBack?() == true { return }
         if let origin = gridDetail?.origin { return goBack(to: origin) }
+        if place.gridAlbum != nil {
+            place.gridAlbum = nil
+            didChange.send()
+            return
+        }
         if place.album != nil || place.playlistFolder != nil {
             if place.playlistFolder != nil { filters.value.reset() } else { filters.value.resetDetails() }
             place.album = nil

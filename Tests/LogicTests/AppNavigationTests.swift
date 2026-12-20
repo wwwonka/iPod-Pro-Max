@@ -161,4 +161,44 @@ final class AppNavigationTests: XCTestCase {
         XCTAssertEqual(navigation.page, .playlist("a"))
         XCTAssertFalse(navigation.canGoBack)
     }
+
+    func testGridAlbumOverlayClosesToAlbumsGridWhetherPreviousPageExistsOrNot() {
+        restore { $0.lastTab = "albums" }
+        XCTAssertEqual(navigation.page, .albums)
+        XCTAssertFalse(navigation.canGoBack)
+
+        navigation.open(gridAlbum: "album-1")
+        XCTAssertEqual(navigation.gridAlbum, "album-1")
+        XCTAssertTrue(navigation.canGoBack)
+        navigation.closeDetail()
+        XCTAssertNil(navigation.gridAlbum)
+        XCTAssertEqual(navigation.page, .albums)
+        XCTAssertFalse(navigation.canGoBack)
+
+        navigation.show(.music)
+        navigation.go(to: .albums)
+        XCTAssertTrue(navigation.canGoBack)
+        navigation.open(gridAlbum: "album-2")
+        XCTAssertEqual(navigation.gridAlbum, "album-2")
+
+        var overlayClosing = false
+        navigation.interceptGridBack = {
+            if overlayClosing { return true }
+            overlayClosing = true
+            return false
+        }
+        navigation.closeDetail()
+        XCTAssertNil(navigation.gridAlbum)
+        XCTAssertEqual(navigation.page, .albums, "closing the album overlay must stay on Albums")
+        XCTAssertTrue(navigation.canGoBack)
+
+        navigation.closeDetail()
+        XCTAssertEqual(navigation.page, .albums, "a second Back while the overlay fades out must not pop previousPage")
+
+        overlayClosing = false
+        navigation.interceptGridBack = nil
+        navigation.closeDetail()
+        XCTAssertEqual(navigation.page, .music)
+        XCTAssertFalse(navigation.canGoBack)
+    }
 }

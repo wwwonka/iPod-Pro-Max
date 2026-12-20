@@ -206,18 +206,35 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         var body: some View { ContentView().detailView(tableRows: AppModel.shared.shown.visibleRows) }
     }
 
+    private func makeBackSwipeEvent() throws -> NSEvent {
+        let cg = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: 0, wheel2: -1, wheel3: 0))
+        let event = try #require(NSEvent(cgEvent: cg))
+        #expect(event.deltaX < 0)
+        return event
+    }
+
+    private func all<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
+        view.subviews.flatMap { ((($0 as? T).map { [$0] }) ?? []) + all(type, in: $0) }
+    }
+
+    private func resetNavigation(_ nav: AppNavigation, to page: SidebarItem) {
+        nav.interceptGridBack = nil
+        while nav.canGoBack { nav.closeDetail() }
+        nav.show(page)
+    }
+
     @Test func theAppKeepsTheGridMountedBehindItsPlaylist() async throws {
         window.close()
         let model = AppModel.shared, nav = model.navigation
-        let (library, page) = (model.session.library, nav.page)
-        defer { nav.go(to: page); model.session.library = library }
+        let (library, savedPage) = (model.session.library, nav.page)
+        defer { resetNavigation(nav, to: savedPage); model.session.library = library }
         var fixture = Library(source: "test", allRows: rows, artists: [], rowsByArtist: [:], albumsByArtist: [:],
                               playlists: [], rowsByPlaylist: [:], loadMs: 0, indexMs: 0)
         fixture.playlists = [PlaylistInfo(id: "folder", name: "Folder", trackIDs: [], isFolder: true)]
             + (0..<60).map { PlaylistInfo(id: "p\($0)", name: "Playlist \($0)", trackIDs: rows.map(\.id), parentID: "folder") }
         for playlist in fixture.playlists where !playlist.isFolder { fixture.rowsByPlaylist[playlist.id] = rows }
         model.session.library = fixture
-        nav.go(to: .allPlaylists)
+        resetNavigation(nav, to: .allPlaylists)
         nav.open(gridPlaylist: "folder")
 
         let size = NSSize(width: 1000, height: 700)
@@ -230,15 +247,14 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         let node = AnyViewGraphNode(for: Detail(), backend: backend, environment: environment)
         let root: NSView = node.widget.into()
         window.contentView = root
+        let chrome = MacChrome.installHeaderForTesting(on: window, model: model)
         func draw() async throws {
-            _ = node.computeLayout(with: Detail(), proposedSize: ProposedViewSize(1000, 700), environment: environment)
+            _ = node.computeLayout(with: Detail(), proposedSize: ProposedViewSize(Double(window.frame.width), Double(window.frame.height)), environment: environment)
             _ = node.commit()
-            root.frame = NSRect(origin: .zero, size: size)
-            window.contentView?.layoutSubtreeIfNeeded()
+            root.frame = NSRect(origin: .zero, size: window.contentView?.bounds.size ?? size)
+            chrome.layoutPlayerHeader()
+            window.contentView?.superview?.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(40))
-        }
-        func all<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
-            view.subviews.flatMap { ((($0 as? T).map { [$0] }) ?? []) + all(type, in: $0) }
         }
         try await draw()
         let grid = try #require(all(AlbumCollectionView.self, in: root).first)
@@ -255,27 +271,212 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         #expect(nav.gridDetail?.origin.folder == "folder")
         try await draw()
         let pages = all(AlbumPageView.self, in: root)
-        #expect(pages.count == 1 && pages.first?.album?.id == id && pages.first?.table.rows.count == 3)
-        let visibleBackButtons = all(PageBackButtonMac.self, in: root).filter { !$0.isHidden }
-        #expect(visibleBackButtons.count == 1 && pages.first?.backButton.isHidden == true,
-                "the title-bar back action replaces the detail's floating button")
-        #expect(all(AlbumCollectionView.self, in: root).first === grid, "the same grid, still mounted")
-        #expect(scroll.contentView.bounds.origin == origin)
+        let detailPage = try #require(pages.first)
+        #expect(pages.count == 1 && detailPage.album?.id == id && detailPage.table.rows.count == 3)
+        let frameRoot = try #require(window.contentView?.superview)
+        let visibleBackButtons = all(PageBackButtonMac.self, in: frameRoot).filter { !$0.isHidden }
+        #expect(visibleBackButtons.count == 1 && visibleBackButtons.first === chrome.player.backButton,
+                "strictly one visible Back chevron, hosted in PlayerHeaderMac")
+        #expect(detailPage.backButton.isHidden && detailPage.compactHeader.backButton.isHidden,
+                "the header Back chevron replaces both detail back buttons")
+        let duplicateTextButtons = all(NSButton.self, in: frameRoot).filter { !$0.isHidden && $0.title.contains("All ") }
+        #expect(duplicateTextButtons.isEmpty, "no duplicate .backToAll button remains")
 
-        try #require(visibleBackButtons.first).performClick(nil)
-        #expect(nav.page == .allPlaylists && nav.playlistFolder == "folder", "Back returns to the preserved folder grid")
+        // Verify hit-testing and non-overlapping geometry after window controls at narrow and standard widths.
+        for width in [820.0, 1000.0] {
+            var resized = window.frame; resized.size.width = width
+            window.setFrame(resized, display: false)
+            try await draw()
+            let header = try #require(chrome.playerHeader)
+            let zoom = try #require(chrome.windowControl(.zoomButton))
+            let close = try #require(chrome.windowControl(.closeButton))
+            let back = chrome.player.backButton
+            #expect(back.superview === header && !back.isHidden)
+            #expect(back.frame.minX > zoom.frame.maxX, "Back sits after the traffic-light window controls")
+            #expect(back.frame.maxX <= chrome.player.transport.frame.minX, "Back clears player.transport")
+            #expect(!back.frame.intersects(chrome.player.transport.frame))
+            #expect(!back.frame.intersects(chrome.player.volumeView.frame))
+            #expect(!back.frame.intersects(chrome.player.route.frame))
+            #expect(!back.frame.intersects(chrome.player.lcd.frame))
+            #expect(abs(back.frame.midY - close.frame.midY) <= 0.5)
+            let backCenter = back.convert(NSPoint(x: back.bounds.midX, y: back.bounds.midY), to: frameRoot)
+            #expect(frameRoot.hitTest(backCenter) === back, "PlayerHeaderMac never intercepts clicks on the Back chevron")
+        }
+
+        // Anti-double-close guard: clicking Back twice while the playlist overlay fades out stays in the folder.
+        chrome.player.backButton.performClick(nil)
+        #expect(coordinator.overlay.closingPage)
+        chrome.player.backButton.performClick(nil)
+        #expect(nav.page == .allPlaylists && nav.playlistFolder == "folder", "a double Back during fade-out stays in the folder")
         try await draw()
         let deadline = ContinuousClock.now + .seconds(3)
         while coordinator.overlay.page != nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
         #expect(all(AlbumPageView.self, in: root).isEmpty)
         #expect(all(AlbumCollectionView.self, in: root).first === grid && scroll.contentView.bounds.origin == origin)
+        withExtendedLifetime(chrome) {}
+    }
 
-        nav.go(to: .playlist("p3"))
+    @Test func albumOverlayHidesDetailBackAndReturnsToGridRegardlessOfPreviousPage() async throws {
+        window.close()
+        let model = AppModel.shared, nav = model.navigation
+        let (library, savedPage) = (model.session.library, nav.page)
+        defer { resetNavigation(nav, to: savedPage); model.session.library = library }
+        let albumRows = (0..<24).map {
+            TrackRow(id: "a\($0)", title: "Track \($0)", artist: "Artist \($0 / 3)", album: "Album \($0 / 3)",
+                     number: "\(($0 % 3) + 1)", year: "2024", duration: "3:00", path: "/fixture/\($0).mp3")
+        }
+        let albums = (0..<8).map { index in
+            AlbumInfo(id: "album-\(index)", title: "Album \(index)", year: "2024",
+                      rows: Array(albumRows[(index * 3)..<((index + 1) * 3)]), durationMs: 540_000, artist: "Artist \(index)")
+        }
+        var fixture = Library(source: "test", allRows: albumRows, artists: [], rowsByArtist: [:], albumsByArtist: [:],
+                              playlists: [], rowsByPlaylist: [:], loadMs: 0, indexMs: 0)
+        fixture.albums = albums
+        model.session.library = fixture
+
+        // Case 1: previousPage == nil (app starts directly on Albums).
+        resetNavigation(nav, to: .albums)
+        #expect(nav.page == .albums && !nav.canGoBack)
+
+        let size = NSSize(width: 1000, height: 700)
+        let window = NSCustomWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let backend = AppKitBackend()
+        let environment = backend.computeRootEnvironment(defaultEnvironment: EnvironmentValues(backend: backend))
+            .with(\.window, window)
+        let node = AnyViewGraphNode(for: Detail(), backend: backend, environment: environment)
+        let root: NSView = node.widget.into()
+        window.contentView = root
+        let chrome = MacChrome.installHeaderForTesting(on: window, model: model)
+        func draw() async throws {
+            _ = node.computeLayout(with: Detail(), proposedSize: ProposedViewSize(1000, 700), environment: environment)
+            _ = node.commit()
+            root.frame = NSRect(origin: .zero, size: size)
+            chrome.layoutPlayerHeader()
+            window.contentView?.superview?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        func waitOverlayClosed(_ coordinator: AlbumBrowser.Coordinator) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while coordinator.overlay.page != nil && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(coordinator.overlay.page == nil)
+        }
+
         try await draw()
-        let direct = all(AlbumPageView.self, in: root)
-        #expect(direct.count == 1 && direct.first?.backButton.isHidden == true && all(AlbumCollectionView.self, in: root).isEmpty)
-        #expect(all(PageBackButtonMac.self, in: root).filter { !$0.isHidden }.count == 1,
-                 "a known previous page has one title-bar Back action")
+        #expect(chrome.player.backButton.isHidden)
+        let grid = try #require(all(AlbumCollectionView.self, in: root).first)
+        let coordinator = try #require(grid.coordinator)
+
+        coordinator.activate(IndexPath(item: 0, section: 0), in: grid)
+        try await draw()
+        let firstOverlay = try #require(coordinator.overlay.page)
+        let frameRoot = try #require(window.contentView?.superview)
+        #expect(nav.gridAlbum == "album-0" && nav.canGoBack)
+        #expect(!chrome.player.backButton.isHidden)
+        #expect(firstOverlay.backButton.isHidden && firstOverlay.compactHeader.backButton.isHidden,
+                "old detail backButton stays hidden even when previousPage == nil")
+        #expect(all(PageBackButtonMac.self, in: frameRoot).filter { !$0.isHidden }.count == 1)
+
+        chrome.player.backButton.performClick(nil)
+        #expect(nav.gridAlbum == nil && nav.page == .albums && !nav.canGoBack)
+        try await draw()
+        try await waitOverlayClosed(coordinator)
+        #expect(chrome.player.backButton.isHidden)
+
+        // Case 2: previousPage != nil (Songs -> Albums -> Album tile), closed via double AppKit swipe.
+        resetNavigation(nav, to: .music)
+        nav.go(to: .albums)
+        try await draw()
+        #expect(nav.page == .albums && nav.canGoBack && !chrome.player.backButton.isHidden)
+        let mountedGrid = try #require(all(AlbumCollectionView.self, in: root).first)
+        let mountedCoord = try #require(mountedGrid.coordinator)
+        mountedCoord.activate(IndexPath(item: 1, section: 0), in: mountedGrid)
+        try await draw()
+        let secondOverlay = try #require(mountedCoord.overlay.page)
+        #expect(nav.gridAlbum == "album-1" && secondOverlay.backButton.isHidden && secondOverlay.compactHeader.backButton.isHidden)
+
+        let swipeEvent = try makeBackSwipeEvent()
+        secondOverlay.table.swipe(with: swipeEvent)
+        #expect(mountedCoord.overlay.closingPage)
+        #expect(nav.gridAlbum == nil && nav.page == .albums && nav.canGoBack,
+                "swiping back closes the album overlay to the Albums grid instead of ejecting to previousPage")
+        // Second swipe and header click while still fading out must both be ignored by the double-close guard.
+        secondOverlay.table.swipe(with: swipeEvent)
+        chrome.player.backButton.performClick(nil)
+        #expect(nav.page == .albums && nav.canGoBack, "duplicate swipe/click during fade-out does not pop previousPage")
+
+        try await draw()
+        try await waitOverlayClosed(mountedCoord)
+        #expect(all(AlbumCollectionView.self, in: root).first === mountedGrid)
+
+        // Once the overlay has finished closing, clicking Back returns to previousPage (.music).
+        chrome.player.backButton.performClick(nil)
+        #expect(nav.page == .music && !nav.canGoBack)
+        withExtendedLifetime(chrome) {}
+    }
+
+    @Test func playlistToPlaylistOutsideGridReturnsViaHeaderClickAndAppKitSwipe() async throws {
+        window.close()
+        let model = AppModel.shared, nav = model.navigation
+        let (library, savedPage) = (model.session.library, nav.page)
+        defer { resetNavigation(nav, to: savedPage); model.session.library = library }
+        var fixture = Library(source: "test", allRows: rows, artists: [], rowsByArtist: [:], albumsByArtist: [:],
+                              playlists: [
+                                  PlaylistInfo(id: "pl-a", name: "Playlist A", trackIDs: rows.map(\.id)),
+                                  PlaylistInfo(id: "pl-b", name: "Playlist B", trackIDs: rows.map(\.id)),
+                              ],
+                              rowsByPlaylist: ["pl-a": rows, "pl-b": rows], loadMs: 0, indexMs: 0)
+        model.session.library = fixture
+
+        resetNavigation(nav, to: .playlist("pl-a"))
+        #expect(nav.page == .playlist("pl-a") && !nav.canGoBack)
+
+        let size = NSSize(width: 1000, height: 700)
+        let window = NSCustomWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let backend = AppKitBackend()
+        let environment = backend.computeRootEnvironment(defaultEnvironment: EnvironmentValues(backend: backend))
+            .with(\.window, window)
+        let node = AnyViewGraphNode(for: Detail(), backend: backend, environment: environment)
+        let root: NSView = node.widget.into()
+        window.contentView = root
+        let chrome = MacChrome.installHeaderForTesting(on: window, model: model)
+        func draw() async throws {
+            _ = node.computeLayout(with: Detail(), proposedSize: ProposedViewSize(1000, 700), environment: environment)
+            _ = node.commit()
+            root.frame = NSRect(origin: .zero, size: size)
+            chrome.layoutPlayerHeader()
+            window.contentView?.superview?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(40))
+        }
+
+        try await draw()
+        #expect(chrome.player.backButton.isHidden)
+
+        // Playlist A -> Playlist B -> click header Back -> Playlist A
+        nav.go(to: .playlist("pl-b"))
+        try await draw()
+        let pageB1 = try #require(all(AlbumPageView.self, in: root).first)
+        #expect(nav.gridDetail == nil && nav.canGoBack && !chrome.player.backButton.isHidden)
+        #expect(pageB1.backButton.isHidden && pageB1.backdrop.veil.isHidden)
+        chrome.player.backButton.performClick(nil)
+        try await draw()
+        #expect(nav.page == .playlist("pl-a") && !nav.canGoBack && chrome.player.backButton.isHidden)
+
+        // Playlist A -> Playlist B -> AppKit two-finger swipe -> Playlist A
+        nav.go(to: .playlist("pl-b"))
+        try await draw()
+        let pageB2 = try #require(all(AlbumPageView.self, in: root).first)
+        #expect(nav.page == .playlist("pl-b") && nav.canGoBack && !chrome.player.backButton.isHidden)
+        let swipeEvent = try makeBackSwipeEvent()
+        pageB2.table.swipe(with: swipeEvent)
+        try await draw()
+        #expect(nav.page == .playlist("pl-a") && !nav.canGoBack && chrome.player.backButton.isHidden)
+        withExtendedLifetime(chrome) {}
     }
 
     @Test func aPlaylistOpenedFromTheSidebarHasNoBackButton() {

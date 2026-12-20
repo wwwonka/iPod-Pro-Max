@@ -22,12 +22,10 @@ struct DetailHeader<Controls: View>: View {
                 // them: the title follows the sidebar's edge as it slides.
                 TitleClearance()
                 HStack(spacing: 12) {
-                    #if canImport(AppKitBackend)
-                    if let onBack {
-                        PageNavigationBackButtonMac(onBack: onBack)
-                    }
-                    #endif
                     #if !canImport(AppKitBackend)
+                    if let onBack {
+                        Button("Back", action: onBack).titleBarControl()
+                    }
                     VStack(alignment: .leading, spacing: 1) {
                         // One line each, truncated when the window is narrow, as in a Mac toolbar.
                         Text(title).font(.system(size: subtitle.isEmpty ? 15 : 13, weight: .bold)).lineLimit(1)

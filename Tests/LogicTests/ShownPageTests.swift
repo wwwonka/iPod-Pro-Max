@@ -84,7 +84,7 @@ final class ShownPageTests: XCTestCase {
 
         let album = try XCTUnwrap(model.shown.albums.first)
         model.navigation.open(album: album.id)
-        XCTAssertEqual(model.shown.toolbarActions, [.addMusic, .refreshLibrary, .backToAll(title: "All Albums")])
+        XCTAssertEqual(model.shown.toolbarActions, [.addMusic, .refreshLibrary])
         XCTAssertFalse(model.shown.showsAlbumGrid)
         XCTAssertEqual(model.shown.openAlbum?.id, album.id)
         XCTAssertEqual(model.shown.rows(matching: "")?.map(\.title), ["A", "B", "C"])
@@ -222,7 +222,7 @@ final class ShownPageTests: XCTestCase {
         model.navigation.open(gridPlaylist: cell.id)
         XCTAssertEqual(model.navigation.page, .allPlaylists)
         XCTAssertEqual(model.shown.playlists.map(\.title), ["Inside"])
-        XCTAssertEqual(model.shown.toolbarActions, [.backToAll(title: "All Playlists")])
+        XCTAssertEqual(model.shown.toolbarActions, [])
 
         model.navigation.closeDetail()
         XCTAssertEqual(model.shown.playlists.map(\.title), ["Folder"])

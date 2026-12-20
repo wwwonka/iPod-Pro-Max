@@ -75,11 +75,10 @@ import XCTest
 
         XCTAssertEqual(SidebarItem.albums.toolbarActions(albumOpen: false), [.addMusic, .refreshLibrary, .albumFilter])
         XCTAssertEqual(SidebarItem.albums.toolbarActions(albumOpen: true),
-                       [.addMusic, .refreshLibrary, .backToAll(title: "All Albums")])
+                       [.addMusic, .refreshLibrary])
 
         XCTAssertEqual(SidebarItem.allPlaylists.toolbarActions(playlistFolderOpen: false), [])
-        XCTAssertEqual(SidebarItem.allPlaylists.toolbarActions(playlistFolderOpen: true),
-                       [.backToAll(title: "All Playlists")])
+        XCTAssertEqual(SidebarItem.allPlaylists.toolbarActions(playlistFolderOpen: true), [])
 
         XCTAssertEqual(SidebarItem.podcasts.toolbarActions(), [.addPodcast, .refreshPodcasts])
         XCTAssertEqual(SidebarItem.recentPodcasts.toolbarActions(), [.addPodcast, .refreshPodcasts])

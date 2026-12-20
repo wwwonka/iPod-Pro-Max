@@ -3,6 +3,7 @@ import PlaybackKit
 import AppKit
 import AppLogic
 import AVKit
+import MacTheme
 import SwiftCrossUI
 
 @MainActor final class ToolbarControlGroup: NSView {
@@ -23,6 +24,7 @@ import SwiftCrossUI
 
 /// Native toolbar drawing only; playback and session volume belong to the shared controller.
 @MainActor final class ToolbarPlayerMac: NSObject, NSPopoverDelegate {
+    let backButton = PageBackButtonMac(label: AlbumPageText.back)
     let transport = ToolbarControlGroup(frame: NSRect(x: 0, y: 0, width: 90, height: 32))
     let volumeView = ToolbarControlGroup(frame: NSRect(x: 0, y: 0, width: 100, height: 32))
     let route = ToolbarRouteControl(frame: NSRect(x: 0, y: 0, width: 39, height: 26))
@@ -56,6 +58,7 @@ import SwiftCrossUI
     static let maximumVolumeSliderWidth: CGFloat = 117
     private(set) var volumeSliderWidth: CGFloat = maximumVolumeSliderWidth
     private var compact = false
+    private(set) var showsBackButton = false
     private(set) var fullScreenLayout = false
     private(set) var trafficLightsRevealed = false
     private(set) var transportLeadingSpace: CGFloat = 0
@@ -65,6 +68,9 @@ import SwiftCrossUI
     init(controller: PlaybackController) {
         self.controller = controller
         super.init()
+        backButton.identifier = NSUserInterfaceItemIdentifier("pageBackButton")
+        backButton.wantsLayer = true
+        backButton.isHidden = true
         transport.identifier = NSUserInterfaceItemIdentifier("playerTransport")
         transport.wantsLayer = true; transport.layer?.masksToBounds = false
         volumeView.identifier = NSUserInterfaceItemIdentifier("playerVolume")
@@ -179,6 +185,19 @@ import SwiftCrossUI
         transport.setFrameSize(NSSize(width: transportWidth, height: transport.frame.height))
         transport.centerControls()
     }
+    func setShowsBackButton(_ shown: Bool, animated: Bool = true) {
+        guard showsBackButton != shown else {
+            if backButton.isHidden == shown { backButton.isHidden = !shown }
+            return
+        }
+        backButton.isHidden = !shown
+        animateTransportPlacement(duration: animated ? WindowChromeMetrics.backButtonAnimationDuration : 0, timing: .easeOut) {
+            self.showsBackButton = shown
+        }
+        if shown, animated {
+            RevealMac.play(.row, on: backButton)
+        }
+    }
     func setFullScreenLayout(_ enabled: Bool, animated: Bool = true) {
         guard fullScreenLayout != enabled else { return }
         animateTransportPlacement(duration: animated ? 0.25 : 0, timing: .easeInEaseOut) { self.fullScreenLayout = enabled; if !enabled { self.trafficLightsRevealed = false } }
@@ -188,16 +207,21 @@ import SwiftCrossUI
         animateTransportPlacement(duration: 0.14, timing: .easeOut) { self.trafficLightsRevealed = revealed }
     }
     private func animateTransportPlacement(duration: TimeInterval, timing: CAMediaTimingFunctionName, _ change: () -> Void) {
-        let controls = [transport, volumeView]
+        let wasShowingBack = showsBackButton
+        var controls: [NSView] = [transport, volumeView]
+        let prevBackX = backButton.frame.minX + (backButton.layer?.presentation()?.transform.m41 ?? 0)
         let origins = controls.map { $0.frame.minX + ($0.layer?.presentation()?.transform.m41 ?? 0) }
         let oldTransportInset = transport.subviews.first?.frame.minX ?? 0
         change()
+        let animateBack = wasShowingBack && showsBackButton
+        if animateBack { controls.insert(backButton, at: 0) }
+        let allOrigins = animateBack ? [prevBackX] + origins : origins
         if let header = transport.superview { layout(in: header) }
         let transportInset = transport.subviews.first?.frame.minX ?? 0
         for (index, view) in controls.enumerated() {
             view.layer?.removeAnimation(forKey: "fullScreenSpacing")
             let insetDelta = view === transport ? oldTransportInset - transportInset : 0
-            let offset = origins[index] - view.frame.minX + insetDelta
+            let offset = allOrigins[index] - view.frame.minX + insetDelta
             guard duration > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, abs(offset) > 0.5 else { continue }
             let movement = CABasicAnimation(keyPath: "transform.translation.x")
             movement.fromValue = offset; movement.toValue = 0; movement.duration = duration
@@ -205,10 +229,27 @@ import SwiftCrossUI
             view.layer?.add(movement, forKey: "fullScreenSpacing")
         }
     }
+    var backButtonOriginX: CGFloat {
+        typealias M = WindowChromeMetrics
+        if fullScreenLayout {
+            return CGFloat(trafficLightsRevealed ? M.backButtonFullScreenRevealedLeading : M.backButtonFullScreenHiddenLeading)
+        }
+        return CGFloat(M.backButtonLeading)
+    }
+    var expectedTransportOriginX: CGFloat {
+        if showsBackButton {
+            return backButtonOriginX + AlbumPageStyle.backSize + CGFloat(WindowChromeMetrics.backButtonToTransportGap)
+        }
+        return fullScreenLayout ? (trafficLightsRevealed ? 82 : CGFloat(mediaRailWidth) + 8) : 74
+    }
     /// Geometry is owned by the content header; AppKit never reparents these views.
     func layout(in header: NSView) {
         updateWidth()
-        transport.frame.origin = NSPoint(x: fullScreenLayout ? (trafficLightsRevealed ? 82 : CGFloat(mediaRailWidth) + 8) : 74, y: 6)
+        backButton.frame = NSRect(x: backButtonOriginX,
+                                  y: (header.bounds.height - AlbumPageStyle.backSize) / 2,
+                                  width: AlbumPageStyle.backSize, height: AlbumPageStyle.backSize)
+        backButton.isHidden = !showsBackButton
+        transport.frame.origin = NSPoint(x: expectedTransportOriginX, y: 6)
         let gap = (fullScreenLayout ? 18 : trafficToBackGap(in: header)) + 3
         volumeTargetGap = gap
         let nextInk = next.cell?.imageRect(forBounds: next.bounds) ?? next.bounds
@@ -258,7 +299,7 @@ import SwiftCrossUI
     func trafficToBackGap(in root: NSView) -> CGFloat {
         guard playerControlWindow(for: transport) != nil, let zoom = MacChrome.shared.windowControl(.zoomButton) else { return 10 + transportLeadingSpace }
         let symbolRect = previous.cell?.imageRect(forBounds: previous.bounds) ?? previous.bounds
-        let backLeft = previous.convert(symbolRect, to: root).minX
+        let backLeft = previous.convert(symbolRect, to: root).minX - (transport.frame.minX - 74)
         let lightsRight = zoom.convert(zoom.bounds, to: root).maxX
         return max(8, min(80, backLeft - lightsRight))
     }
