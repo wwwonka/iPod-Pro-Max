@@ -32,6 +32,9 @@ struct GridPage: View {
     var pageAlbums: [AlbumInfo]? = nil
     /// Distinguishes retained playlist grids (the root and each folder) for their local transition.
     var contentIdentity: String? = nil
+    var showsNavigationBack = false
+    var albumDetailID: String? = nil
+    var onCloseDetail: () -> Void = {}
     #if canImport(AppKitBackend)
     /// The playlist opened from one of the tiles, shown over the grid.
     var playlistPage: PlaylistPage? = nil
@@ -90,6 +93,9 @@ struct GridPage: View {
         result.pageAlbums = pageAlbums
         result.contentIdentity = contentIdentity
         result.playlistPage = playlistPage
+        result.showsNavigationBack = showsNavigationBack
+        result.albumDetailID = albumDetailID
+        result.onCloseDetail = onCloseDetail
         #endif
         return result
     }

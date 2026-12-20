@@ -256,12 +256,14 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         try await draw()
         let pages = all(AlbumPageView.self, in: root)
         #expect(pages.count == 1 && pages.first?.album?.id == id && pages.first?.table.rows.count == 3)
+        let visibleBackButtons = all(PageBackButtonMac.self, in: root).filter { !$0.isHidden }
+        #expect(visibleBackButtons.count == 1 && pages.first?.backButton.isHidden == true,
+                "the title-bar back action replaces the detail's floating button")
         #expect(all(AlbumCollectionView.self, in: root).first === grid, "the same grid, still mounted")
         #expect(scroll.contentView.bounds.origin == origin)
 
-        pages.first?.backButton.performClick(nil)
-        pages.first?.backButton.performClick(nil)
-        #expect(nav.page == .allPlaylists && nav.playlistFolder == "folder", "a double Back stays in the folder")
+        try #require(visibleBackButtons.first).performClick(nil)
+        #expect(nav.page == .allPlaylists && nav.playlistFolder == "folder", "Back returns to the preserved folder grid")
         try await draw()
         let deadline = ContinuousClock.now + .seconds(3)
         while coordinator.overlay.page != nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
@@ -272,6 +274,8 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         try await draw()
         let direct = all(AlbumPageView.self, in: root)
         #expect(direct.count == 1 && direct.first?.backButton.isHidden == true && all(AlbumCollectionView.self, in: root).isEmpty)
+        #expect(all(PageBackButtonMac.self, in: root).filter { !$0.isHidden }.count == 1,
+                 "a known previous page has one title-bar Back action")
     }
 
     @Test func aPlaylistOpenedFromTheSidebarHasNoBackButton() {

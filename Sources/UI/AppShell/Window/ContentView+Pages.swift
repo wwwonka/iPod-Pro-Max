@@ -217,7 +217,8 @@ extension ContentView {
 
     #if canImport(AppKitBackend)
     private func playlistPage(_ playlist: PlaylistInfo, rows: [TrackRow]?, favorite: @escaping ([String], Bool) -> Void,
-                              library: Library, list: ListPage, onBack: (() -> Void)? = nil) -> PlaylistPage {
+                              library: Library, list: ListPage, onBack: (() -> Void)? = nil,
+                              backInNavigationBar: Bool = false) -> PlaylistPage {
         let id = playlist.id
         return PlaylistPage(
             playlist: playlist, rows: rows ?? [],
@@ -234,7 +235,7 @@ extension ContentView {
             onChoice: { [navigation] in navigation.chooseCollection($0, in: .playlist(id)) },
             onChangeCover: { pickCoverImage(forPlaylistID: id) },
             onRename: { session.renamePlaylist(id, to: $0) },
-            onBack: onBack
+            onBack: onBack, backInNavigationBar: backInNavigationBar
         )
     }
 
@@ -245,7 +246,7 @@ extension ContentView {
                             onBack: { [navigation] in
                                 // A second Back while the page fades must not also leave the folder.
                                 if navigation.gridDetail != nil { navigation.closeDetail() }
-                            })
+                            }, backInNavigationBar: navigation.canGoBack)
     }
     #endif
 
@@ -288,6 +289,9 @@ extension ContentView {
                         makeAlbumDetail: shown.makeAlbumDetail,
                         pageAlbums: kind == .albums ? shown.wholeAlbums : nil,
                         contentIdentity: kind == .playlists ? navigation.gridFolder ?? "root" : nil,
+                        showsNavigationBack: navigation.canGoBack,
+                        albumDetailID: kind == .albums ? navigation.album : nil,
+                        onCloseDetail: { [navigation] in navigation.closeDetail() },
                         onArtworkSizesChange: { gridArtworkSizes = $0 }
                     )
                     #if canImport(AppKitBackend)
@@ -360,7 +364,8 @@ extension ContentView {
     /// Always the same view type, with only its strings and controls changing: swapping the
     /// whole header made SwiftCrossUI re-add every sibling, the table included.
     private func header(actions: [PageToolbarAction], title: PageTitle?) -> some View {
-        DetailHeader(title: title?.title ?? "", subtitle: title?.subtitle ?? "") {
+        DetailHeader(title: title?.title ?? "", subtitle: title?.subtitle ?? "",
+                     onBack: navigation.canGoBack ? { navigation.closeDetail() } : nil) {
             ForEach(actions, id: \.self) { action in
                 toolbarControl(action)
             }

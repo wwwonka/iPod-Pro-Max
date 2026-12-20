@@ -5,11 +5,13 @@ import SwiftCrossUI
 struct DetailHeader<Controls: View>: View {
     var title: String
     var subtitle: String
+    var onBack: (() -> Void)?
     var controls: Controls
 
-    init(title: String, subtitle: String, @ViewBuilder controls: () -> Controls) {
+    init(title: String, subtitle: String, onBack: (() -> Void)? = nil, @ViewBuilder controls: () -> Controls) {
         self.title = title
         self.subtitle = subtitle
+        self.onBack = onBack
         self.controls = controls()
     }
 
@@ -20,6 +22,11 @@ struct DetailHeader<Controls: View>: View {
                 // them: the title follows the sidebar's edge as it slides.
                 TitleClearance()
                 HStack(spacing: 12) {
+                    #if canImport(AppKitBackend)
+                    if let onBack {
+                        PageNavigationBackButtonMac(onBack: onBack)
+                    }
+                    #endif
                     #if !canImport(AppKitBackend)
                     VStack(alignment: .leading, spacing: 1) {
                         // One line each, truncated when the window is narrow, as in a Mac toolbar.
@@ -46,6 +53,7 @@ extension DetailHeader where Controls == EmptyView {
     init(title: String, subtitle: String) {
         self.title = title
         self.subtitle = subtitle
+        onBack = nil
         controls = EmptyView()
     }
 }

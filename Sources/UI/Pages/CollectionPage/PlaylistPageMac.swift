@@ -29,6 +29,7 @@ struct PlaylistPage: NSViewRepresentable {
     var onRename: (String) -> Void
     /// Set when the page is over the grid it was opened from: it then shows the back button.
     var onBack: (() -> Void)? = nil
+    var backInNavigationBar = false
 
     /// The id of the playlist's tile in the All Playlists grid.
     var gridID: String { SubscribedPlaylists.gridID(of: playlist.id) }
@@ -91,7 +92,7 @@ struct PlaylistPage: NSViewRepresentable {
         c.album = album; c.onPlay = onPlay; c.folder = artworkFolder
         view.showControls(scope: .playlist(playlist.id), options: options, count: rows.count,
                           onText: onFilter, onChoice: onChoice)
-        view.configurePlaylist(actions, overGrid: onBack != nil)
+        view.configurePlaylist(actions, overGrid: onBack != nil, backInNavigationBar: backInNavigationBar)
         // A refresh keeps the cover on screen until its replacement is ready.
         view.show(album, image: c.coverURL == coverURL || samePlaylist ? c.image : nil, folder: artworkFolder,
                   onPlay: onPlay, onToggleFavorite: onToggleFavorite)

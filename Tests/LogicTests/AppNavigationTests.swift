@@ -143,4 +143,22 @@ final class AppNavigationTests: XCTestCase {
         navigation.closeDetail()
         XCTAssertNil(navigation.playlistFolder)
     }
+
+    func testBackReturnsToThePreviousPlaylistPage() throws {
+        _ = try library.open([])
+        var fixture = try XCTUnwrap(library.session.library)
+        fixture.playlists = [
+            PlaylistInfo(id: "a", name: "Playlist A", trackIDs: []),
+            PlaylistInfo(id: "b", name: "Playlist B", trackIDs: [])
+        ]
+        library.session.library = fixture
+
+        XCTAssertFalse(navigation.canGoBack)
+        navigation.go(to: .playlist("a"))
+        XCTAssertTrue(navigation.canGoBack)
+        navigation.go(to: .playlist("b"))
+        navigation.closeDetail()
+        XCTAssertEqual(navigation.page, .playlist("a"))
+        XCTAssertFalse(navigation.canGoBack)
+    }
 }

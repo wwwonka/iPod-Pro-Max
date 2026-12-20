@@ -1,5 +1,6 @@
 #if canImport(AppKitBackend)
 import AppKit
+import AppKitBackend
 import AppLogic
 import MacTheme
 import SwiftCrossUI
@@ -40,6 +41,31 @@ final class PageBackButtonMac: SectionBarButtonMac {
 
     override func updateTint() {
         glyph.contentTintColor = hovered ? .labelColor : .secondaryLabelColor
+    }
+}
+
+@MainActor struct PageNavigationBackButtonMac: NSViewRepresentable {
+    var onBack: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onBack: onBack) }
+    func makeNSView(context: Context) -> PageBackButtonMac {
+        let button = PageBackButtonMac(label: AlbumPageText.back)
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.clicked(_:))
+        RevealMac.play(.row, on: button)
+        return button
+    }
+    func updateNSView(_ button: PageBackButtonMac, context: Context) {
+        context.coordinator.onBack = onBack
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: PageBackButtonMac, context: Context) -> ViewSize {
+        ViewSize(AlbumPageStyle.backSize, AlbumPageStyle.backSize)
+    }
+
+    @MainActor final class Coordinator: NSObject {
+        var onBack: () -> Void
+        init(onBack: @escaping () -> Void) { self.onBack = onBack }
+        @objc func clicked(_ sender: NSButton) { onBack() }
     }
 }
 
@@ -240,10 +266,13 @@ enum AlbumPageBackGesture {
 
     /// A playlist opened from a tile covers its grid and leads back to it, like an album.
     private var overGrid = false
+    var backInNavigationBar = false
     private var showsBack: Bool { !table.playlistMode || overGrid }
+    private var showsDetailBack: Bool { showsBack && !backInNavigationBar }
 
-    func configurePlaylist(_ context: TrackTable.Coordinator, overGrid: Bool = false) {
+    func configurePlaylist(_ context: TrackTable.Coordinator, overGrid: Bool = false, backInNavigationBar: Bool = false) {
         self.overGrid = overGrid
+        self.backInNavigationBar = backInNavigationBar
         table.coordinator = context
         context.table = table
         table.registerForDraggedTypes([.string])
@@ -255,7 +284,7 @@ enum AlbumPageBackGesture {
             rule.isHidden = true
             needsLayout = true
         }
-        backButton.isHidden = !overGrid || !compactHeader.isHidden
+        backButton.isHidden = !overGrid || backInNavigationBar || !compactHeader.isHidden
         backdrop.alphaValue = 1
         // Without a grid underneath to hide, the page sits on the content glass itself, like Artists.
         backdrop.gridBlur.isHidden = !overGrid
@@ -291,8 +320,9 @@ enum AlbumPageBackGesture {
         emptyView.isHidden = !empty
         footer.stringValue = words.footer
         compactHeader.configure(title: album.title, subtitle: album.sourcePluginID == nil ? album.artist : words.artist,
-                                tint: header.tint, showsBack: showsBack, fillsMore: table.playlistMode,
+                                tint: header.tint, showsBack: showsDetailBack, fillsMore: table.playlistMode,
                                 showsTransport: !empty)
+        backButton.isHidden = !showsDetailBack || !compactHeader.isHidden
         if !sameAlbum {
             backdrop.showArtwork(album, folder: folder)
             // Another album or playlist starts from the top, without the compact header.
@@ -346,7 +376,7 @@ enum AlbumPageBackGesture {
         guard shown == compactHeader.isHidden else { return }
         compactHeader.setShown(shown)
         columnHeader.isHidden = shown || isEmptyCollection
-        if showsBack { backButton.isHidden = shown }
+        backButton.isHidden = !showsDetailBack || shown
     }
 
     /// A row scrolled to (revealed, or reached with the arrows) doesn't stay under the compact header.

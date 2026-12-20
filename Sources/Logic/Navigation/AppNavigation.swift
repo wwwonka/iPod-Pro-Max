@@ -46,6 +46,8 @@ public final class AppNavigation {
 
     /// The page last shown in each section, by section name.
     private var lastPages: [String: String] = [:]
+    /// One user-navigated page to return to; detail overlays keep their richer origin separately.
+    private var previousPage: SidebarItem?
     /// Where the choices are saved, once the saved ones are back.
     private var store: PortableLibraryStore?
     private let session: LibrarySession
@@ -65,6 +67,9 @@ public final class AppNavigation {
     public var isDevicePage: Bool { if case .device = page { true } else { false } }
     public var playlistID: String? { if case .playlist(let id) = page { id } else { nil } }
     public var videoPlaylistID: String? { if case .videoPlaylist(let id) = page { id } else { nil } }
+    public var canGoBack: Bool {
+        gridDetail != nil || album != nil || playlistFolder != nil || previousPage != nil
+    }
 
     /// The groups picked in this page's Browse view.
     public var selectedGroups: Set<String> {
@@ -137,6 +142,7 @@ public final class AppNavigation {
             if page == .allPlaylists, playlistFolder != nil { open(playlistFolder: nil) }
             return
         }
+        previousPage = place.page
         leave(for: page)
     }
 
@@ -192,11 +198,15 @@ public final class AppNavigation {
     /// Closes any item or folder opened inside the current grid page.
     public func closeDetail() {
         if let origin = gridDetail?.origin { return goBack(to: origin) }
-        guard place.album != nil || place.playlistFolder != nil else { return }
-        if place.playlistFolder != nil { filters.value.reset() } else { filters.value.resetDetails() }
-        place.album = nil
-        place.playlistFolder = nil
-        didChange.send()
+        if place.album != nil || place.playlistFolder != nil {
+            if place.playlistFolder != nil { filters.value.reset() } else { filters.value.resetDetails() }
+            place.album = nil
+            place.playlistFolder = nil
+            didChange.send()
+        } else if let previous = previousPage {
+            previousPage = nil
+            leave(for: existing(previous))
+        }
     }
     private func goBack(to origin: GridDetail.Origin) {
         place.detail = nil
