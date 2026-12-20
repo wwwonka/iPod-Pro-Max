@@ -286,7 +286,7 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
                     MainActor.assumeIsolated {
                         guard let self else { return }
                         if name == NSWindow.didEndLiveResizeNotification {
-                            self.coordinator?.reflow(self)
+                            self.coordinator?.reflow(self, settles: true)
                             return
                         }
                         if name == NSWindow.didResignKeyNotification { self.coordinator?.finishZoom(interrupted: true) }

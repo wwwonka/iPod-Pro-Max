@@ -95,6 +95,22 @@ import Testing
             s += 0.5
         }
     }
+    @Test func aHeldSpreadKeepsTheColumnThresholdsAndOnlyTightens() {
+        #expect(AlbumGridLayout(width: 742, artworkSize: 160).columns == 4)
+        #expect(AlbumGridLayout(width: 741, artworkSize: 160).columns == 3)
+        for widths in [Array(stride(from: 1200.0, through: 400, by: -1)), Array(stride(from: 400.0, through: 1200, by: 1))] {
+            var held = AlbumGridLayout(width: widths[0], artworkSize: 160)
+            for width in widths {
+                let free = AlbumGridLayout(width: width, artworkSize: 160)
+                let next = AlbumGridLayout(width: width, artworkSize: 160, maxSpread: held.spread)
+                #expect(next.columns == free.columns && next.tileWidth == free.tileWidth)
+                #expect(next.spread <= held.spread && next.margin <= held.margin)
+                #expect(next.frame(of: next.columns - 1).maxX <= width - 24 + 0.001, "everything stays in")
+                held = next
+            }
+        }
+    }
+
     @Test func gridFindsTheItemsOfARangeAndKeepsDecodingWithinTheCache() {
         let grid = AlbumGridLayout(width: 1700, artworkSize: 96)
         for (top, bottom) in [(-80.0, 900.0), (5000, 6000), (24, 25)] {

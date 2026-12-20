@@ -504,6 +504,129 @@ import Testing
         try expectFirstRowBelowBar(host, collection, "after the glides")
     }
 
+    /// Drags the panel through these widths, one step per frame, and samples where covers are drawn.
+    private func paths(_ widths: [CGFloat], window resizesWindow: Bool, in window: NSWindow, _ host: UnderToolbarHost,
+                       _ collection: AlbumCollectionView) async throws -> [Int: [CGFloat]] {
+        var paths: [Int: [CGFloat]] = [:]
+        for width in widths {
+            if resizesWindow { window.setContentSize(NSSize(width: width, height: 700)) } else {
+                host.frame = NSRect(x: 1000 - width, y: 0, width: width, height: host.frame.height)
+            }
+            window.contentView?.layoutSubtreeIfNeeded()
+            CATransaction.flush()
+            for (index, place) in shown(host, collection) { paths[index, default: []].append(place.x) }
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        return paths
+    }
+
+    /// How many times a path turns back by more than a point.
+    private func turns(_ path: [CGFloat]) -> Int {
+        var count = 0, direction: CGFloat = 0
+        var extreme = path.first ?? 0
+        for x in path {
+            let move = x - extreme
+            if direction == 0 {
+                if abs(move) > 1 { direction = move > 0 ? 1 : -1; extreme = x }
+            } else if move * direction >= 0 {
+                extreme = x
+            } else if abs(move) > 1 {
+                count += 1; direction = -direction; extreme = x
+            }
+        }
+        return count
+    }
+
+    /// Four columns become three below 742 points: 4 covers of 160, 3 gaps of 18, 2 margins of 24.
+    @Test(arguments: [true, false], [true, false])
+    func aDragSendsEachCoverAlongOnePath(window resizesWindow: Bool, shrinking: Bool) async throws {
+        let (window, host, collection, coordinator) = makeHosted(albumCount: 400)
+        defer { window.close() }
+        coordinator.reducesMotion = { false }
+        try await Task.sleep(for: .milliseconds(100))
+        let start: CGFloat = shrinking ? 900 : 600, threshold: CGFloat = shrinking ? 740 : 745
+        _ = try await paths([start], window: resizesWindow, in: window, host, collection)
+        try await Task.sleep(for: .seconds(AlbumGridStyle.windowReflow + 0.3))
+        coordinator.resizesLive = { true }
+        func drag(_ from: CGFloat, _ to: CGFloat) async throws -> [Int: [CGFloat]] {
+            try await paths(Array(stride(from: from, through: to, by: from > to ? -5 : 5)),
+                            window: resizesWindow, in: window, host, collection)
+        }
+        let step: CGFloat = shrinking ? 5 : -5
+        let ahead = try await drag(start, threshold + step)
+        #expect(coordinator.columns == (shrinking ? 4 : 3))
+        let across = try await drag(threshold, shrinking ? 600 : 900)
+        #expect(coordinator.columns == (shrinking ? 3 : 4))
+        for index in 0..<8 {
+            let before = try #require(ahead[index]), after = try #require(across[index])
+            #expect(turns(before) == 0 && turns(after) == 0, "cover \(index) went back and forth")
+            // Only a cover pushed one place right had drifted left first, as the gutters tightened.
+            let pushed = shrinking && after.last! > after.first! + 1
+            #expect(turns(before + after) <= (pushed ? 1 : 0), "cover \(index) over the whole drag")
+        }
+        // The last cover of the row crosses to the other side, the first one is the landmark.
+        let crossing = try #require(across[3])
+        #expect(abs(crossing.last! - (shrinking ? 24 : 24 + 3 * 178)) < 4)
+        #expect(turns(ahead[0]! + across[0]!) == 0)
+        // Released: the space is shared out once, outwards.
+        coordinator.resizesLive = { false }
+        let width = host.scroll.contentView.bounds.width
+        let settled = AlbumGridLayout(width: Double(width), artworkSize: 160)
+        var release: [Int: [CGFloat]] = [:]
+        for _ in 0..<60 {
+            CATransaction.flush()
+            for (index, place) in shown(host, collection) { release[index, default: []].append(place.x) }
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        for index in 0..<8 {
+            let path = try #require(release[index])
+            #expect(turns(path) == 0)
+            #expect(abs(path.last! - settled.frame(of: index).minX) < 1, "cover \(index) ends at its place")
+        }
+        try expectFirstRowBelowBar(host, collection, "released")
+    }
+
+    @Test func draggingBackOverTheThresholdTurnsOnceWithoutOvershoot() async throws {
+        let (window, host, collection, coordinator) = makeHosted(albumCount: 400)
+        defer { window.close() }
+        coordinator.reducesMotion = { false }
+        window.setContentSize(NSSize(width: 745, height: 700))
+        try await Task.sleep(for: .seconds(AlbumGridStyle.windowReflow + 0.3))
+        coordinator.resizesLive = { true }
+        // 4, 3, then 4 again while the covers are still gliding.
+        let widths = [745, 743, 741, 739, 737, 739, 741, 743, 745].map { CGFloat($0) } + Array(repeating: 745, count: 30)
+        let paths = try await paths(widths, window: true, in: window, host, collection)
+        #expect(coordinator.columns == 4)
+        for index in 0..<8 {
+            let path = try #require(paths[index])
+            let four = AlbumGridLayout(width: 742, artworkSize: 160).frame(of: index).minX
+            let three = AlbumGridLayout(width: 742, artworkSize: 160, maxSpread: 0)
+            let other = three.margin + CGFloat(index % 3) * 178
+            #expect(turns(path) <= 1, "cover \(index)")
+            #expect(path.allSatisfy { $0 > min(four, other) - 2 && $0 < max(four, other) + 4 }, "cover \(index) overshot")
+            #expect(abs(path.last! - four) < 2)
+        }
+    }
+
+    @Test func reduceMotionDragsWithoutGliding() async throws {
+        let (window, host, collection, coordinator) = makeHosted(albumCount: 400)
+        defer { window.close() }
+        coordinator.reducesMotion = { true }
+        window.setContentSize(NSSize(width: 800, height: 700))
+        try await Task.sleep(for: .milliseconds(100))
+        coordinator.resizesLive = { true }
+        let paths = try await paths([800, 760, 742, 741, 700, 600], window: true, in: window, host, collection)
+        #expect(turns(paths[0]!) == 0 && paths[0]!.last == 24)
+        #expect(paths[3]!.suffix(3) == [24, 24, 24], "in its new row at once")
+        #expect(!coordinator.isWrapping && !collection.visibleItems().contains { ($0 as? AlbumTile)?.isGliding == true })
+        coordinator.resizesLive = { false }
+        coordinator.reflow(collection, settles: true)
+        #expect(!collection.visibleItems().contains { ($0 as? AlbumTile)?.isGliding == true })
+        window.contentView?.layoutSubtreeIfNeeded()
+        let first = try #require(collection.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))).frame.minX
+        #expect(abs(Double(first) - AlbumGridLayout(width: 600, artworkSize: 160).margin) < 0.01)
+    }
+
     @Test func aCoverSentOutOfTheViewportGlidesOutThenIsGone() async throws {
         let (window, host, collection, coordinator) = makeHosted(albumCount: 400)
         defer { window.close() }

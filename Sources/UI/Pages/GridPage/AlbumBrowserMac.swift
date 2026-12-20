@@ -254,6 +254,12 @@ struct AlbumBrowser: NSViewRepresentable {
         /// The arrangement now laid out.
         private var grid: AlbumGridLayout?
         var reducesMotion: () -> Bool = { RevealMac.reducesMotion }
+        /// The window's edge or the sidebar is being dragged, or the sidebar is sliding.
+        lazy var resizesLive: () -> Bool = { [weak self] in
+            // AppKit tells the view itself for both drags, the window's edge and a split view's divider.
+            self?.collectionView?.inLiveResize == true || MacChrome.shared.isAnimatingSidebar
+        }
+        private var awaitsResizeEnd = false
         private var draggedTileIDs: Set<String> = []
         private var revealedAlbumIDs: Set<String> = []
         private var scrollRevealArmed = false
@@ -459,10 +465,37 @@ struct AlbumBrowser: NSViewRepresentable {
             }
             onArtworkSize(clamped)
         }
-        private func gridLayout(width: Double, artworkSize: Double) -> AlbumGridLayout {
+        private func gridLayout(width: Double, artworkSize: Double, maxSpread: Double = .infinity) -> AlbumGridLayout {
             let compact = onOpen == nil && artworkAspect == 1
             return AlbumGridLayout(width: width, artworkSize: artworkSize, tall: artworkAspect,
-                                   caption: compact ? AlbumArtworkStyle.gridCaption : AlbumArtworkStyle.looseGridCaption)
+                                   caption: compact ? AlbumArtworkStyle.gridCaption : AlbumArtworkStyle.looseGridCaption,
+                                   maxSpread: maxSpread)
+        }
+
+        /// Shares the leftover space out once the drag is over. Both drags run the event loop in its own
+        /// mode, so the default one only comes back when they end; a sliding sidebar does not, and is
+        /// given the time of its slide.
+        @MainActor private func settleWhenResizeEnds(_ collection: NSCollectionView) {
+            guard !awaitsResizeEnd else { return }
+            awaitsResizeEnd = true
+            RunLoop.main.perform(inModes: [.default]) { [weak self, weak collection] in
+                MainActor.assumeIsolated {
+                    guard let self, let collection else { return }
+                    guard self.resizesLive() else { self.settleSpread(in: collection); return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + WindowChromeMetrics.sidebarAnimationDuration) { [weak self, weak collection] in
+                        MainActor.assumeIsolated {
+                            guard let self, let collection else { return }
+                            self.awaitsResizeEnd = false
+                            if self.resizesLive() { self.settleWhenResizeEnds(collection) } else { self.settleSpread(in: collection) }
+                        }
+                    }
+                }
+            }
+        }
+
+        @MainActor private func settleSpread(in collection: NSCollectionView) {
+            awaitsResizeEnd = false
+            reflow(collection, settles: true)
         }
 
         /// What is laid out now and where the viewport is over it; nil when nothing may move.
@@ -546,6 +579,14 @@ struct AlbumBrowser: NSViewRepresentable {
                     layer.add(scale, forKey: key)
                 }
                 guard abs(old.x - new.x) > 0.5 || abs(old.y - new.y) > 0.5 else { return }
+                // Across the rows, against the flow of its neighbours: in front of them.
+                if !zoomActive, (old.x - new.x) * (old.y - new.y) < -1 {
+                    let front = CABasicAnimation(keyPath: "zPosition")
+                    front.fromValue = 1
+                    front.toValue = 1
+                    front.duration = duration
+                    tile.view.layer?.add(front, forKey: AlbumTile.glidePrefix + "Front")
+                }
                 let glide = CABasicAnimation(keyPath: "position")
                 glide.isAdditive = true
                 glide.fromValue = NSValue(point: NSPoint(x: old.x - new.x, y: old.y - new.y))
@@ -626,9 +667,12 @@ struct AlbumBrowser: NSViewRepresentable {
                 if !isWrapping { refreshHoverFromCursor(in: collectionView) }
             }
         }
-        @MainActor func reflow(_ collection: NSCollectionView, reload: Bool = false) {
+        @MainActor func reflow(_ collection: NSCollectionView, reload: Bool = false, settles: Bool = false) {
             let width = Double(collection.enclosingScrollView?.contentView.bounds.width ?? collection.bounds.width)
-            let grid = gridLayout(width: width, artworkSize: artworkSize)
+            // While a drag lasts the spread only ever tightens: one path for each cover.
+            let held = !settles && !reload && !zoomActive && resizesLive() ? self.grid?.spread : nil
+            let grid = gridLayout(width: width, artworkSize: artworkSize, maxSpread: held ?? .infinity)
+            if held != nil { settleWhenResizeEnds(collection) }
             let columnChanged = !reload && columns != 0 && grid.columns != columns
             let scroll = collection.enclosingScrollView as? AlbumScrollView
             let wasAtTop = scroll?.isAtTop == true
@@ -649,7 +693,7 @@ struct AlbumBrowser: NSViewRepresentable {
                 if !reload && metricsUnchanged { return }
                 // A cover changing rows slides there, as in Launchpad, whether the fingers, the window
                 // or the sidebar moved it. Steps that keep the columns apply at once.
-                let before = columnChanged || (zoomActive && !reload && zoomRebases) ? shownPlacement(in: collection) : nil
+                let before = columnChanged || settles || (zoomActive && !reload && zoomRebases) ? shownPlacement(in: collection) : nil
                 let duration = zoomActive ? AlbumGridStyle.pinchReflow : AlbumGridStyle.windowReflow
                 if before != nil {
                     wrapEnd = CACurrentMediaTime() + duration

@@ -30,10 +30,15 @@ public struct AlbumGridLayout: Equatable {
     public var columnGap: Double
     public var rowGap: Double
     public var margin: Double
+    /// The share of leftover space added to each margin and gutter.
+    public var spread: Double
 
     /// `tall` is the cover's height over its width; `caption` the room for the lines under it.
+    /// `maxSpread` holds the covers together while the width is being dragged: the share of leftover space
+    /// shrinks up to each change of column count and starts over after it, so following it would send every
+    /// cover back and forth. What it leaves stays on the right until the drag ends.
     public init(width: Double, artworkSize: Double, tall: Double = 1,
-                caption: Double = AlbumArtworkStyle.gridCaption) {
+                caption: Double = AlbumArtworkStyle.gridCaption, maxSpread: Double = .infinity) {
         let minMargin = AlbumArtworkStyle.gridMargin
         let gap = AlbumArtworkStyle.gridGap
         rowGap = gap
@@ -41,9 +46,9 @@ public struct AlbumGridLayout: Equatable {
         columns = max(1, Int((room + gap) / (max(1, artworkSize) + gap)))
         tileWidth = min(artworkSize, max(1, room))
         let remainder = max(0, room - Double(columns) * tileWidth - Double(columns - 1) * gap)
-        let extra = remainder / Double(columns + 1)
-        margin = minMargin + extra
-        columnGap = columns > 1 ? gap + extra : 0
+        spread = min(remainder / Double(columns + 1), maxSpread)
+        margin = minMargin + spread
+        columnGap = columns > 1 ? gap + spread : 0
         tileHeight = (tileWidth * tall).rounded() + caption
     }
 }
