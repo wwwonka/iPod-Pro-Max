@@ -101,12 +101,12 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
     @objc private func showPlayerQueue() { PlayerQueuePopover.shared.toggle(from: queueButton) }
     @objc private func navigateBack() { onBackAction?() }
 
-    func setBackAction(_ action: (() -> Void)?) {
+    func setBackAction(_ action: (() -> Void)?, animated: Bool? = nil) {
         onBackAction = action
         let shouldShow = action != nil
         let changed = player.showsBackButton != shouldShow
-        let animated = playerHeader?.window != nil && !MacLaunchTransition.shared.isRunning
-        player.setShowsBackButton(shouldShow, animated: animated)
+        let shouldAnimate = animated ?? (playerHeader?.window != nil && !MacLaunchTransition.shared.isRunning)
+        player.setShowsBackButton(shouldShow, animated: shouldAnimate)
         if changed { layoutPlayerHeader() }
     }
 
@@ -129,18 +129,21 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
 
     func observe(_ model: AppModel) {
         player.onStart = { model.play($0, in: $1) }
+        var initialSync = true
         let update = { [weak self] in
             guard let self else { return }
             let available = model.shown.sidebarAvailable
             if isSidebarAvailable != available { setSidebarAvailable(available) }
             player.playbackSelection = model.shown.playbackSelection
             let canGoBack = model.navigation.canGoBack && !model.navigation.isDevicePage
-            setBackAction(canGoBack ? { [weak model] in model?.navigation.closeDetail() } : nil)
+            setBackAction(canGoBack ? { [weak model] in model?.navigation.closeDetail() } : nil,
+                          animated: initialSync ? false : nil)
         }
         let loadIcons = { model.devices.all.forEach { MacVolumeIconLoader.shared.prewarm($0.mountPoint) } }
         pageObservers = [model.didChange.observe(update), model.podcasts.didChange.observe(update),
                          model.devices.didChange.observe(loadIcons)]
         update()
+        initialSync = false
         loadIcons()
     }
 
