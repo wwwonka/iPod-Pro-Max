@@ -283,10 +283,9 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         #expect(pages.count == 1 && detailPage.album?.id == id && detailPage.table.rows.count == 3)
         let frameRoot = try #require(window.contentView?.superview)
         let back = detailPage.backButton
-        let visibleBackButtons = (all(PageBackButtonMac.self, in: frameRoot) as [NSView] + all(SectionBackButtonMac.self, in: frameRoot))
+        let visibleBackButtons = all(SectionBackButtonMac.self, in: frameRoot)
             .filter { !$0.isHiddenOrHasHiddenAncestor }
         #expect(visibleBackButtons.count == 1 && visibleBackButtons.first === back, "strictly one visible Back chevron")
-        #expect(detailPage.compactHeader.backButton.isHidden)
         let duplicateTextButtons = all(NSButton.self, in: frameRoot).filter { !$0.isHidden && $0.title.contains("All ") }
         #expect(duplicateTextButtons.isEmpty, "no duplicate .backToAll button remains")
 
@@ -376,8 +375,8 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         let frameRoot = try #require(window.contentView?.superview)
         #expect(nav.gridAlbum == "album-0" && nav.canGoBack)
         let back = firstOverlay.backButton
-        #expect(!back.isHidden && firstOverlay.compactHeader.backButton.isHidden)
-        #expect(all(PageBackButtonMac.self, in: frameRoot).filter { !$0.isHiddenOrHasHiddenAncestor }.isEmpty)
+        #expect(!back.isHidden)
+        #expect(all(SectionBackButtonMac.self, in: frameRoot).filter { !$0.isHiddenOrHasHiddenAncestor }.count == 1)
 
         back.performClick(nil)
         #expect(nav.gridAlbum == nil && nav.page == .albums && !nav.canGoBack)
@@ -394,7 +393,7 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         mountedCoord.activate(IndexPath(item: 1, section: 0), in: mountedGrid)
         try await draw()
         let secondOverlay = try #require(mountedCoord.overlay.page)
-        #expect(nav.gridAlbum == "album-1" && !secondOverlay.backButton.isHidden && secondOverlay.compactHeader.backButton.isHidden)
+        #expect(nav.gridAlbum == "album-1" && !secondOverlay.backButton.isHidden)
 
         let swipeEvent = try makeBackSwipeEvent()
         secondOverlay.table.swipe(with: swipeEvent)
@@ -452,7 +451,7 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         try await draw()
         func visibleChevrons() -> Int {
             guard let frame = window.contentView?.superview else { return 0 }
-            return (all(PageBackButtonMac.self, in: frame) as [NSView] + all(SectionBackButtonMac.self, in: frame))
+            return all(SectionBackButtonMac.self, in: frame)
                 .filter { !$0.isHiddenOrHasHiddenAncestor }.count
         }
 

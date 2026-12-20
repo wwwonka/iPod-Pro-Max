@@ -31,7 +31,6 @@ struct AlbumBrowser: NSViewRepresentable {
     var pageAlbums: [AlbumInfo]? = nil
     var contentIdentity: String? = nil
     var playlistPage: PlaylistPage? = nil
-    var backInNavigationBar = false
     var onGridBack: (() -> Void)? = nil
     var albumDetailID: String? = nil
     var onOpenAlbum: (String?) -> Void = { _ in }
@@ -116,7 +115,6 @@ struct AlbumBrowser: NSViewRepresentable {
         let pagesChanged = !c.pageAlbums.sameStorage(as: full)
         c.makeAlbumDetail = makeAlbumDetail
         c.pageAlbums = full
-        c.backInNavigationBar = backInNavigationBar
         if let back = c.gridBackButton {
             back.onBack = onGridBack ?? {}
             back.setShown(onGridBack != nil, animated: c.hasShownContent)
@@ -131,9 +129,6 @@ struct AlbumBrowser: NSViewRepresentable {
             if c.overlay.closingPage { return true }
             c.closePage(in: collection)
             return false
-        }
-        if c.overlay.page?.table.playlistMode == false {
-            c.overlay.page?.setBackInNavigationBar(backInNavigationBar)
         }
         if albumDetailClosed, c.overlay.page?.table.playlistMode != true { c.closePage(in: collection) }
         let pageChange = c.pageStates.change(
@@ -299,7 +294,6 @@ struct AlbumBrowser: NSViewRepresentable {
         /// `userScrolls` of a grid resting at the top when the slide started; nil otherwise.
         private var wrapPinnedAt: Int?
         var hasShownContent = false
-        var backInNavigationBar = false
         var onOpenAlbum: (String?) -> Void = { _ in }
         var onCloseDetail: () -> Void = {}
         /// Pins the grid now and after AppKit's deferred layout, unless the user scrolls meanwhile.
@@ -902,7 +896,6 @@ struct AlbumBrowser: NSViewRepresentable {
                              self.closePage(in: collection)
                          }, fill: { page, image in
                              page.albumDetail = makeAlbumDetail()
-                             page.backInNavigationBar = backInNavigationBar
                              page.show(album, image: image, folder: folder, onPlay: onPlay, onToggleFavorite: onToggleFavorite)
                          })
             onOpenAlbum(album.id)

@@ -78,7 +78,7 @@ extension ContentView {
                                     playlistPage(playlist, rows: cachedTableRows, favorite: favorite, library: library, list: list,
                                                  overGrid: false,
                                                  onBack: navigation.canGoBack ? { [navigation] in navigation.closeDetail() } : nil,
-                                                 backInNavigationBar: true, hasParentPage: navigation.hasParentPage)
+                                                 hasParentPage: navigation.hasParentPage)
                                 }
                                 #else
                                 standardTrackTable(library, rows: cachedTableRows, active: pane.tableActive, list: list)
@@ -221,7 +221,7 @@ extension ContentView {
     #if canImport(AppKitBackend)
     private func playlistPage(_ playlist: PlaylistInfo, rows: [TrackRow]?, favorite: @escaping ([String], Bool) -> Void,
                               library: Library, list: ListPage, overGrid: Bool? = nil, onBack: (() -> Void)? = nil,
-                              backInNavigationBar: Bool = false, hasParentPage: Bool = false) -> PlaylistPage {
+                              hasParentPage: Bool = false) -> PlaylistPage {
         let id = playlist.id
         return PlaylistPage(
             playlist: playlist, rows: rows ?? [],
@@ -238,8 +238,7 @@ extension ContentView {
             onChoice: { [navigation] in navigation.chooseCollection($0, in: .playlist(id)) },
             onChangeCover: { pickCoverImage(forPlaylistID: id) },
             onRename: { session.renamePlaylist(id, to: $0) },
-            overGrid: overGrid, onBack: onBack, backInNavigationBar: backInNavigationBar,
-            hasParentPage: hasParentPage
+            overGrid: overGrid, onBack: onBack, hasParentPage: hasParentPage
         )
     }
 
@@ -251,7 +250,7 @@ extension ContentView {
                             onBack: { [navigation] in
                                 // A second Back while the page fades must not also leave the folder.
                                 if navigation.gridDetail != nil { navigation.closeDetail() }
-                            }, backInNavigationBar: true)
+                            })
     }
     #endif
 
@@ -294,7 +293,6 @@ extension ContentView {
                         makeAlbumDetail: shown.makeAlbumDetail,
                         pageAlbums: kind == .albums ? shown.wholeAlbums : nil,
                         contentIdentity: kind == .playlists ? navigation.gridFolder ?? "root" : nil,
-                        backInNavigationBar: true,
                         onGridBack: navigation.gridFolder != nil && navigation.gridDetail == nil
                             ? { [navigation] in navigation.closeDetail() } : nil,
                         albumDetailID: kind == .albums ? navigation.gridAlbum : nil,

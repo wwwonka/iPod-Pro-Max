@@ -32,6 +32,14 @@ La session ne connaît ni horloge, ni vue, ni répondant natif. Les effets expri
 - Le contour est celui de Search (`SearchFieldStyle`) : filet au repos, fond et anneau système avec le focus, fond dans une fenêtre inactive. Search n’a pas d’état de survol propre, le champ non plus.
 - Avec Reduce Motion, un fondu remplace le glissement.
 
+## Chevron Retour
+
+Le chevron Retour (`SectionBackButtonMac`) est le seul de l’app. Les pages de collection (album, playlist, abonnement) et la barre d’une grille de dossier l’utilisent toutes.
+
+- **Quand il apparaît** : seulement sur une vraie 2e page, c’est-à-dire une page ouverte depuis une autre (`AppNavigation.hasParentPage`). Exemples : un dossier ouvert depuis All Playlists, ou un album ou une playlist ouvert depuis une grille ou une page. Une page de premier niveau atteinte par la sidebar n’en a jamais, même si l’historique permet de revenir en arrière (`canGoBack`). Le balayage arrière reste disponible dans ce cas.
+- **Placement** : c’est l’image miroir de la loupe, à gauche, sur le même centre vertical et avec la même taille. Comme il n’a pas de fond arrondi, il est rapproché de la sidebar : sa marge gauche vaut la marge droite de la loupe, moins `backLeadingPull`, le tout divisé par deux (`SectionControlsStyle.backX`).
+- **Mouvement** : il apparaît et disparaît à la manière de l’effet `.appear`/`.disappear` des SF Symbols, avec une légère mise à l’échelle et un fondu (`backAppearScale`, `backAppearDuration`, `backAppearCurve`). Avec Reduce Motion, le changement est immédiat. S’il est réaffiché pendant sa disparition, il reste visible.
+
 ## Vérifications
 
 Les tests de session couvrent brouillon, reset, scope, callbacks périmés, composition, collage et focus. Les tests Mac couvrent ouverture, saisie, Échap, dessin natif et perte de focus. À reprendre à l’écran : croix native réelle, reclic puis Échap, IME, modes clair/sombre, Reduce Motion, transitions inverses, grille derrière fiche et recherche fenêtre indépendante. Les valeurs visuelles restent des choix de conception à valider par captures, sans mesure comparative revendiquée.

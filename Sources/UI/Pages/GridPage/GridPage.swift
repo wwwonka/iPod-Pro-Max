@@ -32,7 +32,6 @@ struct GridPage: View {
     var pageAlbums: [AlbumInfo]? = nil
     /// Distinguishes retained playlist grids (the root and each folder) for their local transition.
     var contentIdentity: String? = nil
-    var backInNavigationBar = false
     /// The grid is itself a second page (a folder): its bar shows the Back chevron.
     var onGridBack: (() -> Void)? = nil
     var albumDetailID: String? = nil
@@ -97,7 +96,6 @@ struct GridPage: View {
         result.pageAlbums = pageAlbums
         result.contentIdentity = contentIdentity
         result.playlistPage = playlistPage
-        result.backInNavigationBar = backInNavigationBar
         result.onGridBack = onGridBack
         result.albumDetailID = albumDetailID
         result.onOpenAlbum = onOpenAlbum

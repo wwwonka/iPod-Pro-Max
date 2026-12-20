@@ -36,6 +36,8 @@ public enum SectionControlsStyle {
     /// SF Symbols' `.appear` / `.disappear`: a slight scale with a fade.
     public static let backAppearScale: CGFloat = 0.6
     public static let backAppearDuration: CGFloat = 0.22
+    /// The appear curve's control points, with a slight overshoot.
+    public static let backAppearCurve: (Float, Float, Float, Float) = (0.2, 0.9, 0.3, 1.1)
     public static let fieldWidth: CGFloat = 150
     public static let fieldSymbolSize = 11.0
     /// The symbol sits high in its frame.

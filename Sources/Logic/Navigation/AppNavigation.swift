@@ -80,7 +80,7 @@ public final class AppNavigation {
         gridDetail != nil || gridAlbum != nil || album != nil || playlistFolder != nil
     }
     public var canGoBack: Bool {
-        gridDetail != nil || gridAlbum != nil || album != nil || playlistFolder != nil || previousPage != nil
+        hasParentPage || previousPage != nil
     }
 
     /// The groups picked in this page's Browse view.

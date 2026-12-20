@@ -15,37 +15,6 @@ import SwiftCrossUI
 // Shared row views still use this name.
 typealias PageMetrics = AlbumPageStyle
 
-@MainActor
-final class PageBackButtonMac: SectionBarButtonMac {
-    private let glyph = NSImageView()
-
-    init(label: String) {
-        super.init(width: AlbumPageStyle.backSize)
-        glyph.image = systemSymbol("chevron.left", pointSize: 13)
-        glyph.imageScaling = .scaleNone
-        glyph.setAccessibilityElement(false)
-        addSubview(glyph)
-        setAccessibilityElement(true)
-        setAccessibilityLabel(label)
-        toolTip = label
-        updateTint()
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var mouseDownCanMoveWindow: Bool { false }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func layout() {
-        super.layout()
-        glyph.frame = NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16)
-    }
-
-    override func updateTint() {
-        glyph.contentTintColor = hovered ? .labelColor : .secondaryLabelColor
-    }
-}
-
 enum AlbumPageBackGesture {
     @discardableResult
     static func handle(deltaX: CGFloat, onBack: () -> Void) -> Bool {
@@ -213,7 +182,6 @@ enum AlbumPageBackGesture {
         controlsBar.isHidden = true
         addSubview(controlsBar)
         addSubview(backButton)
-        compactHeader.onBack = { [weak self] in self?.onBack() }
         compactHeader.onPlay = { [weak self] in self?.header.onPlay() }
         compactHeader.onShuffle = { [weak self] in self?.header.onShuffle() }
         compactHeader.onMore = { [weak self] anchor in self?.header.onMore(anchor) }
@@ -243,24 +211,13 @@ enum AlbumPageBackGesture {
 
     /// A playlist opened from a tile covers its grid and leads back to it, like an album.
     private var overGrid = false
-    var backInNavigationBar = false
     /// A playlist opened from the sidebar with somewhere to go back to.
     private var hasHistory = false
     private var showsBack: Bool { !table.playlistMode || overGrid || hasHistory }
-    /// The same chevron on every collection page; the compact header never draws its own.
-    private var showsDetailBack: Bool { showsBack }
 
-    func setBackInNavigationBar(_ inBar: Bool) {
-        guard backInNavigationBar != inBar else { return }
-        backInNavigationBar = inBar
-        backButton.setShown(showsDetailBack)
-    }
-
-    func configurePlaylist(_ context: TrackTable.Coordinator, overGrid: Bool = false, backInNavigationBar: Bool = false,
-                           hasHistory: Bool = false) {
+    func configurePlaylist(_ context: TrackTable.Coordinator, overGrid: Bool = false, hasHistory: Bool = false) {
         self.overGrid = overGrid
         self.hasHistory = hasHistory
-        self.backInNavigationBar = backInNavigationBar
         table.coordinator = context
         context.table = table
         table.registerForDraggedTypes([.string])
@@ -272,7 +229,7 @@ enum AlbumPageBackGesture {
             rule.isHidden = true
             needsLayout = true
         }
-        backButton.setShown(showsDetailBack)
+        backButton.setShown(showsBack)
         backdrop.alphaValue = 1
         // Without a grid underneath to hide, the page sits on the content glass itself, like Artists.
         backdrop.gridBlur.isHidden = !overGrid
@@ -308,9 +265,9 @@ enum AlbumPageBackGesture {
         emptyView.isHidden = !empty
         footer.stringValue = words.footer
         compactHeader.configure(title: album.title, subtitle: album.sourcePluginID == nil ? album.artist : words.artist,
-                                tint: header.tint, showsBack: false, fillsMore: table.playlistMode,
+                                tint: header.tint, fillsMore: table.playlistMode,
                                 showsTransport: !empty)
-        backButton.setShown(showsDetailBack)
+        backButton.setShown(showsBack)
         if !sameAlbum {
             backdrop.showArtwork(album, folder: folder)
             // Another album or playlist starts from the top, without the compact header.
@@ -369,7 +326,7 @@ enum AlbumPageBackGesture {
         guard shown == compactHeader.isHidden else { return }
         compactHeader.setShown(shown)
         columnHeader.isHidden = shown || isEmptyCollection
-        backButton.setShown(showsDetailBack)
+        backButton.setShown(showsBack)
     }
 
     /// A row scrolled to (revealed, or reached with the arrows) doesn't stay under the compact header.
@@ -526,6 +483,5 @@ enum AlbumPageBackGesture {
     }
     override func cancelOperation(_ sender: Any?) { table.handleEscape() }
 
-    @objc private func goBack() { onBack() }
 }
 #endif

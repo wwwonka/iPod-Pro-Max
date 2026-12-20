@@ -233,7 +233,6 @@ import Testing
         #expect(!page.compactHeader.isHidden && !page.backButton.isHidden, "one chevron in both layouts")
         #expect(page.compactHeader.frame.minY == inset)
         #expect(page.compactHeader.frame.height == CompactHeaderStyle.height)
-        #expect(page.compactHeader.backButton.isHidden)
         scroll(page, to: threshold - CompactHeaderStyle.hysteresis / 2)
         #expect(!page.compactHeader.isHidden)
         scroll(page, to: 0)
@@ -250,7 +249,7 @@ import Testing
         let pinned = columns.convert(columns.bounds, to: page).minY
         #expect(pinned == inset + CompactHeaderStyle.height)
         #expect(pinned < start)
-        #expect(page.compactHeader.backButton.isHidden && page.backButton.isHidden)
+        #expect(page.backButton.isHidden)
         scroll(page, to: 1500)
         #expect(columns.convert(columns.bounds, to: page).minY == pinned)
         scroll(page, to: 0)

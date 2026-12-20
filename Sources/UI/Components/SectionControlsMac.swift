@@ -103,6 +103,7 @@ final class SectionBackButtonMac: SectionBarButtonMac {
 
     private var visibilityGeneration = 0
     private var targetShown: Bool?
+    var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     /// Shows or hides the chevron like SF Symbols' `.appear` / `.disappear` (scale and fade),
     /// at once with Reduce Motion or off screen.
     func setShown(_ shown: Bool, animated: Bool = true) {
@@ -112,7 +113,7 @@ final class SectionBackButtonMac: SectionBarButtonMac {
         let generation = visibilityGeneration
         wantsLayer = true
         guard animated, let layer, window?.isVisible == true,
-              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+              !reducesMotion() else {
             layer?.removeAllAnimations(); layer?.opacity = 1; layer?.transform = CATransform3DIdentity
             isHidden = !shown
             return
@@ -133,7 +134,8 @@ final class SectionBackButtonMac: SectionBarButtonMac {
         let group = CAAnimationGroup()
         group.animations = [fade, scale]
         group.duration = SectionControlsStyle.backAppearDuration
-        group.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1.1)
+        let curve = SectionControlsStyle.backAppearCurve
+        group.timingFunction = CAMediaTimingFunction(controlPoints: curve.0, curve.1, curve.2, curve.3)
         if !shown {
             group.delegate = AlbumAnimationCompletion { [weak self] in
                 guard let self, self.visibilityGeneration == generation else { return }

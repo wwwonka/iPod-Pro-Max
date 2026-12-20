@@ -22,6 +22,23 @@ final class AppNavigationTests: XCTestCase {
         return try XCTUnwrap(library.store.data.read(PortableSettings.self, from: "settings.json"))
     }
 
+    func testOnlyAPageOpenedFromAnotherHasAParent() {
+        navigation.go(to: .music)
+        navigation.go(to: .albums)
+        XCTAssertTrue(navigation.canGoBack, "the sidebar history still goes back")
+        XCTAssertFalse(navigation.hasParentPage, "a first-level page reached from the sidebar has no parent")
+        navigation.open(gridAlbum: "album")
+        XCTAssertTrue(navigation.hasParentPage && navigation.canGoBack)
+        navigation.closeDetail()
+        XCTAssertFalse(navigation.hasParentPage)
+        navigation.go(to: .allPlaylists)
+        navigation.open(playlistFolder: "folder")
+        XCTAssertTrue(navigation.hasParentPage, "a folder opened from All Playlists is a second page")
+        navigation.closeDetail()
+        XCTAssertEqual(navigation.page, .allPlaylists)
+        XCTAssertFalse(navigation.hasParentPage)
+    }
+
     func testGoingElsewhereClosesWhatWasOpen() {
         navigation.go(to: .albums)
         navigation.open(album: "one")
