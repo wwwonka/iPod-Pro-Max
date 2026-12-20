@@ -65,8 +65,8 @@ extension MacChrome {
 
     func updateGlobalSearchPanelLayout() {
         guard let window, let content = window.contentView else { return }
-        if globalSearchPanel.superview == nil { content.addSubview(globalSearchPanel) }
-        let fieldRect = searchField.convert(searchField.bounds, to: nil)
+        if globalSearchPanel.superview == nil { content.addSubview(globalSearchPanel, positioned: .above, relativeTo: nil) }
+        let fieldRect = searchField.convert(searchField.bounds, to: content)
         let width: CGFloat = 360
         let height = globalSearchPanel.frame.height
         let x = min(max(8, fieldRect.minX), max(8, content.bounds.width - width - 8))
