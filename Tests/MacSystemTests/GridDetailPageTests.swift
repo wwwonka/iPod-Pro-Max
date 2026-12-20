@@ -223,25 +223,6 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         nav.show(page)
     }
 
-    private func waitUntilBackSettled(_ chrome: MacChrome) async throws {
-        let deadline = ContinuousClock.now + .seconds(2)
-        while chrome.player.isAwaitingBackClearance && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(15))
-        }
-        #expect(!chrome.player.isAwaitingBackClearance)
-    }
-
-    /// Live visual frame in `superview` coordinates, accounting for any in-flight `"fullScreenSpacing"` shift.
-    private func visualFrame(of view: NSView) -> NSRect {
-        guard let layer = view.layer,
-              let anim = layer.animation(forKey: "fullScreenSpacing") as? CABasicAnimation else { return view.frame }
-        if let presentation = layer.presentation(), abs(presentation.transform.m41) > 0.001 {
-            return view.frame.offsetBy(dx: presentation.transform.m41, dy: 0)
-        }
-        let from = (anim.fromValue as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0
-        return view.frame.offsetBy(dx: from, dy: 0)
-    }
-
     @Test func theAppKeepsTheGridMountedBehindItsPlaylist() async throws {
         window.close()
         let model = AppModel.shared, nav = model.navigation
@@ -289,16 +270,17 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         let id = coordinator.albums[index].id
         #expect(nav.gridDetail?.origin.folder == "folder")
         try await draw()
-        try await waitUntilBackSettled(chrome)
         let pages = all(AlbumPageView.self, in: root)
         let detailPage = try #require(pages.first)
         #expect(pages.count == 1 && detailPage.album?.id == id && detailPage.table.rows.count == 3)
         let frameRoot = try #require(window.contentView?.superview)
-        let visibleBackButtons = all(PageBackButtonMac.self, in: frameRoot).filter { !$0.isHidden }
-        #expect(visibleBackButtons.count == 1 && visibleBackButtons.first === chrome.player.backButton,
-                "strictly one visible Back chevron, hosted in PlayerHeaderMac")
+        let back = try #require(coordinator.backButton)
+        let visibleBackButtons = (all(PageBackButtonMac.self, in: frameRoot) as [NSView] + all(SectionBackButtonMac.self, in: frameRoot))
+            .filter { !$0.isHiddenOrHasHiddenAncestor }
+        #expect(visibleBackButtons.count == 1 && visibleBackButtons.first === back,
+                "strictly one visible Back chevron, hosted in the grid's section bar")
         #expect(detailPage.backButton.isHidden && detailPage.compactHeader.backButton.isHidden,
-                "the header Back chevron replaces both detail back buttons")
+                "the section bar Back chevron replaces both detail back buttons")
         let duplicateTextButtons = all(NSButton.self, in: frameRoot).filter { !$0.isHidden && $0.title.contains("All ") }
         #expect(duplicateTextButtons.isEmpty, "no duplicate .backToAll button remains")
 
@@ -307,26 +289,19 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
             var resized = window.frame; resized.size.width = width
             window.setFrame(resized, display: false)
             try await draw()
-            let header = try #require(chrome.playerHeader)
-            let zoom = try #require(chrome.windowControl(.zoomButton))
-            let close = try #require(chrome.windowControl(.closeButton))
-            let back = chrome.player.backButton
-            #expect(back.superview === header && !back.isHidden)
-            #expect(back.frame.minX > zoom.frame.maxX, "Back sits after the traffic-light window controls")
-            #expect(back.frame.maxX <= chrome.player.transport.frame.minX, "Back clears player.transport")
-            #expect(!back.frame.intersects(chrome.player.transport.frame))
-            #expect(!back.frame.intersects(chrome.player.volumeView.frame))
-            #expect(!back.frame.intersects(chrome.player.route.frame))
-            #expect(!back.frame.intersects(chrome.player.lcd.frame))
-            #expect(abs(back.frame.midY - close.frame.midY) <= 0.5)
+            let bar = try #require(back.superview as? TranslucentPageHeaderBar)
+            let controls = try #require(coordinator.sectionControls)
+            #expect(controls.superview === bar && !back.isHidden)
+            #expect(back.frame.minX < 20 && back.frame.maxX < controls.frame.minX, "Back leads the section bar, before Filter")
+            #expect(abs(back.frame.midY - bar.bounds.midY) <= 0.5)
             let backCenter = back.convert(NSPoint(x: back.bounds.midX, y: back.bounds.midY), to: frameRoot)
-            #expect(frameRoot.hitTest(backCenter) === back, "PlayerHeaderMac never intercepts clicks on the Back chevron")
+            #expect(frameRoot.hitTest(backCenter) === back, "nothing intercepts clicks on the Back chevron")
         }
 
         // Anti-double-close guard: clicking Back twice while the playlist overlay fades out stays in the folder.
-        chrome.player.backButton.performClick(nil)
-        #expect(coordinator.overlay.closingPage)
-        chrome.player.backButton.performClick(nil)
+        back.performClick(nil)
+        #expect(coordinator.overlay.closingPage && back.isHidden)
+        back.performClick(nil)
         #expect(nav.page == .allPlaylists && nav.playlistFolder == "folder", "a double Back during fade-out stays in the folder")
         try await draw()
         let deadline = ContinuousClock.now + .seconds(3)
@@ -386,35 +361,35 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         }
 
         try await draw()
-        #expect(chrome.player.backButton.isHidden)
         let grid = try #require(all(AlbumCollectionView.self, in: root).first)
         let coordinator = try #require(grid.coordinator)
+        let back = try #require(coordinator.backButton)
+        #expect(back.isHidden, "no Back chevron on a grid's first page")
 
         coordinator.activate(IndexPath(item: 0, section: 0), in: grid)
         try await draw()
-        try await waitUntilBackSettled(chrome)
         let firstOverlay = try #require(coordinator.overlay.page)
         let frameRoot = try #require(window.contentView?.superview)
         #expect(nav.gridAlbum == "album-0" && nav.canGoBack)
-        #expect(!chrome.player.backButton.isHidden)
+        #expect(!back.isHidden)
         #expect(firstOverlay.backButton.isHidden && firstOverlay.compactHeader.backButton.isHidden,
                 "old detail backButton stays hidden even when previousPage == nil")
-        #expect(all(PageBackButtonMac.self, in: frameRoot).filter { !$0.isHidden }.count == 1)
+        #expect(all(PageBackButtonMac.self, in: frameRoot).filter { !$0.isHiddenOrHasHiddenAncestor }.isEmpty)
 
-        chrome.player.backButton.performClick(nil)
+        back.performClick(nil)
         #expect(nav.gridAlbum == nil && nav.page == .albums && !nav.canGoBack)
         try await draw()
         try await waitOverlayClosed(coordinator)
-        #expect(chrome.player.backButton.isHidden)
+        #expect(back.isHidden)
 
         // Case 2: previousPage != nil (Songs -> Albums -> Album tile), closed via double AppKit swipe.
         resetNavigation(nav, to: .music)
         nav.go(to: .albums)
         try await draw()
-        try await waitUntilBackSettled(chrome)
-        #expect(nav.page == .albums && nav.canGoBack && !chrome.player.backButton.isHidden)
         let mountedGrid = try #require(all(AlbumCollectionView.self, in: root).first)
         let mountedCoord = try #require(mountedGrid.coordinator)
+        #expect(nav.page == .albums && nav.canGoBack && mountedCoord.backButton?.isHidden == true,
+                "history alone never shows the chevron: only a grid's second page does")
         mountedCoord.activate(IndexPath(item: 1, section: 0), in: mountedGrid)
         try await draw()
         let secondOverlay = try #require(mountedCoord.overlay.page)
@@ -427,20 +402,18 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
                 "swiping back closes the album overlay to the Albums grid instead of ejecting to previousPage")
         // Second swipe and header click while still fading out must both be ignored by the double-close guard.
         secondOverlay.table.swipe(with: swipeEvent)
-        chrome.player.backButton.performClick(nil)
+        mountedCoord.backButton?.performClick(nil)
         #expect(nav.page == .albums && nav.canGoBack, "duplicate swipe/click during fade-out does not pop previousPage")
 
         try await draw()
         try await waitOverlayClosed(mountedCoord)
         #expect(all(AlbumCollectionView.self, in: root).first === mountedGrid)
 
-        // Once the overlay has finished closing, clicking Back returns to previousPage (.music).
-        chrome.player.backButton.performClick(nil)
-        #expect(nav.page == .music && !nav.canGoBack)
+        #expect(mountedCoord.backButton?.isHidden == true)
         withExtendedLifetime(chrome) {}
     }
 
-    @Test func playlistToPlaylistOutsideGridReturnsViaHeaderClickAndAppKitSwipe() async throws {
+    @Test func playlistToPlaylistOutsideGridHasNoChevronAndReturnsViaAppKitSwipe() async throws {
         window.close()
         let model = AppModel.shared, nav = model.navigation
         let (library, savedPage) = (model.session.library, nav.page)
@@ -477,148 +450,31 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         }
 
         try await draw()
-        #expect(chrome.player.backButton.isHidden)
+        func visibleChevrons() -> Int {
+            guard let frame = window.contentView?.superview else { return 0 }
+            return (all(PageBackButtonMac.self, in: frame) as [NSView] + all(SectionBackButtonMac.self, in: frame))
+                .filter { !$0.isHiddenOrHasHiddenAncestor }.count
+        }
 
-        // Playlist A -> Playlist B -> click header Back -> Playlist A
+        // Playlist A -> Playlist B: not a grid's second page, so no chevron anywhere.
         nav.go(to: .playlist("pl-b"))
         try await draw()
-        try await waitUntilBackSettled(chrome)
         let pageB1 = try #require(all(AlbumPageView.self, in: root).first)
-        #expect(nav.gridDetail == nil && nav.canGoBack && !chrome.player.backButton.isHidden)
+        #expect(nav.gridDetail == nil && nav.canGoBack && visibleChevrons() == 0)
         #expect(pageB1.backButton.isHidden && pageB1.backdrop.veil.isHidden)
-        chrome.player.backButton.performClick(nil)
+        nav.closeDetail()
         try await draw()
-        #expect(nav.page == .playlist("pl-a") && !nav.canGoBack && chrome.player.backButton.isHidden)
+        #expect(nav.page == .playlist("pl-a") && !nav.canGoBack)
 
         // Playlist A -> Playlist B -> AppKit two-finger swipe -> Playlist A
         nav.go(to: .playlist("pl-b"))
         try await draw()
-        try await waitUntilBackSettled(chrome)
         let pageB2 = try #require(all(AlbumPageView.self, in: root).first)
-        #expect(nav.page == .playlist("pl-b") && nav.canGoBack && !chrome.player.backButton.isHidden)
+        #expect(nav.page == .playlist("pl-b") && nav.canGoBack && visibleChevrons() == 0)
         let swipeEvent = try makeBackSwipeEvent()
         pageB2.table.swipe(with: swipeEvent)
         try await draw()
-        #expect(nav.page == .playlist("pl-a") && !nav.canGoBack && chrome.player.backButton.isHidden)
-        withExtendedLifetime(chrome) {}
-    }
-
-    @Test func backChevronSequencesWithTransportWithoutOverlapInWindowedFullScreenAndReducedMotion() async throws {
-        window.close()
-        let model = AppModel.shared, nav = model.navigation
-        let (library, savedPage) = (model.session.library, nav.page)
-        defer { resetNavigation(nav, to: savedPage); model.session.library = library }
-        let fixture = Library(source: "test", allRows: rows, artists: [], rowsByArtist: [:], albumsByArtist: [:],
-                              playlists: [PlaylistInfo(id: "folder", name: "Folder", trackIDs: [], isFolder: true)],
-                              rowsByPlaylist: [:], loadMs: 0, indexMs: 0)
-        model.session.library = fixture
-        resetNavigation(nav, to: .allPlaylists)
-
-        let size = NSSize(width: 1000, height: 700)
-        let window = NSCustomWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        defer { window.close() }
-        let root = NSView(frame: NSRect(origin: .zero, size: size))
-        window.contentView = root
-        let chrome = MacChrome.installHeaderForTesting(on: window, model: model)
-        chrome.player.reducesMotion = { false }
-        chrome.layoutPlayerHeader()
-        let frameRoot = try #require(window.contentView?.superview)
-        frameRoot.layoutSubtreeIfNeeded()
-
-        let back = chrome.player.backButton
-        let transport = chrome.player.transport
-        let previousButton = try #require(transport.subviews.first)
-        let zoom = try #require(chrome.windowControl(.zoomButton))
-
-        // 1. Windowed mode (normal motion): mid-transition holds Back hidden until transport clears x=72..96.
-        #expect(back.isHidden && transport.frame.minX == 74)
-        nav.open(gridPlaylist: "folder")
-        chrome.layoutPlayerHeader()
-        frameRoot.layoutSubtreeIfNeeded()
-        #expect(chrome.player.showsBackButton && chrome.player.isAwaitingBackClearance)
-        #expect(back.isHidden, "chevron must stay hidden while transport is still shifting out of x=74..96")
-        #expect(transport.layer?.animation(forKey: "fullScreenSpacing") != nil)
-        let midWindowedTransport = visualFrame(of: transport)
-        #expect(midWindowedTransport.minX >= 74 - 0.5 && midWindowedTransport.minX < back.frame.maxX)
-        let futureBackCenter = back.convert(NSPoint(x: back.bounds.midX, y: back.bounds.midY), to: frameRoot)
-        #expect(frameRoot.hitTest(futureBackCenter) !== back, "unrevealed chevron must not steal hitTest mid-shift")
-        let prevCenter = previousButton.convert(NSPoint(x: previousButton.bounds.midX, y: previousButton.bounds.midY), to: frameRoot)
-        let prevHit = frameRoot.hitTest(prevCenter)
-        #expect(prevHit === previousButton || prevHit?.isDescendant(of: previousButton) == true)
-
-        try await Task.sleep(for: .milliseconds(30))
-        if chrome.player.isAwaitingBackClearance {
-            #expect(back.isHidden, "still hidden partway through transport clearance")
-        }
-
-        try await waitUntilBackSettled(chrome)
-        #expect(!back.isHidden && transport.layer?.animation(forKey: "fullScreenSpacing") == nil)
-        #expect(back.frame.minX == 72 && back.frame.maxX == 96 && transport.frame.minX == 104)
-        #expect(back.frame.minX > zoom.frame.maxX && !visualFrame(of: back).intersects(visualFrame(of: transport)))
-        let settledBackCenter = back.convert(NSPoint(x: back.bounds.midX, y: back.bounds.midY), to: frameRoot)
-        #expect(frameRoot.hitTest(settledBackCenter) === back)
-
-        // Hiding Back removes the chevron immediately before transport glides left into x=74.
-        nav.closeDetail()
-        chrome.layoutPlayerHeader()
-        #expect(back.isHidden && frameRoot.hitTest(settledBackCenter) !== back)
-
-        // 2. Full screen with traffic lights visible (normal motion): x=76..100 vs transport 82 -> 108.
-        chrome.player.setFullScreenLayout(true, animated: false)
-        chrome.player.setTrafficLightsRevealed(true, animated: false)
-        chrome.layoutPlayerHeader()
-        frameRoot.layoutSubtreeIfNeeded()
-        #expect(chrome.player.fullScreenLayout && chrome.player.trafficLightsRevealed)
-        #expect(back.isHidden && transport.frame.minX == 82)
-
-        nav.open(gridPlaylist: "folder")
-        chrome.layoutPlayerHeader()
-        frameRoot.layoutSubtreeIfNeeded()
-        #expect(chrome.player.isAwaitingBackClearance && back.isHidden,
-                "in full screen with visible traffic lights, chevron stays hidden while transport shifts out of x=82..100")
-        let midFSTransport = visualFrame(of: transport)
-        #expect(midFSTransport.minX >= 82 - 0.5 && midFSTransport.minX < back.frame.maxX)
-        let fsFutureBackCenter = back.convert(NSPoint(x: back.bounds.midX, y: back.bounds.midY), to: frameRoot)
-        #expect(frameRoot.hitTest(fsFutureBackCenter) !== back)
-
-        try await waitUntilBackSettled(chrome)
-        #expect(!back.isHidden && transport.layer?.animation(forKey: "fullScreenSpacing") == nil)
-        #expect(back.frame.minX == 76 && back.frame.maxX == 100 && transport.frame.minX == 108)
-        #expect(back.frame.minX > zoom.frame.maxX)
-        #expect(!visualFrame(of: back).intersects(visualFrame(of: transport)))
-        #expect(!back.frame.intersects(chrome.player.volumeView.frame))
-        #expect(!back.frame.intersects(chrome.player.route.frame))
-        let fsBackCenter = back.convert(NSPoint(x: back.bounds.midX, y: back.bounds.midY), to: frameRoot)
-        #expect(frameRoot.hitTest(fsBackCenter) === back)
-
-        // Hiding/revealing traffic lights in full screen while Back is already shown shifts both in lockstep without overlap.
-        chrome.player.setTrafficLightsRevealed(false, animated: true)
-        chrome.layoutPlayerHeader()
-        #expect(!back.isHidden && visualFrame(of: transport).minX - visualFrame(of: back).maxX >= 7.5)
-        chrome.player.setTrafficLightsRevealed(true, animated: true)
-        chrome.layoutPlayerHeader()
-        #expect(!back.isHidden && visualFrame(of: transport).minX - visualFrame(of: back).maxX >= 7.5)
-        #expect(frameRoot.hitTest(back.convert(NSPoint(x: back.bounds.midX, y: back.bounds.midY), to: frameRoot)) === back)
-
-        // 3. Reduce Motion: immediate non-overlapping placement and hitTest in both full screen (lights visible) and windowed mode.
-        nav.closeDetail()
-        chrome.player.reducesMotion = { true }
-        for fullScreen in [true, false] {
-            chrome.player.setFullScreenLayout(fullScreen, animated: false)
-            if fullScreen { chrome.player.setTrafficLightsRevealed(true, animated: false) }
-            chrome.layoutPlayerHeader()
-            nav.open(gridPlaylist: "folder")
-            chrome.layoutPlayerHeader()
-            frameRoot.layoutSubtreeIfNeeded()
-            #expect(!chrome.player.isAwaitingBackClearance && !back.isHidden)
-            #expect(transport.layer?.animation(forKey: "fullScreenSpacing") == nil)
-            #expect(back.layer?.animation(forKey: "scrollReveal") == nil)
-            #expect(back.frame.minX > zoom.frame.maxX && back.frame.maxX + 8 <= transport.frame.minX)
-            let center = back.convert(NSPoint(x: back.bounds.midX, y: back.bounds.midY), to: frameRoot)
-            #expect(frameRoot.hitTest(center) === back)
-            nav.closeDetail()
-        }
+        #expect(nav.page == .playlist("pl-a") && !nav.canGoBack)
         withExtendedLifetime(chrome) {}
     }
 

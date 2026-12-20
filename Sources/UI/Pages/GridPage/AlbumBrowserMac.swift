@@ -52,6 +52,13 @@ struct AlbumBrowser: NSViewRepresentable {
             trailingControl: controls
         )
         coordinator.sectionControls = controls
+        let back = SectionBackButtonMac()
+        back.onBack = { [weak coordinator] in
+            guard let page = coordinator?.overlay.page, coordinator?.overlay.closingPage == false else { return }
+            page.onBack()
+        }
+        headerBar.leadingControl = back
+        coordinator.backButton = back
         coordinator.filterButton = controls.menuButton
         coordinator.headerBar = headerBar
         host.headerBar = headerBar
@@ -128,6 +135,7 @@ struct AlbumBrowser: NSViewRepresentable {
             c.overlay.page?.setBackInNavigationBar(backInNavigationBar)
         }
         if albumDetailClosed, c.overlay.page?.table.playlistMode != true { c.closePage(in: collection) }
+        defer { c.syncBackButton() }
         let pageChange = c.pageStates.change(
             to: contentIdentity,
             capturing: .init(origin: scroll.contentView.bounds.origin, selection: c.selection.ids)
@@ -224,6 +232,12 @@ struct AlbumBrowser: NSViewRepresentable {
         var headerBar: TranslucentPageHeaderBar?
         var filterButton: AlbumFilterButtonMac?
         var sectionControls: SectionControlsMac?
+        /// The bar's Back chevron: visible only while a page sits over this grid.
+        var backButton: SectionBackButtonMac?
+        @MainActor func syncBackButton() {
+            let shown = backInNavigationBar && overlay.page != nil && !overlay.closingPage
+            if backButton?.isHidden == shown { backButton?.isHidden = !shown }
+        }
         /// The whole albums while the section filter hides songs; empty otherwise.
         var pageAlbums: [AlbumInfo] = [] {
             didSet { if !pageAlbums.sameStorage(as: oldValue) { pageAlbumsByID = nil } }
@@ -897,6 +911,7 @@ struct AlbumBrowser: NSViewRepresentable {
                              page.show(album, image: image, folder: folder, onPlay: onPlay, onToggleFavorite: onToggleFavorite)
                          })
             onOpenAlbum(album.id)
+            syncBackButton()
         }
 
         @MainActor func closePage(in collection: NSCollectionView) {
@@ -913,7 +928,9 @@ struct AlbumBrowser: NSViewRepresentable {
                 self.playlist = nil
                 self.selection.clearTransientActivation()
                 self.refreshSelectionRings(in: collection)
+                self.syncBackButton()
             }
+            syncBackButton()
         }
 
         @MainActor func cancelPage(in collection: NSCollectionView) {
@@ -927,6 +944,7 @@ struct AlbumBrowser: NSViewRepresentable {
             }
             selection.clearTransientActivation()
             refreshSelectionRings(in: collection)
+            syncBackButton()
         }
 
         /// Navigation decides which playlist is open: its page is opened from its tile, kept current,
@@ -951,6 +969,7 @@ struct AlbumBrowser: NSViewRepresentable {
             overlay.open(id, in: host, grid: scroll, source: source, animated: animated,
                          onClose: { shown.onBack?() },
                          fill: { shown.open(in: $0, tileCover: $1, coordinator: opened) })
+            syncBackButton()
         }
 
         /// The library changed under an open page: show the album's new songs, or leave it if it's gone.

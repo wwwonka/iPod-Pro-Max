@@ -24,7 +24,6 @@ import SwiftCrossUI
 
 /// Native toolbar drawing only; playback and session volume belong to the shared controller.
 @MainActor final class ToolbarPlayerMac: NSObject, NSPopoverDelegate {
-    let backButton = PageBackButtonMac(label: AlbumPageText.back)
     let transport = ToolbarControlGroup(frame: NSRect(x: 0, y: 0, width: 90, height: 32))
     let volumeView = ToolbarControlGroup(frame: NSRect(x: 0, y: 0, width: 100, height: 32))
     let route = ToolbarRouteControl(frame: NSRect(x: 0, y: 0, width: 39, height: 26))
@@ -59,9 +58,6 @@ import SwiftCrossUI
     private(set) var volumeSliderWidth: CGFloat = maximumVolumeSliderWidth
     private var compact = false
     var reducesMotion: () -> Bool = { RevealMac.reducesMotion }
-    private(set) var showsBackButton = false
-    private(set) var isAwaitingBackClearance = false
-    private var backTransitionGeneration = 0
     private(set) var fullScreenLayout = false
     private(set) var trafficLightsRevealed = false
     private(set) var transportLeadingSpace: CGFloat = 0
@@ -71,9 +67,6 @@ import SwiftCrossUI
     init(controller: PlaybackController) {
         self.controller = controller
         super.init()
-        backButton.identifier = NSUserInterfaceItemIdentifier("pageBackButton")
-        backButton.wantsLayer = true
-        backButton.isHidden = true
         transport.identifier = NSUserInterfaceItemIdentifier("playerTransport")
         transport.wantsLayer = true; transport.layer?.masksToBounds = false
         volumeView.identifier = NSUserInterfaceItemIdentifier("playerVolume")
@@ -188,53 +181,6 @@ import SwiftCrossUI
         transport.setFrameSize(NSSize(width: transportWidth, height: transport.frame.height))
         transport.centerControls()
     }
-    func setShowsBackButton(_ shown: Bool, animated: Bool = true) {
-        guard showsBackButton != shown else {
-            if !shown {
-                isAwaitingBackClearance = false
-                backButton.isHidden = true
-            } else if !isAwaitingBackClearance, backButton.isHidden {
-                backButton.isHidden = false
-            }
-            return
-        }
-        backTransitionGeneration &+= 1
-        RevealMac.stop(backButton.layer)
-        if !shown {
-            isAwaitingBackClearance = false
-            backButton.layer?.removeAnimation(forKey: "fullScreenSpacing")
-            backButton.isHidden = true
-            animateTransportPlacement(duration: animated ? WindowChromeMetrics.backButtonShiftDuration : 0, timing: .easeOut) {
-                self.showsBackButton = false
-            }
-            return
-        }
-        let shouldSequence = animated && !reducesMotion() && transport.window != nil && transport.superview != nil
-        if !shouldSequence {
-            isAwaitingBackClearance = false
-            showsBackButton = true
-            for view in [backButton, transport, volumeView] as [NSView] {
-                view.layer?.removeAnimation(forKey: "fullScreenSpacing")
-            }
-            if let header = transport.superview { layout(in: header) }
-            else { backButton.isHidden = false }
-            return
-        }
-        isAwaitingBackClearance = true
-        backButton.isHidden = true
-        animateTransportPlacement(duration: WindowChromeMetrics.backButtonShiftDuration, timing: .easeOut) {
-            self.showsBackButton = true
-        }
-    }
-    private func completeBackReveal() {
-        guard showsBackButton, isAwaitingBackClearance else { return }
-        isAwaitingBackClearance = false
-        backButton.isHidden = false
-        if !reducesMotion() {
-            RevealMac.play(RevealMotion(duration: WindowChromeMetrics.backButtonRevealDuration),
-                           on: backButton, reduceMotion: false)
-        }
-    }
     func setFullScreenLayout(_ enabled: Bool, animated: Bool = true) {
         guard fullScreenLayout != enabled else { return }
         animateTransportPlacement(duration: animated ? 0.25 : 0, timing: .easeInEaseOut) { self.fullScreenLayout = enabled; if !enabled { self.trafficLightsRevealed = false } }
@@ -252,62 +198,30 @@ import SwiftCrossUI
         return (anim.fromValue as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0
     }
     private func animateTransportPlacement(duration: TimeInterval, timing: CAMediaTimingFunctionName, _ change: () -> Void) {
-        let wasShowingBack = showsBackButton && !isAwaitingBackClearance
-        var controls: [NSView] = [transport, volumeView]
-        let prevBackX = backButton.frame.minX + currentTranslationX(of: backButton)
+        let controls: [NSView] = [transport, volumeView]
         let origins = controls.map { $0.frame.minX + currentTranslationX(of: $0) }
         let oldTransportInset = transport.subviews.first?.frame.minX ?? 0
         change()
-        let animateBack = wasShowingBack && showsBackButton && !isAwaitingBackClearance
-        if animateBack { controls.insert(backButton, at: 0) }
-        let allOrigins = animateBack ? [prevBackX] + origins : origins
         if let header = transport.superview { layout(in: header) }
         let transportInset = transport.subviews.first?.frame.minX ?? 0
         let canAnimate = duration > 0 && !reducesMotion() && transport.window != nil
-        var transportAnimated = false
         for (index, view) in controls.enumerated() {
             view.layer?.removeAnimation(forKey: "fullScreenSpacing")
             let insetDelta = view === transport ? oldTransportInset - transportInset : 0
-            let offset = allOrigins[index] - view.frame.minX + insetDelta
+            let offset = origins[index] - view.frame.minX + insetDelta
             guard canAnimate, abs(offset) > 0.5 else { continue }
             let movement = CABasicAnimation(keyPath: "transform.translation.x")
             movement.fromValue = offset; movement.toValue = 0; movement.duration = duration
             movement.timingFunction = CAMediaTimingFunction(name: timing)
-            if view === transport, showsBackButton, isAwaitingBackClearance {
-                backTransitionGeneration &+= 1
-                let generation = backTransitionGeneration
-                movement.delegate = AlbumAnimationCompletion { [weak self] in
-                    guard let self, self.backTransitionGeneration == generation else { return }
-                    self.completeBackReveal()
-                }
-            }
             view.layer?.add(movement, forKey: "fullScreenSpacing")
-            if view === transport { transportAnimated = true }
         }
-        if showsBackButton, isAwaitingBackClearance, !transportAnimated {
-            completeBackReveal()
-        }
-    }
-    var backButtonOriginX: CGFloat {
-        typealias M = WindowChromeMetrics
-        if fullScreenLayout {
-            return CGFloat(trafficLightsRevealed ? M.backButtonFullScreenRevealedLeading : M.backButtonFullScreenHiddenLeading)
-        }
-        return CGFloat(M.backButtonLeading)
     }
     var expectedTransportOriginX: CGFloat {
-        if showsBackButton {
-            return backButtonOriginX + AlbumPageStyle.backSize + CGFloat(WindowChromeMetrics.backButtonToTransportGap)
-        }
         return fullScreenLayout ? (trafficLightsRevealed ? 82 : CGFloat(mediaRailWidth) + 8) : 74
     }
     /// Geometry is owned by the content header; AppKit never reparents these views.
     func layout(in header: NSView) {
         updateWidth()
-        backButton.frame = NSRect(x: backButtonOriginX,
-                                  y: (header.bounds.height - AlbumPageStyle.backSize) / 2,
-                                  width: AlbumPageStyle.backSize, height: AlbumPageStyle.backSize)
-        backButton.isHidden = !showsBackButton || isAwaitingBackClearance
         transport.frame.origin = NSPoint(x: expectedTransportOriginX, y: 6)
         let gap = (fullScreenLayout ? 18 : trafficToBackGap(in: header)) + 3
         volumeTargetGap = gap

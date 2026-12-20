@@ -73,6 +73,43 @@ final class SectionLoupeGlyphMac: NSImageView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+/// The section bar's leading Back chevron (Apple Music style): shown only while a second page
+/// (an album or a playlist) sits over the grid the bar belongs to.
+@MainActor
+final class SectionBackButtonMac: SectionBarButtonMac {
+    private let glyph = NSImageView()
+    var onBack: () -> Void = {}
+
+    init() {
+        super.init(width: SectionControlsStyle.height + 8)
+        glyph.image = systemSymbol("chevron.left", pointSize: 13)
+        glyph.imageScaling = .scaleNone
+        glyph.setAccessibilityElement(false)
+        addSubview(glyph)
+        identifier = NSUserInterfaceItemIdentifier("sectionBackButton")
+        setAccessibilityElement(true)
+        setAccessibilityLabel(AlbumPageText.back)
+        toolTip = AlbumPageText.back
+        isHidden = true
+        target = self
+        action = #selector(goBack)
+        updateTint()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    @objc private func goBack() { onBack() }
+
+    override func layout() {
+        super.layout()
+        glyph.frame = NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16)
+    }
+    override func updateTint() {
+        glyph.contentTintColor = hovered ? .labelColor : .secondaryLabelColor
+    }
+}
+
 /// The closed `Filter`: the button under the loupe.
 @MainActor
 final class SectionLoupeButtonMac: SectionBarButtonMac {

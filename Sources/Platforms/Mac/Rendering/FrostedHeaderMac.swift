@@ -98,6 +98,16 @@ final class TranslucentPageHeaderBar: NSView {
         }
     }
 
+    /// Leading control (the Back chevron), at the bar's left edge.
+    var leadingControl: NSView? {
+        didSet {
+            guard oldValue !== leadingControl else { return }
+            oldValue?.removeFromSuperview()
+            if let leadingControl { addSubview(leadingControl) }
+            needsLayout = true
+        }
+    }
+
     init(scrollView: NSScrollView?, trailingControl: NSView? = nil) {
         self.targetScrollView = scrollView
         super.init(frame: .zero)
@@ -130,6 +140,11 @@ final class TranslucentPageHeaderBar: NSView {
         let trailingWidth = trailingSize.width > 0 ? trailingSize.width : 36
         let trailingHeight = trailingSize.height > 0 ? trailingSize.height : 20
         let horizontalInset = AlbumGridStyle.headerTrailingInset
+        if let leadingControl {
+            let size = leadingControl.intrinsicContentSize
+            leadingControl.frame = NSRect(x: horizontalInset, y: (bounds.height - size.height) / 2,
+                                          width: size.width, height: size.height)
+        }
         if let trailingControl {
             // The control's width varies (a counter, an open field): its right edge stays put.
             let width = min(trailingWidth, max(0, bounds.width - horizontalInset * 2))

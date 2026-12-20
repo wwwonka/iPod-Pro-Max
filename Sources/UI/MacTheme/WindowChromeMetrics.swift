@@ -10,14 +10,6 @@ public enum WindowChromeMetrics {
     public static let benchRetryDelay = 0.1
     public static let benchMaxAttempts = 100
 
-    // Player header leading Back navigation
-    public static let backButtonLeading = 72.0
-    public static let backButtonFullScreenHiddenLeading = 52.0
-    public static let backButtonFullScreenRevealedLeading = 76.0
-    public static let backButtonToTransportGap = 8.0
-    public static let backButtonShiftDuration = 0.12
-    public static let backButtonRevealDuration = 0.12
-
     // Player header trailing controls
     public static let queueButtonXGap = 8.0
     public static let queueButtonY = 9.0

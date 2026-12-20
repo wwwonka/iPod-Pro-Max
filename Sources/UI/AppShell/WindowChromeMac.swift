@@ -89,7 +89,6 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
     private var queueToken: ChangeObservation?
     let player = ToolbarPlayerMac(controller: AppModel.shared.playback)
     var playerHeader: PlayerHeaderMac?
-    private var onBackAction: (() -> Void)?
     private lazy var frameBackdrop = ContentReflectionView(frame: .zero)
     private var headerContentObservation: NSKeyValueObservation?
     private var liveResizeObserver: NSObjectProtocol?
@@ -99,18 +98,8 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
     var canStartSelectionPlayback: Bool { player.canPlaySelection }
     func startSelectionPlayback() { player.toggle() }
     @objc private func showPlayerQueue() { PlayerQueuePopover.shared.toggle(from: queueButton) }
-    @objc private func navigateBack() { onBackAction?() }
 
-    func setBackAction(_ action: (() -> Void)?, animated: Bool? = nil) {
-        onBackAction = action
-        let shouldShow = action != nil
-        let changed = player.showsBackButton != shouldShow
-        let shouldAnimate = animated ?? (playerHeader?.window != nil && !MacLaunchTransition.shared.isRunning)
-        player.setShowsBackButton(shouldShow, animated: shouldAnimate)
-        if changed { layoutPlayerHeader() }
-    }
-
-    /// Mounts the real `PlayerHeaderMac` (window controls, Back chevron, player, search) on an
+    /// Mounts the real `PlayerHeaderMac` (window controls, player, search) on an
     /// isolated test window connected to `model`, without global app lifecycle side effects.
     static func installHeaderForTesting(on window: NSWindow, model: AppModel) -> MacChrome {
         let chrome = MacChrome()
@@ -129,21 +118,16 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
 
     func observe(_ model: AppModel) {
         player.onStart = { model.play($0, in: $1) }
-        var initialSync = true
         let update = { [weak self] in
             guard let self else { return }
             let available = model.shown.sidebarAvailable
             if isSidebarAvailable != available { setSidebarAvailable(available) }
             player.playbackSelection = model.shown.playbackSelection
-            let canGoBack = model.navigation.canGoBack && !model.navigation.isDevicePage
-            setBackAction(canGoBack ? { [weak model] in model?.navigation.closeDetail() } : nil,
-                          animated: initialSync ? false : nil)
         }
         let loadIcons = { model.devices.all.forEach { MacVolumeIconLoader.shared.prewarm($0.mountPoint) } }
         pageObservers = [model.didChange.observe(update), model.podcasts.didChange.observe(update),
                          model.devices.didChange.observe(loadIcons)]
         update()
-        initialSync = false
         loadIcons()
     }
 
@@ -465,10 +449,7 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
         searchField.isHidden = !search.hasOwner
         searchButton.isHidden = true
 
-        player.backButton.target = self
-        player.backButton.action = #selector(navigateBack)
-
-        for view in [player.backButton, player.transport, player.volumeView, player.route, player.lcd, queueButton, searchField, searchButton] {
+        for view in [player.transport, player.volumeView, player.route, player.lcd, queueButton, searchField, searchButton] {
             header.addSubview(view)
         }
         content.addSubview(header, positioned: .above, relativeTo: nil)
