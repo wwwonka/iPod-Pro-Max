@@ -18,7 +18,10 @@ import AppLogic
         private var observation: NSKeyValueObservation?
 
         static func keyCode(_ event: NSEvent, is code: UInt16) -> Bool {
-            event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty && event.keyCode == code
+            let modifiers = event.modifierFlags
+                .intersection(.deviceIndependentFlagsMask)
+                .subtracting([.numericPad, .capsLock])
+            return modifiers.isEmpty && event.keyCode == code
         }
 
         static func sidebar(in window: NSWindow) -> MusicDropOutlineView? {
