@@ -250,6 +250,24 @@ import Testing
         #expect(watch(stage, steps: 30).last![0] > 0.98 && stage.selected.isEmpty)
     }
 
+    @Test func aSmallSlowSwipePreviewsThenSpringsBack() async throws {
+        let stage = Stage()
+        defer { stage.close() }
+        stage.holdClock()
+        stage.send(0, .began)
+        for step in 1...16 {
+            stage.send(0.02, after: 1.0 / 60)
+            guard step > 1 else { continue } // The axis isn't known yet.
+            #expect(abs(stage.plateAt(model: true) - Double(step) * 0.02) < 0.001, "under the fingers")
+        }
+        stage.send(0, .ended, after: 0.01)
+        let back = watch(stage, steps: 33)
+        #expect(back.filter { $0[1] > 0.02 && $0[1] < 0.31 }.count >= 8, "seen going back")
+        stage.releaseClock()
+        try await stage.land()
+        #expect(stage.selected.isEmpty && stage.buttons[0].isCurrent && stage.plates == 1)
+    }
+
     @Test func cancellingTakesThePlateBackFromWhereItIs() {
         let stage = Stage()
         defer { stage.close() }

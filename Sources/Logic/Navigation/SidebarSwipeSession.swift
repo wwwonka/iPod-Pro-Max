@@ -12,13 +12,15 @@ public struct SidebarSwipeSession: Equatable, Sendable {
     public static let horizontalAxisSlope = 1.8
     public static let rubberBandMax = 16.0
     public static let rubberBandScale = 120.0
-    /// A slow drag turns the page only past half of it.
-    public static let releaseShare = 0.5
-    /// A flick turns it sooner, if it is both frank (points per second, measured independently
-    /// of the trackpad event rate) and long enough to be meant.
-    public static let flickSpeed = 550.0
-    public static let flickTravel = 28.0
-    private static let flickLifetime = 0.08
+    /// Nothing is decided before the fingers lift. A slow drag only previews the neighbour, and turns
+    /// the page past this share of it.
+    public static let releaseShare = 0.6
+    /// A flick turns it sooner: at least this share of a page, and this fast (points per second) over
+    /// the gesture's last moments. One event alone says nothing: two may come a millisecond apart.
+    public static let flickShare = 0.2
+    public static let flickSpeed = 700.0
+    /// Those last moments; a pause as long before the release is no flick.
+    private static let flickWindow = 0.08
     /// The fastest the strip is seen to go, in pages per second: under it the strip is under the
     /// fingers, and a page never goes by in less than the shortest time it can be seen passing.
     public static let shownSpeed = 5.0
@@ -30,7 +32,10 @@ public struct SidebarSwipeSession: Equatable, Sendable {
     private var startX = 0.0
     private var startY = 0.0
     private var travel = 0.0
-    private var velocity = 0.0
+    private var drift = 0.0
+    /// The flick window's samples, after one that only says when it starts.
+    private var samples: [Sample] = []
+    private struct Sample: Equatable { var time: TimeInterval, dx: Double }
     private var lastSample: TimeInterval?
     private var origin = 0.0
     private var shown: Double?
@@ -49,12 +54,16 @@ public struct SidebarSwipeSession: Equatable, Sendable {
     public mutating func move(dx: Double, dy: Double, time: TimeInterval, position: @autoclosure () -> Double) -> Bool {
         guard axis != .vertical else { return false }
         let interval = lastSample.map { time - $0 } ?? 0
-        velocity = dx / (interval > 0 ? interval : 1.0 / 60)
+        // The fingers landing start the clock; a gesture first heard of already moving gets one sample's time.
+        if samples.isEmpty, dx != 0 { samples = [Sample(time: time - 1.0 / 60, dx: 0)] }
+        samples.append(Sample(time: time, dx: dx))
+        while samples.count > 2, samples[1].time <= time - Self.flickWindow { samples.removeFirst() }
         // Capped as a whole too: the small moves before the axis is known save nothing up for a burst.
         allowance = min(allowance + (lastSample == nil ? 1.0 / 60 : max(interval, 0)) * Self.shownSpeed,
                         Self.longestSample * Self.shownSpeed)
         lastSample = time
         travel += dx
+        drift += dy
         if axis == .undecided {
             startX += abs(dx)
             startY += abs(dy)
@@ -126,6 +135,13 @@ public struct SidebarSwipeSession: Equatable, Sendable {
         return min(lower, target ?? lower)...max(upper, target ?? upper)
     }
 
+    /// Points per second over the flick window, signed.
+    private var velocity: Double {
+        guard let first = samples.first, let last = samples.last else { return 0 }
+        let elapsed = min(max(last.time - first.time, 1.0 / 60), Self.flickWindow)
+        return samples.dropFirst().reduce(0) { $0 + $1.dx } / elapsed
+    }
+
     /// Count at most one page turn per gesture from `page`, even on a fast or wide drag.
     /// A new gesture can interrupt the spring and turn one more page from that destination.
     public mutating func finish(from page: Int, width: Double, count: Int, time: TimeInterval, cancelled: Bool) -> Int {
@@ -136,10 +152,14 @@ public struct SidebarSwipeSession: Equatable, Sendable {
         }
         guard !cancelled, axis == .horizontal, travel != 0 else { return page }
         let direction = travel.sign == .minus ? -1 : 1
-        let recent = lastSample.map { time - $0 <= Self.flickLifetime } ?? false
-        let advance = abs(travel) >= width * Self.releaseShare
-            || (recent && abs(travel) >= Self.flickTravel && velocity * Double(direction) >= Self.flickSpeed)
-        guard advance else { return page }
+        // As sideways as a whole as it was to take the strip: a diagonal that bent away goes back.
+        guard abs(travel) > abs(drift) * Self.horizontalAxisSlope else { return page }
+        let recent = lastSample.map { time - $0 <= Self.flickWindow } ?? false
+        let speed = recent ? velocity * Double(direction) : 0
+        // Thrown back toward the start, even from far, it goes back.
+        guard speed > -Self.flickSpeed,
+              abs(travel) >= width * Self.releaseShare || (abs(travel) >= width * Self.flickShare && speed >= Self.flickSpeed)
+        else { return page }
         return min(max(0, page + direction), max(0, count - 1))
     }
 }

@@ -30,6 +30,11 @@ Les alphas viennent de mesures sur un `NSToolbarItem` natif en mode sombre ; le 
 - **Pas de clignotement** : un clic relâché dans le bouton le garde « allumé » (`activated`) jusqu’à ce que la sélection arrive.
 - **Animations** : la plaque et la couleur du glyphe utilisent un fondu calme et presque symétrique, 0,18 s à l'entrée et 0,16 s à la sortie, tous deux en ease-in-out. Quitter une section ou choisir un extra laisse donc le highlight se dissiper au lieu de le couper net.
 - **Balayage de la sidebar** : une seule plaque se déplace entre les centres des icônes, exactement aussi loin que la page affichée (à mi-course, à mi-distance). Les glyphes restent à leur place : seule leur teinte passe de l'un à l'autre, 100/0 au départ, 50/50 à mi-course, 0/100 à l'arrivée. Un geste si vif qu'il franchirait la page d'un coup est retenu à l'écran (5 pages par seconde au plus) ; sa destination, elle, se décide sur la course réelle des doigts. Au relâchement, plaque et teintes suivent la courbe du ressort de la page, sur la même horloge ; un nouveau geste les reprend donc là où on les voit. La navigation attend toujours que la page se pose. Avec *Reduce Motion*, aucune plaque ne se déplace : celle de chaque icône fond sur place avec sa teinte.
+- **Seuils du balayage** (`SidebarSwipeSession`, rien n'est décidé avant le relâchement ; sinon la page revient) :
+  - course lente : au moins 60 % de la page ;
+  - geste vif : au moins 20 % de la page et 700 pt/s en moyenne sur les 80 dernières ms, une seule page quelle que soit la force ;
+  - dans les deux cas, course horizontale supérieure à 1,8 fois la dérive verticale nette, comme pour prendre l'axe ;
+  - relancée vers son départ à 700 pt/s, ou annulée, la page revient toujours.
 - **Forme** : le carré de 36 pt a un rayon continu de 8 pt, comme une plaque de `NSToolbarItem` compact plutôt qu'un bouton très arrondi.
 - **Zone de réaction élargie** : 6 pt de chaque côté et 4 pt en haut et en bas du carré de 36 pt. Les 8 pt entre deux boutons appartiennent à l’un ou à l’autre, comme dans le Dock. Le carré dessiné ne change pas.
 - Aucun timer au repos : le délai de survol est un `DispatchWorkItem` annulable.
