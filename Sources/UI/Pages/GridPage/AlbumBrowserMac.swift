@@ -32,6 +32,7 @@ struct AlbumBrowser: NSViewRepresentable {
     var contentIdentity: String? = nil
     var playlistPage: PlaylistPage? = nil
     var backInNavigationBar = false
+    var onGridBack: (() -> Void)? = nil
     var albumDetailID: String? = nil
     var onOpenAlbum: (String?) -> Void = { _ in }
     var onCloseDetail: () -> Void = {}
@@ -52,6 +53,9 @@ struct AlbumBrowser: NSViewRepresentable {
             trailingControl: controls
         )
         coordinator.sectionControls = controls
+        let back = SectionBackButtonMac()
+        headerBar.leadingControl = back
+        coordinator.gridBackButton = back
         coordinator.filterButton = controls.menuButton
         coordinator.headerBar = headerBar
         host.headerBar = headerBar
@@ -113,6 +117,10 @@ struct AlbumBrowser: NSViewRepresentable {
         c.makeAlbumDetail = makeAlbumDetail
         c.pageAlbums = full
         c.backInNavigationBar = backInNavigationBar
+        if let back = c.gridBackButton {
+            back.onBack = onGridBack ?? {}
+            if back.isHidden != (onGridBack == nil) { back.isHidden = onGridBack == nil }
+        }
         let albumDetailClosed = c.albumDetailID != nil && albumDetailID == nil
         c.albumDetailID = albumDetailID
         c.onOpenAlbum = onOpenAlbum
@@ -224,6 +232,7 @@ struct AlbumBrowser: NSViewRepresentable {
         var headerBar: TranslucentPageHeaderBar?
         var filterButton: AlbumFilterButtonMac?
         var sectionControls: SectionControlsMac?
+        var gridBackButton: SectionBackButtonMac?
         /// The whole albums while the section filter hides songs; empty otherwise.
         var pageAlbums: [AlbumInfo] = [] {
             didSet { if !pageAlbums.sameStorage(as: oldValue) { pageAlbumsByID = nil } }

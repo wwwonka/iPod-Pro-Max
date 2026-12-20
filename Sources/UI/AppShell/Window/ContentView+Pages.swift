@@ -294,6 +294,8 @@ extension ContentView {
                         pageAlbums: kind == .albums ? shown.wholeAlbums : nil,
                         contentIdentity: kind == .playlists ? navigation.gridFolder ?? "root" : nil,
                         backInNavigationBar: true,
+                        onGridBack: navigation.canGoBack && navigation.gridDetail == nil
+                            ? { [navigation] in navigation.closeDetail() } : nil,
                         albumDetailID: kind == .albums ? navigation.gridAlbum : nil,
                         onOpenAlbum: { [navigation] in navigation.open(gridAlbum: $0) },
                         onCloseDetail: { [navigation] in navigation.closeDetail() },

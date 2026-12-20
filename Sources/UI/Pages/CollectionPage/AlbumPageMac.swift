@@ -345,7 +345,7 @@ enum AlbumPageBackGesture {
         let target = frame.offsetBy(dx: 0, dy: topInset)
         if controls.frame != target { controls.frame = target }
         // The chevron mirrors the closed loupe, flush with the controls' trailing edge.
-        let back = NSRect(x: bounds.width - target.maxX, y: target.minY + (target.height - SectionControlsStyle.height) / 2,
+        let back = NSRect(x: SectionControlsStyle.backX(trailingGap: bounds.width - target.maxX), y: target.minY + (target.height - SectionControlsStyle.height) / 2,
                           width: SectionControlsStyle.loupeWidth, height: SectionControlsStyle.height)
         if backButton.frame != back { backButton.frame = back }
         if subviews.last !== backButton { addSubview(backButton, positioned: .above, relativeTo: nil) }

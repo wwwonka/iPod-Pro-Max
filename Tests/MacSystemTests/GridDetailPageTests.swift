@@ -265,6 +265,14 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         #expect(origin.y == 500)
 
         let coordinator = try #require(grid.coordinator)
+        // A folder's grid is a second page: its bar shows the same chevron, mirroring the loupe.
+        let gridBack = try #require(coordinator.gridBackButton)
+        #expect(nav.canGoBack && !gridBack.isHidden)
+        if let bar = gridBack.superview, let controls = coordinator.sectionControls {
+            let loupe = controls.loupe.convert(controls.loupe.bounds, to: bar)
+            #expect(abs(gridBack.frame.minX - SectionControlsStyle.backX(trailingGap: bar.bounds.width - loupe.maxX)) <= 0.5)
+            #expect(abs(gridBack.frame.midY - loupe.midY) <= 0.5)
+        }
         let index = try #require(grid.indexPathsForVisibleItems().map(\.item).sorted().dropFirst(8).first)
         coordinator.activate(IndexPath(item: index, section: 0), in: grid)
         let id = coordinator.albums[index].id
@@ -290,7 +298,7 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
             detailPage.layoutSubtreeIfNeeded()
             let loupe = detailPage.controls.loupe.convert(detailPage.controls.loupe.bounds, to: detailPage)
             #expect(!back.isHidden && back.superview === detailPage)
-            #expect(abs(back.frame.minX - (detailPage.bounds.width - loupe.maxX)) <= 0.5)
+            #expect(abs(back.frame.minX - SectionControlsStyle.backX(trailingGap: detailPage.bounds.width - loupe.maxX)) <= 0.5)
             #expect(abs(back.frame.midY - loupe.midY) <= 0.5 && back.frame.size == loupe.size)
             let backCenter = back.convert(NSPoint(x: back.bounds.midX, y: back.bounds.midY), to: frameRoot)
             #expect(frameRoot.hitTest(backCenter) === back, "nothing intercepts clicks on the Back chevron")
