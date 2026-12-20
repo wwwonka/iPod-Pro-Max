@@ -75,7 +75,7 @@ public enum ArtistLayoutMetrics {
         let mid = originY + height / 2
         let favorite: Frame = (x: left - 1, y: (mid - 8).rounded(), width: 16, height: 16)
         let lead: Frame = (x: left + 15, y: 0, width: 28, height: height)
-        let moreX = max(left + 54, right - 25)
+        let moreX = max(left + 54, right - AlbumPageStyle.moreEndGap - AlbumPageStyle.moreSize)
         let more: Frame = (x: moreX, y: (mid - 11).rounded(), width: 22, height: 22)
         let timeRight = max(left + 90, more.x - 10)
         let duration: Frame = (x: timeRight - 56, y: (mid - durationHeight / 2).rounded(), width: 56, height: durationHeight)

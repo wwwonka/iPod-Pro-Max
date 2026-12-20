@@ -27,7 +27,10 @@ public enum AlbumPageStyle {
     public static let numberCenter: CGFloat = 20
     public static let titleX: CGFloat = 44
     public static let timeTrailing: CGFloat = 50
-    public static let moreCenterTrailing: CGFloat = 26
+    /// Space between the "…" button's trailing edge and the end of the row's highlight, in every track list.
+    public static let moreEndGap: CGFloat = 20
+    public static let moreSize: CGFloat = 22
+    public static let moreCenterTrailing: CGFloat = moreEndGap + moreSize / 2
     /// The favorite sits in the margin left of the card.
     public static let favoriteCenter: CGFloat = 26
     public static let rowFontSize: CGFloat = 13
