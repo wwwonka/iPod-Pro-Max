@@ -104,7 +104,7 @@ struct AlbumBrowser: NSViewRepresentable {
         c.showEmpty(emptyCover, in: host)
         let full = pageAlbums ?? []
         let pagesChanged = !c.pageAlbums.sameStorage(as: full)
-        c.overlay.makeAlbumDetail = makeAlbumDetail
+        c.makeAlbumDetail = makeAlbumDetail
         c.pageAlbums = full
         guard let collection = scroll.documentView as? AlbumCollectionView else { return }
         let pageChange = c.pageStates.change(
@@ -238,6 +238,7 @@ struct AlbumBrowser: NSViewRepresentable {
             backgroundMenuTarget.buildMenu(kind: kind, options: browserOptions, coverSize: artworkSize)
         }
         let overlay = AlbumPageOverlay()
+        var makeAlbumDetail: @MainActor () -> AlbumDetail = { AlbumDetail() }
         var selection = AlbumSelection()
         var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
         var onToggleFavorite: (([String], Bool) -> Void)?
@@ -775,7 +776,7 @@ struct AlbumBrowser: NSViewRepresentable {
                 retained: url.flatMap { covers.retained($0) },
                 coverRows: pageAlbum(album).rows
             )
-            tile.setCoverHidden(overlay.page?.album?.id == album.id)
+            tile.setCoverHidden(overlay.selectedID == album.id && !overlay.closingPage)
             return tile
         }
         func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt paths: Set<IndexPath>) {
@@ -809,11 +810,15 @@ struct AlbumBrowser: NSViewRepresentable {
         @MainActor func openPage(_ index: Int, in collection: NSCollectionView, animated: Bool) {
             guard let host, !overlay.transitioning, albums.indices.contains(index), let scroll = collection.enclosingScrollView else { return }
             finishZoom(interrupted: true)
-            overlay.open(pageAlbum(albums[index]), in: host, grid: scroll, source: tileCover(index, in: collection), folder: folder,
-                         onPlay: onPlay, onToggleFavorite: onToggleFavorite, animated: animated) { [weak self, weak collection] in
-                guard let self, let collection else { return }
-                self.closePage(in: collection)
-            }
+            let album = pageAlbum(albums[index])
+            overlay.open(album.id, in: host, grid: scroll, source: tileCover(index, in: collection), animated: animated,
+                         onClose: { [weak self, weak collection] in
+                             guard let self, let collection else { return }
+                             self.closePage(in: collection)
+                         }, fill: { page, image in
+                             page.albumDetail = makeAlbumDetail()
+                             page.show(album, image: image, folder: folder, onPlay: onPlay, onToggleFavorite: onToggleFavorite)
+                         })
         }
 
         @MainActor func closePage(in collection: NSCollectionView) {

@@ -3,28 +3,28 @@ import AppKit
 import AppLogic
 import MacTheme
 
-/// Keeps an album page over its grid, including the hidden source tile and interrupted returns.
+/// Keeps the page opened from a tile over its grid, including the hidden source tile and interrupted
+/// returns. What the page shows is the caller's: an album or a playlist.
 @MainActor final class AlbumPageOverlay {
     typealias Source = (tile: AlbumTile, rect: NSRect)
-    var makeAlbumDetail: @MainActor () -> AlbumDetail = { AlbumDetail() }
     private(set) var page: AlbumPageView?
+    /// The id of the tile the page was opened from.
     private(set) var selectedID: String?
     private(set) var transitioning = false
     private(set) var closingPage = false
     private weak var hiddenTile: AlbumTile?
 
-    func open(_ album: AlbumInfo, in host: UnderToolbarHost, grid: NSScrollView, source: Source?,
-              folder: URL?, onPlay: @escaping (TrackRow, [TrackRow]) -> Void,
-              onToggleFavorite: (([String], Bool) -> Void)?, animated: Bool, onClose: @escaping () -> Void) {
+    /// `fill` puts the content in the new page, given the tile's cover to show at once.
+    func open(_ id: String, in host: UnderToolbarHost, grid: NSScrollView, source: Source?, animated: Bool,
+              onClose: @escaping () -> Void, fill: (AlbumPageView, NSImage?) -> Void) {
         guard !transitioning else { return }
         page?.albumDetail.close()
         page?.removeFromSuperview()
-        selectedID = album.id
+        selectedID = id
         let image = source?.tile.transitionArtwork
         let page = AlbumPageView(frame: grid.frame)
-        page.albumDetail = makeAlbumDetail()
         page.topInset = grid.contentInsets.top
-        page.show(album, image: image, folder: folder, onPlay: onPlay, onToggleFavorite: onToggleFavorite)
+        fill(page, image)
         page.onBack = onClose
         page.onCancel = { [weak page] in
             if page?.dismissFilterIfNeeded() != true { onClose() }
@@ -63,6 +63,7 @@ import MacTheme
                                       self?.hiddenTile?.setCoverHidden(false)
                                       self?.hiddenTile = nil
                                       page.albumDetail.close()
+                                      let hadFocus = Self.holdsFocus(page)
                                       page.removeFromSuperview()
                                       host.overlay = nil
                                       grid.alphaValue = 1
@@ -70,7 +71,7 @@ import MacTheme
                                       self?.selectedID = nil
                                       self?.transitioning = false
                                       self?.closingPage = false
-                                      if let collection { collection.window?.makeFirstResponder(collection) }
+                                      if hadFocus, let collection { collection.window?.makeFirstResponder(collection) }
                                       onComplete()
                                   })
         ContentReflectionView.refreshToolbarMask()
@@ -80,12 +81,19 @@ import MacTheme
         target?.tile.animateScrollReveal()
     }
 
+    /// The grid takes the focus back from its page, never from the sidebar the user went to.
+    private static func holdsFocus(_ page: AlbumPageView) -> Bool {
+        guard let window = page.window, let view = window.firstResponder as? NSView else { return true }
+        return view.isDescendant(of: page)
+    }
+
     func cancel(in host: UnderToolbarHost?, grid: NSScrollView, collection: NSCollectionView) {
         guard let page else { return }
         page.albumDetail.close()
         AlbumPageTransition.cancel(page, grid: grid)
         hiddenTile?.setCoverHidden(false)
         hiddenTile = nil
+        let hadFocus = Self.holdsFocus(page)
         page.removeFromSuperview()
         host?.overlay = nil
         self.page = nil
@@ -93,7 +101,7 @@ import MacTheme
         transitioning = false
         closingPage = false
         for item in collection.visibleItems() { (item as? AlbumTile)?.setCoverHidden(false) }
-        collection.window?.makeFirstResponder(collection)
+        if hadFocus { collection.window?.makeFirstResponder(collection) }
         ContentReflectionView.refreshToolbarMask()
     }
 }

@@ -269,8 +269,8 @@ import Testing
 
         let overlay = AlbumPageOverlay()
         let collection = NSCollectionView()
-        overlay.open(album(60), in: grid, grid: grid.scroll, source: nil, folder: nil, onPlay: { _, _ in },
-                     onToggleFavorite: nil, animated: dismissal == .cancelWhileOpening, onClose: {})
+        overlay.open("a", in: grid, grid: grid.scroll, source: nil, animated: dismissal == .cancelWhileOpening,
+                     onClose: {}, fill: { page, image in page.show(album(60), image: image, folder: nil, onPlay: { _, _ in }) })
         let page = try #require(overlay.page)
         page.scroll.scrollerStyle = .legacy
         page.layoutSubtreeIfNeeded()
