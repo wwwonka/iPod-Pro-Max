@@ -57,12 +57,12 @@ import MacTheme
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
 
-    func configure(title: String, subtitle: String, tint: NSColor, showsBack: Bool, showsTransport: Bool) {
+    func configure(title: String, subtitle: String, tint: NSColor, showsBack: Bool, fillsMore: Bool, showsTransport: Bool) {
         self.title.stringValue = title
         self.subtitle.stringValue = subtitle
         play.fill = tint; shuffle.fill = tint
         // A playlist's "…" is filled like its header's.
-        more.fill = showsBack ? nil : tint
+        more.fill = fillsMore ? tint : nil
         backButton.isHidden = !showsBack
         play.isHidden = !showsTransport; shuffle.isHidden = !showsTransport
         needsLayout = true

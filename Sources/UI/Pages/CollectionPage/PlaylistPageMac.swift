@@ -27,20 +27,28 @@ struct PlaylistPage: NSViewRepresentable {
     var onChoice: (AlbumBrowserMenu.Choice) -> Void
     var onChangeCover: () -> Void
     var onRename: (String) -> Void
+    /// Set when the page is over the grid it was opened from: it then shows the back button.
+    var onBack: (() -> Void)? = nil
+
+    /// The id of the playlist's tile in the All Playlists grid.
+    var gridID: String { SubscribedPlaylists.gridID(of: playlist.id) }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> AlbumPageView {
         let view = AlbumPageView()
-        let c = context.coordinator
+        Self.connect(view, to: context.coordinator)
+        return view
+    }
+    static func connect(_ view: AlbumPageView, to c: Coordinator) {
         view.configurePlaylist(c.actions)
         view.downloadPhase = { [weak c] in c.flatMap { subscriptions.playlists.download(of: $0.subscribedIDs) } }
         view.table.downloadPhase = { [weak c] row in c.flatMap { subscriptions.playlists.download(of: row, in: $0.playlistID) } }
         view.table.onDownload = { [weak c] row in if let c { subscriptions.toggleDownload(of: row, in: c.playlistID) } }
         subscriptions.playlists.downloadsDidChange.observe(c) { [weak view] in view?.refreshDownloads() }
-        return view
     }
-    func updateNSView(_ view: AlbumPageView, context: Context) {
-        let c = context.coordinator, actions = c.actions
+    func updateNSView(_ view: AlbumPageView, context: Context) { update(view, coordinator: context.coordinator) }
+    func update(_ view: AlbumPageView, coordinator c: Coordinator) {
+        let actions = c.actions
         let subscription = subscriptions.playlists[playlist.id]
         actions.rows = rows; actions.sourceRows = rows
         actions.currentPlaylistID = playlist.id
@@ -71,7 +79,7 @@ struct PlaylistPage: NSViewRepresentable {
             ? playlists.filter { $0.parentID == playlist.id && $0.subscriptionID != nil }.map(\.id)
             : (subscription == nil ? [] : [playlist.id])
         c.subscribedIDs = subscribedIDs
-        let album = AlbumInfo(id: "playlist:" + playlist.id, title: playlist.name, year: "",
+        let album = AlbumInfo(id: gridID, title: playlist.name, year: "",
                               genre: nil,
                               artworkKey: coverURL?.deletingPathExtension().lastPathComponent,
                               rows: rows, durationMs: c.duration,
@@ -83,7 +91,7 @@ struct PlaylistPage: NSViewRepresentable {
         c.album = album; c.onPlay = onPlay; c.folder = artworkFolder
         view.showControls(scope: .playlist(playlist.id), options: options, count: rows.count,
                           onText: onFilter, onChoice: onChoice)
-        view.configurePlaylist(actions)
+        view.configurePlaylist(actions, overGrid: onBack != nil)
         // A refresh keeps the cover on screen until its replacement is ready.
         view.show(album, image: c.coverURL == coverURL || samePlaylist ? c.image : nil, folder: artworkFolder,
                   onPlay: onPlay, onToggleFavorite: onToggleFavorite)
@@ -105,6 +113,15 @@ struct PlaylistPage: NSViewRepresentable {
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: AlbumPageView, context: Context) -> ViewSize {
         ViewSize(proposal.width ?? 800, proposal.height ?? 600)
+    }
+    /// Fills a page opened from a tile, whose cover shows until the full-size one is ready.
+    func open(in view: AlbumPageView, tileCover: NSImage?, coordinator c: Coordinator) {
+        Self.connect(view, to: c)
+        if coverURL != nil, let tileCover {
+            c.playlistID = playlist.id
+            c.image = tileCover
+        }
+        update(view, coordinator: c)
     }
     @MainActor final class Coordinator: NSObject {
         let actions = TrackTable.Coordinator()

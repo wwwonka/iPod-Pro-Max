@@ -233,6 +233,80 @@ final class ShownPageTests: XCTestCase {
         XCTAssertEqual(model.navigation.page, .playlist(inside))
     }
 
+    func testAPlaylistOpenedFromItsTileReturnsToTheGridAsItWas() async throws {
+        let folder = model.session.createPlaylist(base: "Folder", isFolder: true)
+        let inside = playlist("Inside", [ids[1]]), other = playlist("Other", [ids[0]])
+        for id in [inside, other] { model.session.movePlaylist(id, toFolder: folder, atIndex: nil) }
+        _ = try await library.saved()
+        let nav = model.navigation
+        nav.go(to: .allPlaylists)
+        nav.open(gridPlaylist: folder)
+        nav.filter("i", in: nav.pageScope)
+        nav.search = "inside"
+        let items = model.shown.musicGrid(matching: nav.search).items
+        XCTAssertEqual(items.map(\.title), ["Inside"])
+        let filter = nav.sectionFilter
+
+        var signals = 0
+        let watching = nav.didChange.observe { signals += 1 }
+        nav.open(gridPlaylist: try XCTUnwrap(items.first).id)
+        XCTAssertEqual(signals, 1, "no page drawn halfway, with the grid's search")
+        XCTAssertEqual(nav.page, .playlist(inside))
+        XCTAssertEqual(model.shown.layout, .collection)
+        XCTAssertEqual(model.shown.gridLayout, .grid(.playlists))
+        XCTAssertEqual(nav.search, "")
+        XCTAssertEqual(model.shown.visibleRows?.count, 1)
+        XCTAssertTrue(model.shown.musicGrid(matching: nav.search).items.sameStorage(as: items), "the grid behind doesn't reload")
+        nav.filter("song", in: nav.pageScope)
+        nav.search = "elsewhere"
+        XCTAssertTrue(model.shown.musicGrid(matching: nav.search).items.sameStorage(as: items))
+
+        nav.closeDetail()
+        XCTAssertNil(nav.gridDetail)
+        XCTAssertEqual(nav.page, .allPlaylists)
+        XCTAssertEqual(nav.playlistFolder, folder)
+        XCTAssertEqual(nav.search, "inside")
+        XCTAssertEqual(nav.sectionFilter, filter)
+        XCTAssertTrue(model.shown.musicGrid(matching: nav.search).items.sameStorage(as: items))
+        withExtendedLifetime(watching) {}
+    }
+
+    func testAPlaylistReachedAnyOtherWayHasNoGridBehind() {
+        let one = playlist("One", [ids[0]]), two = playlist("Two", [ids[1]])
+        let nav = model.navigation
+        nav.go(to: .playlist(one))
+        XCTAssertNil(nav.gridDetail)
+        XCTAssertEqual(model.shown.gridLayout, .collection)
+        nav.go(to: .allPlaylists)
+        nav.open(gridPlaylist: one)
+        XCTAssertNotNil(nav.gridDetail)
+        nav.show(.device("iPod"))
+        XCTAssertNil(nav.gridDetail, "the iPod's page isn't over the grid")
+        nav.show(.playlist(one))
+        XCTAssertNotNil(nav.gridDetail)
+        nav.go(to: .playlist(two))
+        XCTAssertNil(nav.gridDetail)
+        nav.go(to: .allPlaylists)
+        nav.open(gridPlaylist: one)
+        nav.go(to: .allPlaylists)
+        XCTAssertNil(nav.gridDetail)
+        XCTAssertEqual(nav.page, .allPlaylists)
+    }
+
+    func testBackFromAPlaylistWhoseFolderIsGoneShowsTheTopLevel() {
+        let folder = model.session.createPlaylist(base: "Folder", isFolder: true), inside = playlist("Inside", [ids[1]])
+        model.session.movePlaylist(inside, toFolder: folder, atIndex: nil)
+        let nav = model.navigation
+        nav.go(to: .allPlaylists)
+        nav.open(gridPlaylist: folder)
+        nav.open(gridPlaylist: inside)
+        model.session.movePlaylist(inside, toFolder: nil, atIndex: nil)
+        model.session.deletePlaylist(folder)
+        nav.closeDetail()
+        XCTAssertNil(nav.playlistFolder)
+        XCTAssertEqual(nav.page, .allPlaylists)
+    }
+
     func testPodcastAddPanelAndVideoPageDecisionsAreUnified() {
         model.navigation.go(to: .podcasts)
         XCTAssertEqual(model.shown.toolbarActions, [.addPodcast, .refreshPodcasts])

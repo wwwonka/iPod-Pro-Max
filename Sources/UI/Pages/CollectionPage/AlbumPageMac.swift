@@ -238,7 +238,12 @@ enum AlbumPageBackGesture {
         return menu
     }
 
-    func configurePlaylist(_ context: TrackTable.Coordinator) {
+    /// A playlist opened from a tile covers its grid and leads back to it, like an album.
+    private var overGrid = false
+    private var showsBack: Bool { !table.playlistMode || overGrid }
+
+    func configurePlaylist(_ context: TrackTable.Coordinator, overGrid: Bool = false) {
+        self.overGrid = overGrid
         table.coordinator = context
         context.table = table
         table.registerForDraggedTypes([.string])
@@ -250,11 +255,11 @@ enum AlbumPageBackGesture {
             rule.isHidden = true
             needsLayout = true
         }
-        backButton.isHidden = true
-        backdrop.gridBlur.isHidden = true
+        backButton.isHidden = !overGrid || !compactHeader.isHidden
         backdrop.alphaValue = 1
-        // No grid underneath to hide: the page sits on the content glass itself, like Artists.
-        backdrop.veil.isHidden = true
+        // Without a grid underneath to hide, the page sits on the content glass itself, like Artists.
+        backdrop.gridBlur.isHidden = !overGrid
+        backdrop.veil.isHidden = !overGrid
         backdrop.backgroundArtwork.alphaValue = backdrop.artworkOpacity
     }
 
@@ -286,7 +291,8 @@ enum AlbumPageBackGesture {
         emptyView.isHidden = !empty
         footer.stringValue = words.footer
         compactHeader.configure(title: album.title, subtitle: album.sourcePluginID == nil ? album.artist : words.artist,
-                                tint: header.tint, showsBack: !table.playlistMode, showsTransport: !empty)
+                                tint: header.tint, showsBack: showsBack, fillsMore: table.playlistMode,
+                                showsTransport: !empty)
         if !sameAlbum {
             backdrop.showArtwork(album, folder: folder)
             // Another album or playlist starts from the top, without the compact header.
@@ -340,7 +346,7 @@ enum AlbumPageBackGesture {
         guard shown == compactHeader.isHidden else { return }
         compactHeader.setShown(shown)
         columnHeader.isHidden = shown || isEmptyCollection
-        if !table.playlistMode { backButton.isHidden = shown }
+        if showsBack { backButton.isHidden = shown }
     }
 
     /// A row scrolled to (revealed, or reached with the arrows) doesn't stay under the compact header.

@@ -83,6 +83,8 @@ public final class ShownPage {
 
     /// How the current page arranges its content.
     public var layout: PageLayout { page.layout }
+    /// The grid to keep mounted: the page's, or the one behind a playlist opened from its tile.
+    public var gridLayout: PageLayout { navigation.gridPage.layout }
 
     /// Toolbar controls for the current page and open detail state.
     public var toolbarActions: [PageToolbarAction] {
@@ -203,8 +205,8 @@ public final class ShownPage {
         let source: [AlbumInfo]
         let filtered: [AlbumInfo]
         let favoritesOnly: Bool
-        let filter = navigation.sectionFilter.query(in: navigation.pageScope)
-        switch layout {
+        let filter = navigation.gridFilter.query(in: navigation.gridScope)
+        switch gridLayout {
         case .grid(.albums) where showsAlbumGrid:
             rawSource = albums
             let options = albumBrowser?.options ?? AlbumBrowserOptions()
@@ -219,7 +221,7 @@ public final class ShownPage {
         default:
             return ([], nil, nil)
         }
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = (navigation.gridDetail?.origin.search ?? search).trimmingCharacters(in: .whitespacesAndNewlines)
         let items = gridSearch.filter(filtered, query: query)
         let counter = page == .albums
             ? SectionCounter.shown(songTotal.of(items), .songs, query: filter, favoritesOnly: favoritesOnly)
@@ -236,7 +238,7 @@ public final class ShownPage {
             }
             return ([], pane?.cover, counter)
         }
-        if navigation.playlistFolder != nil { return ([], PlaylistKind.folder.emptyState, counter) }
+        if navigation.gridFolder != nil { return ([], PlaylistKind.folder.emptyState, counter) }
         return ([], EmptyStateContent(icon: "music.note.list", title: "No Playlists Yet",
                                       message: "Create a playlist or folder with + in the sidebar."), counter)
     }
@@ -297,10 +299,10 @@ public final class ShownPage {
     public var playlists: [AlbumInfo] {
         // Building the cells walks every playlist's songs: only when something they come from changed.
         let sources = PlaylistSources(library: session.revision, subscriptions: subscriptions.playlists.revision,
-                                      covers: PlaylistCovers.shared.revision, folder: navigation.playlistFolder)
+                                      covers: PlaylistCovers.shared.revision, folder: navigation.gridFolder)
         guard sources != cachedPlaylistSources else { return cachedPlaylists }
         cachedPlaylistSources = sources
-        let fresh = session.library.map { subscriptions.playlists.grid(of: navigation.playlistFolder, in: $0) } ?? []
+        let fresh = session.library.map { subscriptions.playlists.grid(of: navigation.gridFolder, in: $0) } ?? []
         if !fresh.elementsEqual(cachedPlaylists, by: { $0.showsSameCell(as: $1) }) { cachedPlaylists = fresh }
         return cachedPlaylists
     }

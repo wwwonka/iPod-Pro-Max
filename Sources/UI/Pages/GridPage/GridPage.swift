@@ -32,6 +32,15 @@ struct GridPage: View {
     var pageAlbums: [AlbumInfo]? = nil
     /// Distinguishes retained playlist grids (the root and each folder) for their local transition.
     var contentIdentity: String? = nil
+    #if canImport(AppKitBackend)
+    /// The playlist opened from one of the tiles, shown over the grid.
+    var playlistPage: PlaylistPage? = nil
+    func showing(_ playlist: PlaylistPage?) -> GridPage {
+        var page = self
+        page.playlistPage = playlist
+        return page
+    }
+    #endif
     /// Keeps the app's copy of the sizes current once a pinch ends.
     var onArtworkSizesChange: ([String: Double]) -> Void
 
@@ -80,6 +89,7 @@ struct GridPage: View {
         result.makeAlbumDetail = makeAlbumDetail
         result.pageAlbums = pageAlbums
         result.contentIdentity = contentIdentity
+        result.playlistPage = playlistPage
         #endif
         return result
     }

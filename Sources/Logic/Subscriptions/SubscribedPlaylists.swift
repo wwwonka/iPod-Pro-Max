@@ -201,7 +201,7 @@ public final class SubscribedPlaylists {
                 ? library.playlists.filter { $0.parentID == playlist.id }.flatMap { rows(for: $0, library: library) }
                 : rows(for: playlist, library: library)
             let entry = self[playlist.id]
-            return AlbumInfo(id: Self.gridPrefix + playlist.id, title: playlist.name, year: "", genre: nil,
+            return AlbumInfo(id: Self.gridID(of: playlist.id), title: playlist.name, year: "", genre: nil,
                              artworkKey: coverKey(of: playlist, songs: songs, artwork: library.artworkFolder), rows: songs, durationMs: 0,
                              artist: playlist.isFolder ? "Playlist Folder" : (entry?.owner ?? ""),
                              sourcePluginID: entry?.sourcePluginID, notes: entry?.description,
@@ -213,6 +213,8 @@ public final class SubscribedPlaylists {
     nonisolated static func playlistID(inGrid id: String) -> String {
         id.hasPrefix(gridPrefix) ? String(id.dropFirst(gridPrefix.count)) : id
     }
+    /// The grid's cell of a playlist.
+    public nonisolated static func gridID(of playlist: String) -> String { gridPrefix + playlist }
     private nonisolated static let gridPrefix = "playlist:"
 
     /// A folder has its own artwork only. Song artwork always follows the original playlist order.

@@ -30,6 +30,7 @@ struct AlbumBrowser: NSViewRepresentable {
     var makeAlbumDetail: @MainActor () -> AlbumDetail = { AlbumDetail() }
     var pageAlbums: [AlbumInfo]? = nil
     var contentIdentity: String? = nil
+    var playlistPage: PlaylistPage? = nil
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> UnderToolbarHost { Self.makeHost(coordinator: context.coordinator) }
     /// Every cover grid: the list under the toolbar, with the frosted bar and its sort button.
@@ -111,12 +112,14 @@ struct AlbumBrowser: NSViewRepresentable {
             to: contentIdentity,
             capturing: .init(origin: scroll.contentView.bounds.origin, selection: c.selection.ids)
         )
+        let mounted = c.hasShownContent && collection.window != nil
         let changed = !c.source.sameStorage(as: albums) || c.query != query || c.folder != artworkFolder
         // An unrelated update must not restore the pre-gesture size over a live pinch.
         let sizeChanged = !c.zoomActive && abs(c.artworkSize - artworkSize) > 0.5
         // A song the filter hides changed: the open page shows it.
         if pagesChanged && !changed { c.refreshPage() }
         defer {
+            c.showPlaylist(playlistPage, in: collection, animated: mounted, sameGrid: kind == .playlists && pageChange == nil)
             if kind == .albums, let id = NativePlaybackReveal.pendingAlbumID { c.revealPlaybackTrack(id, in: collection) }
         }
         guard changed || sizeChanged || pageChange != nil else { return }
@@ -125,7 +128,8 @@ struct AlbumBrowser: NSViewRepresentable {
         if changed { c.albums = query.isEmpty ? albums : c.filterAlbums(albums, query: query); c.refreshPage() }
         let firstContent = !c.hasShownContent && !albums.isEmpty
         if changed || sizeChanged { c.reflow(collection, reload: changed) }
-        if changed && !c.zoomActive {
+        // Behind an open page the grid stays where the user left it.
+        if changed && !c.zoomActive && c.overlay.page == nil {
             scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX,
                                                    y: -scroll.contentView.contentInsets.top))
             scroll.reflectScrolledClipView(scroll.contentView)
@@ -239,6 +243,8 @@ struct AlbumBrowser: NSViewRepresentable {
         }
         let overlay = AlbumPageOverlay()
         var makeAlbumDetail: @MainActor () -> AlbumDetail = { AlbumDetail() }
+        /// What fills the open page when it is a playlist's.
+        private var playlist: PlaylistPage.Coordinator?
         var selection = AlbumSelection()
         var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
         var onToggleFavorite: (([String], Bool) -> Void)?
@@ -824,13 +830,15 @@ struct AlbumBrowser: NSViewRepresentable {
         @MainActor func closePage(in collection: NSCollectionView) {
             guard !overlay.closingPage, let host, let page = overlay.page, let scroll = collection.enclosingScrollView else { return }
             let index = page.album.flatMap { album in albums.firstIndex { $0.id == album.id } }
-            if let index {
+            // A playlist's grid never jumps: a tile no longer in view is simply not revealed.
+            if let index, playlist == nil {
                 collection.layoutSubtreeIfNeeded()
                 collection.scrollToItems(at: [IndexPath(item: index, section: 0)], scrollPosition: .nearestHorizontalEdge)
             }
             overlay.close(in: host, grid: scroll, target: index.flatMap { tileCover($0, in: collection) },
                           collection: collection) { [weak self, weak collection] in
                 guard let self, let collection else { return }
+                self.playlist = nil
                 self.selection.clearTransientActivation()
                 self.refreshSelectionRings(in: collection)
             }
@@ -839,13 +847,38 @@ struct AlbumBrowser: NSViewRepresentable {
         @MainActor func cancelPage(in collection: NSCollectionView) {
             guard let scroll = collection.enclosingScrollView else { return }
             overlay.cancel(in: host, grid: scroll, collection: collection)
+            playlist = nil
             selection.clearTransientActivation()
             refreshSelectionRings(in: collection)
         }
 
+        /// Navigation decides which playlist is open: its page is opened from its tile, kept current,
+        /// then closed over the same grid. Another grid (a folder, Albums) replaces it at once.
+        @MainActor func showPlaylist(_ shown: PlaylistPage?, in collection: NSCollectionView, animated: Bool, sameGrid: Bool) {
+            guard let shown else {
+                guard playlist != nil else { return }
+                if sameGrid { closePage(in: collection) } else { cancelPage(in: collection) }
+                return
+            }
+            if let playlist, playlist.playlistID == shown.playlist.id, !overlay.closingPage, let page = overlay.page {
+                shown.update(page, coordinator: playlist)
+                return
+            }
+            if overlay.page != nil { cancelPage(in: collection) }
+            guard let host, let scroll = collection.enclosingScrollView else { return }
+            finishZoom(interrupted: true)
+            let opened = PlaylistPage.Coordinator()
+            playlist = opened
+            let id = shown.gridID
+            let source = albums.firstIndex { $0.id == id }.flatMap { tileCover($0, in: collection) }
+            overlay.open(id, in: host, grid: scroll, source: source, animated: animated,
+                         onClose: { shown.onBack?() },
+                         fill: { shown.open(in: $0, tileCover: $1, coordinator: opened) })
+        }
+
         /// The library changed under an open page: show the album's new songs, or leave it if it's gone.
         @MainActor func refreshPage() {
-            guard let page = overlay.page, let album = page.album else { return }
+            guard playlist == nil, let page = overlay.page, let album = page.album else { return }
             if let fresh = albums.first(where: { $0.id == album.id }) {
                 page.show(pageAlbum(fresh), image: page.cover.image, folder: folder, onPlay: onPlay, onToggleFavorite: onToggleFavorite)
             } else {
