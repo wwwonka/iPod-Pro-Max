@@ -151,7 +151,8 @@ import Testing
     @Test func pinchingFromTheTopKeepsTheFirstRowBelowTheBar() throws {
         let (window, host, collection, coordinator) = makeHosted(albumCount: 60)
         defer { window.close() }
-        let third = try #require(collection.layoutAttributesForItem(at: IndexPath(item: 8, section: 0))).frame
+        // A cover that stays in the first row at every size.
+        let third = try #require(collection.layoutAttributesForItem(at: IndexPath(item: 2, section: 0))).frame
         let point = NSPoint(x: third.midX, y: third.midY)
         coordinator.magnify(by: 0, phase: .began, at: point, in: collection)
         for delta in [0.15, 0.15, 0.15, -0.2, 0.1] {
@@ -391,6 +392,214 @@ import Testing
         try await Task.sleep(for: .seconds(AlbumGridStyle.windowReflow + 0.3))
         #expect(released == nil)
         #expect(releasedGrid == nil)
+    }
+
+    @Test func aPinchKeepsTheCoverUnderThePointerAcrossRows() async throws {
+        for (start, item) in [(CGFloat(900), 27), (-1000, 8)] {
+            let (window, host, collection, coordinator) = makeHosted(albumCount: 400)
+            defer { window.close() }
+            try await Task.sleep(for: .milliseconds(100)) // the first reload pins the grid to its top
+            let clip = host.scroll.contentView
+            clip.scroll(to: NSPoint(x: 0, y: max(start, -clip.contentInsets.top)))
+            host.scroll.reflectScrolledClipView(clip)
+            settle(window)
+            let cover = try #require(collection.layoutAttributesForItem(at: IndexPath(item: item, section: 0))).frame
+            let point = NSPoint(x: cover.midX, y: cover.minY + 40)
+            let onScreen = point.y - clip.bounds.minY
+            coordinator.magnify(by: 0, phase: .began, at: point, in: collection)
+            var columns: Set<Int> = []
+            for size in [190.0, 230, 280, 200, 170] {
+                coordinator.updateZoom(size, in: collection)
+                columns.insert(coordinator.columns)
+                let now = try #require(collection.layoutAttributesForItem(at: IndexPath(item: item, section: 0))).frame
+                let pointed = now.minY + 40 / cover.width * now.width - clip.bounds.minY
+                let atTop = clip.bounds.minY <= -clip.contentInsets.top + 0.5
+                #expect(abs(pointed - onScreen) < 1 || (atTop && pointed < onScreen), "item \(item) at \(size)")
+            }
+            #expect(columns.count > 2, "the pinch changed rows")
+            coordinator.updateZoom(230, in: collection)
+            coordinator.finishZoom()
+            let origin = clip.bounds.minY
+            try await Task.sleep(for: .seconds(AlbumGridStyle.pinchReflow + 0.1))
+            #expect(abs(clip.bounds.minY - origin) < 0.5, "the end of the glide leaves the grid where the fingers did")
+        }
+    }
+
+    /// Stops Core Animation's clock around a change, to compare what is shown right before and after.
+    private func frozen(_ window: NSWindow, _ change: () throws -> Void) rethrows {
+        let layer = window.contentView?.layer
+        let now = layer?.convertTime(CACurrentMediaTime(), from: nil) ?? 0
+        layer?.speed = 0
+        layer?.timeOffset = now
+        CATransaction.flush()
+        try change()
+        layer?.speed = 1
+        layer?.timeOffset = 0
+        layer?.beginTime = 0
+        layer?.beginTime = (layer?.convertTime(CACurrentMediaTime(), from: nil) ?? 0) - now
+        CATransaction.flush()
+    }
+
+    /// Covers on their way out, which AppKit no longer knows.
+    private func standIns(in collection: AlbumCollectionView) -> [NSView] {
+        let known = Set(collection.visibleItems().map { ObjectIdentifier($0.view) })
+        return collection.subviews.filter { $0 is AccessibleAlbumTileView && !known.contains(ObjectIdentifier($0)) && !$0.isAccessibilityElement() }
+    }
+
+    /// The covers drawn in the viewport, by item, as Core Animation shows them.
+    private func shown(_ host: UnderToolbarHost, _ collection: AlbumCollectionView) -> [Int: NSPoint] {
+        var result: [Int: NSPoint] = [:]
+        let tiles = collection.visibleItems().compactMap { item in collection.indexPath(for: item).map { ($0.item, item.view) } }
+        let leaving = standIns(in: collection).compactMap { view in
+            (view.accessibilityLabel()?.split(separator: ",").first?.split(separator: " ").last).flatMap { Int($0) }.map { ($0, view) }
+        }
+        for (index, view) in tiles + leaving {
+            guard let layer = view.layer else { continue }
+            let origin = (layer.presentation() ?? layer).position
+            let frame = NSRect(origin: origin, size: view.frame.size)
+            if frame.intersects(collection.visibleRect) {
+                result[index] = NSPoint(x: origin.x - collection.visibleRect.minX, y: origin.y - collection.visibleRect.minY)
+            }
+        }
+        return result
+    }
+
+    /// `true`: the window is resized. `false`: the sidebar is, so only the panel is.
+    @Test(arguments: [true, false])
+    func columnChangesGlideFromWhatIsShownWithoutQueueing(window resizesWindow: Bool) async throws {
+        let (window, host, collection, coordinator) = makeHosted(albumCount: 400)
+        defer { window.close() }
+        coordinator.reducesMotion = { false }
+        try await Task.sleep(for: .milliseconds(100))
+        func resize(_ width: CGFloat) {
+            if resizesWindow { window.setContentSize(NSSize(width: width, height: 700)) } else {
+                host.frame = NSRect(x: 1000 - width, y: 0, width: width, height: host.frame.height)
+            }
+            window.contentView?.layoutSubtreeIfNeeded()
+        }
+        let atRest = shown(host, collection)
+        let columns = coordinator.columns
+        for width in [CGFloat(800), 600, 850] {
+            try await Task.sleep(for: .milliseconds(60))
+            try frozen(window) {
+                let before = shown(host, collection)
+                resize(width)
+                CATransaction.flush()
+                let after = shown(host, collection)
+                #expect(coordinator.isWrapping)
+                // A narrower panel cuts its right side off at once.
+                for (index, old) in before where old.x < collection.visibleRect.width {
+                    let new = try #require(after[index], "cover \(index), \(old), disappeared at \(width)")
+                    #expect(hypot(new.x - old.x, new.y - old.y) < 1, "cover \(index) jumped at \(width)")
+                }
+            }
+        }
+        #expect(coordinator.columns < columns && !atRest.isEmpty)
+        let moving = collection.visibleItems().filter { ($0 as? AlbumTile)?.isGliding == true }
+        #expect(!moving.isEmpty && moving.count < 80, "only what is seen moves")
+        // After the last change's glide, everything is in place and nothing is held.
+        try await Task.sleep(for: .seconds(AlbumGridStyle.windowReflow + 0.5))
+        #expect(!coordinator.isWrapping && standIns(in: collection).isEmpty)
+        #expect(!collection.visibleItems().contains { ($0 as? AlbumTile)?.isGliding == true })
+        try expectFirstRowBelowBar(host, collection, "after the glides")
+    }
+
+    @Test func aCoverSentOutOfTheViewportGlidesOutThenIsGone() async throws {
+        let (window, host, collection, coordinator) = makeHosted(albumCount: 400)
+        defer { window.close() }
+        coordinator.reducesMotion = { false }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(standIns(in: collection).isEmpty)
+        window.setContentSize(NSSize(width: 480, height: 700))
+        window.contentView?.layoutSubtreeIfNeeded()
+        let leaving = standIns(in: collection)
+        #expect(!leaving.isEmpty && leaving.count < 30)
+        for view in leaving {
+            #expect(!view.frame.intersects(collection.visibleRect))
+            #expect(view.layer?.animationKeys()?.contains { $0.hasPrefix(AlbumTile.glidePrefix) } == true)
+        }
+        try await Task.sleep(for: .seconds(AlbumGridStyle.windowReflow + 0.1))
+        #expect(standIns(in: collection).isEmpty)
+    }
+
+    @Test func aSizeChosenInTheMenuGrowsFromTheOldOne() async throws {
+        let (window, host, collection, coordinator) = makeHosted(albumCount: 400)
+        defer { window.close() }
+        coordinator.reducesMotion = { false }
+        try await Task.sleep(for: .milliseconds(100))
+        let tile = try #require(collection.item(at: 0)).view
+        let width = tile.frame.width
+        frozen(window) {
+            coordinator.artworkSize = 280
+            coordinator.reflow(collection)
+            CATransaction.flush()
+            let drawn = tile.layer?.presentation()?.frame.width ?? 0
+            #expect(tile.frame.width == 280 && abs(drawn - width) < 1)
+        }
+        try await Task.sleep(for: .seconds(AlbumGridStyle.windowReflow + 0.5))
+        #expect(tile.layer?.presentation()?.frame.width == 280)
+        try expectFirstRowBelowBar(host, collection, "after the menu")
+    }
+
+    @Test func reduceMotionRearrangesAtOnce() throws {
+        let (window, host, collection, coordinator) = makeHosted(albumCount: 400)
+        defer { window.close() }
+        coordinator.reducesMotion = { true }
+        let columns = coordinator.columns
+        window.setContentSize(NSSize(width: 600, height: 700))
+        window.contentView?.layoutSubtreeIfNeeded()
+        coordinator.updateZoom(280, in: collection)
+        coordinator.finishZoom()
+        #expect(coordinator.columns < columns && !coordinator.isWrapping)
+        #expect(!collection.visibleItems().contains { ($0 as? AlbumTile)?.isGliding == true })
+        try expectFirstRowBelowBar(host, collection, "reduced motion")
+    }
+
+    @Test func aPinchTakesHoldOfACoverStillGliding() async throws {
+        let (window, host, collection, coordinator) = makeHosted(albumCount: 400)
+        defer { window.close() }
+        coordinator.reducesMotion = { false }
+        try await Task.sleep(for: .milliseconds(100))
+        host.scroll.contentView.scroll(to: NSPoint(x: 0, y: 900))
+        settle(window)
+        CATransaction.flush()
+        window.setContentSize(NSSize(width: 800, height: 700))
+        window.contentView?.layoutSubtreeIfNeeded()
+        CATransaction.flush()
+        try await Task.sleep(for: .milliseconds(50))
+        var held = 0
+        var place = NSPoint.zero
+        try frozen(window) {
+            let before = shown(host, collection)
+            held = try #require(before.filter { $0.value.y > 200 && $0.value.y < 500 }.keys.min())
+            place = try #require(before[held])
+            let point = NSPoint(x: place.x + 60, y: place.y + 60 + collection.visibleRect.minY)
+            coordinator.magnify(by: 0, phase: .began, at: point, in: collection)
+            coordinator.updateZoom(coordinator.artworkSize + 1, in: collection)
+            CATransaction.flush()
+            let after = shown(host, collection)
+            for (index, old) in before {
+                let new = try #require(after[index], "cover \(index) disappeared")
+                #expect(hypot(new.x - old.x, new.y - old.y) < 1, "cover \(index) jumped")
+            }
+        }
+        let frame = try #require(collection.layoutAttributesForItem(at: IndexPath(item: held, section: 0))).frame
+        #expect(abs(frame.minY - host.scroll.contentView.bounds.minY - place.y) < 25, "it settles under the pointer")
+        coordinator.finishZoom()
+    }
+
+    @Test func pinchEventsMergeIntoTheLatestSize() async throws {
+        let (window, _, collection, coordinator) = makeHosted(albumCount: 400)
+        defer { window.close() }
+        var sizes: [Double] = []
+        coordinator.onArtworkSize = { sizes.append($0) }
+        let point = NSPoint(x: 300, y: 300)
+        coordinator.magnify(by: 0, phase: .began, at: point, in: collection)
+        for _ in 0..<40 { coordinator.magnify(by: 0.005, phase: .changed, at: point, in: collection) }
+        #expect(sizes.count < 5, "not one layout per event")
+        coordinator.magnify(by: 0, phase: .ended, at: point, in: collection)
+        let expected = 160 * exp(0.2 * AlbumGridStyle.pinchSpeed)
+        #expect(abs(coordinator.artworkSize - expected) < 1e-6, "the end applies what was waiting")
     }
 }
 #endif

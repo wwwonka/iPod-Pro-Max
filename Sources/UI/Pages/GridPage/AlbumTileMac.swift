@@ -20,6 +20,7 @@ final class AccessibleAlbumTileView: NSView {
 final class AlbumTile: NSCollectionViewItem {
     /// Keys of the glides to a new column, several of which can be running.
     static let glidePrefix = "glide"
+    var isGliding: Bool { view.layer?.animationKeys()?.contains { $0.hasPrefix(Self.glidePrefix) } == true }
     var onActivate: () -> Void = {}
     var onPlayAlbum: () -> Void = {}
     var onHoverChange: (AlbumTile, Bool, Bool) -> Void = { _, _, _ in }

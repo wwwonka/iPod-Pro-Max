@@ -13,6 +13,7 @@ public enum AlbumGridStyle {
 
     public static let thumbnailPixels = 344
     public static let pinchSpeed = 1.35
+    /// The same glide when the window or the sidebar changes the column count.
     public static let windowReflow = 0.24
     public static let reflowCurve = ViewTransitionTiming.curve
     public static let dragThreshold: CGFloat = 5

@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// One surface throughout the grid, the flight and the detail page.
 public enum AlbumArtworkStyle {
@@ -42,5 +45,16 @@ public struct AlbumGridLayout: Equatable {
         margin = minMargin + extra
         columnGap = columns > 1 ? gap + extra : 0
         tileHeight = (tileWidth * tall).rounded() + caption
+    }
+}
+
+/// Where each cover sits, counted from the top left of the grid, whatever the OS that draws it.
+public extension AlbumGridLayout {
+    private var rowHeight: Double { tileHeight + rowGap }
+
+    func frame(of item: Int) -> CGRect {
+        CGRect(x: margin + Double(item % columns) * (tileWidth + columnGap),
+               y: AlbumArtworkStyle.gridMargin + Double(item / columns) * rowHeight,
+               width: tileWidth, height: tileHeight)
     }
 }
