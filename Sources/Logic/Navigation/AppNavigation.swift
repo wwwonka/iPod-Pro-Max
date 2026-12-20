@@ -170,6 +170,42 @@ public final class AppNavigation {
         didChange.send()
     }
     public func open(podcastShow: UUID?) { place.podcastShow = podcastShow; didChange.send() }
+
+    /// Opens the stable destination produced by the global Search projection.
+    public func open(_ destination: GlobalSearchDestination) {
+        switch destination {
+        case .page(let page):
+            go(to: page)
+        case .musicTrack(let id):
+            go(to: .music)
+            select(songs: [id])
+        case .musicArtist(let id):
+            go(to: .artists)
+            selectedGroups = [id]
+        case .musicAlbum(let id):
+            go(to: .albums)
+            open(album: id)
+        case .playlist(let id):
+            go(to: .playlist(id))
+        case .podcastShow(let id):
+            go(to: .podcasts)
+            open(podcastShow: UUID(uuidString: id))
+        case .podcastEpisode(let showID, let episodeID):
+            go(to: .podcasts)
+            open(podcastShow: UUID(uuidString: showID))
+            select(songs: [episodeID])
+        case .audiobook(let id):
+            go(to: .audiobooks)
+            _ = id
+        case .audiobookChapter(let bookID, let chapterID):
+            go(to: .audiobooks)
+            select(songs: [chapterID])
+            _ = bookID
+        case .video(let id):
+            go(to: .videos)
+            select(songs: [id])
+        }
+    }
     /// A cell of the All Playlists grid: a folder opens its own grid, a playlist the page the sidebar leads to.
     public func open(gridPlaylist id: String) {
         let id = SubscribedPlaylists.playlistID(inGrid: id)

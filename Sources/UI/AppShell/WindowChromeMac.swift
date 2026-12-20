@@ -157,6 +157,11 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
     var findMonitor: Any?
     private var outsideSearchMonitor: Any?
     var searchFilterWork: DispatchWorkItem?
+    lazy var globalSearchPanel = GlobalSearchPanelMac(
+        onOpen: { [weak self] result in self?.openGlobalSearchResult(result) },
+        onThumbnail: { result in Self.globalSearchThumbnail(result) })
+    var globalSearchTask: Task<Void, Never>?
+    var globalSearchGeneration = 0
     var lastWindowActivationAt: TimeInterval = 0
     var reactivatedSearchFromToolbarAt: TimeInterval = 0
 
@@ -209,6 +214,9 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
         installWindowGlass(on: window)
         window.toolbar = nil
         installPlayerHeader(in: window)
+        if let content = window.contentView, globalSearchPanel.superview == nil {
+            content.addSubview(globalSearchPanel)
+        }
         installFindMenuItem()
         installFindShortcut(window)
         installFocusRingPrimer(on: window)
@@ -281,16 +289,44 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
 
     // MARK: NSSearchFieldDelegate
 
-    func controlTextDidBeginEditing(_ notification: Notification) { searchField.setEditing(true) }
+    func controlTextDidBeginEditing(_ notification: Notification) {
+        searchField.setEditing(true)
+        scheduleGlobalSearch(searchField.stringValue)
+    }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        guard control === searchField, commandSelector == #selector(NSResponder.cancelOperation(_:)) else { return false }
-        endSearchEditing(flushDisplay: true)
-        return true
+        guard control === searchField else { return false }
+        let marked = textView.hasMarkedText()
+        guard !marked else { return false }
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+            if globalSearchPanel.isHidden == false {
+                dismissGlobalSearch(restoreFocus: true)
+            } else {
+                endSearchEditing(flushDisplay: true)
+            }
+            return true
+        }
+        if commandSelector == #selector(NSResponder.moveUp(_:)) {
+            guard !globalSearchPanel.isHidden, globalSearchPanel.selectedResult != nil else { return false }
+            globalSearchPanel.moveSelection(by: -1)
+            return true
+        }
+        if commandSelector == #selector(NSResponder.moveDown(_:)) {
+            guard !globalSearchPanel.isHidden, globalSearchPanel.selectedResult != nil else { return false }
+            globalSearchPanel.moveSelection(by: 1)
+            return true
+        }
+        if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+            guard !globalSearchPanel.isHidden else { return false }
+            globalSearchPanel.openSelected()
+            return true
+        }
+        return false
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
         searchField.setEditing(false)
+        dismissGlobalSearch(restoreFocus: false)
         guard !search.isSuspended,
               let field = notification.object as? NSSearchField,
               search.endEditing(text: field.stringValue) else { return }
@@ -303,6 +339,12 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
 
     func controlTextDidChange(_ notification: Notification) {
         guard let field = notification.object as? NSSearchField else { return }
+        let marked = (field.currentEditor() as? NSTextView)?.hasMarkedText() == true
+        if marked {
+            dismissGlobalSearch(restoreFocus: false)
+            return
+        }
+        scheduleGlobalSearch(field.stringValue)
         searchFilterWork?.cancel()
         let value = field.stringValue
         if let delay = PlayerHeaderRules.Search.filterDelay(text: value, typed: NSApp.currentEvent?.type == .keyDown) {

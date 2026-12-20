@@ -57,4 +57,32 @@ final class GlobalSearchTests: XCTestCase {
         let fresh = await controller.search("alpha", limit: 10)
         XCTAssertEqual(fresh.map(\.title), ["Alpha"])
     }
+
+    func testGlobalDestinationsUseExistingPagesAndSelectionRoutes() {
+        let model = AppModel()
+        model.navigation.open(.musicTrack(id: "song-1"))
+        XCTAssertEqual(model.navigation.page, .music)
+        XCTAssertEqual(model.navigation.selectedSongs, ["song-1"])
+
+        model.navigation.open(.musicArtist(id: "Artist"))
+        XCTAssertEqual(model.navigation.page, .artists)
+        XCTAssertEqual(model.navigation.selectedGroups, ["Artist"])
+
+        model.navigation.open(.musicAlbum(id: "album-1"))
+        XCTAssertEqual(model.navigation.page, .albums)
+        XCTAssertEqual(model.navigation.album, "album-1")
+
+        model.navigation.open(.playlist(id: "playlist-1"))
+        XCTAssertEqual(model.navigation.page, .playlist("playlist-1"))
+
+        model.navigation.open(.podcastShow(id: UUID().uuidString))
+        XCTAssertEqual(model.navigation.page, .podcasts)
+
+        model.navigation.open(.audiobook(id: "book-1"))
+        XCTAssertEqual(model.navigation.page, .audiobooks)
+
+        model.navigation.open(.video(id: "video-1"))
+        XCTAssertEqual(model.navigation.page, .videos)
+        XCTAssertEqual(model.navigation.selectedSongs, ["video-1"])
+    }
 }
