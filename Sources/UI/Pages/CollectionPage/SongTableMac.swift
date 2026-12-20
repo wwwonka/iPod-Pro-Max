@@ -74,6 +74,7 @@ struct PlaylistColumns {
     var rows: [TrackRow] = []
     var folder: URL?
     var playlistMode = false
+    var onBackGesture: () -> Void = {}
     var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
     var onToggleFavorite: (([String], Bool) -> Void)?
     var onRowAdded: (NSTableRowView, Int) -> Void = { _, _ in }
@@ -275,6 +276,10 @@ struct PlaylistColumns {
         TrackInfoCommand.register({ [weak self] in self?.selectedSongs() ?? [] },
                                   listing: { [weak self] in self.map { TrackInfoSelection.songs([$0.rows]) } ?? [] })
         return super.becomeFirstResponder()
+    }
+    override func swipe(with event: NSEvent) {
+        if AlbumPageBackGesture.handle(deltaX: event.deltaX, onBack: onBackGesture) { return }
+        super.swipe(with: event)
     }
     override func keyDown(with event: NSEvent) {
         if PageFocusMemory.keyCode(event, is: 123), selectedColumn == 0 {

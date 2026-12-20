@@ -15,9 +15,17 @@ public struct AlbumSelection {
     public mutating func retain(_ valid: Set<String>) { ids.formIntersection(valid) }
 
     public mutating func activate(_ id: String) {
-        intent = false
         anchor = id
-        ids = [id]
+        if !intent { ids = [id] }
+    }
+
+    /// Clears the single-item highlight used to open a page, without changing an explicit selection.
+    @discardableResult public mutating func clearTransientActivation() -> Bool {
+        guard !intent else { return false }
+        let changed = !ids.isEmpty
+        ids = []
+        anchor = nil
+        return changed
     }
 
     public mutating func toggle(_ id: String) {

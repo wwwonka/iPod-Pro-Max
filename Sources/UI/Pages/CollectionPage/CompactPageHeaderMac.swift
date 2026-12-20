@@ -13,7 +13,7 @@ import MacTheme
 
     private var chrome: FrostedHeaderChrome!
     private weak var scroll: NSScrollView?
-    let backButton = ToolbarPlaybackButton()
+    let backButton = PageBackButtonMac(label: AlbumPageText.back)
     let title = NSTextField(labelWithString: "")
     let subtitle = NSTextField(labelWithString: "")
     let play = CircleButton(symbolName: "play.fill", size: 11)
@@ -40,9 +40,6 @@ import MacTheme
         subtitle.font = .systemFont(ofSize: CompactHeaderStyle.subtitleSize)
         subtitle.textColor = .secondaryLabelColor
         subtitle.lineBreakMode = .byTruncatingTail
-        backButton.isBordered = false
-        backButton.imageScaling = .scaleNone
-        backButton.setSymbol("chevron.left", size: 13, animated: false)
         for (button, label, action) in [(backButton as NSButton, AlbumPageText.back, #selector(backClicked)),
                                         (play, AlbumPageText.play, #selector(playClicked)),
                                         (shuffle, AlbumPageText.shuffle, #selector(shuffleClicked)),

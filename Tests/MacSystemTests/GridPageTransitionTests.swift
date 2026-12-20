@@ -49,6 +49,15 @@ import Testing
         #expect(window.firstResponder === view)
     }
 
+    @Test func nativeDetailSwipeReturnsOnlyOnHorizontalRightwardGesture() {
+        var backCount = 0
+        #expect(AlbumPageBackGesture.handle(deltaX: -1, onBack: { backCount += 1 }))
+        #expect(backCount == 1)
+        #expect(!AlbumPageBackGesture.handle(deltaX: 1, onBack: { backCount += 1 }))
+        #expect(!AlbumPageBackGesture.handle(deltaX: 0, onBack: { backCount += 1 }))
+        #expect(backCount == 1)
+    }
+
     @Test func eachGridIdentityRestoresItsScrollAndSelection() throws {
         let cache = GridPageTransition.StateCache()
         #expect(cache.change(to: "root", capturing: .init(origin: .zero, selection: [])) == nil)

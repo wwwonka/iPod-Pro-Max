@@ -15,9 +15,55 @@ import SwiftCrossUI
 // Shared row views still use this name.
 typealias PageMetrics = AlbumPageStyle
 
+@MainActor
+final class PageBackButtonMac: SectionBarButtonMac {
+    private let glyph = NSImageView()
+
+    init(label: String) {
+        super.init(width: AlbumPageStyle.backSize)
+        glyph.image = systemSymbol("chevron.left", pointSize: 13)
+        glyph.imageScaling = .scaleNone
+        glyph.setAccessibilityElement(false)
+        addSubview(glyph)
+        setAccessibilityElement(true)
+        setAccessibilityLabel(label)
+        toolTip = label
+        updateTint()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        glyph.frame = NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16)
+    }
+
+    override func updateTint() {
+        glyph.contentTintColor = hovered ? .labelColor : .secondaryLabelColor
+    }
+}
+
+enum AlbumPageBackGesture {
+    @discardableResult
+    static func handle(deltaX: CGFloat, onBack: () -> Void) -> Bool {
+        guard deltaX < 0 else { return false }
+        onBack()
+        return true
+    }
+}
+
 /// The scrolling content: the album's header, then its songs, as one page.
 @MainActor private final class PageContent: NSView {
     override var isFlipped: Bool { true }
+}
+
+@MainActor final class AlbumPageScrollView: NSScrollView {
+    var onBackGesture: () -> Void = {}
+
+    override func swipe(with event: NSEvent) {
+        if AlbumPageBackGesture.handle(deltaX: event.deltaX, onBack: onBackGesture) { return }
+        super.swipe(with: event)
+    }
 }
 
 /// The Album page: opened from a cover in the grid, over the grid (which stays as it was underneath,
@@ -77,8 +123,8 @@ typealias PageMetrics = AlbumPageStyle
     let header = AlbumPageHeaderView()
     var cover: NSImageView { header.cover }
     var coverShadow: NSView { header.coverShadow }
-    let backButton = ToolbarPlaybackButton()
-    let scroll = NSScrollView()
+    let backButton = PageBackButtonMac(label: AlbumPageText.back)
+    let scroll = AlbumPageScrollView()
     private let content = PageContent()
     let table = SongTable()
     let footer = NSTextField(labelWithString: "")
@@ -106,13 +152,18 @@ typealias PageMetrics = AlbumPageStyle
     private var revealScheduled = false
 
     /// Everything of the header that fades in once the cover is on its way.
-    var headingViews: [NSView] { [backButton, controls] + header.headingViews }
+    var headingViews: [NSView] { [controls] + header.headingViews }
     var transportViews: [NSView] { header.transportViews }
     var overflowView: NSView { header.overflowView }
     var coverFrame: NSRect { header.convert(header.coverFrame, to: self) }
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+
+    override func swipe(with event: NSEvent) {
+        if AlbumPageBackGesture.handle(deltaX: event.deltaX, onBack: onBack) { return }
+        super.swipe(with: event)
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -140,6 +191,8 @@ typealias PageMetrics = AlbumPageStyle
         emptyView.isHidden = true
         for view in [header, rule, table, footer, emptyView] as [NSView] { content.addSubview(view) }
         table.onRowAdded = { [weak self] view, row in self?.rowAdded(view, row) }
+        table.onBackGesture = { [weak self] in self?.onBack() }
+        scroll.onBackGesture = { [weak self] in self?.onBack() }
         table.dismissFilter = { [weak self] in self?.dismissFilterIfNeeded() ?? false }
         table.onCancel = { [weak self] in self?.onCancel() }
         table.onScrolledToRow = { [weak self] row in self?.uncover(row) }
@@ -153,11 +206,6 @@ typealias PageMetrics = AlbumPageStyle
         }
         scroll.contentView.postsBoundsChangedNotifications = true
         ContentReflectionView.register(scroll, includesToolbar: true)
-        backButton.isBordered = false
-        backButton.imageScaling = .scaleNone
-        backButton.setSymbol("chevron.left", size: 13, animated: false)
-        backButton.setAccessibilityLabel(AlbumPageText.back)
-        backButton.toolTip = AlbumPageText.back
         backButton.target = self; backButton.action = #selector(goBack)
         controlsBar.isHidden = true
         addSubview(controlsBar)

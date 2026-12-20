@@ -51,7 +51,8 @@ import MacTheme
         ContentReflectionView.refreshToolbarMask()
     }
 
-    func close(in host: UnderToolbarHost, grid: NSScrollView, target: Source?, collection: NSCollectionView) {
+    func close(in host: UnderToolbarHost, grid: NSScrollView, target: Source?, collection: NSCollectionView,
+               onComplete: @escaping () -> Void = {}) {
         guard !closingPage, let page else { return }
         transitioning = true
         closingPage = true
@@ -70,6 +71,7 @@ import MacTheme
                                       self?.transitioning = false
                                       self?.closingPage = false
                                       if let collection { collection.window?.makeFirstResponder(collection) }
+                                      onComplete()
                                   })
         ContentReflectionView.refreshToolbarMask()
         hiddenTile?.setCoverHidden(false)

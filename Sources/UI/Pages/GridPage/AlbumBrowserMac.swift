@@ -823,12 +823,19 @@ struct AlbumBrowser: NSViewRepresentable {
                 collection.layoutSubtreeIfNeeded()
                 collection.scrollToItems(at: [IndexPath(item: index, section: 0)], scrollPosition: .nearestHorizontalEdge)
             }
-            overlay.close(in: host, grid: scroll, target: index.flatMap { tileCover($0, in: collection) }, collection: collection)
+            overlay.close(in: host, grid: scroll, target: index.flatMap { tileCover($0, in: collection) },
+                          collection: collection) { [weak self, weak collection] in
+                guard let self, let collection else { return }
+                self.selection.clearTransientActivation()
+                self.refreshSelectionRings(in: collection)
+            }
         }
 
         @MainActor func cancelPage(in collection: NSCollectionView) {
             guard let scroll = collection.enclosingScrollView else { return }
             overlay.cancel(in: host, grid: scroll, collection: collection)
+            selection.clearTransientActivation()
+            refreshSelectionRings(in: collection)
         }
 
         /// The library changed under an open page: show the album's new songs, or leave it if it's gone.

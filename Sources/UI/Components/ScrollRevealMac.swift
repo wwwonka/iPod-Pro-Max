@@ -14,6 +14,11 @@ import MacTheme
 
     /// `downward`: y grows downward in the layer that holds `layer`.
     static func play(_ motion: RevealMotion, on layer: CALayer, texts: [CALayer] = [], downward: Bool) {
+        play(motion, on: layer, texts: texts, downward: downward, delay: 0)
+    }
+
+    static func play(_ motion: RevealMotion, on layer: CALayer, texts: [CALayer] = [],
+                     downward: Bool, delay: TimeInterval) {
         var animations: [CAAnimation] = [fade(from: motion.startOpacity)]
         if motion.rise != 0 {
             let move = CABasicAnimation(keyPath: "transform.translation.y")
@@ -24,15 +29,20 @@ import MacTheme
         animations.forEach { $0.duration = motion.card.duration }
         let group = CAAnimationGroup()
         group.animations = animations
-        add(group, motion.card, to: layer, key: key)
-        for text in texts { add(fade(from: motion.startOpacity), motion.text, to: text, key: textKey) }
+        add(group, motion.card, to: layer, key: key, delay: delay)
+        for text in texts { add(fade(from: motion.startOpacity), motion.text, to: text, key: textKey, delay: delay) }
     }
 
     /// Reveals something the user just added, whole: it has no card for its text to follow.
     static func play(_ motion: RevealMotion = .row, on view: NSView, reduceMotion: Bool? = nil) {
+        play(motion, on: view, reduceMotion: reduceMotion, delay: 0)
+    }
+
+    static func play(_ motion: RevealMotion, on view: NSView, reduceMotion: Bool?, delay: TimeInterval) {
         view.wantsLayer = true
         guard let layer = view.layer else { return }
-        play(motion.respecting(reduceMotion: reduceMotion ?? reducesMotion), on: layer, downward: view.superview?.isFlipped ?? false)
+        play(motion.respecting(reduceMotion: reduceMotion ?? reducesMotion), on: layer,
+             downward: view.superview?.isFlipped ?? false, delay: delay)
     }
 
     /// Invisible until `play` or `stop`. A finished animation that holds: nothing runs meanwhile.
@@ -58,10 +68,11 @@ import MacTheme
         return fade
     }
 
-    private static func add(_ animation: CAAnimation, _ track: RevealMotion.Track, to layer: CALayer, key: String) {
+    private static func add(_ animation: CAAnimation, _ track: RevealMotion.Track, to layer: CALayer,
+                            key: String, delay: TimeInterval) {
         let curve = RevealMotion.curve
         animation.duration = track.duration
-        animation.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + track.delay
+        animation.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + track.delay + delay
         animation.fillMode = .backwards
         animation.timingFunction = CAMediaTimingFunction(controlPoints: Float(curve.0), Float(curve.1), Float(curve.2), Float(curve.3))
         layer.add(animation, forKey: key)
