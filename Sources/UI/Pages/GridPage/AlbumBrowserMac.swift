@@ -119,7 +119,7 @@ struct AlbumBrowser: NSViewRepresentable {
         c.backInNavigationBar = backInNavigationBar
         if let back = c.gridBackButton {
             back.onBack = onGridBack ?? {}
-            if back.isHidden != (onGridBack == nil) { back.isHidden = onGridBack == nil }
+            back.setShown(onGridBack != nil, animated: c.hasShownContent)
         }
         let albumDetailClosed = c.albumDetailID != nil && albumDetailID == nil
         c.albumDetailID = albumDetailID

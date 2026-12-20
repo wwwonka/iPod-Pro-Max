@@ -74,6 +74,11 @@ public final class AppNavigation {
     public var isDevicePage: Bool { if case .device = page { true } else { false } }
     public var playlistID: String? { if case .playlist(let id) = page { id } else { nil } }
     public var videoPlaylistID: String? { if case .videoPlaylist(let id) = page { id } else { nil } }
+    /// The page shown was opened from another one (a folder, an album or a playlist opened inside a page),
+    /// as opposed to a first-level page reached from the sidebar: only such a page shows the Back chevron.
+    public var hasParentPage: Bool {
+        gridDetail != nil || gridAlbum != nil || album != nil || playlistFolder != nil
+    }
     public var canGoBack: Bool {
         gridDetail != nil || gridAlbum != nil || album != nil || playlistFolder != nil || previousPage != nil
     }

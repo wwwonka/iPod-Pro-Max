@@ -32,6 +32,8 @@ struct PlaylistPage: NSViewRepresentable {
     /// Back action triggered by the Back button or AppKit two-finger swipe.
     var onBack: (() -> Void)? = nil
     var backInNavigationBar = false
+    /// Opened from another page (not reached from the sidebar): shows the Back chevron.
+    var hasParentPage = false
 
     /// The id of the playlist's tile in the All Playlists grid.
     var gridID: String { SubscribedPlaylists.gridID(of: playlist.id) }
@@ -102,7 +104,7 @@ struct PlaylistPage: NSViewRepresentable {
         view.showControls(scope: .playlist(playlist.id), options: options, count: rows.count,
                           onText: onFilter, onChoice: onChoice)
         view.configurePlaylist(actions, overGrid: isOverGrid, backInNavigationBar: backInNavigationBar,
-                               hasHistory: onBack != nil)
+                               hasHistory: hasParentPage)
         // A refresh keeps the cover on screen until its replacement is ready.
         view.show(album, image: c.coverURL == coverURL || samePlaylist ? c.image : nil, folder: artworkFolder,
                   onPlay: onPlay, onToggleFavorite: onToggleFavorite)

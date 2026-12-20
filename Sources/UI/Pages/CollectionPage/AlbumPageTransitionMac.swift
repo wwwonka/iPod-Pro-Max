@@ -121,10 +121,6 @@ import MacTheme
              delay: ViewTransitionTiming.artworkDelay, timing: CAMediaTimingFunction(name: .easeOut))
         fade(grid, from: grid.alphaValue, to: CGFloat(ViewTransitionTiming.backgroundOpacity), duration: ViewTransitionTiming.backgroundFade, delay: ViewTransitionTiming.gridFadeDelay)
         for view in page.headingViews { arrive(view, delay: duration * AlbumGridStyle.headingDelay, duration: ViewTransitionTiming.headerFade, rise: AlbumGridStyle.headingRise) }
-        if !page.backButton.isHidden {
-            RevealMac.play(.row, on: page.backButton, reduceMotion: false,
-                           delay: duration * AlbumGridStyle.headingDelay)
-        }
         for view in page.transportViews { arrive(view, delay: ViewTransitionTiming.transportDelay(flightDuration: duration), duration: AlbumGridStyle.controlDuration) }
         arrive(page.overflowView, delay: ViewTransitionTiming.overflowDelay(flightDuration: duration), duration: AlbumGridStyle.controlDuration, rise: AlbumGridStyle.headingRise)
         // One quiet entrance for the entire visible batch, with the card just ahead of text.

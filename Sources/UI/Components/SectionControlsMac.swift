@@ -101,6 +101,55 @@ final class SectionBackButtonMac: SectionBarButtonMac {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     @objc private func goBack() { onBack() }
 
+    private var visibilityGeneration = 0
+    private var targetShown: Bool?
+    /// Shows or hides the chevron like SF Symbols' `.appear` / `.disappear` (scale and fade),
+    /// at once with Reduce Motion or off screen.
+    func setShown(_ shown: Bool, animated: Bool = true) {
+        guard shown != (targetShown ?? !isHidden) else { return }
+        targetShown = shown
+        visibilityGeneration += 1
+        let generation = visibilityGeneration
+        wantsLayer = true
+        guard animated, let layer, window?.isVisible == true,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            layer?.removeAllAnimations(); layer?.opacity = 1; layer?.transform = CATransform3DIdentity
+            isHidden = !shown
+            return
+        }
+        let small = Self.scaled(SectionControlsStyle.backAppearScale, in: bounds)
+        let fade = CABasicAnimation(keyPath: "opacity")
+        let scale = CABasicAnimation(keyPath: "transform")
+        if shown {
+            isHidden = false
+            fade.fromValue = 0; fade.toValue = 1
+            scale.fromValue = small; scale.toValue = CATransform3DIdentity
+            layer.opacity = 1; layer.transform = CATransform3DIdentity
+        } else {
+            fade.fromValue = layer.presentation()?.opacity ?? 1; fade.toValue = 0
+            scale.fromValue = CATransform3DIdentity; scale.toValue = small
+            layer.opacity = 0; layer.transform = small
+        }
+        let group = CAAnimationGroup()
+        group.animations = [fade, scale]
+        group.duration = SectionControlsStyle.backAppearDuration
+        group.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1.1)
+        if !shown {
+            group.delegate = AlbumAnimationCompletion { [weak self] in
+                guard let self, self.visibilityGeneration == generation else { return }
+                self.isHidden = true
+                self.layer?.opacity = 1; self.layer?.transform = CATransform3DIdentity
+            }
+        }
+        layer.add(group, forKey: "appear")
+    }
+
+    private static func scaled(_ factor: CGFloat, in bounds: NSRect) -> CATransform3D {
+        var t = CATransform3DMakeTranslation(bounds.midX, bounds.midY, 0)
+        t = CATransform3DScale(t, factor, factor, 1)
+        return CATransform3DTranslate(t, -bounds.midX, -bounds.midY, 0)
+    }
+
     override func layout() {
         super.layout()
         glyph.frame = NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16)

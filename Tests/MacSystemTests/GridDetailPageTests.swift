@@ -413,7 +413,7 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         withExtendedLifetime(chrome) {}
     }
 
-    @Test func playlistToPlaylistOutsideGridShowsTheChevronAndReturnsViaClickAndSwipe() async throws {
+    @Test func sidebarPlaylistToPlaylistHasNoChevronAndReturnsViaSwipe() async throws {
         window.close()
         let model = AppModel.shared, nav = model.navigation
         let (library, savedPage) = (model.session.library, nav.page)
@@ -456,13 +456,13 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
                 .filter { !$0.isHiddenOrHasHiddenAncestor }.count
         }
 
-        // Playlist A -> Playlist B: the same chevron, which leads back to Playlist A.
+        // Playlist A -> Playlist B from the sidebar: a first-level page, so no chevron.
         nav.go(to: .playlist("pl-b"))
         try await draw()
         let pageB1 = try #require(all(AlbumPageView.self, in: root).first)
-        #expect(nav.gridDetail == nil && nav.canGoBack && visibleChevrons() == 1)
-        #expect(!pageB1.backButton.isHidden && pageB1.backdrop.veil.isHidden)
-        pageB1.backButton.performClick(nil)
+        #expect(nav.gridDetail == nil && nav.canGoBack && !nav.hasParentPage && visibleChevrons() == 0)
+        #expect(pageB1.backButton.isHidden && pageB1.backdrop.veil.isHidden)
+        nav.closeDetail()
         try await draw()
         #expect(nav.page == .playlist("pl-a") && !nav.canGoBack)
 
@@ -470,7 +470,7 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         nav.go(to: .playlist("pl-b"))
         try await draw()
         let pageB2 = try #require(all(AlbumPageView.self, in: root).first)
-        #expect(nav.page == .playlist("pl-b") && nav.canGoBack && visibleChevrons() == 1)
+        #expect(nav.page == .playlist("pl-b") && nav.canGoBack && visibleChevrons() == 0)
         let swipeEvent = try makeBackSwipeEvent()
         pageB2.table.swipe(with: swipeEvent)
         try await draw()

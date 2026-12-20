@@ -31,8 +31,11 @@ public enum SectionControlsStyle {
     public static let loupeWidth: CGFloat = 22
     /// The Back chevron has no plate: it sits this much closer to the leading edge than the loupe's mirror image.
     public static let backLeadingPull: CGFloat = 6
-    /// The Back chevron's leading x, the loupe's mirror image pulled toward the sidebar.
-    public static func backX(trailingGap: CGFloat) -> CGFloat { max(0, trailingGap - backLeadingPull) }
+    /// The Back chevron's leading x, the loupe's mirror image pulled toward the sidebar, then halved.
+    public static func backX(trailingGap: CGFloat) -> CGFloat { max(0, trailingGap - backLeadingPull) / 2 }
+    /// SF Symbols' `.appear` / `.disappear`: a slight scale with a fade.
+    public static let backAppearScale: CGFloat = 0.6
+    public static let backAppearDuration: CGFloat = 0.22
     public static let fieldWidth: CGFloat = 150
     public static let fieldSymbolSize = 11.0
     /// The symbol sits high in its frame.

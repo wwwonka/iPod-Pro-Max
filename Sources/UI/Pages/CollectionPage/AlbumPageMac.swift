@@ -253,7 +253,7 @@ enum AlbumPageBackGesture {
     func setBackInNavigationBar(_ inBar: Bool) {
         guard backInNavigationBar != inBar else { return }
         backInNavigationBar = inBar
-        backButton.isHidden = !showsDetailBack
+        backButton.setShown(showsDetailBack)
     }
 
     func configurePlaylist(_ context: TrackTable.Coordinator, overGrid: Bool = false, backInNavigationBar: Bool = false,
@@ -272,7 +272,7 @@ enum AlbumPageBackGesture {
             rule.isHidden = true
             needsLayout = true
         }
-        backButton.isHidden = !showsDetailBack
+        backButton.setShown(showsDetailBack)
         backdrop.alphaValue = 1
         // Without a grid underneath to hide, the page sits on the content glass itself, like Artists.
         backdrop.gridBlur.isHidden = !overGrid
@@ -310,7 +310,7 @@ enum AlbumPageBackGesture {
         compactHeader.configure(title: album.title, subtitle: album.sourcePluginID == nil ? album.artist : words.artist,
                                 tint: header.tint, showsBack: false, fillsMore: table.playlistMode,
                                 showsTransport: !empty)
-        backButton.isHidden = !showsDetailBack
+        backButton.setShown(showsDetailBack)
         if !sameAlbum {
             backdrop.showArtwork(album, folder: folder)
             // Another album or playlist starts from the top, without the compact header.
@@ -369,7 +369,7 @@ enum AlbumPageBackGesture {
         guard shown == compactHeader.isHidden else { return }
         compactHeader.setShown(shown)
         columnHeader.isHidden = shown || isEmptyCollection
-        backButton.isHidden = !showsDetailBack
+        backButton.setShown(showsDetailBack)
     }
 
     /// A row scrolled to (revealed, or reached with the arrows) doesn't stay under the compact header.
