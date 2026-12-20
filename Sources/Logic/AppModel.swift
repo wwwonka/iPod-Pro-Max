@@ -148,6 +148,8 @@ public final class AppModel {
         let store = loaded.store
         devices.selection.updateLibrary(loaded)
         showSettings(of: store)
+        globalSearch.replace(library: indexed, podcasts: podcasts.shows,
+                             audiobooks: sources.audiobooks)
         await artistPhotos.load(store: store)
         showArtistPhotos()
         if ProcessInfo.processInfo.environment["IPPM_BENCH_VIEWS"] == nil { artistPhotos.fetchMissing(indexed.artists.map(\.id)) }

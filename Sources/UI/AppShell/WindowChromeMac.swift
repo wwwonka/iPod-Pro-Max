@@ -345,6 +345,9 @@ final class MacChrome: NSObject, NSSearchFieldDelegate {
             return
         }
         scheduleGlobalSearch(field.stringValue)
+        guard field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return
+        }
         searchFilterWork?.cancel()
         let value = field.stringValue
         if let delay = PlayerHeaderRules.Search.filterDelay(text: value, typed: NSApp.currentEvent?.type == .keyDown) {

@@ -219,6 +219,11 @@ public final class GlobalSearchController {
             changed = true
         }
         guard changed else { return }
+        replace(library: library, podcasts: podcasts, audiobooks: audiobooks)
+    }
+
+    public func replace(library: Library?, podcasts: [PodcastShow], audiobooks: [AudiobookEntry]) {
+        cancel()
         index = GlobalSearchIndex.make(library: library, podcasts: podcasts, audiobooks: audiobooks)
     }
 

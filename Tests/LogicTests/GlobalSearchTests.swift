@@ -58,6 +58,22 @@ final class GlobalSearchTests: XCTestCase {
         XCTAssertEqual(fresh.map(\.title), ["Alpha"])
     }
 
+    func testReplacingTheControllerIndexFindsTheNewLibraryImmediately() async {
+        let song = LibraryTrack(path: "/bonde.m4a", title: "Bonde", artist: "Ali Farka Touré",
+                                album: "Talking Timbuktu", fileExtension: "m4a")
+        let library = Library.portable(PortableLibraryCache(tracks: [song]), source: "test")
+        let controller = GlobalSearchController()
+        controller.replace(library: library, podcasts: [], audiobooks: [])
+
+        let found = await controller.search("Bonde", limit: 20)
+        XCTAssertEqual(found.map(\.title), ["Bonde"])
+
+        controller.replace(library: Library.portable(PortableLibraryCache(), source: "empty"),
+                           podcasts: [], audiobooks: [])
+        let empty = await controller.search("Bonde", limit: 20)
+        XCTAssertTrue(empty.isEmpty)
+    }
+
     func testGlobalDestinationsUseExistingPagesAndSelectionRoutes() {
         let model = AppModel()
         model.navigation.open(.musicTrack(id: "song-1"))
