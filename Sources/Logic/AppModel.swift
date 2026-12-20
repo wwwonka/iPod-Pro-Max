@@ -34,6 +34,7 @@ public final class AppModel {
     public let subscriptions: SubscriptionController
     public let playlists: PlaylistActions
     public let plugins = PluginController()
+    public let globalSearch = GlobalSearchController()
     /// The songs offered to others by the plug-ins that share music.
     public let sharing: LibrarySharing
     /// Spectra and waveforms kept to draw faster.
@@ -83,8 +84,12 @@ public final class AppModel {
         connectDevices()
         connectPlayback()
         connectExit()
-        observations = [session.didChange, navigation.didChange, sources.didChange, devices.didChange, subscriptions.playlists.didChange, playlists.didChange]
-            .map { $0.observe { [didChange] in didChange.send() } }
+        observations = [session.didChange, navigation.didChange, sources.didChange, devices.didChange, subscriptions.playlists.didChange, playlists.didChange, podcasts.didChange]
+            .map { $0.observe { [didChange, weak self] in
+                didChange.send()
+                self?.refreshGlobalSearch()
+            } }
+        refreshGlobalSearch()
     }
 
     /// The player shows it, unless it shows a transfer: the last thing said counts once the transfer is over.
@@ -128,6 +133,15 @@ public final class AppModel {
             default: break
             }
         }
+    }
+
+    private func refreshGlobalSearch() {
+        globalSearch.update(
+            library: session.library,
+            podcasts: podcasts.shows,
+            audiobooks: sources.audiobooks,
+            libraryRevision: session.revision,
+            podcastRevision: podcasts.contentRevision)
     }
 
     private func libraryOpened(_ loaded: LoadedPortableLibrary, indexed: Library) async {
