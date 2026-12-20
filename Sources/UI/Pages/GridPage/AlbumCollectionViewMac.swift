@@ -142,6 +142,13 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
         return resigned
     }
     override func keyDown(with event: NSEvent) {
+        if PageFocusMemory.keyCode(event, is: 123) {
+            let atLeftEdge = selectionIndexPaths.first?.item == 0
+            if atLeftEdge {
+                PageFocusMemory.leaveContentLeft(event, in: window, atLeftEdge: true)
+                return
+            }
+        }
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "a" { selectAll(nil); return }
         if TrackInfoCommand.handle(event, selectedSongs) { return }
         super.keyDown(with: event)

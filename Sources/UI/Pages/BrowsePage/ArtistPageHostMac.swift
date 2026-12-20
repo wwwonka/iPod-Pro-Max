@@ -86,6 +86,11 @@ extension ArtistTrackList {
         }
 
         override func keyDown(with event: NSEvent) {
+            if PageFocusMemory.keyCode(event, is: 123), let table = scroll.documentView as? NSTableView,
+               table.selectedColumn == 0 {
+                PageFocusMemory.leaveContentLeft(event, in: window, atLeftEdge: true)
+                return
+            }
             if event.keyCode == 53, let table = scroll.documentView as? NSTableView {
                 table.deselectAll(nil)
                 return

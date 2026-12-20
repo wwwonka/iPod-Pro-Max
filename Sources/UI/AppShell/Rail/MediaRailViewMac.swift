@@ -6,6 +6,8 @@ import Foundation
 import MacTheme
 
 final class MediaRailView: NSView, NSMenuDelegate {
+    override var acceptsFirstResponder: Bool { true }
+
     var animateDeviceChanges = true
     var devices: [String] {
         get { model.devices }
@@ -73,6 +75,53 @@ final class MediaRailView: NSView, NSMenuDelegate {
         addSubview(moreButton)
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    func focusCurrentSection() {
+        guard let item = model.currentSection,
+              let button = button(for: item) ?? buttons.dropFirst().first else { return }
+        window?.makeFirstResponder(button)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if PageFocusMemory.keyCode(event, is: 126),
+           let next = model.section(steppedBy: -1) {
+            let from = model.sectionPosition?.index
+            selectSection(next)
+            animateKeyboardHighlight(from: from, to: next)
+            return
+        }
+        if PageFocusMemory.keyCode(event, is: 125),
+           let next = model.section(steppedBy: 1) {
+            let from = model.sectionPosition?.index
+            selectSection(next)
+            animateKeyboardHighlight(from: from, to: next)
+            return
+        }
+        if PageFocusMemory.keyCode(event, is: 124),
+           let window {
+            PageFocusMemory.focusSidebar(in: window)
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    private func animateKeyboardHighlight(from: Int?, to item: SidebarItem) {
+        let sections = model.sections
+        guard let target = sections.firstIndex(of: item),
+              let from else { return }
+        let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.14
+        swipeHighlight.settle(
+            [(0, Double(from)), (1, Double(target))],
+            duration: duration,
+            in: self,
+            slots: sections.map(button(for:)),
+            buttons: buttons,
+            canHandBack: { [weak self] in
+                guard let self else { return false }
+                return self.model.pendingSection == nil && self.model.currentSection == item
+            }
+        )
+    }
 
     // MARK: Menus
 

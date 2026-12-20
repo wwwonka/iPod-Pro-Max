@@ -11,6 +11,15 @@ import MacTheme
 /// button gets its own tint. The effects are drawn here (the system's toolbar bezel didn't follow
 /// the icons' shape), and nothing runs while the pointer is still.
 final class RailButton: NSButton {
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        if let rail = superview as? MediaRailView {
+            rail.keyDown(with: event)
+            return
+        }
+        super.keyDown(with: event)
+    }
     /// During a sidebar swipe, how much of the lit tint this button's glyph has: 0 to 1. Nil outside a swipe,
     /// when the button draws its own plate. The colors never change, only these layers' opacity.
     private(set) var swipeWeight: Double?

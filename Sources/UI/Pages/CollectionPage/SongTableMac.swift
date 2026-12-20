@@ -277,6 +277,10 @@ struct PlaylistColumns {
         return super.becomeFirstResponder()
     }
     override func keyDown(with event: NSEvent) {
+        if PageFocusMemory.keyCode(event, is: 123), selectedColumn == 0 {
+            PageFocusMemory.leaveContentLeft(event, in: window, atLeftEdge: true)
+            return
+        }
         if event.keyCode == 53 { handleEscape(); return }
         if TrackInfoCommand.handle(event, selectedSongs) { return }
         if event.keyCode == 36 || event.keyCode == 76, let first = selectedRowIndexes.first { play(first); return }  // Return

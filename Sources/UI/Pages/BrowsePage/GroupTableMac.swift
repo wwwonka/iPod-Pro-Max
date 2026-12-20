@@ -31,6 +31,10 @@ extension GroupList {
             return super.becomeFirstResponder()
         }
         override func keyDown(with event: NSEvent) {
+            if PageFocusMemory.keyCode(event, is: 123), selectedColumn == 0 {
+                PageFocusMemory.leaveContentLeft(event, in: window, atLeftEdge: true)
+                return
+            }
             if TrackInfoCommand.handle(event, selectedSongs) { return }
             super.keyDown(with: event)
         }

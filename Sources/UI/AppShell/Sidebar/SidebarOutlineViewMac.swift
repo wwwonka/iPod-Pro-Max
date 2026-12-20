@@ -262,6 +262,15 @@ final class MusicDropOutlineView: NSOutlineView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if PageFocusMemory.keyCode(event, is: 123),
+           let window {
+            PageFocusMemory.focusRail(in: window)
+            return
+        }
+        if PageFocusMemory.keyCode(event, is: 124) {
+            PageFocusMemory.shared.restoreContent()
+            return
+        }
         if selectedRow >= 0, let node = item(atRow: selectedRow) as? Sidebar.Node,
            case .playlist(let id) = node.item,
            let action = SidebarRules.keyAction(keyCode: event.keyCode, isPlaylist: true, isSubscribed: node.subscriptionID != nil) {

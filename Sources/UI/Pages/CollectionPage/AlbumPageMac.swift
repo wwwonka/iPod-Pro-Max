@@ -441,6 +441,10 @@ typealias PageMetrics = AlbumPageStyle
     override func menu(for event: NSEvent) -> NSMenu? { nil }
 
     override func keyDown(with event: NSEvent) {
+        if PageFocusMemory.keyCode(event, is: 123), table.selectedColumn == 0 {
+            PageFocusMemory.leaveContentLeft(event, in: window, atLeftEdge: true)
+            return
+        }
         if event.keyCode == 53 { table.handleEscape(); return }  // Escape
         super.keyDown(with: event)
     }

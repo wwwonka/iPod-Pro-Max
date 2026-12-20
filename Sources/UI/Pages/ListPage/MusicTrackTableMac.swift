@@ -252,6 +252,10 @@ class MusicTrackTable: NSTableView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if PageFocusMemory.keyCode(event, is: 123) {
+            PageFocusMemory.leaveContentLeft(event, in: window, atLeftEdge: selectedColumn == 0)
+            if PageFocusMemory.keyCode(event, is: 123), selectedColumn == 0 { return }
+        }
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
            event.charactersIgnoringModifiers?.lowercased() == "i",
            !selectedRowIndexes.isEmpty {
