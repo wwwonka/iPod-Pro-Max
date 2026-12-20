@@ -73,15 +73,15 @@ final class SectionLoupeGlyphMac: NSImageView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-/// The section bar's leading Back chevron (Apple Music style): shown only while a second page
-/// (an album or a playlist) sits over the grid the bar belongs to.
+/// The one Back chevron of every collection page (album, playlist, subscription), Apple Music style:
+/// the loupe's mirror image, with the same size and the same distance from its edge.
 @MainActor
 final class SectionBackButtonMac: SectionBarButtonMac {
     private let glyph = NSImageView()
     var onBack: () -> Void = {}
 
     init() {
-        super.init(width: SectionControlsStyle.height + 8)
+        super.init(width: SectionControlsStyle.loupeWidth)
         glyph.image = systemSymbol("chevron.left", pointSize: 13)
         glyph.imageScaling = .scaleNone
         glyph.setAccessibilityElement(false)

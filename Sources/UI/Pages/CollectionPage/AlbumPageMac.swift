@@ -126,7 +126,7 @@ enum AlbumPageBackGesture {
     let header = AlbumPageHeaderView()
     var cover: NSImageView { header.cover }
     var coverShadow: NSView { header.coverShadow }
-    let backButton = PageBackButtonMac(label: AlbumPageText.back)
+    let backButton = SectionBackButtonMac()
     let scroll = AlbumPageScrollView()
     private let content = PageContent()
     let table = SongTable()
@@ -209,7 +209,7 @@ enum AlbumPageBackGesture {
         }
         scroll.contentView.postsBoundsChangedNotifications = true
         ContentReflectionView.register(scroll, includesToolbar: true)
-        backButton.target = self; backButton.action = #selector(goBack)
+        backButton.onBack = { [weak self] in self?.onBack() }
         controlsBar.isHidden = true
         addSubview(controlsBar)
         addSubview(backButton)
@@ -244,18 +244,22 @@ enum AlbumPageBackGesture {
     /// A playlist opened from a tile covers its grid and leads back to it, like an album.
     private var overGrid = false
     var backInNavigationBar = false
-    private var showsBack: Bool { !table.playlistMode || overGrid }
-    private var showsDetailBack: Bool { showsBack && !backInNavigationBar }
+    /// A playlist opened from the sidebar with somewhere to go back to.
+    private var hasHistory = false
+    private var showsBack: Bool { !table.playlistMode || overGrid || hasHistory }
+    /// The same chevron on every collection page; the compact header never draws its own.
+    private var showsDetailBack: Bool { showsBack }
 
     func setBackInNavigationBar(_ inBar: Bool) {
         guard backInNavigationBar != inBar else { return }
         backInNavigationBar = inBar
-        compactHeader.backButton.isHidden = !showsDetailBack
-        backButton.isHidden = !showsDetailBack || !compactHeader.isHidden
+        backButton.isHidden = !showsDetailBack
     }
 
-    func configurePlaylist(_ context: TrackTable.Coordinator, overGrid: Bool = false, backInNavigationBar: Bool = false) {
+    func configurePlaylist(_ context: TrackTable.Coordinator, overGrid: Bool = false, backInNavigationBar: Bool = false,
+                           hasHistory: Bool = false) {
         self.overGrid = overGrid
+        self.hasHistory = hasHistory
         self.backInNavigationBar = backInNavigationBar
         table.coordinator = context
         context.table = table
@@ -268,7 +272,7 @@ enum AlbumPageBackGesture {
             rule.isHidden = true
             needsLayout = true
         }
-        backButton.isHidden = !overGrid || backInNavigationBar || !compactHeader.isHidden
+        backButton.isHidden = !showsDetailBack
         backdrop.alphaValue = 1
         // Without a grid underneath to hide, the page sits on the content glass itself, like Artists.
         backdrop.gridBlur.isHidden = !overGrid
@@ -304,9 +308,9 @@ enum AlbumPageBackGesture {
         emptyView.isHidden = !empty
         footer.stringValue = words.footer
         compactHeader.configure(title: album.title, subtitle: album.sourcePluginID == nil ? album.artist : words.artist,
-                                tint: header.tint, showsBack: showsDetailBack, fillsMore: table.playlistMode,
+                                tint: header.tint, showsBack: false, fillsMore: table.playlistMode,
                                 showsTransport: !empty)
-        backButton.isHidden = !showsDetailBack || !compactHeader.isHidden
+        backButton.isHidden = !showsDetailBack
         if !sameAlbum {
             backdrop.showArtwork(album, folder: folder)
             // Another album or playlist starts from the top, without the compact header.
@@ -340,6 +344,11 @@ enum AlbumPageBackGesture {
         let frame = compact ? compactHeader.controlsFrame(preferred: width) : AlbumPageHeaderLayout.controlsFrame(width: bounds.width, preferred: width)
         let target = frame.offsetBy(dx: 0, dy: topInset)
         if controls.frame != target { controls.frame = target }
+        // The chevron mirrors the closed loupe, flush with the controls' trailing edge.
+        let back = NSRect(x: bounds.width - target.maxX, y: target.minY + (target.height - SectionControlsStyle.height) / 2,
+                          width: SectionControlsStyle.loupeWidth, height: SectionControlsStyle.height)
+        if backButton.frame != back { backButton.frame = back }
+        if subviews.last !== backButton { addSubview(backButton, positioned: .above, relativeTo: nil) }
         // A pinned plate separates the controls from the title and actions as they scroll underneath.
         let hidePlate = compact || scrollOffset <= 0
         if controlsBar.isHidden != hidePlate { controlsBar.isHidden = hidePlate }
@@ -360,7 +369,7 @@ enum AlbumPageBackGesture {
         guard shown == compactHeader.isHidden else { return }
         compactHeader.setShown(shown)
         columnHeader.isHidden = shown || isEmptyCollection
-        backButton.isHidden = !showsDetailBack || shown
+        backButton.isHidden = !showsDetailBack
     }
 
     /// A row scrolled to (revealed, or reached with the arrows) doesn't stay under the compact header.
@@ -387,7 +396,6 @@ enum AlbumPageBackGesture {
         defer { CATransaction.commit() }
         backdrop.frame = NSRect(x: 0, y: topInset, width: bounds.width, height: max(0, bounds.height - topInset))
         backdrop.layoutSubtreeIfNeeded()
-        backButton.frame = NSRect(x: AlbumPageStyle.backInset, y: topInset + AlbumPageStyle.backInset, width: AlbumPageStyle.backSize, height: AlbumPageStyle.backSize)
         if scroll.frame != bounds { scroll.frame = bounds }
         if scroll.contentInsets.top != topInset {
             scroll.contentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)

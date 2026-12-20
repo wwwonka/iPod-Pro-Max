@@ -61,16 +61,8 @@ import AppLogic
         }
         /// Told, when placing the bar, whether the list starts at the top of the panel, under the toolbar.
         var onPlaceHeader: ((Bool) -> Void)?
-        /// A page shown over the list (an Album page): it gets the list's frame and the inset below the bar,
-        /// which stays above it so its Back chevron and `Filter` remain reachable on the second page.
-        var overlay: NSView? {
-            didSet {
-                if let overlay, let headerBar, overlay.superview === self {
-                    addSubview(headerBar, positioned: .above, relativeTo: overlay)
-                }
-                place()
-            }
-        }
+        /// A page shown over the list (an Album page): it gets the list's frame and toolbar inset.
+        var overlay: NSView? { didSet { place() } }
         var onPlaceOverlay: ((NSView, CGFloat) -> Void)?
 
         init(_ scroll: NSScrollView) {
@@ -134,7 +126,7 @@ import AppLogic
             defer {
                 if let overlay {
                     if overlay.frame != frame { overlay.frame = frame }
-                    onPlaceOverlay?(overlay, max(0, scroll.contentInsets.top))
+                    onPlaceOverlay?(overlay, max(0, scroll.contentInsets.top - barHeight))
                 }
                 ContentReflectionView.refreshToolbarMask()
                 FloatingScroller.attach(to: scroll)

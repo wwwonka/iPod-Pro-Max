@@ -274,33 +274,31 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         let detailPage = try #require(pages.first)
         #expect(pages.count == 1 && detailPage.album?.id == id && detailPage.table.rows.count == 3)
         let frameRoot = try #require(window.contentView?.superview)
-        let back = try #require(coordinator.backButton)
+        let back = detailPage.backButton
         let visibleBackButtons = (all(PageBackButtonMac.self, in: frameRoot) as [NSView] + all(SectionBackButtonMac.self, in: frameRoot))
             .filter { !$0.isHiddenOrHasHiddenAncestor }
-        #expect(visibleBackButtons.count == 1 && visibleBackButtons.first === back,
-                "strictly one visible Back chevron, hosted in the grid's section bar")
-        #expect(detailPage.backButton.isHidden && detailPage.compactHeader.backButton.isHidden,
-                "the section bar Back chevron replaces both detail back buttons")
+        #expect(visibleBackButtons.count == 1 && visibleBackButtons.first === back, "strictly one visible Back chevron")
+        #expect(detailPage.compactHeader.backButton.isHidden)
         let duplicateTextButtons = all(NSButton.self, in: frameRoot).filter { !$0.isHidden && $0.title.contains("All ") }
         #expect(duplicateTextButtons.isEmpty, "no duplicate .backToAll button remains")
 
-        // Verify hit-testing and non-overlapping geometry after window controls at narrow and standard widths.
+        // The chevron mirrors the loupe: same size, same distance from its edge, same vertical centre.
         for width in [820.0, 1000.0] {
             var resized = window.frame; resized.size.width = width
             window.setFrame(resized, display: false)
             try await draw()
-            let bar = try #require(back.superview as? TranslucentPageHeaderBar)
-            let controls = try #require(coordinator.sectionControls)
-            #expect(controls.superview === bar && !back.isHidden)
-            #expect(back.frame.minX < 20 && back.frame.maxX < controls.frame.minX, "Back leads the section bar, before Filter")
-            #expect(abs(back.frame.midY - bar.bounds.midY) <= 0.5)
+            detailPage.layoutSubtreeIfNeeded()
+            let loupe = detailPage.controls.loupe.convert(detailPage.controls.loupe.bounds, to: detailPage)
+            #expect(!back.isHidden && back.superview === detailPage)
+            #expect(abs(back.frame.minX - (detailPage.bounds.width - loupe.maxX)) <= 0.5)
+            #expect(abs(back.frame.midY - loupe.midY) <= 0.5 && back.frame.size == loupe.size)
             let backCenter = back.convert(NSPoint(x: back.bounds.midX, y: back.bounds.midY), to: frameRoot)
             #expect(frameRoot.hitTest(backCenter) === back, "nothing intercepts clicks on the Back chevron")
         }
 
         // Anti-double-close guard: clicking Back twice while the playlist overlay fades out stays in the folder.
         back.performClick(nil)
-        #expect(coordinator.overlay.closingPage && back.isHidden)
+        #expect(coordinator.overlay.closingPage)
         back.performClick(nil)
         #expect(nav.page == .allPlaylists && nav.playlistFolder == "folder", "a double Back during fade-out stays in the folder")
         try await draw()
@@ -363,24 +361,20 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         try await draw()
         let grid = try #require(all(AlbumCollectionView.self, in: root).first)
         let coordinator = try #require(grid.coordinator)
-        let back = try #require(coordinator.backButton)
-        #expect(back.isHidden, "no Back chevron on a grid's first page")
 
         coordinator.activate(IndexPath(item: 0, section: 0), in: grid)
         try await draw()
         let firstOverlay = try #require(coordinator.overlay.page)
         let frameRoot = try #require(window.contentView?.superview)
         #expect(nav.gridAlbum == "album-0" && nav.canGoBack)
-        #expect(!back.isHidden)
-        #expect(firstOverlay.backButton.isHidden && firstOverlay.compactHeader.backButton.isHidden,
-                "old detail backButton stays hidden even when previousPage == nil")
+        let back = firstOverlay.backButton
+        #expect(!back.isHidden && firstOverlay.compactHeader.backButton.isHidden)
         #expect(all(PageBackButtonMac.self, in: frameRoot).filter { !$0.isHiddenOrHasHiddenAncestor }.isEmpty)
 
         back.performClick(nil)
         #expect(nav.gridAlbum == nil && nav.page == .albums && !nav.canGoBack)
         try await draw()
         try await waitOverlayClosed(coordinator)
-        #expect(back.isHidden)
 
         // Case 2: previousPage != nil (Songs -> Albums -> Album tile), closed via double AppKit swipe.
         resetNavigation(nav, to: .music)
@@ -388,12 +382,11 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         try await draw()
         let mountedGrid = try #require(all(AlbumCollectionView.self, in: root).first)
         let mountedCoord = try #require(mountedGrid.coordinator)
-        #expect(nav.page == .albums && nav.canGoBack && mountedCoord.backButton?.isHidden == true,
-                "history alone never shows the chevron: only a grid's second page does")
+        #expect(nav.page == .albums && nav.canGoBack)
         mountedCoord.activate(IndexPath(item: 1, section: 0), in: mountedGrid)
         try await draw()
         let secondOverlay = try #require(mountedCoord.overlay.page)
-        #expect(nav.gridAlbum == "album-1" && secondOverlay.backButton.isHidden && secondOverlay.compactHeader.backButton.isHidden)
+        #expect(nav.gridAlbum == "album-1" && !secondOverlay.backButton.isHidden && secondOverlay.compactHeader.backButton.isHidden)
 
         let swipeEvent = try makeBackSwipeEvent()
         secondOverlay.table.swipe(with: swipeEvent)
@@ -402,18 +395,17 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
                 "swiping back closes the album overlay to the Albums grid instead of ejecting to previousPage")
         // Second swipe and header click while still fading out must both be ignored by the double-close guard.
         secondOverlay.table.swipe(with: swipeEvent)
-        mountedCoord.backButton?.performClick(nil)
+        secondOverlay.backButton.performClick(nil)
         #expect(nav.page == .albums && nav.canGoBack, "duplicate swipe/click during fade-out does not pop previousPage")
 
         try await draw()
         try await waitOverlayClosed(mountedCoord)
         #expect(all(AlbumCollectionView.self, in: root).first === mountedGrid)
 
-        #expect(mountedCoord.backButton?.isHidden == true)
         withExtendedLifetime(chrome) {}
     }
 
-    @Test func playlistToPlaylistOutsideGridHasNoChevronAndReturnsViaAppKitSwipe() async throws {
+    @Test func playlistToPlaylistOutsideGridShowsTheChevronAndReturnsViaClickAndSwipe() async throws {
         window.close()
         let model = AppModel.shared, nav = model.navigation
         let (library, savedPage) = (model.session.library, nav.page)
@@ -456,13 +448,13 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
                 .filter { !$0.isHiddenOrHasHiddenAncestor }.count
         }
 
-        // Playlist A -> Playlist B: not a grid's second page, so no chevron anywhere.
+        // Playlist A -> Playlist B: the same chevron, which leads back to Playlist A.
         nav.go(to: .playlist("pl-b"))
         try await draw()
         let pageB1 = try #require(all(AlbumPageView.self, in: root).first)
-        #expect(nav.gridDetail == nil && nav.canGoBack && visibleChevrons() == 0)
-        #expect(pageB1.backButton.isHidden && pageB1.backdrop.veil.isHidden)
-        nav.closeDetail()
+        #expect(nav.gridDetail == nil && nav.canGoBack && visibleChevrons() == 1)
+        #expect(!pageB1.backButton.isHidden && pageB1.backdrop.veil.isHidden)
+        pageB1.backButton.performClick(nil)
         try await draw()
         #expect(nav.page == .playlist("pl-a") && !nav.canGoBack)
 
@@ -470,7 +462,7 @@ private final class FocusableView: NSView { override var acceptsFirstResponder: 
         nav.go(to: .playlist("pl-b"))
         try await draw()
         let pageB2 = try #require(all(AlbumPageView.self, in: root).first)
-        #expect(nav.page == .playlist("pl-b") && nav.canGoBack && visibleChevrons() == 0)
+        #expect(nav.page == .playlist("pl-b") && nav.canGoBack && visibleChevrons() == 1)
         let swipeEvent = try makeBackSwipeEvent()
         pageB2.table.swipe(with: swipeEvent)
         try await draw()
