@@ -395,10 +395,16 @@ struct TrackTable: NSViewRepresentable {
                     item.representedObject = id
                     item.state = checked ? .on : .off
                     item.isEnabled = enabled
+                case .restoreDefaults:
+                    item = NSMenuItem(title: "Restore Default Columns", action: #selector(restoreDefaultColumns(_:)), keyEquivalent: "")
                 }
                 item.target = self
                 menu.addItem(item)
             }
+        }
+
+        @objc private func restoreDefaultColumns(_ sender: NSMenuItem) {
+            AppModel.shared.appearance.restoreDefaultColumns(for: listKind)
         }
 
         @objc private func toggleColumn(_ sender: NSMenuItem) {

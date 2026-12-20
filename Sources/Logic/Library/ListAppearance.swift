@@ -124,6 +124,19 @@ public final class ListAppearance {
         didChange.send()
     }
 
+    /// Restore only this list kind's visible columns to their built-in defaults.
+    public func restoreDefaultColumns(for kind: TrackListKind) {
+        hiddenColumnsByList[kind] = kind.defaultHiddenColumns
+        if let store {
+            PortablePreferences.shared.change(in: store) { settings in
+                settings.hiddenTrackColumnsByList.removeValue(forKey: kind.rawValue)
+                settings.shownTrackColumnsByList.removeValue(forKey: kind.rawValue)
+                if kind == .allSongs { settings.hiddenTrackColumns = nil }
+            }
+        }
+        didChange.send()
+    }
+
     /// Shows column `id` just left of column `anchor`, or last when nil: one change to the lists and one to the
     /// settings, so neither is ever seen moved but hidden, or shown in its old place. True when it was hidden: a
     /// new column, which reveals itself, rather than one that moves.

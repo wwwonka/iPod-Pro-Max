@@ -94,12 +94,13 @@ public enum TrackHeaderItem {
     case sizeAll(String)
     case separator
     case toggle(id: String, title: String, checked: Bool, enabled: Bool)
+    case restoreDefaults
 
     public static func menu(column: TrackColumn?, hidden: Set<String>, kind: TrackListKind = .allSongs) -> [Self] {
         [.size("Auto Size Column", enabled: column?.sortKind != nil),
          .sizeAll("Auto Size All Columns"), .separator] +
         trackColumns.filter { $0.sortKind != nil && TrackListColumns.isAvailable($0.id, for: kind) }.map {
             .toggle(id: $0.id, title: $0.menuTitle, checked: $0.locked || !hidden.contains($0.id), enabled: !$0.locked)
-        }
+        } + [.separator, .restoreDefaults]
     }
 }

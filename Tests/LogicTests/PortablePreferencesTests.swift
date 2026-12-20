@@ -128,6 +128,29 @@ final class PortablePreferencesTests: XCTestCase {
         }
     }
 
+    func testRestoreDefaultColumnsKeepsOtherSettingsForOtherLists() async throws {
+        var before = PortableSettings()
+        before.hiddenTrackColumnsByList = ["allSongs": ["album"], "recentMusic": ["artist"]]
+        before.shownTrackColumnsByList = ["allSongs": ["genre"], "recentMusic": ["comment"]]
+        before.trackColumnOrderByList = ["allSongs": ["title", "genre", "artist"], "recentMusic": ["title", "album"]]
+        before.trackColumnWidthsByList = ["allSongs": ["title": 0.6], "recentMusic": ["title": 0.7]]
+        try library.store.data.write(before, to: "settings.json")
+        let appearance = ListAppearance()
+        appearance.load(saved(), store: library.store)
+
+        appearance.restoreDefaultColumns(for: .allSongs)
+        try await PortablePreferences.shared.flush()
+        let after = try XCTUnwrap(saved())
+        XCTAssertNil(after.hiddenTrackColumnsByList["allSongs"])
+        XCTAssertNil(after.shownTrackColumnsByList["allSongs"])
+        XCTAssertNil(after.hiddenTrackColumns)
+        XCTAssertEqual(after.hiddenTrackColumnsByList["recentMusic"], ["artist"])
+        XCTAssertEqual(after.shownTrackColumnsByList["recentMusic"], ["comment"])
+        XCTAssertEqual(after.trackColumnOrderByList, before.trackColumnOrderByList)
+        XCTAssertEqual(after.trackColumnWidthsByList, before.trackColumnWidthsByList)
+        XCTAssertEqual(appearance.hiddenColumns(for: .allSongs), TrackListKind.allSongs.defaultHiddenColumns)
+    }
+
     private var library: TestLibrary!
     private let preferences = PortablePreferences()
 
