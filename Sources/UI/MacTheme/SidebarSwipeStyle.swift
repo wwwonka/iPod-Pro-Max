@@ -119,6 +119,8 @@ public enum SectionTitleRollStyle {
     }
     /// Share of the title's height that both titles travel.
     public static let travel = 0.6
+    /// Size of a title at the far end of its travel, anchored at its leading edge.
+    public static let farScale = 0.96
     public static let leaving = Part(delay: 0, moveDuration: 0.2, fadeDuration: 0.12, curve: (0.4, 0, 1, 1))
     public static let entering = Part(delay: 0.04, moveDuration: 0.3, fadeDuration: 0.2, curve: (0.16, 1, 0.3, 1))
     /// Reduce Motion: both titles cross-fade in place.

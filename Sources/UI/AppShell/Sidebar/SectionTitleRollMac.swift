@@ -97,7 +97,17 @@ import MacTheme
             }
             let group = CAAnimationGroup()
             group.animations = [child("opacity", opacity.from, opacity.to, part.fadeDuration)]
-            if let y { group.animations?.append(child("transform.translation.y", y.from, y.to, part.moveDuration)) }
+            if let y {
+                // Full size at the title's place, slightly smaller at the far end; anchored at the
+                // leading edge, on the centre line.
+                func pose(_ y: CGFloat) -> CATransform3D {
+                    let scale = y == 0 ? 1 : CGFloat(Style.farScale)
+                    let x = -layer.anchorPoint.x * layer.bounds.width, middle = (0.5 - layer.anchorPoint.y) * layer.bounds.height
+                    let scaled = CATransform3DScale(CATransform3DMakeTranslation(x, middle + y, 0), scale, scale, 1)
+                    return CATransform3DTranslate(scaled, -x, -middle, 0)
+                }
+                group.animations?.append(child("transform", pose(y.from), pose(y.to), part.moveDuration))
+            }
             group.duration = part.delay + max(part.moveDuration, part.fadeDuration)
             // The last frame holds until the box goes.
             group.fillMode = .forwards

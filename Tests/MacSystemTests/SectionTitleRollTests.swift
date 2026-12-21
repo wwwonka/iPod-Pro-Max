@@ -43,10 +43,19 @@ import Testing
         let box = SectionTitleRollMac.play(.roll(upward: upward), from: "Music", over: label, in: host)
         #expect(box.clipsToBounds && box.bounds.height == label.frame.height && label.isHidden)
         let distance = box.bounds.height * Style.travel * (upward ? -1 : 1)
-        let out = try #require(animation("transform.translation.y", on: box.subviews[0]))
-        let into = try #require(animation("transform.translation.y", on: box.subviews[1]))
-        #expect(out.fromValue as? CGFloat == 0 && out.toValue as? CGFloat == distance)
-        #expect(into.fromValue as? CGFloat == -distance && into.toValue as? CGFloat == 0)
+        let out = try #require(animation("transform", on: box.subviews[0]))
+        let into = try #require(animation("transform", on: box.subviews[1]))
+        for (view, animation, start, end) in [(box.subviews[0], out, 0, distance), (box.subviews[1], into, -distance, 0)] {
+            let layer = try #require(view.layer)
+            for (value, y) in [(animation.fromValue, start), (animation.toValue, end)] {
+                let pose = try #require(value as? CATransform3D)
+                #expect(abs(pose.m11 - (y == 0 ? 1 : Style.farScale)) < 0.0001 && pose.m11 == pose.m22)
+                // The leading edge's middle moves vertically only.
+                let edge = CGPoint(x: -layer.anchorPoint.x * layer.bounds.width, y: (0.5 - layer.anchorPoint.y) * layer.bounds.height)
+                let moved = edge.applying(CATransform3DGetAffineTransform(pose))
+                #expect(abs(moved.x - edge.x) < 0.001 && abs(moved.y - edge.y - y) < 0.001)
+            }
+        }
         #expect(out.duration == Style.leaving.moveDuration && into.duration == Style.entering.moveDuration)
         #expect(out.beginTime == 0 && into.beginTime == Style.entering.delay)
         #expect(box.subviews.allSatisfy { group(on: $0)?.beginTime == 0 }, "starts with the frame shown, not with the click")
@@ -61,7 +70,7 @@ import Testing
         let box = SectionTitleRollMac.play(transition, from: "Music", over: label, in: host)
         #expect(Style.reducedFade.fadeDuration == 0.15)
         for view in box.subviews {
-            #expect(group(on: view)?.animations?.count == 1, "no movement")
+            #expect(group(on: view)?.animations?.count == 1, "neither movement nor scale")
             #expect(animation("opacity", on: view)?.duration == Style.reducedFade.fadeDuration)
         }
     }
