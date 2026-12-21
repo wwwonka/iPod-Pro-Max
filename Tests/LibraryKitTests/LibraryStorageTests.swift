@@ -3,6 +3,14 @@ import XCTest
 
 /// What the app remembers survives unplugged iPods, damaged files and moved folders.
 final class LibraryStorageTests: XCTestCase {
+    func testTrackWidthsRoundTripAndLegacySettings() throws {
+        let decoder = JSONDecoder()
+        var settings = try decoder.decode(PortableSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(settings.trackColumnWidthsByList, [:])
+        settings.trackColumnWidthsByList = ["allSongs": ["title": 0.55, "artist": 0.45]]
+        XCTAssertEqual(try decoder.decode(PortableSettings.self, from: JSONEncoder().encode(settings)), settings)
+    }
+
     /// A folder that looks like a connected iPod, inside a folder to delete afterwards.
     private func fixture() throws -> (base: URL, mountPoint: URL) {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("library-storage-" + UUID().uuidString)

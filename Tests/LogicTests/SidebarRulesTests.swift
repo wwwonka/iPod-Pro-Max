@@ -136,4 +136,11 @@ import Testing
         let musicEntry = singleVisible.first { $0.persistentName == "music" }!
         #expect(musicEntry.checked && !musicEntry.enabled)
     }
+
+    @Test func aSubscriptionOffersToKeepUnofficialSongsOut() {
+        let offered = SidebarRules.actions(subscribed: true, syncing: false, sourceName: "Example", keepsUnofficialOut: true)
+        #expect(offered.contains(.keepUnofficialOut(on: true)))
+        let other = SidebarRules.actions(subscribed: true, syncing: false, sourceName: "Example")
+        #expect(!other.contains(.keepUnofficialOut(on: false)))
+    }
 }

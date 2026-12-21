@@ -10,6 +10,37 @@ public enum SidebarSwipeStyle {
     public static let settleSpringDamping = 40.0
     public static let settleSpringStiffness = 480.0
 
+    /// How far a spring released at rest has gone at `time`, from 0 to 1: Core Animation's own curve,
+    /// for what must move with a page without being one. Held at 1 rather than passing it.
+    public static func springProgress(at time: Double, damping: Double, stiffness: Double) -> Double {
+        let natural = stiffness.squareRoot()
+        let ratio = damping / (2 * natural)
+        guard ratio < 1 else { return min(1, 1 - exp(-natural * time) * (1 + natural * time)) }
+        let decay = ratio * natural
+        let swing = natural * (1 - ratio * ratio).squareRoot()
+        return min(1, 1 - exp(-decay * time) * (cos(swing * time) + decay / swing * sin(swing * time)))
+    }
+
+    /// The strip's positions, in pages, from `start` to `end` while its spring plays: `time` goes from
+    /// 0 to 1. Each page passed on the way has its own point, so that it is seen alone for that instant.
+    public static func springPath(from start: Double, to end: Double, damping: Double, stiffness: Double,
+                                  duration: Double) -> [(time: Double, position: Double)] {
+        let steps = max(1, Int((duration * 120).rounded(.up)))
+        var path = [(time: 0.0, position: start)]
+        for step in 1...steps {
+            let time = Double(step) / Double(steps), last = path[path.count - 1]
+            let position = step == steps ? end : start + (end - start) * springProgress(
+                at: duration * time, damping: damping, stiffness: stiffness)
+            let low = min(last.position, position), high = max(last.position, position)
+            let passed = stride(from: low.rounded(.up), through: high, by: 1).filter { $0 > low && $0 < high }
+            for page in end < start ? passed.reversed() : passed {
+                path.append((last.time + (time - last.time) * (page - last.position) / (position - last.position), page))
+            }
+            path.append((time, position))
+        }
+        return path
+    }
+
     // Page dots pill
     public static let dotSize = 5.0
     public static let dotGap = 7.0
@@ -73,4 +104,25 @@ public enum PageDotsLayout {
         let rest = hovered ? SidebarSwipeStyle.hoveredDotAlpha : SidebarSwipeStyle.restDotAlpha
         return rest + (1 - rest) * lit
     }
+}
+
+/// The section title's vertical roll on a rail click: the old title steps aside quickly, the new one
+/// follows a moment later and settles gently.
+public enum SectionTitleRollStyle {
+    /// One title's part in the roll.
+    public struct Part: Sendable {
+        public let delay: Double
+        public let moveDuration: Double
+        public let fadeDuration: Double
+        /// Cubic-bezier control points.
+        public let curve: (Float, Float, Float, Float)
+    }
+    /// Share of the title's height that both titles travel.
+    public static let travel = 0.6
+    /// Size of a title at the far end of its travel, anchored at its leading edge.
+    public static let farScale = 0.96
+    public static let leaving = Part(delay: 0, moveDuration: 0.2, fadeDuration: 0.12, curve: (0.4, 0, 1, 1))
+    public static let entering = Part(delay: 0.04, moveDuration: 0.3, fadeDuration: 0.2, curve: (0.16, 1, 0.3, 1))
+    /// Reduce Motion: both titles cross-fade in place.
+    public static let reducedFade = Part(delay: 0, moveDuration: 0, fadeDuration: 0.15, curve: (0.25, 0.1, 0.25, 1))
 }

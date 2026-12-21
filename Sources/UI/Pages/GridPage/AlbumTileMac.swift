@@ -18,6 +18,9 @@ final class AccessibleAlbumTileView: NSView {
 }
 
 final class AlbumTile: NSCollectionViewItem {
+    /// Keys of the glides to a new column, several of which can be running.
+    static let glidePrefix = "glide"
+    var isGliding: Bool { view.layer?.animationKeys()?.contains { $0.hasPrefix(Self.glidePrefix) } == true }
     var onActivate: () -> Void = {}
     var onPlayAlbum: () -> Void = {}
     var onHoverChange: (AlbumTile, Bool, Bool) -> Void = { _, _, _ in }
@@ -254,6 +257,7 @@ final class AlbumTile: NSCollectionViewItem {
         }
         accessibleView.clipsToBounds = false
         view = accessibleView
+        accessibleView.wantsLayer = true
         selectionRing.frame = NSRect(x: 0, y: 50, width: 172, height: 172)
         selectionRing.wantsLayer = true
         selectionRing.layer?.cornerRadius = AlbumGridStyle.gameRingRadius
@@ -287,12 +291,14 @@ final class AlbumTile: NSCollectionViewItem {
         isPlaying: Bool = false,
         interactionBlocked: Bool = false,
         draggingHidden: Bool = false,
-        retained: NSImage? = nil
+        retained: NSImage? = nil,
+        coverRows: [TrackRow]? = nil
     ) {
         _ = view
         let previousURL = albumID == album.id && hasRealArtwork ? artworkURL : nil
         albumID = album.id; task?.cancel()
-        let rows = album.rows
+        // A dropped cover is for the whole album, filtered grid or not.
+        let rows = coverRows ?? album.rows
         coverDrop.onImageDrop = rows.isEmpty ? nil : { [weak self] file in
             let id = album.id
             ImageDrop.setAlbumCover(file, rows: rows) { image in
@@ -321,7 +327,7 @@ final class AlbumTile: NSCollectionViewItem {
             artworkURL = nil; hasRealArtwork = false
             cover.image = fallbackArtwork; return
         }
-        let url = folder.appendingPathComponent(key + ".jpg")
+        let url = AlbumGridArtwork.url(key, in: folder)
         artworkURL = url
         // The same album with a new cover (one was dropped on it): keep the old one until the new one fades in.
         let replacing = previousURL != nil && previousURL != url
@@ -344,6 +350,8 @@ final class AlbumTile: NSCollectionViewItem {
     }
     override func prepareForReuse() {
         super.prepareForReuse()
+        // A reused tile is another item: it must not inherit a glide.
+        for key in view.layer?.animationKeys() ?? [] where key.hasPrefix(Self.glidePrefix) { view.layer?.removeAnimation(forKey: key) }
         task?.cancel()
         albumID = ""
         artworkURL = nil

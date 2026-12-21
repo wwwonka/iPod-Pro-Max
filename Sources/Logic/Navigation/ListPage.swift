@@ -35,8 +35,14 @@ public struct ListPage {
             add = session.addTracks
             remove = session.removeTracks
         }
-        reorder = navigation.playlistID.map { id in
-            { session.reorderTracks($0, to: $1, inPlaylist: id) }
+        if let id = navigation.playlistID, navigation.canReorderPlaylist(id), collection?.isFolder == false {
+            reorder = { ids, target in
+                // A drag may have started before search, filtering or a page change.
+                guard navigation.canReorderPlaylist(id) else { return }
+                session.reorderTracks(ids, to: target, inPlaylist: id)
+            }
+        } else {
+            reorder = nil
         }
         toggleFavorite = shown.listsSongs ? { session.setFavorite($1, ids: $0) } : nil
         select = { [page = navigation.page] ids in

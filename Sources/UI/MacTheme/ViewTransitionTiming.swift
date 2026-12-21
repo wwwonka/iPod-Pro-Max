@@ -20,6 +20,8 @@ public enum ViewTransitionTiming {
     public static let rowFade = 0.32
     /// How far (points) a song rises while it fades in.
     public static let rowRise = 5.0
+    /// The same for a song scrolled to: further, to be seen over the movement of the list.
+    public static let scrollRise = 8.0
     /// Let the card settle into view just before its typography.
     public static let rowTextLead = 0.035
     /// Kept as a bound for shared row-delay callers; rows currently arrive together.

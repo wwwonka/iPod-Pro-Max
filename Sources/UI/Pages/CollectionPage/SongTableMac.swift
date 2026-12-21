@@ -42,7 +42,7 @@ struct PlaylistColumns {
         let card = NSRect(x: PageMetrics.margin, y: 0, width: max(0, bounds.width - PageMetrics.margin - PageMetrics.rightMargin), height: bounds.height)
         let c = PlaylistColumns(card: card)
         let h = ceil(labels[0].intrinsicContentSize.height)
-        let y = (bounds.height - h) / 2 - 2
+        let y = bounds.height - h - TrackTableGeometry.headerTextBottom
         labels[0].frame = NSRect(x: c.thumb, y: y, width: c.artist - c.thumb - 12, height: h)
         labels[1].frame = NSRect(x: c.artist, y: y, width: c.album - c.artist - 12, height: h)
         labels[2].frame = NSRect(x: c.album, y: y, width: c.timeRight - 64 - c.album, height: h)
@@ -74,6 +74,7 @@ struct PlaylistColumns {
     var rows: [TrackRow] = []
     var folder: URL?
     var playlistMode = false
+    var onBackGesture: () -> Void = {}
     var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
     var onToggleFavorite: (([String], Bool) -> Void)?
     var onRowAdded: (NSTableRowView, Int) -> Void = { _, _ in }
@@ -123,9 +124,13 @@ struct PlaylistColumns {
 
     func show(_ rows: [TrackRow]) {
         guard !self.rows.sameStorage(as: rows) && self.rows != rows else { return }
-        let selection = selectedRowIndexes
+        let selected = Set(selectedRowIndexes.compactMap { index -> String? in
+            guard self.rows.indices.contains(index) else { return nil }
+            return self.rows[index].subscriptionKey ?? self.rows[index].id
+        })
         self.rows = rows; reloadData()
-        selectRowIndexes(IndexSet(selection.filter { rows.indices.contains($0) }), byExtendingSelection: false)
+        let restored = TrackListSort.reselect(selected, in: rows) { $0.subscriptionKey ?? $0.id }
+        selectRowIndexes(IndexSet(restored), byExtendingSelection: false)
     }
     func refreshFavorites() {
         enumerateAvailableRowViews { view, row in
@@ -228,12 +233,21 @@ struct PlaylistColumns {
                 return
             }
         }
+        if clicked < 0 || point.x < PageMetrics.margin || point.x >= bounds.width - PageMetrics.rightMargin {
+            focusAndClearSelection()
+            return
+        }
         super.mouseDown(with: event)
     }
-    @objc private func playClicked() { play(clickedRow) }
-    private func play(_ index: Int) {
+
+    func focusAndClearSelection() {
+        window?.makeFirstResponder(self)
+        if !selectedRowIndexes.isEmpty { deselectAll(nil) }
+    }
+    @objc private func playClicked() { play(clickedRow, toggleCurrent: false) }
+    private func play(_ index: Int, toggleCurrent: Bool = true) {
         guard rows.indices.contains(index), rows[index].path != nil else { return }
-        if AppModel.shared.playback.toggle(ifCurrentIn: [rows[index]]) { return }
+        if toggleCurrent && AppModel.shared.playback.toggle(ifCurrentIn: [rows[index]]) { return }
         onPlay(rows[index], rows)
     }
 
@@ -247,7 +261,9 @@ struct PlaylistColumns {
         }
     }
 
+    var dismissFilter: () -> Bool = { false }
     func handleEscape() {
+        if dismissFilter() { return }
         if !selectedRowIndexes.isEmpty { deselectAll(nil) }
         else { onCancel() }
     }
@@ -261,7 +277,15 @@ struct PlaylistColumns {
                                   listing: { [weak self] in self.map { TrackInfoSelection.songs([$0.rows]) } ?? [] })
         return super.becomeFirstResponder()
     }
+    override func swipe(with event: NSEvent) {
+        if AlbumPageBackGesture.handle(deltaX: event.deltaX, onBack: onBackGesture) { return }
+        super.swipe(with: event)
+    }
     override func keyDown(with event: NSEvent) {
+        if PageFocusMemory.keyCode(event, is: 123), selectedColumn == 0 {
+            PageFocusMemory.leaveContentLeft(event, in: window, atLeftEdge: true)
+            return
+        }
         if event.keyCode == 53 { handleEscape(); return }
         if TrackInfoCommand.handle(event, selectedSongs) { return }
         if event.keyCode == 36 || event.keyCode == 76, let first = selectedRowIndexes.first { play(first); return }  // Return
@@ -274,10 +298,16 @@ struct PlaylistColumns {
         if !selectedRowIndexes.contains(clicked) { selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false) }
         return songMenu()
     }
+    func collectionMenu() -> NSMenu {
+        if coordinator != nil {
+            return menuForRow(0, targets: IndexSet(rows.indices)) ?? NSMenu()
+        }
+        return songMenu(songs: rows)
+    }
+
     func songMenu(songs: [TrackRow]? = nil) -> NSMenu {
         let targets = songs ?? selectedSongs()
         if coordinator != nil, !rows.isEmpty {
-            if songs?.count == rows.count { selectAll(nil) }
             return menuForRow(selectedRowIndexes.first ?? 0) ?? NSMenu()
         }
         return rowMenu.make(

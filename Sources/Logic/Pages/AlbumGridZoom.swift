@@ -9,8 +9,8 @@ public struct AlbumGridZoom {
         private let fraction: Double
         private let viewportY: Double
 
-        /// The gesture began with the grid resting at its top: it stays there, so the first row
-        /// never slides under the bar above.
+        /// The gesture began with the grid resting at its top: it stays there while the cover is in
+        /// the first row, so that row never slides under the bar above.
         private let atTop: Bool
 
         public init(item: Int, pointerY: Double, originY: Double, coverY: Double, height: Double,
@@ -22,8 +22,8 @@ public struct AlbumGridZoom {
             viewportY = coverY + offset - originY
         }
 
-        public func origin(coverY: Double, height: Double, limits: ClosedRange<Double>) -> Double {
-            if atTop { return limits.lowerBound }
+        public func origin(coverY: Double, height: Double, firstRow: Bool = false, limits: ClosedRange<Double>) -> Double {
+            if atTop && firstRow { return limits.lowerBound }
             let target = coverY + height * fraction - viewportY
             return min(limits.upperBound, max(limits.lowerBound, target))
         }
@@ -49,6 +49,12 @@ public struct AlbumGridZoom {
         case .unphased: !interrupted
         case .cancelled: false
         }
+    }
+
+    /// When the next size may be laid out: once per display refresh, and never right behind a layout
+    /// that took longer than one, so that events waiting meanwhile merge into the latest size.
+    public static func nextStep(started: Double, ended: Double, refresh: Double) -> Double {
+        max(started + refresh, ended + 0.002)
     }
 
     public enum ScrollAction { case forward, ignoreMomentum, interrupt }

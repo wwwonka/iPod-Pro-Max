@@ -178,8 +178,13 @@ public struct PluginPlaylistFeatures: Codable, Sendable, Equatable {
     public var canCreate: Bool?
     public var canEditDescription: Bool?
     public var artworkVerificationNotice: PluginServiceNotice?
+    /// Its tracks say whether they are official (`TrackRef.authenticity`), so a subscription can
+    /// keep the unofficial ones out of the library.
+    public var identifiesUnofficialTracks: Bool?
 
-    public init(canCreate: Bool? = nil, canEditDescription: Bool? = nil, artworkVerificationNotice: PluginServiceNotice? = nil) {
+    public init(canCreate: Bool? = nil, canEditDescription: Bool? = nil, artworkVerificationNotice: PluginServiceNotice? = nil,
+                identifiesUnofficialTracks: Bool? = nil) {
+        self.identifiesUnofficialTracks = identifiesUnofficialTracks
         self.canCreate = canCreate
         self.canEditDescription = canEditDescription
         self.artworkVerificationNotice = artworkVerificationNotice
@@ -266,6 +271,10 @@ public struct PluginManifest: Codable, Sendable, Equatable {
 
     public var canEditPlaylistDescriptions: Bool {
         knownRoles.contains(.playlistSource) && (playlistFeatures ?? olderBuiltInFeatures)?.canEditDescription == true
+    }
+
+    public var identifiesUnofficialTracks: Bool {
+        knownRoles.contains(.playlistSource) && playlistFeatures?.identifiesUnofficialTracks == true
     }
 
     /// The abilities of built-in plug-ins installed before manifests declared `playlistFeatures`,

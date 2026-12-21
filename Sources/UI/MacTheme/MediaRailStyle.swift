@@ -13,10 +13,6 @@ public enum MediaRailStyle {
     public static let dividerHeight = 1.0
     public static let dropHitOutset = 8.0
     public static let swipePlateOpacity = 0.065
-    public static let swipeNudge = 6.0
-    public static let swipeSpringDamping = 22.0
-    public static let swipeSpringStiffness = 320.0
-    public static let swipeMaxDuration = 0.5
 }
 
 public enum MediaRailLayout {

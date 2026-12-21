@@ -30,6 +30,9 @@ final class SubscriptionSync {
     private var engine: SubscriptionEngine?
     private var running: [UUID: Run] = [:]
     private var launch: Task<Void, Never>?
+    /// Playlists whose songs still have to be told official or not, and the questions under way.
+    private var awaitingAuthenticity: Set<UUID> = []
+    private var backfills: [UUID: Task<Void, Never>] = [:]
 
     /// A sync under way, and the songs it downloads.
     private final class Run {
@@ -41,6 +44,7 @@ final class SubscriptionSync {
         self.playlists = playlists
         self.services = services
         self.session = session
+        playlists.onIdle = { [weak self] in self?.backfillIfIdle($0) }
     }
 
     private var libraryTracks: [LibraryTrack] { session.loaded?.cache.tracks ?? [] }
@@ -105,10 +109,58 @@ final class SubscriptionSync {
     /// Stops everything and waits for it.
     func finish() async {
         launch?.cancel()
-        let tasks = running.values.compactMap(\.task)
+        awaitingAuthenticity = []
+        let tasks = running.values.compactMap(\.task) + backfills.values
         for task in tasks { task.cancel() }
         for task in tasks { await task.value }
         running = [:]
+        backfills = [:]
+    }
+
+    // MARK: Official or not
+
+    /// Asks the service which songs are official, downloading nothing: now, or once nothing else
+    /// happens to the playlist (what is under way would save the songs as they were).
+    func backfillAuthenticity(of id: UUID) {
+        awaitingAuthenticity.insert(id)
+        backfillIfIdle(id)
+    }
+
+    private func backfillIfIdle(_ id: UUID) {
+        guard awaitingAuthenticity.contains(id), backfills[id] == nil else { return }
+        guard let entry = playlists[id], entry.excludesUnofficialTracks == true,
+              entry.tracks.contains(where: { $0.trackRef.authenticity == nil }) else {
+            awaitingAuthenticity.remove(id)
+            return
+        }
+        guard !playlists.isSyncing(entry.playlistID.uuidString) else { return }
+        backfills[id] = Task(priority: .utility) {
+            var fetched: PlaylistFetchResult?
+            if let service = services.service(entry.sourcePluginID), let url = URL(string: entry.sourceURL) {
+                fetched = try? await services.signedIn(to: entry.sourcePluginID, forPlaylist: entry.sourcePlaylistID) {
+                    try await service.fetch(url: url)
+                }
+            }
+            // A stopped sync may still be ending.
+            await running[id]?.task?.value
+            backfills[id] = nil
+            // Without an answer, the next sync of the playlist learns it.
+            guard let fetched, !Task.isCancelled else { awaitingAuthenticity.remove(id); return }
+            // Busy again: asked once more when that ends.
+            guard !playlists.isSyncing(entry.playlistID.uuidString) else { return }
+            awaitingAuthenticity.remove(id)
+            if let updated = playlists.update(id, { $0.learnAuthenticity(from: fetched.tracks) }) { writeUnlisted(of: updated) }
+        }
+    }
+
+    /// Lists or unlists the playlist's songs as its subscription now says.
+    func writeUnlisted(of entry: SubscriptionEntry) {
+        let unlisted = entry.unlistedTrackIDs
+        session.write("subscription") { cache in
+            if let index = cache.playlists.firstIndex(where: { $0.id == entry.playlistID }) {
+                cache.playlists[index].unlistedTrackIDs = unlisted
+            }
+        }
     }
 
     // MARK: One sync
@@ -234,6 +286,7 @@ final class SubscriptionSync {
         if let index = cache.playlists.firstIndex(where: { $0.id == entry.playlistID }) {
             if updateTitle { cache.playlists[index].name = entry.title }
             cache.playlists[index].trackIDs = linked
+            cache.playlists[index].unlistedTrackIDs = entry.unlistedTrackIDs
         }
         if entry.syncFavorites == true { cache.favorite(updateTitle ? linked : songs.map(\.id)) }
     }

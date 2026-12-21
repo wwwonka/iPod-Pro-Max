@@ -41,6 +41,7 @@ extension ArtistTrackList {
         var onEnqueue: ([TrackRow], URL?) -> Void = { _, _ in }
         var playbackState: () -> (trackID: String?, playing: Bool) = { (nil, false) }
         var onTogglePlayback: ([TrackRow]) -> Bool = { _ in false }
+        var coverRows: (AlbumInfo) -> [TrackRow] = \.rows
         weak var table: NSTableView?
 
         func selectedSongIDs(_ table: NSTableView) -> [String] {
@@ -67,8 +68,7 @@ extension ArtistTrackList {
         }
 
         private func showFavorite(_ song: TrackRow, in cell: ArtistSongCell) {
-            cell.favorite.isHidden = onToggleFavorite == nil || song.path == nil
-            guard !cell.favorite.isHidden else { return }
+            guard onToggleFavorite != nil, song.path != nil else { cell.favorite.clear(); return }
             cell.favorite.show(isFavorite(song)) { [weak self, weak cell] in
                 guard let self, let cell, let table = self.table else { return }
                 self.toggleFavorite(row: table.row(for: cell))

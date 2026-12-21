@@ -12,6 +12,7 @@ struct PlaylistPage: NSViewRepresentable {
     var rows: [TrackRow]
     /// The search that hides all of the playlist's songs, if one does.
     var hidingSearch: String?
+    var coverURL: URL?
     var artworkFolder: URL?
     var playlists: [PlaylistInfo]
     var revision: Int
@@ -19,24 +20,39 @@ struct PlaylistPage: NSViewRepresentable {
     var onToggleFavorite: ([String], Bool) -> Void
     var onAddToPlaylist: ([String], String) -> Void
     var onRemoveFromPlaylist: ([String], String) -> Void
-    var onReorder: ([String], Int) -> Void
+    var onReorder: (([String], Int) -> Void)?
     var onSelection: ([String]) -> Void
+    var options: CollectionOptions
+    var onFilter: (String) -> Void
+    var onChoice: (AlbumBrowserMenu.Choice) -> Void
     var onChangeCover: () -> Void
     var onRename: (String) -> Void
+    /// True when the page sits over the grid it was opened from (defaults to `onBack != nil` when omitted).
+    var overGrid: Bool? = nil
+    /// Back action triggered by the Back button or AppKit two-finger swipe.
+    var onBack: (() -> Void)? = nil
+    /// Opened from another page (not reached from the sidebar): shows the Back chevron.
+    var hasParentPage = false
+
+    /// The id of the playlist's tile in the All Playlists grid.
+    var gridID: String { SubscribedPlaylists.gridID(of: playlist.id) }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> AlbumPageView {
         let view = AlbumPageView()
-        let c = context.coordinator
+        Self.connect(view, to: context.coordinator)
+        return view
+    }
+    static func connect(_ view: AlbumPageView, to c: Coordinator) {
         view.configurePlaylist(c.actions)
         view.downloadPhase = { [weak c] in c.flatMap { subscriptions.playlists.download(of: $0.subscribedIDs) } }
         view.table.downloadPhase = { [weak c] row in c.flatMap { subscriptions.playlists.download(of: row, in: $0.playlistID) } }
         view.table.onDownload = { [weak c] row in if let c { subscriptions.toggleDownload(of: row, in: c.playlistID) } }
         subscriptions.playlists.downloadsDidChange.observe(c) { [weak view] in view?.refreshDownloads() }
-        return view
     }
-    func updateNSView(_ view: AlbumPageView, context: Context) {
-        let c = context.coordinator, actions = c.actions
+    func updateNSView(_ view: AlbumPageView, context: Context) { update(view, coordinator: context.coordinator) }
+    func update(_ view: AlbumPageView, coordinator c: Coordinator) {
+        let actions = c.actions
         let subscription = subscriptions.playlists[playlist.id]
         actions.rows = rows; actions.sourceRows = rows
         actions.currentPlaylistID = playlist.id
@@ -59,18 +75,15 @@ struct PlaylistPage: NSViewRepresentable {
         c.playlistID = playlist.id; c.onChangeCover = onChangeCover
         // A folder shows its own cover or the folder symbol; a playlist falls back to its first song.
         let isFolder = playlist.isFolder
-        let ownCover = PlaylistCovers.shared.url(for: playlist.id, artworkFolder: artworkFolder)
-        let coverURL = subscriptions.playlists.coverURL(of: playlist.id) ?? ownCover
-            ?? (isFolder ? nil : rows.first(where: { $0.artworkKey != nil })?.artworkKey.flatMap { artworkFolder?.appendingPathComponent($0 + ".jpg") })
         c.isFolder = isFolder; c.artworkFolder = artworkFolder
         // The same empty state as the other sections, drawn inside the page under its header.
-        view.emptyState = PlaylistKind(isFolder: isFolder, isSubscribed: subscription != nil).emptyState(search: hidingSearch)
+        view.emptyState = options.emptyState ?? PlaylistKind(isFolder: isFolder, isSubscribed: subscription != nil).emptyState(search: hidingSearch)
         // Subscribed playlists this page refreshes: itself, or a folder's subscribed children.
         let subscribedIDs = isFolder
             ? playlists.filter { $0.parentID == playlist.id && $0.subscriptionID != nil }.map(\.id)
             : (subscription == nil ? [] : [playlist.id])
         c.subscribedIDs = subscribedIDs
-        let album = AlbumInfo(id: "playlist:" + playlist.id, title: playlist.name, year: "",
+        let album = AlbumInfo(id: gridID, title: playlist.name, year: "",
                               genre: nil,
                               artworkKey: coverURL?.deletingPathExtension().lastPathComponent,
                               rows: rows, durationMs: c.duration,
@@ -80,7 +93,16 @@ struct PlaylistPage: NSViewRepresentable {
                               ownerName: subscription?.owner, ownerLink: subscription?.ownerURL,
                               placeholderSymbol: PlaylistArtwork.symbol(isFolder: isFolder))
         c.album = album; c.onPlay = onPlay; c.folder = artworkFolder
-        view.configurePlaylist(actions)
+        let isOverGrid = overGrid ?? (onBack != nil)
+        if !isOverGrid {
+            view.onBack = { [onBack] in onBack?() }
+            view.onCancel = { [weak view, onBack] in
+                if view?.dismissFilterIfNeeded() != true { onBack?() }
+            }
+        }
+        view.showControls(scope: .playlist(playlist.id), options: options, count: rows.count,
+                          onText: onFilter, onChoice: onChoice)
+        view.configurePlaylist(actions, overGrid: isOverGrid, hasHistory: hasParentPage)
         // A refresh keeps the cover on screen until its replacement is ready.
         view.show(album, image: c.coverURL == coverURL || samePlaylist ? c.image : nil, folder: artworkFolder,
                   onPlay: onPlay, onToggleFavorite: onToggleFavorite)
@@ -102,6 +124,15 @@ struct PlaylistPage: NSViewRepresentable {
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: AlbumPageView, context: Context) -> ViewSize {
         ViewSize(proposal.width ?? 800, proposal.height ?? 600)
+    }
+    /// Fills a page opened from a tile, whose cover shows until the full-size one is ready.
+    func open(in view: AlbumPageView, tileCover: NSImage?, coordinator c: Coordinator) {
+        Self.connect(view, to: c)
+        if coverURL != nil, let tileCover {
+            c.playlistID = playlist.id
+            c.image = tileCover
+        }
+        update(view, coordinator: c)
     }
     @MainActor final class Coordinator: NSObject {
         let actions = TrackTable.Coordinator()
@@ -156,11 +187,16 @@ struct PlaylistPage: NSViewRepresentable {
             let subscription = subscriptions.playlists[id]
             let subscribed = subscription != nil
             let originalDescription = subscription.flatMap { (AppModel.shared.plugins.plugin($0.sourcePluginID)?.manifest?.canEditPlaylistDescriptions == true) ? ($0.description ?? "") : nil }
+            let originalUnofficial = subscriptions.keepsUnofficialOut(id)
             PlaylistEditSheet.present(on: window, name: original, cover: cover, canChangeCover: true,
-                                      description: originalDescription) { [weak self, weak view] name, image, description in
+                                      description: originalDescription,
+                                      keepsUnofficialOut: originalUnofficial) { [weak self, weak view] name, image, description, keepsUnofficialOut in
                 if name != original { self?.onRename(name) }
                 if let description, description != originalDescription {
                     subscriptions.edits.setDescription(description, of: id)
+                }
+                if let keepsUnofficialOut, keepsUnofficialOut != originalUnofficial {
+                    subscriptions.setKeepsUnofficialOut(keepsUnofficialOut, of: id)
                 }
                 guard let image else { return }
                 if subscribed { subscriptions.edits.setCover(image, of: id); return }
@@ -186,6 +222,14 @@ struct PlaylistPage: NSViewRepresentable {
                 let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
                 item.target = self; menu.addItem(item)
             }
+            if let on = subscriptions.keepsUnofficialOut(playlistID) {
+                let item = NSMenuItem(title: SubscriptionController.keepUnofficialOutTitle,
+                                      action: #selector(toggleUnofficial), keyEquivalent: "")
+                item.target = self; item.state = on ? .on : .off; menu.addItem(item)
+            }
+        }
+        @objc private func toggleUnofficial(_ sender: NSMenuItem) {
+            subscriptions.setKeepsUnofficialOut(sender.state != .on, of: playlistID)
         }
         @objc func refresh() {
             // One button for the playlist, or for every subscribed playlist in the folder.

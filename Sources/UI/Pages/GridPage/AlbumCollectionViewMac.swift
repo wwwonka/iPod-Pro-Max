@@ -128,7 +128,7 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
     /// Track Info edits every song of the selected albums.
     func selectedSongs() -> [TrackRow] {
         guard let coordinator else { return [] }
-        return TrackInfoSelection.songs(coordinator.albums.filter { coordinator.selection.ids.contains($0.id) }.map(\.rows))
+        return TrackInfoSelection.songs(coordinator.albums.filter { coordinator.selection.ids.contains($0.id) }.map { coordinator.pageAlbum($0).rows })
     }
     override func becomeFirstResponder() -> Bool {
         TrackInfoCommand.register { [weak self] in self?.selectedSongs() ?? [] }
@@ -142,6 +142,13 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
         return resigned
     }
     override func keyDown(with event: NSEvent) {
+        if PageFocusMemory.keyCode(event, is: 123) {
+            let atLeftEdge = selectionIndexPaths.first?.item == 0
+            if atLeftEdge {
+                PageFocusMemory.leaveContentLeft(event, in: window, atLeftEdge: true)
+                return
+            }
+        }
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "a" { selectAll(nil); return }
         if TrackInfoCommand.handle(event, selectedSongs) { return }
         super.keyDown(with: event)
@@ -167,7 +174,9 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
         guard let menu = CollectionContextMenu.menu(
             title: title,
             tracks: selectedSongs(),
-            onPlay: coordinator.onPlay
+            onPlay: coordinator.onPlay,
+            unofficial: coordinator.kind == .playlists && selectedAlbums.count == 1
+                ? coordinator.unofficialOption(selectedAlbums[0].id) : nil
         ) else {
             coordinator.selection.refuseMenu()
             return nil
@@ -277,7 +286,7 @@ final class AlbumCollectionView: NSCollectionView, NSMenuDelegate {
                     MainActor.assumeIsolated {
                         guard let self else { return }
                         if name == NSWindow.didEndLiveResizeNotification {
-                            self.coordinator?.reflow(self)
+                            self.coordinator?.reflow(self, settles: true)
                             return
                         }
                         if name == NSWindow.didResignKeyNotification { self.coordinator?.finishZoom(interrupted: true) }

@@ -25,6 +25,28 @@ struct GridPage: View {
     var onToggleFavorite: (([String], Bool) -> Void)? = nil
     var browserOptions = AlbumBrowserOptions()
     var onBrowserOptionsChange: (AlbumBrowserOptions) -> Void = { _ in }
+    var sectionControls: SectionControls? = nil
+    /// Drawn by the Mac grid under its bar; other backends draw theirs over the grid.
+    var emptyCover: EmptyStateContent? = nil
+    var makeAlbumDetail: @MainActor () -> AlbumDetail = { AlbumDetail() }
+    var pageAlbums: [AlbumInfo]? = nil
+    /// Distinguishes retained playlist grids (the root and each folder) for their local transition.
+    var contentIdentity: String? = nil
+    /// The grid is itself a second page (a folder): its bar shows the Back chevron.
+    var onGridBack: (() -> Void)? = nil
+    var albumDetailID: String? = nil
+    var onOpenAlbum: (String?) -> Void = { _ in }
+    var onCloseDetail: () -> Void = {}
+    var registerBackInterceptor: ((@escaping () -> Bool) -> Void)? = nil
+    #if canImport(AppKitBackend)
+    /// The playlist opened from one of the tiles, shown over the grid.
+    var playlistPage: PlaylistPage? = nil
+    func showing(_ playlist: PlaylistPage?) -> GridPage {
+        var page = self
+        page.playlistPage = playlist
+        return page
+    }
+    #endif
     /// Keeps the app's copy of the sizes current once a pinch ends.
     var onArtworkSizesChange: ([String: Double]) -> Void
 
@@ -68,6 +90,17 @@ struct GridPage: View {
         result.onToggleFavorite = onToggleFavorite
         result.browserOptions = browserOptions
         result.onBrowserOptionsChange = onBrowserOptionsChange
+        result.sectionControls = sectionControls
+        result.emptyCover = emptyCover
+        result.makeAlbumDetail = makeAlbumDetail
+        result.pageAlbums = pageAlbums
+        result.contentIdentity = contentIdentity
+        result.playlistPage = playlistPage
+        result.onGridBack = onGridBack
+        result.albumDetailID = albumDetailID
+        result.onOpenAlbum = onOpenAlbum
+        result.onCloseDetail = onCloseDetail
+        result.registerBackInterceptor = registerBackInterceptor
         #endif
         return result
     }

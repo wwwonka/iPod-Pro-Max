@@ -36,6 +36,24 @@ import Testing
         #expect(selection.showsRing(selectsOnClick: false))
     }
 
+    @Test func closingAnOpenedAlbumClearsOnlyItsTransientHighlight() {
+        var selection = AlbumSelection()
+        selection.activate("opened")
+        #expect(selection.ids == ["opened"])
+        let cleared = selection.clearTransientActivation()
+        #expect(cleared)
+        #expect(selection.ids.isEmpty)
+        let clearedAgain = selection.clearTransientActivation()
+        #expect(!clearedAgain)
+
+        selection.set(["explicit-a", "explicit-b"])
+        selection.activate("opened")
+        #expect(selection.ids == ["explicit-a", "explicit-b"])
+        let preserved = selection.clearTransientActivation()
+        #expect(!preserved)
+        #expect(selection.ids == ["explicit-a", "explicit-b"])
+    }
+
     @Test func aSingleAlbumMenuClearsItsTemporarySelection() {
         var selection = AlbumSelection()
         selection.set(["a", "b"])

@@ -34,6 +34,7 @@ public final class AppModel {
     public let subscriptions: SubscriptionController
     public let playlists: PlaylistActions
     public let plugins = PluginController()
+    public let globalSearch = GlobalSearchController()
     /// The songs offered to others by the plug-ins that share music.
     public let sharing: LibrarySharing
     /// Spectra and waveforms kept to draw faster.
@@ -83,8 +84,12 @@ public final class AppModel {
         connectDevices()
         connectPlayback()
         connectExit()
-        observations = [session.didChange, navigation.didChange, sources.didChange, devices.didChange, subscriptions.playlists.didChange, playlists.didChange]
-            .map { $0.observe { [didChange] in didChange.send() } }
+        observations = [session.didChange, navigation.didChange, sources.didChange, devices.didChange, subscriptions.playlists.didChange, playlists.didChange, podcasts.didChange]
+            .map { $0.observe { [didChange, weak self] in
+                didChange.send()
+                self?.refreshGlobalSearch()
+            } }
+        refreshGlobalSearch()
     }
 
     /// The player shows it, unless it shows a transfer: the last thing said counts once the transfer is over.
@@ -117,6 +122,10 @@ public final class AppModel {
         podcasts.onError = { [unowned self] in say($0) }
         podcasts.onStatus = { [unowned self] in say($0) }
         photos.onError = { [unowned self] in say($0) }
+        session.allowsPlaylistReorder = { [weak navigation] id in
+            guard let navigation, navigation.playlistID == id else { return true }
+            return navigation.canReorderPlaylist(id)
+        }
         navigation.onGo = { [unowned self] page in
             switch page {
             case .device(let id): devices.selection.setConnectedDevices(devices.all, preferredDeviceID: id)
@@ -126,10 +135,21 @@ public final class AppModel {
         }
     }
 
+    private func refreshGlobalSearch() {
+        globalSearch.update(
+            library: session.library,
+            podcasts: podcasts.shows,
+            audiobooks: sources.audiobooks,
+            libraryRevision: session.revision,
+            podcastRevision: podcasts.contentRevision)
+    }
+
     private func libraryOpened(_ loaded: LoadedPortableLibrary, indexed: Library) async {
         let store = loaded.store
         devices.selection.updateLibrary(loaded)
         showSettings(of: store)
+        globalSearch.replace(library: indexed, podcasts: podcasts.shows,
+                             audiobooks: sources.audiobooks)
         await artistPhotos.load(store: store)
         showArtistPhotos()
         if ProcessInfo.processInfo.environment["IPPM_BENCH_VIEWS"] == nil { artistPhotos.fetchMissing(indexed.artists.map(\.id)) }
@@ -209,7 +229,7 @@ public final class AppModel {
                 || UUID(uuidString: id).map(podcasts.episodeIDs.contains) == true
         }
         player.favoriteValue = { [session, appearance] id in
-            session.library?.allRows.first { $0.id == id }.map { appearance.isFavorite($0) }
+            session.library?.songRows.first { $0.id == id }.map { appearance.isFavorite($0) }
         }
         player.onFavorite = { [session] id, favorite in session.setFavorite(favorite, ids: [id]) }
     }
@@ -220,7 +240,7 @@ public final class AppModel {
         let episodes = podcasts.shows.flatMap { show in show.episodes.compactMap { episode in
             episode.localPath.map { TrackRow(id: episode.id.uuidString, title: episode.title, artist: show.author ?? show.title, album: show.title, number: "", year: "", duration: "", path: $0, playbackKind: .podcast, artworkKey: show.artworkKey) }
         } }
-        let found = ((session.library?.allRows ?? []) + sources.audiobookRows + episodes).filter { wanted.contains($0.id) }
+        let found = ((session.library?.songRows ?? []) + sources.audiobookRows + episodes).filter { wanted.contains($0.id) }
         let byID = Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return ids.compactMap { byID[$0] }
     }
@@ -245,7 +265,8 @@ public final class AppModel {
 
     private func connectExit() {
         let lifecycle = ApplicationLifecycle.shared
-        lifecycle.onError = { [unowned self] in say($0) }
+        // A save can fail after a short-lived model (a test's) is gone.
+        lifecycle.onError = { [weak self] in self?.say($0) }
         lifecycle.savePreferences = { [unowned self] in try await flush() }
         lifecycle.beforeExit = { [unowned self] in
             devices.transfer.acceptingDrops = false

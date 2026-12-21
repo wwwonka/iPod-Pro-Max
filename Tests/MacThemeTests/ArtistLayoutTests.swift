@@ -36,4 +36,11 @@ import Testing
         let shifted = ArtistLayoutMetrics.songFrames(width: 1000, height: 38, originY: 4, titleHeight: 16, durationHeight: 16)
         #expect(shifted.title.y == frames.title.y + 4)
     }
+
+    @Test func theMoreButtonKeepsTheSharedGapBeforeTheHighlightEnds() {
+        let width: CGFloat = 900
+        let frames = ArtistLayoutMetrics.songFrames(width: width, height: 30, titleHeight: 16, durationHeight: 14)
+        #expect(width - ArtistLayoutMetrics.rightMargin - (frames.more.x + frames.more.width) == AlbumPageStyle.moreEndGap)
+        #expect(AlbumPageStyle.moreCenterTrailing - AlbumPageStyle.moreSize / 2 == AlbumPageStyle.moreEndGap)
+    }
 }

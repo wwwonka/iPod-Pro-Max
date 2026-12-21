@@ -39,6 +39,8 @@ public enum AlbumSortDirection: String, Sendable {
 
 /// Filter, primary/secondary sort and direction of a cover grid, shared across all OSes.
 public struct AlbumBrowserOptions: Equatable, Sendable {
+    public static let artistAlbums = AlbumBrowserOptions(primary: .year, secondary: nil, direction: .descending)
+
     public var favoritesOnly = false
     public var primary: AlbumSortKey = .title
     public var secondary: AlbumSortKey? = .artist

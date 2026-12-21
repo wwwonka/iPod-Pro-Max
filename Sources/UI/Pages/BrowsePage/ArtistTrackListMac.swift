@@ -9,6 +9,7 @@ import SwiftCrossUI
 /// The "By Artist" page: sticky artist heading with circular controls at the top, soft
 /// gradient fade into a virtualized two-column album + card song list with responsive cover sizing.
 struct ArtistTrackList: NSViewRepresentable {
+    var controls: BrowseControls
     var artistID: String = ""
     var artistTitle: String = ""
     var artistTrackCount: Int = 0
@@ -81,11 +82,13 @@ struct ArtistTrackList: NSViewRepresentable {
         let scroll = host.scroll
         let c = context.coordinator
         defer { NativePlaybackReveal.applyArtist(c) }
+        host.header.updateBrowse(controls)
         let artistChanged = c.artistID != artistID
+        let albumsChanged = !c.albums.sameStorage(as: albums)
         let changedRows = artistChanged
             || c.artistTitle != artistTitle
             || c.artistTrackCount != artistTrackCount
-            || !c.albums.sameStorage(as: albums)
+            || albumsChanged
             || c.query != query
             || c.artworkFolder != artworkFolder
             || c.showArtistInAlbumHeader != showArtistInAlbumHeader
@@ -107,10 +110,14 @@ struct ArtistTrackList: NSViewRepresentable {
         c.onChoosePhoto = onChoosePhoto
         c.onPlay = onPlay
         c.onToggleFavorite = onToggleFavorite
+        c.coverRows = controls.wholeRows
         guard changedRows || changedFavorites || changedControls else { return }
         if !changedRows && !changedControls && changedFavorites { c.reloadVisibleSongs(); return }
 
         let table = scroll.documentView as? ArtistQueueTable
+        // Same artist, same albums (a favourite or a tag changed): the reader stays where they were.
+        let keepsPlace = ArtistScrollPolicy.keepsPlace(sameArtist: !artistChanged, oldAlbums: c.albums.map(\.id), newAlbums: albums.map(\.id))
+        let keptOrigin = scroll.contentView.bounds.origin
         let tableWidth = table?.bounds.width ?? host.bounds.width
         let selected = artistChanged ? [] : table.map { Set(c.selectedSongIDs($0)) } ?? []
         if changedRows {
@@ -152,8 +159,11 @@ struct ArtistTrackList: NSViewRepresentable {
             if changedRows { table.resetScrollReveal() }
             let kept = c.songs.reselect(selected)
             if kept.isEmpty { table.deselectAll(nil) } else { table.selectRowIndexes(kept, byExtendingSelection: false) }
-            if artistChanged {
+            if !keepsPlace {
                 scroll.contentView.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
+                scroll.reflectScrolledClipView(scroll.contentView)
+            } else if scroll.contentView.bounds.origin != keptOrigin {
+                scroll.contentView.scroll(to: keptOrigin)
                 scroll.reflectScrolledClipView(scroll.contentView)
             }
             host.syncClipMask()

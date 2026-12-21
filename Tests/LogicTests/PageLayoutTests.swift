@@ -44,20 +44,28 @@ import XCTest
         XCTAssertEqual(SidebarItem.games.layout, .grid(.games))
 
         XCTAssertEqual(SidebarItem.artists.layout, .browse(.init(
-            source: .libraryGroups, allEntryTitle: "All Artists", allowsGroupPhoto: true,
-            widthKey: "artists", defaultWidth: 250)))
+            source: .libraryGroups, allEntryTitle: "All Artists", allowsGroupPhoto: true)))
         XCTAssertEqual(SidebarItem.soundtracks.layout, .browse(.init(
-            source: .libraryGroups, widthKey: "soundtracks", defaultWidth: 250)))
+            source: .libraryGroups, allEntryTitle: "All Soundtracks")))
         XCTAssertEqual(SidebarItem.classical.layout, .browse(.init(
-            source: .libraryGroups, widthKey: "classical", defaultWidth: 250)))
+            source: .libraryGroups, allEntryTitle: "All Classical")))
         XCTAssertEqual(SidebarItem.podcasts.layout, .browse(.init(
-            source: .podcasts, widthKey: "podcasts", defaultWidth: 260)))
+            source: .podcasts)))
 
         XCTAssertEqual(SidebarItem.playlist("p").layout, .collection)
         XCTAssertEqual(SidebarItem.photos.layout, .photos)
         XCTAssertEqual(SidebarItem.device("ipod").layout, .device)
 
         XCTAssertEqual(allPages.count, 26)
+    }
+
+    func testBrowseWidthUsesExistingArtistsPreferenceAcrossAllSplitViews() {
+        var widths = ["artists": 301.0, "podcasts": 200.0, "soundtracks": 222.0]
+        for page in [SidebarItem.podcasts, .artists, .soundtracks, .classical] {
+            guard case .browse(let options) = page.layout else { return XCTFail() }
+            XCTAssertEqual(widths[options.widthKey], page == .podcasts ? 301 : 333)
+            widths[options.widthKey] = 333
+        }
     }
 
     func testToolbarActionsMatchEachSectionAndOpenDetailState() {
@@ -67,11 +75,10 @@ import XCTest
 
         XCTAssertEqual(SidebarItem.albums.toolbarActions(albumOpen: false), [.addMusic, .refreshLibrary, .albumFilter])
         XCTAssertEqual(SidebarItem.albums.toolbarActions(albumOpen: true),
-                       [.addMusic, .refreshLibrary, .backToAll(title: "All Albums")])
+                       [.addMusic, .refreshLibrary])
 
         XCTAssertEqual(SidebarItem.allPlaylists.toolbarActions(playlistFolderOpen: false), [])
-        XCTAssertEqual(SidebarItem.allPlaylists.toolbarActions(playlistFolderOpen: true),
-                       [.backToAll(title: "All Playlists")])
+        XCTAssertEqual(SidebarItem.allPlaylists.toolbarActions(playlistFolderOpen: true), [])
 
         XCTAssertEqual(SidebarItem.podcasts.toolbarActions(), [.addPodcast, .refreshPodcasts])
         XCTAssertEqual(SidebarItem.recentPodcasts.toolbarActions(), [.addPodcast, .refreshPodcasts])

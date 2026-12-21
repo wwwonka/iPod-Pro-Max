@@ -54,7 +54,7 @@ private final class PlayerSearchFieldCell: NSSearchFieldCell {
     }
 
     override func drawFocusRingMask(withFrame cellFrame: NSRect, in controlView: NSView) {
-        NSBezierPath(roundedRect: cellFrame, xRadius: 5.5, yRadius: 5.5).fill()
+        SearchFieldOutlineMac.fillShape(cellFrame)
     }
 
     override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
@@ -139,7 +139,7 @@ private final class PlayerSearchFieldCell: NSSearchFieldCell {
 
     override func drawFocusRingMask() {
         guard isVisuallyActive() else { return }
-        NSBezierPath(roundedRect: bounds, xRadius: 5.5, yRadius: 5.5).fill()
+        SearchFieldOutlineMac.fillShape(bounds)
     }
 
     private func syncFocusRingType(active: Bool) {
@@ -251,7 +251,7 @@ private final class PlayerSearchFieldCell: NSSearchFieldCell {
     }
 
     private func isVisuallyActive() -> Bool {
-        MacWindowLifecycle.shared.isWindowVisuallyActive(window)
+        SearchFieldOutlineMac.isActive(window)
     }
 
     private func configureFieldEditor() {
@@ -265,24 +265,12 @@ private final class PlayerSearchFieldCell: NSSearchFieldCell {
 
     override func draw(_ dirtyRect: NSRect) {
         let active = isVisuallyActive()
-        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let focused = (editing || currentEditor() != nil) && active
         let saved = NSAppearance.current
         NSAppearance.current = effectiveAppearance
         defer { NSAppearance.current = saved }
 
-        let alpha: CGFloat = dark ? 0.08 : 0.043
-        let tone = dark ? NSColor.white : NSColor.black
-        if focused || !active {
-            tone.withAlphaComponent(alpha).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 5.5, yRadius: 5.5).fill()
-        } else {
-            let strokeRect = bounds.insetBy(dx: 0.5, dy: 0.5)
-            let path = NSBezierPath(roundedRect: strokeRect, xRadius: 5.0, yRadius: 5.0)
-            path.lineWidth = 1.0
-            tone.withAlphaComponent(alpha).setStroke()
-            path.stroke()
-        }
+        SearchFieldOutlineMac.draw(in: bounds, of: self, focused: focused, active: active)
         super.draw(dirtyRect)
     }
 

@@ -104,6 +104,20 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(selection.group(other, selected: ["One"])?.albums.map(\.title), ["Z"])
     }
 
+    func testArtistAlbumsArriveAfterFastInitialSelection() {
+        let library = Library.sample([.song("A", artist: "One", album: "X"), .song("B", artist: "Two", album: "Y")])
+        let index = BrowseIndex(groups: library.artists, albumsByGroup: [:], rowsByGroup: [:])
+        let selection = ArtistSelectionCache()
+        XCTAssertEqual(selection.group(library, index: index, selected: ["One"])?.albums.map(\.id), [])
+
+        let loaded = BrowseIndex(groups: library.artists,
+                                 albumsByGroup: ["One": [AlbumInfo(id: "x", title: "X", year: "", rows: [library.allRows[0]], durationMs: 0)],
+                                                 "Two": [AlbumInfo(id: "y", title: "Y", year: "", rows: [library.allRows[1]], durationMs: 0)]],
+                                 rowsByGroup: [:])
+        XCTAssertEqual(selection.group(library, index: loaded, selected: ["One"])?.albums.map(\.id), ["x"])
+        XCTAssertEqual(selection.group(library, index: loaded, selected: ["Two"])?.albums.map(\.id), ["y"])
+    }
+
     func testTrackInfoEditsEachFileOnce() {
         let rows = Library.sample([.song("A"), .song("B")]).allRows
         var online = rows[0]

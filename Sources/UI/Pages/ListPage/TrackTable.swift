@@ -8,13 +8,18 @@ import SwiftCrossUI
 // songs meant 30,000 views and seconds per sidebar click. On macOS the tracks go in a plain
 // NSTableView instead, which only makes the visible rows and reuses them while scrolling.
 
+#if canImport(AppKitBackend)
 let columns = trackColumns
-let favoriteColumn = 0
+#else
+/// The other platforms gain the optional columns when they are ported.
+let columns = trackColumns.filter { !$0.optional }
+#endif
+let syncColumn = 0
 
 /// The title column carries the cover and the lyrics mark.
 let titleColumn = 2
-let statusColumn = 8
-let syncColumn = 9
+let statusColumn = columns.firstIndex { $0.id == "status" }!
+let favoriteColumn = columns.firstIndex { $0.id == "favorite" }!
 
 func subscriptionStatusPresentation(for state: SubscribedTrackState) -> (text: String, tooltip: String, isError: Bool) {
     switch state {
@@ -55,6 +60,7 @@ func favoriteSymbol(_ favorite: Bool) -> String {
         var viewKey = ""
         var sortScope = ""
         var listKind: TrackListKind = .allSongs
+        var trackControls: TrackControls? = nil
         var onToggleFavorite: (([String], Bool) -> Void)?
         var subscriptionPlaylistID: String? = nil
         var subscriptionStates: [String: SubscribedTrackState] = [:]

@@ -3,6 +3,7 @@ import PlaybackKit
 import AppKit
 import AppLogic
 import AVKit
+import MacTheme
 import SwiftCrossUI
 
 @MainActor final class ToolbarControlGroup: NSView {
@@ -56,6 +57,7 @@ import SwiftCrossUI
     static let maximumVolumeSliderWidth: CGFloat = 117
     private(set) var volumeSliderWidth: CGFloat = maximumVolumeSliderWidth
     private var compact = false
+    var reducesMotion: () -> Bool = { RevealMac.reducesMotion }
     private(set) var fullScreenLayout = false
     private(set) var trafficLightsRevealed = false
     private(set) var transportLeadingSpace: CGFloat = 0
@@ -183,32 +185,44 @@ import SwiftCrossUI
         guard fullScreenLayout != enabled else { return }
         animateTransportPlacement(duration: animated ? 0.25 : 0, timing: .easeInEaseOut) { self.fullScreenLayout = enabled; if !enabled { self.trafficLightsRevealed = false } }
     }
-    func setTrafficLightsRevealed(_ revealed: Bool) {
+    func setTrafficLightsRevealed(_ revealed: Bool, animated: Bool = true) {
         guard trafficLightsRevealed != revealed else { return }
-        animateTransportPlacement(duration: 0.14, timing: .easeOut) { self.trafficLightsRevealed = revealed }
+        animateTransportPlacement(duration: animated ? 0.14 : 0, timing: .easeOut) { self.trafficLightsRevealed = revealed }
+    }
+    private func currentTranslationX(of view: NSView) -> CGFloat {
+        guard let layer = view.layer,
+              let anim = layer.animation(forKey: "fullScreenSpacing") as? CABasicAnimation else { return 0 }
+        if let presentation = layer.presentation(), abs(presentation.transform.m41) > 0.001 {
+            return presentation.transform.m41
+        }
+        return (anim.fromValue as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0
     }
     private func animateTransportPlacement(duration: TimeInterval, timing: CAMediaTimingFunctionName, _ change: () -> Void) {
-        let controls = [transport, volumeView]
-        let origins = controls.map { $0.frame.minX + ($0.layer?.presentation()?.transform.m41 ?? 0) }
+        let controls: [NSView] = [transport, volumeView]
+        let origins = controls.map { $0.frame.minX + currentTranslationX(of: $0) }
         let oldTransportInset = transport.subviews.first?.frame.minX ?? 0
         change()
         if let header = transport.superview { layout(in: header) }
         let transportInset = transport.subviews.first?.frame.minX ?? 0
+        let canAnimate = duration > 0 && !reducesMotion() && transport.window != nil
         for (index, view) in controls.enumerated() {
             view.layer?.removeAnimation(forKey: "fullScreenSpacing")
             let insetDelta = view === transport ? oldTransportInset - transportInset : 0
             let offset = origins[index] - view.frame.minX + insetDelta
-            guard duration > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, abs(offset) > 0.5 else { continue }
+            guard canAnimate, abs(offset) > 0.5 else { continue }
             let movement = CABasicAnimation(keyPath: "transform.translation.x")
             movement.fromValue = offset; movement.toValue = 0; movement.duration = duration
             movement.timingFunction = CAMediaTimingFunction(name: timing)
             view.layer?.add(movement, forKey: "fullScreenSpacing")
         }
     }
+    var expectedTransportOriginX: CGFloat {
+        return fullScreenLayout ? (trafficLightsRevealed ? 82 : CGFloat(mediaRailWidth) + 8) : 74
+    }
     /// Geometry is owned by the content header; AppKit never reparents these views.
     func layout(in header: NSView) {
         updateWidth()
-        transport.frame.origin = NSPoint(x: fullScreenLayout ? (trafficLightsRevealed ? 82 : CGFloat(mediaRailWidth) + 8) : 74, y: 6)
+        transport.frame.origin = NSPoint(x: expectedTransportOriginX, y: 6)
         let gap = (fullScreenLayout ? 18 : trafficToBackGap(in: header)) + 3
         volumeTargetGap = gap
         let nextInk = next.cell?.imageRect(forBounds: next.bounds) ?? next.bounds
@@ -258,7 +272,7 @@ import SwiftCrossUI
     func trafficToBackGap(in root: NSView) -> CGFloat {
         guard playerControlWindow(for: transport) != nil, let zoom = MacChrome.shared.windowControl(.zoomButton) else { return 10 + transportLeadingSpace }
         let symbolRect = previous.cell?.imageRect(forBounds: previous.bounds) ?? previous.bounds
-        let backLeft = previous.convert(symbolRect, to: root).minX
+        let backLeft = previous.convert(symbolRect, to: root).minX - (transport.frame.minX - 74)
         let lightsRight = zoom.convert(zoom.bounds, to: root).maxX
         return max(8, min(80, backLeft - lightsRight))
     }

@@ -2,6 +2,31 @@
 import XCTest
 
 final class AlbumBrowserMenuTests: XCTestCase {
+    func testCollectionMenusRestoreOriginalOrder() {
+        for playlist in [false, true] {
+            var options = CollectionOptions()
+            options.apply(.collection(.rating))
+            options.apply(.descending)
+            let sort = options.menu(playlist: playlist).last?.children ?? []
+            XCTAssertEqual(sort.map(\.title), [playlist ? "Playlist Order" : "Album Order",
+                                               "Title", "Artist", "Time", "Rating", "", "Ascending", "Descending"])
+            XCTAssertEqual(sort.filter(\.checked).map(\.title), ["Rating", "Descending"])
+            options.apply(.collection(.order))
+            XCTAssertEqual(options, CollectionOptions())
+        }
+    }
+
+    func testSongMenuReflectsHeaderAndHidesUnavailableColumns() {
+        var sort = TrackListSort()
+        sort.clickHeader(2, inPlaylist: false)
+        for kind in [TrackListKind.allSongs, .recentMusic, .favorites] {
+            let items = AlbumBrowserMenu.trackItems(kind: kind, favoritesOnly: false, sort: sort, visible: [0, 2])
+            XCTAssertEqual(items.first?.title, kind == .favorites ? "All Favorites" : "All Songs")
+            XCTAssertEqual(items.contains { $0.choice == .onlyFavorites }, kind != .favorites)
+            XCTAssertEqual(items.last?.children.filter(\.checked).map(\.title), ["Title", "Ascending"])
+        }
+    }
+
     func testMenuStructureMatchesAppleMusicLayout() {
         let options = AlbumBrowserOptions(
             favoritesOnly: true,

@@ -36,17 +36,14 @@ public enum PageLayout: Equatable, Sendable {
         /// Title of the synthetic top row that selects every group (e.g. "All Artists"), or nil when omitted.
         public let allEntryTitle: String?
         public let allowsGroupPhoto: Bool
-        /// Saved column width key in `PortablePreferences.listWidths` (must stay identical on disk).
-        public let widthKey: String
-        public let defaultWidth: Double
+        /// Keep the historical Artists preference for every split view, Podcasts included.
+        public let widthKey = "artists"
+        public let defaultWidth = 250.0
 
-        public init(source: Source, allEntryTitle: String? = nil, allowsGroupPhoto: Bool = false,
-                    widthKey: String, defaultWidth: Double) {
+        public init(source: Source, allEntryTitle: String? = nil, allowsGroupPhoto: Bool = false) {
             self.source = source
             self.allEntryTitle = allEntryTitle
             self.allowsGroupPhoto = allowsGroupPhoto
-            self.widthKey = widthKey
-            self.defaultWidth = defaultWidth
         }
     }
 
@@ -68,7 +65,6 @@ public enum PageToolbarAction: Equatable, Hashable, Sendable {
     case addAudiobooks
     case addPodcast
     case refreshPodcasts
-    case backToAll(title: String)
     case renameVideoPlaylist(String)
     case deleteVideoPlaylist(String)
 }
@@ -89,13 +85,13 @@ extension SidebarItem {
             return .grid(.games)
         case .artists:
             return .browse(.init(source: .libraryGroups, allEntryTitle: "All Artists",
-                                 allowsGroupPhoto: true, widthKey: "artists", defaultWidth: 250))
+                                 allowsGroupPhoto: true))
         case .soundtracks:
-            return .browse(.init(source: .libraryGroups, widthKey: "soundtracks", defaultWidth: 250))
+            return .browse(.init(source: .libraryGroups, allEntryTitle: "All Soundtracks"))
         case .classical:
-            return .browse(.init(source: .libraryGroups, widthKey: "classical", defaultWidth: 250))
+            return .browse(.init(source: .libraryGroups, allEntryTitle: "All Classical"))
         case .podcasts:
-            return .browse(.init(source: .podcasts, widthKey: "podcasts", defaultWidth: 260))
+            return .browse(.init(source: .podcasts))
         case .playlist:
             return .collection
         case .photos:
@@ -112,10 +108,10 @@ extension SidebarItem {
             return [.addMusic, .refreshLibrary]
         case .albums:
             return albumOpen
-                ? [.addMusic, .refreshLibrary, .backToAll(title: "All Albums")]
+                ? [.addMusic, .refreshLibrary]
                 : [.addMusic, .refreshLibrary, .albumFilter]
         case .allPlaylists:
-            return playlistFolderOpen ? [.backToAll(title: "All Playlists")] : []
+            return []
         case .podcasts, .recentPodcasts:
             return [.addPodcast, .refreshPodcasts]
         case .audiobooks:

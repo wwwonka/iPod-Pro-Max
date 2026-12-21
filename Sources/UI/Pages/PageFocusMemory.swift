@@ -17,6 +17,53 @@ import AppLogic
         private weak var window: NSWindow?
         private var observation: NSKeyValueObservation?
 
+        static func keyCode(_ event: NSEvent, is code: UInt16) -> Bool {
+            let modifiers = event.modifierFlags
+                .intersection(.deviceIndependentFlagsMask)
+                .subtracting([.numericPad, .capsLock])
+            return modifiers.isEmpty && event.keyCode == code
+        }
+
+        static func sidebar(in window: NSWindow) -> MusicDropOutlineView? {
+            var found: MusicDropOutlineView?
+            func walk(_ view: NSView) {
+                if let outline = view as? MusicDropOutlineView { found = outline; return }
+                view.subviews.forEach(walk)
+            }
+            walk(window.contentView ?? NSView())
+            return found
+        }
+
+        static func rail(in window: NSWindow) -> MediaRailView? {
+            var found: MediaRailView?
+            func walk(_ view: NSView) {
+                if let rail = view as? MediaRailView { found = rail; return }
+                view.subviews.forEach(walk)
+            }
+            walk(window.contentView ?? NSView())
+            return found
+        }
+
+        /// Called by a content view only for its own left-edge key. Fields and menus never call this.
+        static func leaveContentLeft(_ event: NSEvent, in window: NSWindow?, atLeftEdge: Bool) {
+            guard atLeftEdge, let window, keyCode(event, is: 123) else { return }
+            focusSidebar(in: window)
+        }
+
+        static func focusSidebar(in window: NSWindow) {
+            guard let outline = sidebar(in: window) else { return }
+            window.makeFirstResponder(outline)
+        }
+
+        static func focusRail(in window: NSWindow) {
+            rail(in: window)?.focusCurrentSection()
+        }
+
+        func restoreContent() {
+            guard let page else { return }
+            restoreFocus(for: page, allowSidebarTransition: true)
+        }
+
         /// Called with every sidebar update; acts when the page changes.
         func show(_ page: SidebarItem, in window: NSWindow?) {
             guard let window else { return }
@@ -56,10 +103,17 @@ import AppLogic
             lists[page] = ListRef(kind: kind, index: index)
         }
 
-        private func restoreFocus(for page: SidebarItem) {
+        private func restoreFocus(for page: SidebarItem, allowSidebarTransition: Bool = false) {
             guard page == self.page, let window else { return }
             // Never take the focus from a field being typed in (search, rename…).
             if window.firstResponder is NSTextView || window.firstResponder is NSTextField { return }
+            // A person navigating from the sidebar or rail stays there until they explicitly
+            // enter the content with Right Arrow.
+            if !allowSidebarTransition {
+                if window.firstResponder is MusicDropOutlineView { return }
+                if window.firstResponder is RailButton { return }
+                if let responder = window.firstResponder as? NSView, responder.superview is MediaRailView { return }
+            }
             let all = contentLists(in: window)
             var target: NSTableView?
             if let ref = lists[page] {

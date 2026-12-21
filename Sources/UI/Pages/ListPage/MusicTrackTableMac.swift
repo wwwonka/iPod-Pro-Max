@@ -3,12 +3,12 @@ import AppKit
 import AppKitBackend
 import AppLogic
 import Foundation
+import MacTheme
 
 /// Translucent rounded card/selection row backed by the shared `SongCard`.
 final class RoundedTrackRowView: NSTableRowView {
     private lazy var card = SongCard { [weak self] width in
-        let inset: CGFloat = self?.fillsFullRow == true ? 0 : 6
-        return (inset, width - inset)
+        self?.fillsFullRow == true ? (0, width) : (CGFloat(TrackTableGeometry.cardLeading), width - CGFloat(TrackTableGeometry.cardTrailing))
     }
     var isCard = false { didSet { if isCard != oldValue { syncCardState() } } }
     var joinsAbove = false { didSet { if joinsAbove != oldValue { syncCardState() } } }
@@ -31,6 +31,7 @@ final class RoundedTrackRowView: NSTableRowView {
 
     override func prepareForReuse() {
         super.prepareForReuse()
+        TrackRowReveal.stop(self)
         isHovered = false
         joinsAbove = false
         joinsBelow = false
@@ -76,6 +77,7 @@ final class RoundedTrackRowView: NSTableRowView {
             if let syncCell = view as? SyncTrackCell {
                 syncCell.updateContext(hovered: isHovered, selected: isSelected, emphasized: isEmphasized)
             }
+            (view as? FavoriteTrackCell)?.favorite.updateContext(hovered: isHovered, selected: isSelected)
             (view as? CenteredTrackCell)?.lead?.hovered = isHovered
         }
     }
@@ -202,13 +204,16 @@ class MusicTrackTable: NSTableView {
     override func menu(for event: NSEvent) -> NSMenu? {
         menuForRow(row(at: convert(event.locationInWindow, from: nil)))
     }
-    func menuForRow(_ clicked: Int) -> NSMenu? {
+    func menuForRow(_ clicked: Int, targets: IndexSet? = nil) -> NSMenu? {
         guard let coordinator, coordinator.isActive, coordinator.rows.indices.contains(clicked) else { return nil }
         let clickedRow = coordinator.rows[clicked]
         let phase = clickedRow.path == nil ? downloadPhase(clickedRow) : nil
         if clickedRow.path == nil && phase == nil { return nil }
-        if !selectedRowIndexes.contains(clicked) { selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false) }
-        let rows = selectedRowIndexes.compactMap { coordinator.rows.indices.contains($0) ? coordinator.rows[$0] : nil }
+        if targets == nil, !selectedRowIndexes.contains(clicked) {
+            selectRowIndexes(IndexSet(integer: clicked), byExtendingSelection: false)
+        }
+        let indexes = targets ?? selectedRowIndexes
+        let rows = indexes.compactMap { coordinator.rows.indices.contains($0) ? coordinator.rows[$0] : nil }
         let choices = SongMenu.playlistChoices(coordinator.playlists, excluding: coordinator.currentPlaylistID) { id in
             AppModel.shared.subscriptions.playlists[id]?.sourceName
         }
@@ -224,26 +229,33 @@ class MusicTrackTable: NSTableView {
             ),
             actions: .init(
                 play: { [weak self] _ in
-                    guard let coordinator = self?.coordinator, coordinator.rows.indices.contains(self?.selectedRow ?? -1),
-                          let selectedRow = self?.selectedRow else { return }
+                    guard let coordinator = self?.coordinator, let selectedRow = indexes.first,
+                          coordinator.rows.indices.contains(selectedRow) else { return }
                     coordinator.onPlay(coordinator.rows[selectedRow], coordinator.rows)
                 },
                 addToPlaylist: { [weak self] ids, playlist in
                     self?.coordinator?.onAddToPlaylist(ids, playlist)
                 },
-                removeFromPlaylist: { [weak self] in self?.removeFromPlaylist() },
+                removeFromPlaylist: { [weak coordinator, playlist = coordinator.currentPlaylistID] in
+                    guard let coordinator, let playlist, coordinator.currentPlaylistID == playlist else { return }
+                    coordinator.onRemoveFromPlaylist(rows.map { $0.subscriptionKey ?? $0.id }, playlist)
+                },
                 download: { [weak self] stops in
                     guard let self, let rows = self.coordinator?.rows else { return }
-                    for row in self.selectedRowIndexes where rows.indices.contains(row) && self.downloadPhase(rows[row])?.isUnderWay == stops {
+                    for row in indexes where rows.indices.contains(row) && self.downloadPhase(rows[row])?.isUnderWay == stops {
                         self.onDownload(rows[row])
                     }
                 },
-                trackInfo: { [weak self] _ in self?.showTrackInfo() }
+                trackInfo: { [weak self] _ in self?.showTrackInfo(indexes) }
             )
         )
     }
 
     override func keyDown(with event: NSEvent) {
+        if PageFocusMemory.keyCode(event, is: 123) {
+            PageFocusMemory.leaveContentLeft(event, in: window, atLeftEdge: selectedColumn == 0)
+            if PageFocusMemory.keyCode(event, is: 123), selectedColumn == 0 { return }
+        }
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
            event.charactersIgnoringModifiers?.lowercased() == "i",
            !selectedRowIndexes.isEmpty {
@@ -269,10 +281,10 @@ class MusicTrackTable: NSTableView {
         }
     }
 
-    @objc private func removeFromPlaylist() {
+    private func removeFromPlaylist(_ targets: IndexSet? = nil) {
         guard let coordinator, let playlist = coordinator.currentPlaylistID else { return }
         let isSubscribed = coordinator.subscriptionPlaylistID != nil
-        let ids = selectedRowIndexes.compactMap { row -> String? in
+        let ids = (targets ?? selectedRowIndexes).compactMap { row -> String? in
             guard coordinator.rows.indices.contains(row) else { return nil }
             // Use the per-position occurrence key on subscribed playlists so duplicate songs don't get bulk-deleted.
             return isSubscribed ? (coordinator.rows[row].subscriptionKey ?? coordinator.rows[row].id) : coordinator.rows[row].id
@@ -280,9 +292,9 @@ class MusicTrackTable: NSTableView {
         coordinator.onRemoveFromPlaylist(ids, playlist)
     }
 
-    @objc private func showTrackInfo() {
+    private func showTrackInfo(_ targets: IndexSet? = nil) {
         guard let coordinator, coordinator.isActive else { return }
-        let indices = selectedRowIndexes.filter { coordinator.rows.indices.contains($0) }.sorted()
+        let indices = (targets ?? selectedRowIndexes).filter { coordinator.rows.indices.contains($0) }.sorted()
         guard !indices.isEmpty else { return }
         if indices.count == 1 {
             MetadataEditorController.shared.open(rows: coordinator.rows, index: indices[0])
@@ -294,34 +306,87 @@ class MusicTrackTable: NSTableView {
 
 /// Lays the columns out on every resize so all the visible ones fit, as SwiftUI's Table does.
 final class TrackScrollView: NSScrollView {
+    private var applying = false
+    private var fitted: [String: Double] = [:]
+    private var pending: [String: Double]?
+
     override func tile() {
         super.tile()
-        guard let table = documentView as? NSTableView, table.tableColumns.count == columns.count
-        else { return }
-        let shown: [(column: NSTableColumn, spec: TrackColumn)] = table.tableColumns.compactMap { column in
-            guard !column.isHidden, let index = Int(column.identifier.rawValue), columns.indices.contains(index) else { return nil }
-            return (column, columns[index])
+        // A resize posts no scroll event, and can uncover a row that was waiting to enter.
+        if let table = documentView as? MusicTrackTable { table.coordinator?.reveal.scrolled(table) }
+        guard !applying, let table = documentView as? MusicTrackTable,
+              table.headerView?.resizedColumn == -1 else { return }
+        fit(table)
+    }
+
+    func fit(_ table: MusicTrackTable, resizing column: NSTableColumn? = nil,
+             to target: Double? = nil, measure: ((NSTableColumn) -> Double)? = nil) {
+        guard !applying, table.tableColumns.count == columns.count,
+              let first = table.tableColumns.firstIndex(where: { !$0.isHidden }),
+              let last = table.tableColumns.lastIndex(where: { !$0.isHidden }) else { return }
+        applying = true
+        defer { applying = false }
+
+        let saved = table.coordinator?.columnWidths ?? [:]
+        let sync = table.tableColumns.first { $0.trackSpec?.id == "sync" }
+        let resizingSync = column === sync && column != nil
+        if let sync, !resizingSync {
+            let width = (pending ?? saved)["sync"] ?? TrackTableGeometry.controlSize
+            let range = TrackTableGeometry.syncWidthRange
+            sync.width = width.isFinite ? min(range.upperBound, max(range.lowerBound, width)) : range.lowerBound
+            fitted["sync"] = sync.width
         }
-        let spacing = table.intercellSpacing.width * CGFloat(max(0, shown.count - 1))
-        let fixed = shown.filter { $0.spec.width >= 1 }.reduce(0) { $0 + $1.spec.width }
-        let flexible = max(0, contentView.bounds.width - spacing - fixed - 20).rounded(.down)
-        // The shares of the flexible columns left on screen, so they still fill the width.
-        let shares = shown.filter { $0.spec.width < 1 }.reduce(0) { $0 + $1.spec.width }
-        // Rounding each flexible column down separately leaves up to a few points over, which moved the
-        // fixed columns behind them (Year, Time) at every width: the last flexible one takes the exact rest.
-        let lastFlexible = shown.last { $0.spec.width < 1 }?.spec.id
-        var used: CGFloat = 0
-        for (column, spec) in shown {
-            if spec.width >= 1 {
-                column.width = spec.width
-            } else if spec.id == lastFlexible {
-                column.width = max(0, flexible - used)
-            } else {
-                let width = (flexible * spec.width / max(shares, 0.01)).rounded(.down)
-                column.width = width
-                used += width
-            }
+        let text = table.tableColumns.compactMap { native -> (NSTableColumn, TrackColumnLayout.Column)? in
+            guard !native.isHidden, let spec = native.trackSpec, spec.sortKind != nil else { return nil }
+            return (native, spec.layoutColumn)
         }
+        // The native span includes intercell gaps, both .inset edges and any fixed controls.
+        let chrome = table.rect(ofColumn: first).minX + table.rect(ofColumn: last).maxX
+            - text.reduce(0) { $0 + $1.0.width }
+        let budget = max(0, contentView.bounds.width - chrome)
+        let layout = TrackColumnLayout(text.map { $0.1 })
+        var widths: [Double]
+        if resizingSync, let sync, let target, !sync.isHidden {
+            let previousSync = fitted["sync"] ?? TrackTableGeometry.controlSize
+            let previous = [previousSync] + text.map { fitted[$0.1.id] ?? $0.0.width }
+            let adjustable = TrackColumnLayout([.init(id: "sync", limits: TrackTableGeometry.syncWidthRange, weight: 0)] + text.map { $0.1 })
+            let result = adjustable.resizing(0, to: target, widths: previous)
+            sync.width = result[0]
+            fitted["sync"] = result[0]
+            widths = Array(result.dropFirst())
+            pending = layout.proportions(widths, preserving: pending ?? saved)
+            pending?["sync"] = sync.width
+        } else if let column, let target, let index = text.firstIndex(where: { $0.0 === column }) {
+            let previous = text.map { fitted[$0.1.id] ?? $0.0.width }
+            widths = layout.resizing(index, to: target, widths: previous)
+            if widths != previous { pending = layout.proportions(widths, preserving: saved) }
+        } else if let measure {
+            let measured = text.map { measure($0.0) }
+            let weights = layout.proportions(measured, preserving: saved)
+            widths = layout.widths(available: budget, saved: weights)
+            pending = weights
+        } else {
+            widths = layout.widths(available: budget, saved: pending ?? saved)
+        }
+        for ((native, spec), width) in zip(text, widths) {
+            fitted[spec.id] = width
+            if native.width != width { native.width = width }
+        }
+        table.headerView?.needsDisplay = true
+    }
+
+    /// AppKit tracks the entire drag inside mouseDown. Persist just once when it returns.
+    func finishResize() {
+        guard let pending, let table = documentView as? MusicTrackTable else { return }
+        self.pending = nil
+        table.coordinator?.saveWidths(pending)
+    }
+}
+
+extension NSTableColumn {
+    var trackSpec: TrackColumn? {
+        guard let index = Int(identifier.rawValue), columns.indices.contains(index) else { return nil }
+        return columns[index]
     }
 }
 #endif

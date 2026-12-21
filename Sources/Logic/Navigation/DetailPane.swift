@@ -18,6 +18,7 @@ import Foundation
     /// In a Browse view: an artist is picked.
     private let artistSelected: Bool
     private let favoriteIcon: String
+    private let folderRows: ((String) -> [TrackRow])?
     private let subscribedRows: (PlaylistInfo) -> [TrackRow]
     private let isSubscribed: (String) -> Bool
     private let subscriptionIsEmpty: (String) -> Bool
@@ -27,6 +28,7 @@ import Foundation
                 podcastRows: @escaping () -> [TrackRow] = { [] },
                 recentPodcastRows: @escaping () -> [TrackRow] = { [] }, audiobookRows: [TrackRow] = [],
                 scanning: Bool = false, artistSelected: Bool = false, favoriteIcon: String = "heart",
+                folderRows: ((String) -> [TrackRow])? = nil,
                 subscribedRows: @escaping (PlaylistInfo) -> [TrackRow] = { _ in [] },
                 isSubscribed: @escaping (String) -> Bool = { _ in false },
                 subscriptionIsEmpty: @escaping (String) -> Bool = { _ in false }) {
@@ -42,6 +44,7 @@ import Foundation
         self.scanning = scanning
         self.artistSelected = artistSelected
         self.favoriteIcon = favoriteIcon
+        self.folderRows = folderRows
         self.subscribedRows = subscribedRows
         self.isSubscribed = isSubscribed
         self.subscriptionIsEmpty = subscriptionIsEmpty
@@ -98,15 +101,7 @@ import Foundation
         case .playlist(let id):
             if let playlist = library.playlists.first(where: { $0.id == id }) {
                 if playlist.isFolder {
-                    var rows = library.playlists
-                        .filter { $0.parentID == id }
-                        .flatMap { p in
-                            p.subscriptionID != nil
-                                ? subscribedRows(p)
-                                : (library.rowsByPlaylist[p.id] ?? [])
-                        }
-                    for i in rows.indices { rows[i].number = "\(i + 1)" }
-                    return rows
+                    return folderRows?(id) ?? Self.folderRows(id, library: library, subscribedRows: subscribedRows)
                 }
                 if playlist.subscriptionID != nil {
                     return subscribedRows(playlist)
@@ -136,6 +131,14 @@ import Foundation
         default:
             return nil
         }
+    }
+
+    static func folderRows(_ id: String, library: Library, subscribedRows: (PlaylistInfo) -> [TrackRow]) -> [TrackRow] {
+        var rows = library.playlists.filter { $0.parentID == id }.flatMap { child in
+            child.subscriptionID != nil ? subscribedRows(child) : (library.rowsByPlaylist[child.id] ?? [])
+        }
+        for index in rows.indices { rows[index].number = "\(index + 1)" }
+        return rows
     }
 
     /// The search, when it is what leaves the page without songs; nil when it isn't. `shown` is the

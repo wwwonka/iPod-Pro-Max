@@ -1,5 +1,9 @@
 #if canImport(AppKitBackend)
 import AppKit
+import MacTheme
+
+/// A grab target under a floating scrollbar that keeps the pointer: a column's resize edge.
+@MainActor protocol ScrollerYieldingView: NSView {}
 
 /// Keeps AppKit's scroller interaction/autohide above the pane's rounded content mask.
 /// The original scroll view still owns document geometry, wheel scrolling and its gutter.
@@ -16,6 +20,8 @@ import AppKit
     private weak var hiddenScroller: NSScroller?
     private var previousMask: CALayer?
     private let invisible = CALayer()
+    /// The scrollbar floats over the window, outside the panel's own mask: it rounds its corners itself.
+    private let panelMask = CAShapeLayer()
     let overlay = ScrollerView()
     private let document = Document()
     private var observers: [NSObjectProtocol] = []
@@ -35,6 +41,8 @@ import AppKit
         override func scrollWheel(with event: NSEvent) { source?.scrollWheel(with: event) }
         override func hitTest(_ point: NSPoint) -> NSView? {
             guard let hit = super.hitTest(point) else { return nil }
+            let yields = superview?.subviews.contains { $0 !== self && !($0 is ScrollerView) && $0.hitTest(point) is ScrollerYieldingView }
+            if yields == true { return nil }
             var view: NSView? = hit
             while let candidate = view, candidate !== self {
                 if candidate is NSScroller { return hit }
@@ -54,6 +62,7 @@ import AppKit
         overlay.hasHorizontalScroller = false
         overlay.automaticallyAdjustsContentInsets = false
         overlay.documentView = document
+        overlay.wantsLayer = true
         overlay.contentView.postsBoundsChangedNotifications = true
         scroll.postsFrameChangedNotifications = true
         scroll.contentView.postsBoundsChangedNotifications = true
@@ -103,7 +112,7 @@ import AppKit
     func refresh() {
         guard !updating, let source else { return }
         guard let host = source.window?.contentView, let native = source.verticalScroller, source.hasVerticalScroller,
-              !source.isHiddenOrHasHiddenAncestor else { overlay.isHidden = true; return }
+              !source.isHiddenOrHasHiddenAncestor, !isCovered(source) else { overlay.isHidden = true; return }
         updating = true
         defer { updating = false }
         ancestors.removeAll(keepingCapacity: true)
@@ -127,14 +136,21 @@ import AppKit
         if native.layer?.mask !== invisible { previousMask = native.layer?.mask; native.layer?.mask = invisible }
         invisible.frame = native.bounds
         let windowBounds = host.convert(host.bounds, to: nil)
-        let pane = NSRect(x: windowBounds.minX, y: windowBounds.minY + CGFloat(floatingPanelMargin),
-                          width: windowBounds.width, height: max(0, windowBounds.height - CGFloat(titleBarHeight) - CGFloat(floatingPanelMargin)))
+        let margin = CGFloat(floatingPanelMargin)
+        let pane = NSRect(x: windowBounds.minX, y: windowBounds.minY + margin, width: max(0, windowBounds.width - margin),
+                          height: max(0, windowBounds.height - CGFloat(titleBarHeight) - margin))
         let sourceFrame = source.convert(source.bounds, to: nil)
-        let visible = source.convert(source.visibleRect, to: nil).intersection(pane)
+        // Unclipped views report a visible rect wider than themselves: keep to the list's own frame.
+        let visible = source.convert(source.visibleRect.intersection(source.bounds), to: nil).intersection(pane)
         let gutter = native.convert(native.bounds, to: nil)
         guard visible.height > 0, gutter.width > 0 else { overlay.isHidden = true; return }
-        let x = gutter.midX >= sourceFrame.midX ? visible.maxX - gutter.width : visible.minX
-        let frame = host.convert(NSRect(x: x - 1, y: visible.minY, width: gutter.width + 1, height: visible.height), from: nil)
+        let edge = CGFloat(ScrollerTrackStyle.edgeInset)
+        let x = gutter.midX >= sourceFrame.midX ? visible.maxX - gutter.width - 1 - edge : visible.minX + edge
+        let span = ScrollerTrackStyle.span(visible: Double(visible.minY)...Double(visible.maxY),
+                                           panel: Double(pane.minY)...Double(pane.maxY),
+                                           headerBottoms: headers(above: source).map { Double($0.convert(Self.plate(of: $0), to: nil).minY) })
+        guard span.top > span.bottom else { overlay.isHidden = true; return }
+        let frame = host.convert(NSRect(x: x, y: CGFloat(span.bottom), width: gutter.width + 1, height: CGFloat(span.top - span.bottom)), from: nil)
         if overlay.isHidden { overlay.isHidden = false }
         var retile = false
         if overlay.scrollerStyle != source.scrollerStyle { overlay.scrollerStyle = source.scrollerStyle; retile = true }
@@ -142,6 +158,7 @@ import AppKit
         if overlay.autohidesScrollers != source.autohidesScrollers { overlay.autohidesScrollers = source.autohidesScrollers; retile = true }
         if overlay.frame != frame { overlay.frame = frame; retile = true }
         if retile { overlay.tile() }
+        maskToPanel(pane)
         let height = overlay.contentView.bounds.height
         let portion = max(0.000001, min(1, native.knobProportion))
         let size = NSSize(width: max(1, overlay.contentView.bounds.width), height: max(height, height / portion))
@@ -149,6 +166,32 @@ import AppKit
         let travel = max(0, size.height - height)
         overlay.contentView.scroll(to: NSPoint(x: 0, y: travel * CGFloat(native.doubleValue)))
         overlay.reflectScrolledClipView(overlay.contentView)
+    }
+    /// `pane` is the content panel in window coordinates.
+    private func maskToPanel(_ pane: NSRect) {
+        guard let layer = overlay.layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if layer.mask !== panelMask { layer.mask = panelMask }
+        panelMask.frame = overlay.bounds
+        panelMask.path = ScrollerTrackStyle.panelMask(panel: overlay.convert(pane, from: nil), radius: Double(floatingPanelRadius))
+    }
+    /// A page shown over the list has its own scrollbar; this one floats above it, so it steps aside.
+    private func isCovered(_ source: NSScrollView) -> Bool {
+        guard let host = source.superview as? UnderToolbarHost, host.scroll === source else { return false }
+        return host.overlay != nil
+    }
+    /// What is pinned over the top of the list: its column header, and its host's page bar.
+    private func headers(above source: NSScrollView) -> [NSView] {
+        var views: [NSView] = []
+        if let header = (source.documentView as? NSTableView)?.headerView { views.append(header) }
+        if let host = source.superview as? UnderToolbarHost, host.scroll === source, let bar = host.headerBar { views.append(bar) }
+        return views.filter { !$0.isHiddenOrHasHiddenAncestor && $0.bounds.height > 0 }
+    }
+    /// What a header draws: a list's own keeps some empty space under its plate, which the track may use.
+    private static func plate(of header: NSView) -> NSRect {
+        (header as? TranslucentHeaderView)?.plate ?? header.bounds
     }
     private func moveSource() {
         guard let source, let documentView = source.documentView else { return }

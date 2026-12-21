@@ -6,6 +6,8 @@ import Foundation
 import MacTheme
 
 final class MediaRailView: NSView, NSMenuDelegate {
+    override var acceptsFirstResponder: Bool { true }
+
     var animateDeviceChanges = true
     var devices: [String] {
         get { model.devices }
@@ -25,7 +27,7 @@ final class MediaRailView: NSView, NSMenuDelegate {
     var mountPoints: [String: URL] = [:]
     var onEject: (String) -> Void = { _ in }
 
-    private var model = MediaRailModel()
+    private var model: MediaRailModel
     private var buttons: [RailButton] = []
     /// Under the libraries: a menu of the sections that aren't shown in the rail.
     private let moreButton = RailButton(title: "", target: nil, action: nil)
@@ -36,9 +38,10 @@ final class MediaRailView: NSView, NSMenuDelegate {
     private var animatingDevicePresence = false
     private var dropActive = false
     private var extrasPopover: ExtrasPopover?
-    private let swipePlate = RailSwipePlate()
+    let swipeHighlight = RailSwipeHighlight()
 
-    override init(frame: NSRect) {
+    init(frame: NSRect = .zero, model: MediaRailModel = MediaRailModel()) {
+        self.model = model
         super.init(frame: frame)
         registerForDraggedTypes([.string])
         buttons = [makeButton(for: nil)] + model.railItems.map { makeButton(for: $0) }
@@ -72,6 +75,53 @@ final class MediaRailView: NSView, NSMenuDelegate {
         addSubview(moreButton)
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    func focusCurrentSection() {
+        guard let item = model.currentSection,
+              let button = button(for: item) ?? buttons.dropFirst().first else { return }
+        window?.makeFirstResponder(button)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if PageFocusMemory.keyCode(event, is: 126),
+           let next = model.section(steppedBy: -1) {
+            let from = model.sectionPosition?.index
+            selectSection(next)
+            animateKeyboardHighlight(from: from, to: next)
+            return
+        }
+        if PageFocusMemory.keyCode(event, is: 125),
+           let next = model.section(steppedBy: 1) {
+            let from = model.sectionPosition?.index
+            selectSection(next)
+            animateKeyboardHighlight(from: from, to: next)
+            return
+        }
+        if PageFocusMemory.keyCode(event, is: 124),
+           let window {
+            PageFocusMemory.focusSidebar(in: window)
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    private func animateKeyboardHighlight(from: Int?, to item: SidebarItem) {
+        let sections = model.sections
+        guard let target = sections.firstIndex(of: item),
+              let from else { return }
+        let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.14
+        swipeHighlight.settle(
+            [(0, Double(from)), (1, Double(target))],
+            duration: duration,
+            in: self,
+            slots: sections.map(button(for:)),
+            buttons: buttons,
+            canHandBack: { [weak self] in
+                guard let self else { return false }
+                return self.model.pendingSection == nil && self.model.currentSection == item
+            }
+        )
+    }
 
     // MARK: Menus
 
@@ -220,7 +270,7 @@ final class MediaRailView: NSView, NSMenuDelegate {
         show(model.lastSelection)
     }
 
-    private func setPinned(_ item: SidebarItem, _ pinned: Bool) {
+    func setPinned(_ item: SidebarItem, _ pinned: Bool) {
         guard model.setPinned(item, pinned) else { return }
         typealias M = MediaRailMetrics
         if pinned {
@@ -275,7 +325,13 @@ final class MediaRailView: NSView, NSMenuDelegate {
     }
 
     @objc private func selectMedia(_ sender: NSButton) {
-        if let item = (sender as? RailButton)?.item { onSelect(item); return }
+        if let item = (sender as? RailButton)?.item {
+            SectionTitleRollMac.pending = .choose(byRailClick: true, from: model.sectionPosition?.index,
+                                                 to: model.sections.firstIndex(of: item),
+                                                 reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            onSelect(item)
+            return
+        }
         if devices.count == 1, let id = devices.first { onSelect(.device(id)); return }
         let menu = NSMenu()
         for (index, id) in devices.enumerated() {
@@ -340,25 +396,22 @@ final class MediaRailView: NSView, NSMenuDelegate {
         return item.flatMap { item in buttons.first { $0.item == item } }
     }
 
-    func previewSwipe(from source: SidebarItem, toward target: SidebarItem?, step: Int, progress: CGFloat) {
-        guard let home = button(for: source) else { return }
-        swipePlate.preview(in: self, homeFrame: home.frame, targetFrame: button(for: target)?.frame,
-                           step: step, progress: progress, buttons: buttons)
+    /// `position`: the strip's, in pages of `sections`.
+    func followSwipe(at position: Double, sections: [SidebarItem]) {
+        swipeHighlight.follow(position, in: self, slots: sections.map(button(for:)), buttons: buttons)
     }
 
-    func cancelSwipePreview() { swipePlate.cancel(buttons: buttons) }
+    func cancelSwipe() { swipeHighlight.cancel(buttons: buttons) }
 
-    func endSwipePreview(landingOn item: SidebarItem?) {
-        guard let home = button(for: model.currentSection) else { return }
-        swipePlate.end(in: self, homeFrame: home.frame, targetFrame: button(for: item ?? model.currentSection)?.frame,
-                       buttons: buttons) { [weak self] in
+    func settleSwipe(_ path: [(time: Double, position: Double)], duration: Double, sections: [SidebarItem], landingOn item: SidebarItem) {
+        swipeHighlight.settle(path, duration: duration, in: self, slots: sections.map(button(for:)), buttons: buttons) { [weak self] in
             self?.model.pendingSection == nil && self?.model.currentSection == item
         }
     }
 
     func show(_ selection: SidebarItem) {
         model.show(selection)
-        defer { swipePlate.handBackIfReady(buttons: buttons) { [weak self] in self?.model.pendingSection == nil } }
+        defer { swipeHighlight.handBackIfReady(buttons: buttons) { [weak self] in self?.model.pendingSection == nil } }
         buttons[0].isEnabled = !devices.isEmpty
         buttons[0].label = model.deviceLabel(names: ConnectedDeviceTitles.names)
         for (index, button) in buttons.enumerated() {

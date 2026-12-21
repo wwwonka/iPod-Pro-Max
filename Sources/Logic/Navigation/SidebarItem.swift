@@ -5,7 +5,7 @@ public enum ConnectedDeviceTitles {
 }
 
 /// A page of the app: every place the rail and the sidebar lead to.
-public enum SidebarItem: Hashable {
+public enum SidebarItem: Hashable, Sendable {
     case device(String)
     /// Every playlist and folder at the top level, as a cover grid (Apple Music's "All Playlists").
     case allPlaylists

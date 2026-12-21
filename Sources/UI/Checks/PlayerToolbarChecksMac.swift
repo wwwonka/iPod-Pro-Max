@@ -128,8 +128,8 @@ extension MacChrome {
         guard !searchField.isHidden && searchButton.isHidden && searchField.currentEditor() != nil else { return false }
         searchField.stringValue = "new query"
         controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: searchField))
-        log("[search check] focused=\(searchField.editing), editor=\(searchField.currentEditor() != nil), queryDelivered=\(query == "new query")")
-        guard query == "new query" && searchField.editing else { return false }
+        log("[search check] focused=\(searchField.editing), editor=\(searchField.currentEditor() != nil), oldFilterUnchanged=\(query == "check")")
+        guard query == "check" && searchField.editing else { return false }
         log("[search check] appearance field=\(searchField.effectiveAppearance.name.rawValue), editor=\(String(describing: searchField.currentEditor()?.effectiveAppearance.name.rawValue))")
         if let root = searchField.superview, let bitmap = root.bitmapImageRepForCachingDisplay(in: root.bounds) {
             let savedAppearance = NSAppearance.current
@@ -144,9 +144,12 @@ extension MacChrome {
             searchField.revealCaret()
             log("[search check] long query visible=\(editor.visibleRect), bounds=\(editor.bounds), selected=\(editor.selectedRange())")
             guard editor.visibleRect.maxX > 170 else { return false }
-            let handled = self.control(searchField, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:)))
-            log("[search check] escape handled=\(handled), editor=\(searchField.currentEditor() != nil), focused=\(searchField.editing)")
-            guard handled && searchField.currentEditor() == nil && !searchField.editing else { return false }
+            let panelEscape = self.control(searchField, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:)))
+            log("[search check] panel escape handled=\(panelEscape), panelHidden=\(globalSearchPanel.isHidden), editor=\(searchField.currentEditor() != nil)")
+            guard panelEscape && globalSearchPanel.isHidden && searchField.currentEditor() != nil else { return false }
+            let fieldEscape = self.control(searchField, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:)))
+            log("[search check] field escape handled=\(fieldEscape), editor=\(searchField.currentEditor() != nil), focused=\(searchField.editing)")
+            guard fieldEscape && searchField.currentEditor() == nil && !searchField.editing else { return false }
         } else { return false }
         window.makeFirstResponder(searchField); searchField.selectText(nil); searchField.setEditing(true)
         guard let outside = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 10, y: 10), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else { return false }

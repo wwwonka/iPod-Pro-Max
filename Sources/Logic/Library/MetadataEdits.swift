@@ -61,7 +61,7 @@ public final class MetadataEdits {
     public func track(id: UUID) -> LibraryTrack? {
         if let track = session.loaded?.cache.tracks.first(where: { $0.id == id }) { return track }
         let key = id.uuidString
-        guard let library = session.library, let row = library.allRows.first(where: { $0.id == key }) else { return nil }
+        guard let library = session.library, let row = library.songRows.first(where: { $0.id == key }) else { return nil }
         let stored = library.tracks.first { $0.id == key }
         let album = library.albums.first { $0.rows.contains { $0.id == key } }
         return LibraryTrack(
@@ -72,14 +72,23 @@ public final class MetadataEdits {
             album: stored?.album ?? (row.album.isEmpty ? nil : row.album),
             albumArtist: stored?.albumArtist ?? album?.artist,
             genre: stored?.genre ?? album?.genre,
+            composer: stored?.composer ?? (row.composer.isEmpty ? nil : row.composer),
+            comment: stored?.comment ?? (row.comment.isEmpty ? nil : row.comment),
+            grouping: stored?.grouping ?? (row.grouping.isEmpty ? nil : row.grouping),
             year: stored?.year ?? Int(row.year) ?? Int(album?.year ?? "") ?? 0,
             trackNumber: stored?.trackNumber ?? Int(row.number) ?? 0,
             discNumber: stored?.discNumber ?? 0,
             durationMs: stored?.durationMs ?? 0,
-            fileExtension: URL(fileURLWithPath: row.path ?? "").pathExtension,
+            bitrate: stored?.bitrate ?? row.bitrate,
+            fileSize: stored?.fileSize ?? row.fileSize,
+            fileExtension: stored?.fileExtension ?? URL(fileURLWithPath: row.path ?? "").pathExtension,
+            isLossless: stored?.isLossless ?? row.isLossless,
+            bpm: stored?.bpm ?? row.bpm,
             hasLyrics: row.hasLyrics,
+            rating: stored?.rating ?? row.rating,
             isFavorite: row.isFavorite,
             dateAdded: row.dateAdded ?? Date(),
+            dateModified: stored?.dateModified ?? row.dateModified,
             artworkKey: row.artworkKey,
             lyrics: row.lyrics
         )
@@ -160,7 +169,7 @@ public final class MetadataEdits {
 
     private func reportSaved(_ tracks: [LibraryTrack]) {
         let ids = Set(tracks.map { $0.id.uuidString })
-        if let rows = session.library?.allRows.filter({ ids.contains($0.id) }) { onSaved(rows) }
+        if let rows = session.library?.songRows.filter({ ids.contains($0.id) }) { onSaved(rows) }
     }
 
     /// The covers of an edit, stored in the library's artwork folder.

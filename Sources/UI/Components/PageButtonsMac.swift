@@ -62,6 +62,21 @@ import MacTheme
             needsDisplay = true
         }
     }
+    /// When set, the filled disc has this glyph cut out of it, so what is behind shows through.
+    /// The button then has no `image` of its own, and no shadow to darken the hole.
+    var knockout: NSImage? {
+        didSet {
+            // At once: the click that marks has just started a shadow fade, which would keep
+            // painting under the hole until the next display, and after it.
+            if knockout != nil { dropShadow() }
+            needsDisplay = true
+        }
+    }
+    private func dropShadow() {
+        layer?.removeAnimation(forKey: "press")
+        layer?.shadowOpacity = 0
+        layer?.shadowPath = nil
+    }
     private var baseTint: NSColor = .secondaryLabelColor
     private var hovered = false
     private var area: NSTrackingArea?
@@ -84,10 +99,22 @@ import MacTheme
     /// Light resting shadow so action buttons stay crisp over light and glass headers.
     private static let restingShadow: Float = 0.08
     private var pressed = false
+    override var isEnabled: Bool {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            hovered = false
+            pressed = false
+            layer?.removeAnimation(forKey: "press")
+            needsDisplay = true
+        }
+    }
     override func highlight(_ flag: Bool) {
+        guard isEnabled else { return }
         super.highlight(flag)
         guard flag != pressed, let layer else { return }
         pressed = flag
+        needsDisplay = true
+        guard knockout == nil else { return }
         let target: Float = flag ? 0.06 : Self.restingShadow
         let fade = CABasicAnimation(keyPath: "shadowOpacity")
         fade.fromValue = layer.presentation()?.shadowOpacity ?? layer.shadowOpacity
@@ -97,6 +124,21 @@ import MacTheme
         layer.shadowOpacity = target
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { layer.add(fade, forKey: "press") }
     }
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsDisplay = true
+    }
+    /// A disc of `color` with `glyph` erased from its middle.
+    static func knockoutImage(size: NSSize, color: NSColor, glyph: NSImage) -> NSImage {
+        NSImage(size: size, flipped: false) { rect in
+            color.setFill()
+            NSBezierPath(ovalIn: rect).fill()
+            let mark = glyph.size
+            glyph.draw(in: NSRect(x: rect.midX - mark.width / 2, y: rect.midY - mark.height / 2, width: mark.width, height: mark.height),
+                       from: .zero, operation: .destinationOut, fraction: 1)
+            return true
+        }
+    }
     override func updateLayer() {
         layer?.masksToBounds = false
         layer?.shadowColor = NSColor.black.cgColor
@@ -105,12 +147,28 @@ import MacTheme
         if !pressed { layer?.shadowOpacity = Self.restingShadow }
         layer?.shadowPath = CGPath(ellipseIn: bounds, transform: nil)
         layer?.cornerRadius = bounds.height / 2
-        if let fill {
+        if !isEnabled {
+            layer?.shadowOpacity = 0
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.05).cgColor
+        } else if let fill {
             let base = fill.withAlphaComponent(isHighlighted ? 0.7 : 1)
             layer?.backgroundColor = (hovered && !isHighlighted ? base.blended(withFraction: 0.12, of: .white) ?? base : base).cgColor
         } else {
             layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.16 : hovered ? 0.12 : 0.07).cgColor
         }
+        cutOutGlyph()
+    }
+    /// Moves the disc from the layer's fill to its contents, with the glyph erased.
+    private func cutOutGlyph() {
+        guard let layer else { return }
+        guard let knockout, isEnabled, fill != nil, !bounds.isEmpty, let filled = layer.backgroundColor,
+              // Resolved now, under this view's appearance: the image draws later.
+              let color = NSColor(cgColor: filled) else { layer.contents = nil; return }
+        let scale = window?.backingScaleFactor ?? 2
+        layer.backgroundColor = nil
+        dropShadow()
+        layer.contentsScale = scale
+        layer.contents = Self.knockoutImage(size: bounds.size, color: color, glyph: knockout).layerContents(forContentsScale: scale)
     }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -118,7 +176,7 @@ import MacTheme
         let next = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
         addTrackingArea(next); area = next
     }
-    override func mouseEntered(with event: NSEvent) { hovered = true; needsDisplay = true }
+    override func mouseEntered(with event: NSEvent) { if isEnabled { hovered = true; needsDisplay = true } }
     override func mouseExited(with event: NSEvent) { hovered = false; needsDisplay = true }
 }
 

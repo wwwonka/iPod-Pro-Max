@@ -63,6 +63,82 @@ extension MacChrome {
         onSearchChange(value)
     }
 
+    func updateGlobalSearchPanelLayout() {
+        guard let window, let content = window.contentView else { return }
+        if globalSearchPanel.superview == nil { content.addSubview(globalSearchPanel, positioned: .above, relativeTo: nil) }
+        let fieldRect = searchField.convert(searchField.bounds, to: content)
+        let width: CGFloat = 360
+        let height = globalSearchPanel.frame.height
+        let x = min(max(8, fieldRect.minX), max(8, content.bounds.width - width - 8))
+        let y = max(8, fieldRect.minY - height - 6)
+        globalSearchPanel.frame = NSRect(x: x, y: y, width: width, height: height)
+    }
+
+    func scheduleGlobalSearch(_ value: String) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let editor = searchField.currentEditor() as? NSTextView
+        if editor?.hasMarkedText() == true {
+            dismissGlobalSearch(restoreFocus: false)
+            return
+        }
+        guard !trimmed.isEmpty else {
+            dismissGlobalSearch(restoreFocus: false)
+            return
+        }
+
+        globalSearchGeneration &+= 1
+        let generation = globalSearchGeneration
+        globalSearchTask?.cancel()
+        updateGlobalSearchPanelLayout()
+        globalSearchPanel.isHidden = false
+        globalSearchPanel.set(.loading)
+        updateGlobalSearchPanelLayout()
+
+        let model = AppModel.shared
+        globalSearchTask = Task { @MainActor [weak self, weak model] in
+            guard let self, let model else { return }
+            let results = await model.globalSearch.search(trimmed, limit: 20)
+            guard !Task.isCancelled, generation == self.globalSearchGeneration,
+                  self.searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else { return }
+            if results.isEmpty { self.globalSearchPanel.set(.empty) }
+            else { self.globalSearchPanel.set(.results(results)) }
+            self.updateGlobalSearchPanelLayout()
+        }
+    }
+
+    func dismissGlobalSearch(restoreFocus: Bool) {
+        globalSearchGeneration &+= 1
+        globalSearchTask?.cancel()
+        globalSearchTask = nil
+        globalSearchPanel.isHidden = true
+        if restoreFocus, let window {
+            window.makeFirstResponder(searchField)
+            searchField.revealCaret()
+        }
+    }
+
+    func openGlobalSearchResult(_ result: GlobalSearchResult) {
+        AppModel.shared.navigation.open(result.destination)
+        dismissGlobalSearch(restoreFocus: false)
+        window?.makeFirstResponder(nil)
+    }
+
+    static func globalSearchThumbnail(_ result: GlobalSearchResult) -> URL? {
+        let model = AppModel.shared
+        switch result.destination {
+        case .podcastShow(let id), .podcastEpisode(let id, _):
+            if let showID = UUID(uuidString: id),
+               let show = model.podcasts.show(id: showID) {
+                return model.podcasts.artworkURL(for: show)
+            }
+            return nil
+        case .musicTrack, .musicArtist, .musicAlbum, .playlist, .audiobook, .audiobookChapter, .video, .page:
+            guard let key = result.artworkKey,
+                  let store = model.session.loaded?.store else { return nil }
+            return store.artwork.appendingPathComponent("\(key).jpg")
+        }
+    }
+
     /// A page's marker asks for the search, or gives it up.
     func setSearch(owner: AnyObject, visible: Bool, prompt: String, text: String, onChange: @escaping (String) -> Void) {
         installFindMenuItem()
@@ -112,7 +188,7 @@ extension MacChrome {
     func observeWindowWidthForSearch(_ window: NSWindow) {
         guard searchResizeObserver == nil else { return }
         searchResizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateSearchVisibility(); self?.layoutPlayerHeader() }
+            MainActor.assumeIsolated { self?.updateSearchVisibility(); self?.layoutPlayerHeader(); self?.updateGlobalSearchPanelLayout() }
         }
     }
 
@@ -159,6 +235,34 @@ extension MacChrome {
         }
     }
 
+    /// ⌘[ / ⌘← go back like the Back chevron; Tab / Shift-Tab move between the sidebar and the content.
+    func installNavigationKeys(_ window: NSWindow) {
+        guard navigationKeyMonitor == nil else { return }
+        navigationKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak window] event in
+            guard let window, event.window === window, window.attachedSheet == nil else { return event }
+            return MainActor.assumeIsolated { Self.handleNavigationKey(event, in: window) ? nil : event }
+        }
+    }
+
+    static func handleNavigationKey(_ event: NSEvent, in window: NSWindow) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let responder = window.firstResponder
+        let editing = responder is NSText || responder is NSTextView || responder is NSTextField
+        guard let action = KeyboardNavigation.action(keyCode: event.keyCode, command: flags.contains(.command),
+                                                     shift: flags.contains(.shift), option: flags.contains(.option),
+                                                     control: flags.contains(.control), editingText: editing) else { return false }
+        switch action {
+        case .back:
+            let navigation = AppModel.shared.navigation
+            guard navigation.canGoBack else { return false }
+            navigation.closeDetail()
+        case .switchFocus:
+            if responder is MusicDropOutlineView { PageFocusMemory.shared.restoreContent() }
+            else { PageFocusMemory.focusSidebar(in: window) }
+        }
+        return true
+    }
+
     /// Adds "Find…" ⌘F to the Edit menu, once the app's menus exist.
     func installFindMenuItem(attempt: Int = 0) {
         guard #available(macOS 11.0, *) else { return }
@@ -176,6 +280,14 @@ extension MacChrome {
     @objc func searchFieldAction(_ sender: Any?) {
         let event = NSApp.currentEvent
         let typed = event?.type == .keyDown
+        if (searchField.currentEditor() as? NSTextView)?.hasMarkedText() == true { return }
+        if typed,
+           event?.keyCode == 36 || event?.keyCode == 76,
+           !globalSearchPanel.isHidden,
+           let _ = globalSearchPanel.selectedResult {
+            globalSearchPanel.openSelected()
+            return
+        }
         if !PlayerHeaderRules.Search.submits(returnKey: typed && (event?.keyCode == 36 || event?.keyCode == 76),
                                              typed: typed, text: searchField.stringValue) {
             searchField.revealCaret()
@@ -248,6 +360,7 @@ extension MacChrome {
     }
 
     func handleSearchPointerDown(_ event: NSEvent) -> NSEvent {
+        dismissGlobalSearch(restoreFocus: false)
         if event.window === window && isPointInToolbar(event.locationInWindow),
            (ProcessInfo.processInfo.systemUptime - reactivatedSearchFromToolbarAt) < 0.15 {
             // Consume the single waking click that brought the app forward via the toolbar.

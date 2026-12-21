@@ -2,13 +2,15 @@
 import AppKit
 import AppKitBackend
 import Foundation
+import AppLogic
 
 /// The favorite icon of a row, shared by the song lists: outlined and discreet, stronger under
 /// the pointer, filled in the accent color for a favorite. A click toggles the favorite and
 /// nothing else: the table neither selects the row nor starts a drag from a button.
 final class FavoriteButton: NSButton {
     private static var images: [String: NSImage] = [:]
-    private var isFavorite = false
+    private var isFavorite: Bool?
+    private var rowHovered = false, rowSelected = false
     private var hovered = false
     private var symbol = ""
     private var onToggle: () -> Void = {}
@@ -30,6 +32,7 @@ final class FavoriteButton: NSButton {
     func show(_ isFavorite: Bool, onToggle: @escaping () -> Void) {
         self.onToggle = onToggle
         self.isFavorite = isFavorite
+        updateVisibility()
         let name = favoriteSymbol(isFavorite)
         if name != symbol {
             symbol = name
@@ -42,9 +45,25 @@ final class FavoriteButton: NSButton {
         tint()
     }
 
+    func clear() {
+        isFavorite = nil
+        isHidden = true
+        onToggle = {}
+    }
+
+    func updateContext(hovered: Bool, selected: Bool) {
+        rowHovered = hovered
+        rowSelected = selected
+        updateVisibility()
+    }
+
+    private func updateVisibility() {
+        isHidden = isFavorite.map { !SongFavorite.isVisible(active: $0, hovered: rowHovered, selected: rowSelected) } ?? true
+    }
+
     private func tint() {
         let color: NSColor = emphasized ? .alternateSelectedControlTextColor
-            : isFavorite ? .controlAccentColor : (hovered ? .secondaryLabelColor : .tertiaryLabelColor)
+            : isFavorite == true ? .controlAccentColor : (hovered ? .secondaryLabelColor : .tertiaryLabelColor)
         if contentTintColor != color { contentTintColor = color }
     }
 

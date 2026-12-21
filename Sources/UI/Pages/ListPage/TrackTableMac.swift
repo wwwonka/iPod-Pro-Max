@@ -3,6 +3,7 @@ import AppKit
 import AppKitBackend
 import AppLogic
 import Foundation
+import MacTheme
 import MediaKit
 import SubscriptionKit
 import SwiftCrossUI
@@ -25,6 +26,7 @@ struct TrackTable: NSViewRepresentable {
     var sortScope = ""
     /// Which list is displayed, controlling default columns and per-list column toggles.
     var listKind: TrackListKind = .allSongs
+    var trackControls: TrackControls? = nil
     /// nil hides the favorite icon (lists of things that can't be favorites).
     var onToggleFavorite: (([String], Bool) -> Void)?
     /// Set on subscribed playlists, whose songs are known by their place there.
@@ -34,18 +36,27 @@ struct TrackTable: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> UnderToolbarHost {
-        let table = MusicTrackTable()
-        table.coordinator = context.coordinator
-        table.target = context.coordinator
-        table.doubleAction = #selector(Coordinator.playSelected(_:))
+    /// When columns move, AppKit slides the cells to their new places while the titles jump there.
+    /// In `change`, both land together.
+    @MainActor static func withoutColumnSlides(_ change: () -> Void) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            context.allowsImplicitAnimation = false
+            change()
+        }
+    }
+
+    static func configure(_ table: MusicTrackTable) {
         if #available(macOS 11, *) { table.style = .inset }
+        table.intercellSpacing.width = TrackTableGeometry.spacing
         table.backgroundColor = .clear
         table.usesAlternatingRowBackgroundColors = false
         table.gridStyleMask = []
         table.rowHeight = 42
         table.allowsMultipleSelection = true
-        table.allowsColumnReordering = true
+        // The header moves columns itself (`TranslucentHeaderView`): AppKit's drag knows neither our titles nor Escape.
+        table.allowsColumnReordering = false
+        table.allowsColumnResizing = true
         table.wantsLayer = true
         table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
         table.registerForDraggedTypes([.string])
@@ -53,10 +64,27 @@ struct TrackTable: NSViewRepresentable {
         for (i, column) in columns.enumerated() {
             let c = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("\(i)"))
             c.title = column.title
+            c.resizingMask = column.sortKind == nil && i != syncColumn ? [] : .userResizingMask
+            c.minWidth = 0
+            if i == syncColumn {
+                c.minWidth = TrackTableGeometry.syncWidthRange.lowerBound
+                c.maxWidth = TrackTableGeometry.syncWidthRange.upperBound
+            } else if i == favoriteColumn {
+                c.minWidth = column.width
+                c.maxWidth = column.width
+            }
             c.width = column.width >= 1 ? column.width : 150
             table.addTableColumn(c)
         }
-        table.headerView = TranslucentHeaderView()
+        table.headerView = TranslucentHeaderView(frame: NSRect(x: 0, y: 0, width: 0, height: TrackTableGeometry.headerHeight + TrackTableGeometry.underHeader))
+    }
+
+    func makeNSView(context: Context) -> UnderToolbarHost {
+        let table = MusicTrackTable()
+        table.coordinator = context.coordinator
+        table.target = context.coordinator
+        table.doubleAction = #selector(Coordinator.playSelected(_:))
+        Self.configure(table)
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
         // Right-click anywhere on the header: which columns to show.
@@ -83,7 +111,16 @@ struct TrackTable: NSViewRepresentable {
         scroll.contentView.postsBoundsChangedNotifications = true
         context.coordinator.scrolling = NotificationCenter.default.addObserver(
             forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main
-        ) { [weak table] _ in MainActor.assumeIsolated { table?.listScrolled() } }
+        ) { [weak table] _ in
+            MainActor.assumeIsolated {
+                guard let table else { return }
+                table.coordinator?.reveal.scrolled(table)
+                table.listScrolled()
+            }
+        }
+        context.coordinator.resting = NotificationCenter.default.addObserver(
+            forName: NSScrollView.didEndLiveScrollNotification, object: scroll, queue: .main
+        ) { [weak table] _ in MainActor.assumeIsolated { if let table { table.coordinator?.reveal.rested(table) } } }
         return UnderToolbarHost(scroll)
     }
 
@@ -91,6 +128,7 @@ struct TrackTable: NSViewRepresentable {
         let scroll = host.scroll
         host.refresh()
         let coordinator = context.coordinator
+        coordinator.updateBar(in: host, kind: listKind, controls: trackControls)
         guard isActive else {
             coordinator.suspend(in: scroll)
             return
@@ -121,7 +159,8 @@ struct TrackTable: NSViewRepresentable {
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
         weak var table: NSTableView?
         var scrolling: NSObjectProtocol?
-        deinit { if let scrolling { NotificationCenter.default.removeObserver(scrolling) } }
+        var resting: NSObjectProtocol?
+        deinit { for observer in [scrolling, resting] { observer.map(NotificationCenter.default.removeObserver) } }
         var viewKey = ""
         var sortScope = ""
         var listKind: TrackListKind = .allSongs
@@ -129,6 +168,7 @@ struct TrackTable: NSViewRepresentable {
         var onToggleFavorite: (([String], Bool) -> Void)?
         var rows: [TrackRow] = []
         var sourceRows: [TrackRow] = []
+        let reveal = TrackRowReveal()
         var isActive = true
         var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
         var artworkFolder: URL?
@@ -173,8 +213,7 @@ struct TrackTable: NSViewRepresentable {
         }
 
         private var showsSyncCheckboxes: Bool {
-            AppModel.shared.devices.selection.isConnected
-                && listKind.supportsSyncSelection
+            listKind.supportsSyncSelection
         }
 
         func toggleSync(row: Int) {
@@ -235,17 +274,25 @@ struct TrackTable: NSViewRepresentable {
 
         // MARK: Columns
 
-        /// Shows and hides the native columns; no reload, so the scroll position stays.
+        /// Orders, shows and hides the native columns; no reload, so the scroll position stays.
         func applyColumns(deferReload: Bool = false) {
             guard let table else { return }
             let hidden = AppModel.shared.appearance.hiddenColumns(for: listKind)
             var changed = false
+            for (place, id) in AppModel.shared.appearance.columnOrder(for: listKind).enumerated() {
+                guard let current = table.tableColumns.firstIndex(where: { $0.trackSpec?.id == id }), current != place,
+                      table.tableColumns.indices.contains(place) else { continue }
+                table.moveColumn(current, toColumn: place)
+                changed = true
+            }
             for column in table.tableColumns {
                 guard let index = Int(column.identifier.rawValue), columns.indices.contains(index) else { continue }
                 let hide = !columns[index].isVisible(hidden: hidden, favorites: showsFavorites, sync: showsSyncCheckboxes)
                 if column.isHidden != hide { column.isHidden = hide; changed = true }
             }
-            guard changed else { return }
+            let widths = AppModel.shared.appearance.columnWidths(for: listKind)
+            guard changed || widths != columnWidths else { return }
+            columnWidths = widths
             // Sorted on a column that just went away: back to the list's own order.
             if let sortColumn = sort.column,
                table.tableColumns.first(where: { $0.identifier.rawValue == "\(sortColumn)" })?.isHidden == true {
@@ -254,22 +301,138 @@ struct TrackTable: NSViewRepresentable {
             table.enclosingScrollView?.tile()
         }
 
+        private(set) var columnWidths: [String: Double] = [:]
+
+        func saveWidths(_ widths: [String: Double]) {
+            columnWidths = widths
+            AppModel.shared.appearance.setColumnWidths(widths, for: listKind)
+        }
+
+        func tableViewColumnDidMove(_ notification: Notification) {
+            // Moving Title to or from the first slot can change its inset without changing its width.
+            table?.enumerateAvailableRowViews { row, _ in
+                for case let cell as CenteredTrackCell in row.subviews where cell.lead != nil {
+                    cell.needsLayout = true
+                }
+            }
+        }
+
+        func tableViewColumnDidResize(_ notification: Notification) {
+            guard let table = table as? MusicTrackTable, let index = table.headerView?.resizedColumn,
+                  table.tableColumns.indices.contains(index),
+                  let scroll = table.enclosingScrollView as? TrackScrollView else { return }
+            let column = table.tableColumns[index]
+            scroll.fit(table, resizing: column, to: column.width)
+        }
+
+        private func displayedValue(_ row: TrackRow, in column: TrackColumn) -> String {
+            let value = row[keyPath: column.value]
+            guard column.id == "title", !showsFavorites, row.isFavorite else { return value }
+            return AppModel.shared.appearance.favoriteIcon.filledCharacter + "  " + value
+        }
+
+        private func measuredWidth(_ column: NSTableColumn) -> CGFloat {
+            guard let spec = column.trackSpec, spec.sortKind != nil else { return column.width }
+            let limits = spec.layoutColumn.limits
+            let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+            let header = column.headerCell.font ?? font
+            let heading = (column.title as NSString).size(withAttributes: [.font: header]).width
+            let index = table?.column(withIdentifier: column.identifier) ?? -1
+            let insets = CenteredTrackCell.labelInsets(in: table, column: index, artwork: spec.id == "title" && showsArtwork)
+            // Intrinsic size includes NSTextField's own text insets and uses the cell's font.
+            let label = CenteredTrackCell().label
+            var widest = max(limits.lowerBound, heading + TrackTableGeometry.headerPadding * 2)
+            // Sample the whole list evenly, including both ends. Shape only the longest strings.
+            let count = min(rows.count, 96)
+            let sample = (0..<count).map { i in
+                let row = rows[i * (rows.count - 1) / max(1, count - 1)]
+                return String(displayedValue(row, in: spec).prefix(256))
+            }
+            for value in sample.sorted(by: { $0.utf16.count > $1.utf16.count }).prefix(12) {
+                label.stringValue = value
+                widest = max(widest, label.intrinsicContentSize.width + insets.left + insets.right)
+            }
+            return min(ceil(widest), limits.upperBound, 800)
+        }
+
+        func tableView(_ tableView: NSTableView, sizeToFitWidthOfColumn index: Int) -> CGFloat {
+            let column = tableView.tableColumns[index]
+            guard let table = tableView as? MusicTrackTable, let scroll = table.enclosingScrollView as? TrackScrollView,
+                  column.trackSpec?.sortKind != nil || column.trackSpec?.id == "sync" else { return column.width }
+            scroll.fit(table, resizing: column, to: column.trackSpec?.id == "sync" ? TrackTableGeometry.controlSize : measuredWidth(column))
+            scroll.finishResize()
+            return column.width
+        }
+
+        @objc private func autoSize(_ sender: NSMenuItem) {
+            guard let table = table as? MusicTrackTable, let scroll = table.enclosingScrollView as? TrackScrollView else { return }
+            if let column = sender.representedObject as? NSTableColumn {
+                scroll.fit(table, resizing: column, to: measuredWidth(column))
+            } else {
+                scroll.fit(table, measure: { self.measuredWidth($0) })
+            }
+            scroll.finishResize()
+        }
+
         func menuNeedsUpdate(_ menu: NSMenu) {
             menu.removeAllItems()
             let hidden = AppModel.shared.appearance.hiddenColumns(for: listKind)
-            for column in columns where column.sortKind != nil {
-                let item = NSMenuItem(title: column.menuTitle, action: #selector(toggleColumn(_:)), keyEquivalent: "")
+            let column = (table?.headerView as? TranslucentHeaderView)?.menuColumn
+            for entry in TrackHeaderItem.menu(column: column?.trackSpec, hidden: hidden, kind: listKind) {
+                let item: NSMenuItem
+                switch entry {
+                case let .size(title, enabled):
+                    item = NSMenuItem(title: title, action: #selector(autoSize(_:)), keyEquivalent: "")
+                    item.representedObject = column
+                    item.isEnabled = enabled
+                case let .sizeAll(title):
+                    item = NSMenuItem(title: title, action: #selector(autoSize(_:)), keyEquivalent: "")
+                case .separator:
+                    menu.addItem(.separator())
+                    continue
+                case let .toggle(id, title, checked, enabled):
+                    item = NSMenuItem(title: title, action: #selector(toggleColumn(_:)), keyEquivalent: "")
+                    item.representedObject = id
+                    item.state = checked ? .on : .off
+                    item.isEnabled = enabled
+                case .restoreDefaults:
+                    item = NSMenuItem(title: "Restore Default Columns", action: #selector(restoreDefaultColumns(_:)), keyEquivalent: "")
+                }
                 item.target = self
-                item.representedObject = column.id
-                item.state = column.locked || !hidden.contains(column.id) ? .on : .off
-                item.isEnabled = !column.locked
                 menu.addItem(item)
             }
         }
 
+        @objc private func restoreDefaultColumns(_ sender: NSMenuItem) {
+            AppModel.shared.appearance.restoreDefaultColumns(for: listKind)
+        }
+
         @objc private func toggleColumn(_ sender: NSMenuItem) {
             guard let id = sender.representedObject as? String else { return }
-            AppModel.shared.appearance.setColumn(id, hidden: sender.state == .on, for: listKind)
+            let appearance = AppModel.shared.appearance
+            if sender.state == .on {
+                appearance.setColumn(id, hidden: true, for: listKind)
+            } else {
+                let clicked = (table?.headerView as? TranslucentHeaderView)?.menuColumn
+                TrackTable.withoutColumnSlides {
+                    if appearance.insertColumn(id, before: clicked?.trackSpec?.id, for: listKind) { revealColumn(id) }
+                }
+            }
+        }
+
+        /// The column the user just added: its title and cells move as one, the others are simply in their new place.
+        private func revealColumn(_ id: String) {
+            guard let table, let index = table.tableColumns.firstIndex(where: { $0.trackSpec?.id == id }) else { return }
+            table.layoutSubtreeIfNeeded()
+            let header = table.headerView as? TranslucentHeaderView
+            header?.placeTitles()
+            var views = [header?.titleView(of: table.tableColumns[index])]
+            table.enumerateAvailableRowViews { row, _ in
+                views.append(row.view(atColumn: index) as? NSView)
+                // A slide left over from hiding a column just before.
+                for cell in row.subviews { for key in ["position", "bounds"] { cell.layer?.removeAnimation(forKey: key) } }
+            }
+            for view in views.compactMap({ $0 }) { RevealMac.play(on: view) }
         }
 
         private func resetSort(in table: NSTableView, deferReload: Bool = false) {
@@ -278,7 +441,51 @@ struct TrackTable: NSViewRepresentable {
             updateHeaderTitles(in: table)
             if deferReload { invalidateSort() } else { applySort(in: table) }
         }
-        /// Column, direction and header clicks: shared (`TrackListSort`, tested in iPodKit).
+        /// Build the menu from the live headers so a click needs no extra render.
+        func updateBar(in host: UnderToolbarHost, kind: TrackListKind, controls: TrackControls?) {
+            if kind.showsListControls, let empty = controls?.empty {
+                let cover = host.emptyCover as? GridEmptyCover ?? GridEmptyCover()
+                cover.content = empty
+                host.emptyCover = cover
+            } else {
+                host.emptyCover = nil
+            }
+            guard kind.showsListControls, let controls else {
+                (table?.headerView as? TranslucentHeaderView)?.sectionControls = nil
+                host.headerBar = nil
+                host.headerBarHeight = 0
+                host.onPlaceHeader = nil
+                return
+            }
+            guard let header = table?.headerView as? TranslucentHeaderView else { return }
+            let view = header.sectionControls ?? SectionControlsMac()
+            if header.sectionControls !== view {
+                header.sectionControls = view
+                host.needsLayout = true
+            }
+            host.headerBar = nil
+            host.headerBarHeight = 0
+            host.onPlaceHeader = nil
+            view.show(controls.section)
+            view.menuButton.options.favoritesOnly = controls.favoritesOnly
+            view.menuButton.trackItems = { [weak self] in
+                guard let self, let table else { return [] }
+                let visible = table.tableColumns.compactMap { $0.isHidden ? nil : Int($0.identifier.rawValue) }
+                return AlbumBrowserMenu.trackItems(kind: kind, favoritesOnly: controls.favoritesOnly,
+                                                   sort: sort, visible: Set(visible))
+            }
+            view.menuButton.onChoice = { [weak self] choice in
+                guard let self, let table, listKind == kind else { return }
+                if choice == .onlyFavorites || choice == .showAll {
+                    controls.onFavorites(choice == .onlyFavorites)
+                } else {
+                    sort.apply(choice)
+                    updateHeaderTitles(in: table)
+                    applySort(in: table)
+                }
+            }
+        }
+
         private var sort = TrackListSort()
         private func updateHeaderTitles(in table: NSTableView) {
             for column in table.tableColumns {
@@ -308,12 +515,14 @@ struct TrackTable: NSViewRepresentable {
 
         func suspend(in scroll: NSScrollView) {
             if sortState == .sorting { invalidateSort() }
+            reveal.beginVisit()
             setActive(false, in: scroll)
         }
 
         func reconcile(_ source: [TrackRow]?, in table: NSTableView, key: String, scope: String, columnsChanged: Bool) {
             let sameList = viewKey == key
             viewKey = key
+            if !sameList { reveal.beginVisit() }
             refreshCells = refreshCells || columnsChanged
             if refreshCells {
                 applyColumns(deferReload: true)
@@ -350,6 +559,7 @@ struct TrackTable: NSViewRepresentable {
             pendingSelection = nil
             restoringSelection = true
             rows = updated
+            reveal.install(updated)
             refreshCells = false // A full reload already reads the latest favorites and sync state.
             table.reloadData()
             select(selected, in: table)
@@ -370,6 +580,7 @@ struct TrackTable: NSViewRepresentable {
                 NativePlaybackReveal.apply()
                 restoringSelection = false
             }
+            reveal.settle(table)
             if publish {
                 syncSelectionCards(in: table)
                 publishSelection(in: table)
@@ -398,6 +609,7 @@ struct TrackTable: NSViewRepresentable {
                     rowView.isHovered = row == musicTable.hoveredRow
                 }
             }
+            reveal.added(rowView, row: row)
             onRowAdded?(rowView, row)
         }
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
@@ -429,17 +641,6 @@ struct TrackTable: NSViewRepresentable {
             return true
         }
 
-        func tableView(_ tableView: NSTableView, shouldReorderColumn columnIndex: Int, toColumn newColumnIndex: Int) -> Bool {
-            guard tableView.tableColumns.indices.contains(columnIndex),
-                  let index = Int(tableView.tableColumns[columnIndex].identifier.rawValue),
-                  index != favoriteColumn, index != syncColumn else { return false }
-            let favCol = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier("\(favoriteColumn)"))
-            let syncCol = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier("\(syncColumn)"))
-            if favCol >= 0, newColumnIndex <= favCol { return false }
-            if syncCol >= 0, newColumnIndex >= syncCol { return false }
-            return true
-        }
-
         func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
             guard isActive, let index = Int(tableColumn.identifier.rawValue), columns.indices.contains(index), columns[index].sortKind != nil else { return }
             sort.clickHeader(index, inPlaylist: currentPlaylistID != nil)
@@ -453,12 +654,19 @@ struct TrackTable: NSViewRepresentable {
             sortState = sort.isSorted ? .sorting : .ready
             let source = sourceRows
             guard let sortColumn = sort.column else { install(source, in: table); return }
-            let key = columns[sortColumn].value
-            guard let kind = columns[sortColumn].sortKind else { return }
+            let spec = columns[sortColumn]
+            let key = spec.value, number = spec.number, byteCount = spec.byteCount, date = spec.date
+            guard let kind = spec.sortKind else { return }
             let sort = sort
             Task { [weak self, weak table] in
                 let sorted = await Task.detached(priority: .userInitiated) {
-                    sort.sorted(source, kind: kind, text: { $0[keyPath: key] }, date: \.dateAdded)
+                    sort.sorted(source, kind: kind, text: { $0[keyPath: key] },
+                                date: { row in date.flatMap { row[keyPath: $0] } },
+                                number: { row in
+                                    if let number { return row[keyPath: number] }
+                                    if let byteCount { return Int(clamping: row[keyPath: byteCount]) }
+                                    return 0
+                                })
                 }.value
                 guard let self, let table, self.sortRevision == revision else { return }
                 // An observer may have marked columns dirty during the sort. If the
@@ -489,8 +697,11 @@ struct TrackTable: NSViewRepresentable {
                 let indexes = tableView.selectedRowIndexes.contains(row) ? tableView.selectedRowIndexes : IndexSet(integer: row)
                 // Only resolved local/downloaded tracks carry a UUID suitable for iPod sync or playlist matching.
                 let downloadedIDs = indexes.compactMap { rows.indices.contains($0) && rows[$0].path != nil ? rows[$0].id : nil }
-                let allSelectedIDs = indexes.compactMap { rows.indices.contains($0) ? rows[$0].id : nil }
-                let reorderTargets = canReorderPlaylist && subscriptionPlaylistID != nil ? allSelectedIDs : downloadedIDs
+                let allSelectedIDs = indexes.compactMap { index -> String? in
+                    guard rows.indices.contains(index) else { return nil }
+                    return rows[index].subscriptionKey ?? rows[index].id
+                }
+                let reorderTargets = canReorderPlaylist ? (subscriptionPlaylistID != nil ? allSelectedIDs : downloadedIDs) : []
                 dragPayload = TrackDrag.begin(downloadedIDs, reorderTargets: reorderTargets)
             }
             guard let dragPayload else { return nil }
@@ -516,13 +727,14 @@ struct TrackTable: NSViewRepresentable {
                     return created
                 }()
                 if showsFavorites && !isUnavailable {
-                    cell.favorite.isHidden = false
+                    cell.favorite.updateContext(hovered: row == (tableView as? MusicTrackTable)?.hoveredRow,
+                                                selected: tableView.selectedRowIndexes.contains(row))
                     cell.favorite.show(AppModel.shared.appearance.isFavorite(rowModel)) { [weak self, weak tableView, weak cell] in
                         guard let self, let tableView, let cell else { return }
                         self.toggleFavorite(row: tableView.row(for: cell))
                     }
                 } else {
-                    cell.favorite.isHidden = true
+                    cell.favorite.clear()
                 }
                 return cell
             }
@@ -561,12 +773,10 @@ struct TrackTable: NSViewRepresentable {
             }()
             let isTime = columns[index].id == "time"
             cell.label.alignment = isTime ? .right : .left
-            let value = rowModel[keyPath: columns[index].value]
-            // A list without the clickable icon (an album's songs in the grid) still marks its favorites.
-            cell.label.stringValue = isTitle && !showsFavorites && rowModel.isFavorite
-                ? AppModel.shared.appearance.favoriteIcon.filledCharacter + "  " + value : value
+            cell.label.stringValue = displayedValue(rowModel, in: columns[index])
             cell.label.textColor = isUnavailable ? .secondaryLabelColor : .labelColor
             guard isTitle else { return cell }
+            cell.table = tableView
             cell.setLyrics(rowModel.hasLyrics)
             cell.showCover(rowModel.artworkKey.flatMap { artworkFolder?.appendingPathComponent($0 + ".jpg", isDirectory: false) },
                            of: rowModel, isShown: showsArtwork)

@@ -20,7 +20,7 @@ public final class SelectedSongs {
     public var rows: [TrackRow] {
         let active = focused()
         if !active.isEmpty { return active }
-        guard !navigation.selectedSongs.isEmpty, let rows = session.library?.allRows else { return [] }
+        guard !navigation.selectedSongs.isEmpty, let rows = session.library?.songRows else { return [] }
         let ids = Set(navigation.selectedSongs)
         return rows.filter { ids.contains($0.id) }
     }

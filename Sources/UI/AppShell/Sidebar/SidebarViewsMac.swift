@@ -37,6 +37,8 @@ extension Sidebar {
         override func scrollWheel(with event: NSEvent) {
             if let scrollOwner { scrollOwner.scrollWheel(with: event); return }
             if sectionSwipe.handle(event, in: self) { return }
+            // The title leaves with the list; the roll, over it, would stay behind.
+            if event.scrollingDeltaY != 0 { SectionTitleRollMac.cancel() }
             super.scrollWheel(with: event)
         }
 

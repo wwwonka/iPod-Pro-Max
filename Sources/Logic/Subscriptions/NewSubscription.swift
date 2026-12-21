@@ -19,6 +19,9 @@ public final class NewSubscription {
             didChange.send()
         }
     }
+    /// Keep unofficial songs out of the library; shown when `offersUnofficialFilter`.
+    public var keepsUnofficialOut = true { didSet { didChange.send() } }
+    public var offersUnofficialFilter: Bool { plugin?.manifest?.identifiesUnofficialTracks == true }
     public private(set) var isWorking = false
     public private(set) var problem: String?
     /// The plug-in to turn on, while the user is asked.
@@ -67,7 +70,7 @@ public final class NewSubscription {
         didChange.send()
         defer { isWorking = false; didChange.send() }
         do {
-            try await subscriptions.subscribe(to: address, with: plugin)
+            try await subscriptions.subscribe(to: address, with: plugin, keepingUnofficialOut: keepsUnofficialOut)
             return true
         } catch {
             problem = error.localizedDescription

@@ -81,6 +81,7 @@ import MacTheme
         contentCard.hovered = hovered
         contentCard.selected = selected
         let emphasized = selected && contentCard.emphasized
+        favorite.updateContext(hovered: hovered, selected: selected)
         favorite.emphasized = emphasized
         let strong: NSColor = emphasized ? .alternateSelectedControlTextColor : (lead.isUnavailable ? .secondaryLabelColor : .labelColor)
         let soft: NSColor = emphasized ? .alternateSelectedControlTextColor : .secondaryLabelColor

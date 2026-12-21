@@ -31,6 +31,10 @@ extension GroupList {
             return super.becomeFirstResponder()
         }
         override func keyDown(with event: NSEvent) {
+            if PageFocusMemory.keyCode(event, is: 123), selectedColumn == 0 {
+                PageFocusMemory.leaveContentLeft(event, in: window, atLeftEdge: true)
+                return
+            }
             if TrackInfoCommand.handle(event, selectedSongs) { return }
             super.keyDown(with: event)
         }
@@ -69,8 +73,8 @@ extension GroupList {
     }
 
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
-        var sourceGroups: [NamedGroup] = []
-        var allEntryTitle: String?
+        var sectionIcon: String?
+        var favoriteIcon: FavoriteIcon = .heart
         var showsSyncCheckboxes = false
         var groups: [NamedGroup] = []
         var tracksByGroup: [String: [TrackRow]] = [:]
@@ -138,7 +142,7 @@ extension GroupList {
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             let id = NSUserInterfaceItemIdentifier("groupCell")
             let cell = tableView.makeView(withIdentifier: id, owner: nil) as? GroupCell ?? GroupCell(id: id)
-            cell.showGroup(groups[row])
+            cell.showGroup(groups[row], sectionIcon: sectionIcon, favoriteIcon: favoriteIcon)
             let group = groups[row]
             cell.avatar.onImageDrop = (onChoosePhoto == nil || group.isAllEntry) ? nil : { [weak cell] file in
                 ImageDrop.setArtistPhoto(file, artist: group.id) { image in

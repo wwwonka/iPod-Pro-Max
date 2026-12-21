@@ -3,6 +3,7 @@ import AppKit
 import AppKitBackend
 import AppLogic
 import Foundation
+import MacTheme
 
 /// A rail button that behaves like a Mac toolbar item: a short pause under the pointer, then a grey
 /// plate fades in; while the mouse is held the glyph turns white and the plate deepens; released
@@ -10,8 +11,55 @@ import Foundation
 /// button gets its own tint. The effects are drawn here (the system's toolbar bezel didn't follow
 /// the icons' shape), and nothing runs while the pointer is still.
 final class RailButton: NSButton {
-    /// While a sidebar swipe moves the rail's own floating plate, the buttons draw none.
-    var plateHidden = false { didSet { if plateHidden != oldValue { refresh() } } }
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        if let rail = superview as? MediaRailView {
+            rail.keyDown(with: event)
+            return
+        }
+        super.keyDown(with: event)
+    }
+    /// During a sidebar swipe, how much of the lit tint this button's glyph has: 0 to 1. Nil outside a swipe,
+    /// when the button draws its own plate. The colors never change, only these layers' opacity.
+    private(set) var swipeWeight: Double?
+    static let swipeKey = "swipeWeight"
+    /// Only with Reduce Motion: otherwise the rail's one plate travels.
+    let swipePlate = CALayer()
+    /// The lit glyph, over the resting one.
+    let swipeGlyph = NSImageView()
+    private var swipeLayers: [CALayer] { [swipePlate, swipeGlyph.layer].compactMap { $0 } }
+
+    func setSwipeWeight(_ weight: Double?, withPlate: Bool = false) {
+        let switches = (weight == nil) != (swipeWeight == nil)
+        swipeWeight = weight
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if switches, weight != nil {
+            let saved = NSAppearance.current
+            NSAppearance.current = effectiveAppearance
+            swipePlate.backgroundColor = Self.overlay(MediaRailStyle.swipePlateOpacity).cgColor
+            NSAppearance.current = saved
+            swipeGlyph.image = symbolImage
+        }
+        swipeLayers.forEach { $0.removeAnimation(forKey: Self.swipeKey) }
+        swipePlate.opacity = withPlate ? Float(weight ?? 0) : 0
+        swipeGlyph.alphaValue = weight ?? 0
+        if switches { refresh() }
+        CATransaction.commit()
+    }
+
+    /// One animation, replaced by whatever comes next, on its way to the weight already set.
+    func playSwipeWeights(_ values: [Double], at times: [NSNumber], duration: Double, withPlate: Bool) {
+        guard values.contains(where: { $0 != values.last }) else { return }
+        let play = CAKeyframeAnimation(keyPath: "opacity")
+        play.values = values
+        play.keyTimes = times
+        play.calculationMode = .linear
+        play.duration = duration
+        swipeGlyph.layer?.add(play, forKey: Self.swipeKey)
+        if withPlate { swipePlate.add(play, forKey: Self.swipeKey) }
+    }
     var isCurrent = false {
         didSet {
             guard isCurrent != oldValue else { return }
@@ -26,7 +74,8 @@ final class RailButton: NSButton {
     /// Set when a click released inside: the button keeps its selected look until the selection
     /// catches up, so the glyph doesn't fall back to the hover color in between.
     private var activated = false { didSet { if activated != oldValue { refresh() } } }
-    var isDropTarget = false { didSet { refresh() } }
+    /// Set on every update of the rail: only a change redraws, or it would cut a fade short.
+    var isDropTarget = false { didSet { if isDropTarget != oldValue { refresh() } } }
 
     /// Pause under the pointer before the hover plate starts to fade in.
     static let hoverDelay = 0.4
@@ -63,14 +112,19 @@ final class RailButton: NSButton {
     override func layout() {
         super.layout()
         glyphView.frame = bounds
+        swipeGlyph.frame = bounds
         ringLayer.frame = bounds
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        swipePlate.frame = bounds
+        CATransaction.commit()
     }
     /// The glyph view never takes the mouse: the button does.
     override func hitTest(_ point: NSPoint) -> NSView? {
         frame.insetBy(dx: -Self.hitPadding.width, dy: -Self.hitPadding.height).contains(point) ? self : nil
     }
 
-    /// The symbol's "appear" effect, as when a section is pinned to the rail (a fade before macOS 14).
+    /// A section just pinned to the rail.
     func playAppear() {
         // A button that has just appeared isn't hovered, whatever the pointer's position (it may be
         // resting where the button lands).
@@ -79,16 +133,7 @@ final class RailButton: NSButton {
         hoverRested = false
         hovering = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.appearing = false }
-        if #available(macOS 14, *) {
-            glyphView.addSymbolEffect(.disappear, options: .default, animated: false)
-            DispatchQueue.main.async { [weak self] in self?.glyphView.addSymbolEffect(.appear) }
-        } else {
-            alphaValue = 0
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.25
-                animator().alphaValue = 1
-            }
-        }
+        RevealMac.play(on: self)
     }
 
     /// The "disappear" effect, as when a section is unpinned; `completion` runs once it has played.
@@ -177,6 +222,17 @@ final class RailButton: NSButton {
         glyphView.imageAlignment = .alignCenter
         glyphView.wantsLayer = true
         addSubview(glyphView)
+        swipeGlyph.imageScaling = .scaleNone
+        swipeGlyph.imageAlignment = .alignCenter
+        swipeGlyph.contentTintColor = .white
+        swipeGlyph.wantsLayer = true
+        swipeGlyph.alphaValue = 0
+        swipeGlyph.setAccessibilityElement(false)
+        addSubview(swipeGlyph)
+        swipePlate.cornerRadius = MediaRailMetrics.cornerRadius
+        swipePlate.cornerCurve = .continuous
+        swipePlate.opacity = 0
+        layer?.insertSublayer(swipePlate, at: 0)
         ringLayer.borderWidth = ContextMenuRing.lineWidth
         ringLayer.cornerRadius = MediaRailMetrics.cornerRadius
         ringLayer.cornerCurve = .continuous
@@ -313,7 +369,7 @@ final class RailButton: NSButton {
         let tint: NSColor
         if isDropTarget { plate = .controlAccentColor; tint = .white }
         else if (pressed || menuOpen) && active { plate = Self.overlay(0.13); tint = .white }
-        else if plateHidden && isCurrent { plate = .clear; tint = .white }
+        else if swipeWeight != nil { plate = .clear; tint = active ? .secondaryLabelColor : NSColor.labelColor.withAlphaComponent(0.3) }
         else if (isCurrent || activated) && active { plate = Self.overlay(0.065); tint = .white }
         else if isCurrent { plate = NSColor.white.withAlphaComponent(0.08); tint = NSColor.labelColor.withAlphaComponent(0.35) }
         else if hovering && active { plate = Self.overlay(0.065); tint = .secondaryLabelColor }

@@ -9,8 +9,8 @@ import QuartzCore
 /// neighbouring section's real list beside it, so the user can peek; past a point (or with a
 /// flick) the next or previous page snaps into place (at most one page per gesture). Only then
 /// is the section selected, behind a page that already shows it, so nothing ever cuts. The
-/// rail's plate follows the swipe, and page dots rise at the bottom of the sidebar; they can be
-/// clicked, and fade away once the user settles.
+/// rail's highlight passes from one section to the next as their pages do. Page dots rise
+/// at the bottom of the sidebar; they can be clicked, and fade away once the user settles.
 @MainActor
 final class SidebarSectionSwipe {
     private var session = SidebarSwipeSession()
@@ -36,6 +36,8 @@ final class SidebarSectionSwipe {
     /// The real outline remains on its original page until the entire strip lands.
     /// The destination can already be several pages ahead after consecutive flicks.
     private func startStrip() -> Bool {
+        // The strip moves the title itself.
+        SectionTitleRollMac.cancel()
         if !sections.isEmpty { return true }
         guard let rail, let position = rail.sectionPosition else { return false }
         sections = rail.sections
@@ -170,18 +172,17 @@ final class SidebarSectionSwipe {
 
     private func drag() {
         guard let scroll, let rail else { return }
-        let x = session.position(width: width, count: sections.count, page: destination)
+        let x = session.shownPosition(width: width, count: sections.count, page: destination)
         allowed = session.bounds(width: width, count: sections.count, page: destination)
         place(at: x)
-        // The plate, dots and ghost never point more than one section away.
+        // The dots and ghost never point more than one section away.
         let fraction = min(max(x / width, CGFloat(destination - 1)), CGFloat(destination + 1))
         let base = min(max(Int(floor(fraction)), 0), sections.count - 1)
         let step = fraction < 0 ? -1 : 1
         let next = base + step
-        let target = sections.indices.contains(next) ? sections[next] : nil
         let progress = abs(fraction - CGFloat(base))
         previewRail = rail
-        rail.previewSwipe(from: sections[base], toward: target, step: step, progress: progress)
+        rail.followSwipe(at: x / width, sections: sections)
         dots?.blend(from: base, toward: next, progress: progress)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -207,7 +208,6 @@ final class SidebarSectionSwipe {
         ghostRange = nil
         dots?.select(index)
         previewRail = rail
-        rail.endSwipePreview(landingOn: sections[index])
         place(at: x, through: index)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -224,20 +224,28 @@ final class SidebarSectionSwipe {
                 self.reset()
             }
         }
+        let damping = advancing ? SidebarSwipeStyle.pageSpringDamping : SidebarSwipeStyle.settleSpringDamping
+        let stiffness = advancing ? SidebarSwipeStyle.pageSpringStiffness : SidebarSwipeStyle.settleSpringStiffness
+        var duration = SidebarSwipeStyle.pageSpringMaxDuration
         func slide(_ view: NSView, _ page: Int) {
             guard let layer = view.layer else { return }
             let end = CGFloat(SidebarSwipeSession.pageOffset(page, at: Double(index) * width, width: width))
             let spring = CASpringAnimation(keyPath: "sublayerTransform.translation.x")
-            spring.damping = advancing ? SidebarSwipeStyle.pageSpringDamping : SidebarSwipeStyle.settleSpringDamping
-            spring.stiffness = advancing ? SidebarSwipeStyle.pageSpringStiffness : SidebarSwipeStyle.settleSpringStiffness
+            spring.damping = damping
+            spring.stiffness = stiffness
             spring.fromValue = layer.sublayerTransform.m41
             spring.toValue = end
             spring.duration = min(spring.settlingDuration, SidebarSwipeStyle.pageSpringMaxDuration)
+            duration = spring.duration
             layer.sublayerTransform = CATransform3DMakeTranslation(end, 0, 0)
             layer.add(spring, forKey: "page")
         }
         slide(scroll, home)
         for (page, view) in pages { slide(view, page) }
+        // In the same transaction: the highlight and the pages it stands for share one clock.
+        rail.settleSwipe(SidebarSwipeStyle.springPath(from: x / width, to: Double(index), damping: damping,
+                                                      stiffness: stiffness, duration: duration),
+                         duration: duration, sections: sections, landingOn: sections[index])
         CATransaction.commit()
     }
 
@@ -250,7 +258,7 @@ final class SidebarSectionSwipe {
             session.begin()
             ghost.end()
             ghostRange = nil
-            rail?.endSwipePreview(landingOn: media)
+            rail?.cancelSwipe()
             scheduleDotsHide()
             reset()
             return
@@ -279,7 +287,7 @@ final class SidebarSectionSwipe {
         reset()
         session.begin()
         scroll = nil
-        previewRail?.cancelSwipePreview()
+        previewRail?.cancelSwipe()
         previewRail = nil
         ghost.detach()
         ghostRange = nil

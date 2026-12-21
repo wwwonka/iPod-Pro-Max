@@ -81,6 +81,8 @@ public actor SubscriptionEngine {
         if let fetched {
             let manifest = await host.playlistManifest(pluginID: entry.sourcePluginID)
             apply(fetched.playlist, manifest: manifest, to: &entry)
+            // Songs already here learn it too, even when the playlist itself hasn't changed.
+            entry.learnAuthenticity(from: fetched.tracks)
         }
         await cacheCover(for: &entry, artworkDir: artworkDir, cache: artworkCache)
 

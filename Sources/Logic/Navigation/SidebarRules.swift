@@ -133,6 +133,7 @@ public enum SidebarRules {
 
     public enum PlaylistAction: Equatable, Sendable {
         case stop, refresh, openSource(name: String), rename, delete, unsubscribe
+        case keepUnofficialOut(on: Bool)
 
         public var title: String {
             switch self {
@@ -142,16 +143,20 @@ public enum SidebarRules {
             case .rename: "Rename"
             case .delete: "Delete"
             case .unsubscribe: "Unsubscribe…"
+            case .keepUnofficialOut: SubscriptionController.keepUnofficialOutTitle
             }
         }
     }
 
     /// A playlist row's context menu, in order; nil marks a separator.
     /// `sourceName` is the subscription's service, nil for a playlist of the user's own.
-    public static func actions(subscribed: Bool, syncing: Bool, sourceName: String?) -> [PlaylistAction?] {
+    /// `keepsUnofficialOut`: the state of that option, nil when the playlist doesn't offer it.
+    public static func actions(subscribed: Bool, syncing: Bool, sourceName: String?,
+                               keepsUnofficialOut: Bool? = nil) -> [PlaylistAction?] {
         guard subscribed else { return [.rename, .delete] }
         var actions: [PlaylistAction?] = [syncing ? .stop : .refresh]
         if let sourceName { actions.append(.openSource(name: sourceName)) }
+        if let keepsUnofficialOut { actions.append(.keepUnofficialOut(on: keepsUnofficialOut)) }
         actions += [.rename, nil, .unsubscribe]
         return actions
     }

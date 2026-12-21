@@ -42,3 +42,10 @@ public enum PlaylistKind: CaseIterable, Sendable {
         }
     }
 }
+
+extension EmptyStateContent {
+    /// A search or a section's filter found nothing.
+    public static func noResults(_ subject: String, _ query: String) -> EmptyStateContent {
+        EmptyStateContent(icon: "magnifyingglass", title: "No Results", message: "No \(subject) match “\(query)”.")
+    }
+}

@@ -267,6 +267,10 @@ extension ArtistTrackList {
             return super.becomeFirstResponder()
         }
         override func keyDown(with event: NSEvent) {
+            if PageFocusMemory.keyCode(event, is: 123), selectedColumn == 0 {
+                PageFocusMemory.leaveContentLeft(event, in: window, atLeftEdge: true)
+                return
+            }
             if event.keyCode == 53 {
                 deselectAll(nil)
                 return

@@ -10,8 +10,12 @@ public final class AppNavigation {
         public internal(set) var page: SidebarItem = .music
         /// The album open in the Albums grid.
         var album: String?
+        /// The album overlay open over the native Albums grid while the grid stays mounted.
+        var gridAlbum: String?
         /// The folder open in the All Playlists grid; nil at its top level.
         var playlistFolder: String?
+        /// The playlist opened from a grid's tile: `page` is that playlist's.
+        var detail: GridDetail?
         /// The groups picked in each Browse view (Artists, Soundtracks, Classical), by page name.
         var groups: [String: Set<String>] = ["artists": [NamedGroup.allArtistsID]]
         var podcastShow: UUID?
@@ -19,7 +23,18 @@ public final class AppNavigation {
 
     public let didChange = ChangeSignal()
     /// The window's search filters both the page and the player's selection.
-    public var search = "" { didSet { if search != oldValue { didChange.send() } } }
+    public var search: String {
+        get { searchText }
+        set {
+            guard newValue != searchText else { return }
+            searchText = newValue
+            didChange.send()
+        }
+    }
+    private var searchText = ""
+    /// The `Filter` of each section: apart from `search`, and forgotten when the page changes.
+    let filters = SectionFilterStore()
+    public var sectionFilter: SectionFilter { filters.value }
     public private(set) var place = Place()
     public private(set) var selectedSongs: [String] = []
     /// The Podcasts page shows how to add one instead of its episodes.
@@ -30,9 +45,15 @@ public final class AppNavigation {
     public private(set) var hiddenEntries: [String]?
     /// The user went to this page (not one the app shows by itself).
     public var onGo: (SidebarItem) -> Void = { _ in }
+    /// Runs before `closeDetail()` when a native grid overlay is mounted: starts its close transition
+    /// immediately and returns `true` while that fade-out is still running so duplicate Back triggers
+    /// never pop the underlying folder or previous page.
+    public var interceptGridBack: (() -> Bool)?
 
     /// The page last shown in each section, by section name.
     private var lastPages: [String: String] = [:]
+    /// One user-navigated page to return to; detail overlays keep their richer origin separately.
+    private var previousPage: SidebarItem?
     /// Where the choices are saved, once the saved ones are back.
     private var store: PortableLibraryStore?
     private let session: LibrarySession
@@ -47,20 +68,81 @@ public final class AppNavigation {
 
     public var page: SidebarItem { place.page }
     public var album: String? { place.album }
+    public var gridAlbum: String? { place.gridAlbum }
     public var playlistFolder: String? { place.playlistFolder }
     public var podcastShow: UUID? { place.podcastShow }
     public var isDevicePage: Bool { if case .device = page { true } else { false } }
     public var playlistID: String? { if case .playlist(let id) = page { id } else { nil } }
     public var videoPlaylistID: String? { if case .videoPlaylist(let id) = page { id } else { nil } }
+    /// The page shown was opened from another one (a folder, an album or a playlist opened inside a page),
+    /// as opposed to a first-level page reached from the sidebar: only such a page shows the Back chevron.
+    public var hasParentPage: Bool {
+        gridDetail != nil || gridAlbum != nil || album != nil || playlistFolder != nil
+    }
+    public var canGoBack: Bool {
+        hasParentPage || previousPage != nil
+    }
 
     /// The groups picked in this page's Browse view.
     public var selectedGroups: Set<String> {
-        get { place.groups[browseKey] ?? [] }
+        get {
+            if let selection = place.groups[browseKey] { return selection }
+            if case .browse(let options) = page.layout, options.allEntryTitle != nil { return [NamedGroup.allArtistsID] }
+            return []
+        }
         set { place.groups[browseKey] = newValue; didChange.send() }
     }
     private var browseKey: String {
-        if case .browse(let browse) = page.layout { return browse.widthKey }
         return page.persistentName ?? ""
+    }
+
+    private var browseOptionsByPage: [String: AlbumBrowserOptions] = [:]
+    public var browseOptions: AlbumBrowserOptions { browseOptionsByPage[browseKey] ?? .artistAlbums }
+
+    public func chooseBrowseOption(_ choice: AlbumBrowserMenu.Choice) {
+        var next = browseOptions
+        guard AlbumBrowserMenu.apply(choice, to: &next) else { return }
+        browseOptionsByPage[browseKey] = next
+        didChange.send()
+    }
+
+    // MARK: The grid behind an open playlist
+
+    /// The playlist shown over the grid it was opened from; nil for one reached any other way.
+    public var gridDetail: GridDetail? {
+        guard let detail = place.detail, playlistID == detail.playlistID else { return nil }
+        return detail
+    }
+    /// What the grid shows: where the user is, or where they were when they opened one of its playlists.
+    public var gridPage: SidebarItem { gridDetail?.origin.page ?? page }
+    public var gridFolder: String? { gridDetail.map(\.origin.folder) ?? playlistFolder }
+    public var gridFilter: SectionFilter { gridDetail?.origin.filter ?? sectionFilter }
+    public var gridScope: SectionScope { gridDetail.map { .page($0.origin.page.persistentName ?? "") } ?? pageScope }
+
+    // MARK: Filtering a section
+
+    /// The page's own section: a grid keeps it while an album page is open over it.
+    public var pageScope: SectionScope {
+        playlistID.map { .playlist($0) } ?? .page(page.persistentName ?? "")
+    }
+    /// The section in front: the album open over the grid, or the page's.
+    public var sectionScope: SectionScope { album.map { .album($0) } ?? pageScope }
+
+    public func filter(_ text: String, in scope: SectionScope) {
+        if filters.value.setText(text, in: scope) { didChange.send() }
+    }
+    public func chooseCollection(_ choice: AlbumBrowserMenu.Choice, in scope: SectionScope) {
+        guard scope == sectionScope else { return }
+        filters.value.choose(choice, in: scope)
+        didChange.send()
+    }
+
+    func canReorderPlaylist(_ id: String) -> Bool {
+        playlistID == id && sectionFilter.collection(in: .playlist(id)).permitsReorder(search: search)
+    }
+
+    public func filterFavoritesOnly(_ on: Bool, in scope: SectionScope) {
+        if filters.value.setFavoritesOnly(on, in: scope) { didChange.send() }
     }
 
     // MARK: Going somewhere
@@ -68,14 +150,27 @@ public final class AppNavigation {
     /// The user picked a page. Picking the one already shown closes what is open in it.
     public func go(to page: SidebarItem) {
         if page == place.page {
-            if page.isAlbumGrid, album != nil { open(album: nil) }
+            if page.isAlbumGrid, album != nil || gridAlbum != nil {
+                place.gridAlbum = nil
+                open(album: nil)
+            }
             if page == .allPlaylists, playlistFolder != nil { open(playlistFolder: nil) }
             return
         }
+        previousPage = place.page
+        leave(for: page)
+    }
+
+    private func leave(for page: SidebarItem, detail: GridDetail? = nil) {
         place.album = nil
+        place.gridAlbum = nil
         place.playlistFolder = nil
+        place.detail = detail
         selectedSongs = []
-        if page == .artists, place.groups["artists"]?.isEmpty != false { place.groups["artists"] = [NamedGroup.allArtistsID] }
+        if case .browse(let options) = page.layout, options.allEntryTitle != nil,
+           let key = page.persistentName, place.groups[key]?.isEmpty != false {
+            place.groups[key] = [NamedGroup.allArtistsID]
+        }
         show(page)
         onGo(page)
     }
@@ -88,6 +183,7 @@ public final class AppNavigation {
 
     /// Shows a page without closing what is open in the others (an iPod just connected).
     public func show(_ page: SidebarItem) {
+        if page != place.page { filters.value.reset() }
         place.page = page
         if let section = page.media?.persistentName, let name = page.persistentName { lastPages[section] = name }
         save()
@@ -96,27 +192,112 @@ public final class AppNavigation {
 
     /// Back to a place, with this song picked in it.
     public func go(backTo place: Place, selecting song: String) {
+        // The song revealed must not stay hidden by a filter.
+        filters.value.reset()
         self.place = place
         selectedSongs = [song]
         save()
         didChange.send()
     }
 
-    public func open(album: String?) { place.album = album; didChange.send() }
-    public func open(playlistFolder: String?) { place.playlistFolder = playlistFolder; didChange.send() }
-    /// Closes any item or folder opened inside the current grid page.
-    public func closeDetail() {
-        guard place.album != nil || place.playlistFolder != nil else { return }
-        place.album = nil
-        place.playlistFolder = nil
+    public func open(album: String?) {
+        if album != place.album { filters.value.resetDetails() }
+        place.album = album
         didChange.send()
     }
+    public func open(gridAlbum: String?) {
+        guard gridAlbum != place.gridAlbum else { return }
+        place.gridAlbum = gridAlbum
+        didChange.send()
+    }
+    public func open(playlistFolder: String?) {
+        // A folder is another grid: it starts unfiltered.
+        if playlistFolder != place.playlistFolder { filters.value.reset() }
+        place.playlistFolder = playlistFolder
+        didChange.send()
+    }
+    /// Closes any item or folder opened inside the current grid page, or returns to the previous page.
+    public func closeDetail() {
+        if interceptGridBack?() == true { return }
+        if let origin = gridDetail?.origin { return goBack(to: origin) }
+        if place.gridAlbum != nil {
+            place.gridAlbum = nil
+            didChange.send()
+            return
+        }
+        if place.album != nil || place.playlistFolder != nil {
+            if place.playlistFolder != nil { filters.value.reset() } else { filters.value.resetDetails() }
+            place.album = nil
+            place.playlistFolder = nil
+            didChange.send()
+        } else if let previous = previousPage {
+            previousPage = nil
+            leave(for: existing(previous))
+        }
+    }
+    private func goBack(to origin: GridDetail.Origin) {
+        place.detail = nil
+        place.page = origin.page
+        // The folder may have been deleted while its playlist was open.
+        place.playlistFolder = origin.folder.flatMap { id in
+            session.library?.playlists.contains { $0.id == id } == true ? id : nil
+        }
+        selectedSongs = []
+        filters.value = origin.filter
+        searchText = origin.search
+        show(origin.page)
+    }
     public func open(podcastShow: UUID?) { place.podcastShow = podcastShow; didChange.send() }
-    /// A cell of the All Playlists grid: a folder opens its own grid, a playlist the page the sidebar leads to.
+
+    /// Opens the stable destination produced by the global Search projection.
+    public func open(_ destination: GlobalSearchDestination) {
+        switch destination {
+        case .page(let page):
+            go(to: page)
+        case .musicTrack(let id):
+            go(to: .music)
+            select(songs: [id])
+        case .musicArtist(let id):
+            go(to: .artists)
+            selectedGroups = [id]
+        case .musicAlbum(let id):
+            go(to: .albums)
+            open(album: id)
+        case .playlist(let id):
+            go(to: .playlist(id))
+        case .podcastShow(let id):
+            go(to: .podcasts)
+            open(podcastShow: UUID(uuidString: id))
+        case .podcastEpisode(let showID, let episodeID):
+            go(to: .podcasts)
+            open(podcastShow: UUID(uuidString: showID))
+            select(songs: [episodeID])
+        case .audiobook(let id):
+            go(to: .audiobooks)
+            _ = id
+        case .audiobookChapter(let bookID, let chapterID):
+            go(to: .audiobooks)
+            select(songs: [chapterID])
+            _ = bookID
+        case .video(let id):
+            go(to: .videos)
+            select(songs: [id])
+        }
+    }
+    /// A cell of the All Playlists grid: a folder opens its own grid, a playlist the page the
+    /// sidebar leads to, over the grid. The grid's search found the cell: it doesn't apply inside.
     public func open(gridPlaylist id: String) {
         let id = SubscribedPlaylists.playlistID(inGrid: id)
         guard let playlist = session.library?.playlists.first(where: { $0.id == id }) else { return }
-        if playlist.isFolder { open(playlistFolder: id) } else { go(to: .playlist(id)) }
+        if playlist.isFolder {
+            search = ""
+            open(playlistFolder: id)
+            return
+        }
+        guard page.layout == .grid(.playlists) else { return go(to: .playlist(id)) }
+        let origin = GridDetail.Origin(page: page, folder: playlistFolder, search: search, filter: sectionFilter)
+        searchText = ""
+        leave(for: .playlist(id), detail: GridDetail(playlistID: id, origin: origin))
     }
     public func select(songs: [String]) {
         guard songs != selectedSongs else { return }

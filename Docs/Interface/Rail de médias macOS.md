@@ -29,6 +29,12 @@ Les alphas viennent de mesures sur un `NSToolbarItem` natif en mode sombre ; le 
 
 - **Pas de clignotement** : un clic relâché dans le bouton le garde « allumé » (`activated`) jusqu’à ce que la sélection arrive.
 - **Animations** : la plaque et la couleur du glyphe utilisent un fondu calme et presque symétrique, 0,18 s à l'entrée et 0,16 s à la sortie, tous deux en ease-in-out. Quitter une section ou choisir un extra laisse donc le highlight se dissiper au lieu de le couper net.
+- **Balayage de la sidebar** : une seule plaque se déplace entre les centres des icônes, exactement aussi loin que la page affichée (à mi-course, à mi-distance). Les glyphes restent à leur place : seule leur teinte passe de l'un à l'autre, 100/0 au départ, 50/50 à mi-course, 0/100 à l'arrivée. Un geste si vif qu'il franchirait la page d'un coup est retenu à l'écran (5 pages par seconde au plus) ; sa destination, elle, se décide sur la course réelle des doigts. Au relâchement, plaque et teintes suivent la courbe du ressort de la page, sur la même horloge ; un nouveau geste les reprend donc là où on les voit. La navigation attend toujours que la page se pose. Avec *Reduce Motion*, aucune plaque ne se déplace : celle de chaque icône fond sur place avec sa teinte.
+- **Seuils du balayage** (`SidebarSwipeSession`, rien n'est décidé avant le relâchement ; sinon la page revient) :
+  - course lente : au moins 60 % de la page ;
+  - geste vif : au moins 20 % de la page et 700 pt/s en moyenne sur les 80 dernières ms, une seule page quelle que soit la force ;
+  - dans les deux cas, course horizontale supérieure à 1,8 fois la dérive verticale nette, comme pour prendre l'axe ;
+  - relancée vers son départ à 700 pt/s, ou annulée, la page revient toujours.
 - **Forme** : le carré de 36 pt a un rayon continu de 8 pt, comme une plaque de `NSToolbarItem` compact plutôt qu'un bouton très arrondi.
 - **Zone de réaction élargie** : 6 pt de chaque côté et 4 pt en haut et en bas du carré de 36 pt. Les 8 pt entre deux boutons appartiennent à l’un ou à l’autre, comme dans le Dock. Le carré dessiné ne change pas.
 - Aucun timer au repos : le délai de survol est un `DispatchWorkItem` annulable.
@@ -43,6 +49,21 @@ Les alphas viennent de mesures sur un `NSToolbarItem` natif en mode sombre ; le 
 - La pastille commence 1 pt à droite du carré (qui finit 8 pt avant le bord du rail) : elle chevauche donc le rail de 7 pt. Elle vit dans sa propre fenêtre, au-dessus de tout.
 - D’une icône nommée à la suivante : pas de pause, et le masquage est différé de 0,08 s pour qu’il n’y ait jamais d’intervalle sans nom. Elle disparaît d’un coup à l’appui et ne revient qu’après une sortie et un retour.
 - Pas de survol ni de nom quand la fenêtre n’est pas la fenêtre active.
+
+## Rouleau du titre de la sidebar
+
+Un clic sur une section du rail fait rouler le titre de la sidebar : vers le haut quand on descend dans le rail, vers le bas quand on remonte. Le balayage de page ne le déclenche jamais, car il déplace déjà toute la sidebar. La règle est dans `SectionTitleTransition` (Logic), les valeurs dans `SectionTitleRollStyle`, le dessin dans `SectionTitleRollMac`.
+
+| | Départ | Déplacement | Fondu | Courbe | Échelle |
+|---|---|---|---|---|---|
+| Titre sortant | 0 ms | 200 ms | 120 ms | (0,4, 0, 1, 1) | 1 → 0,96 |
+| Titre entrant | 40 ms | 300 ms | 200 ms | (0,16, 1, 0,3, 1) | 0,96 → 1 |
+
+- Chaque titre parcourt 60 % de sa hauteur. L’échelle est ancrée au bord gauche, au milieu de la ligne.
+- Avec Reduce Motion, les deux titres se fondent sur place en 150 ms, sans déplacement ni échelle.
+- Un nouveau clic retire le rouleau en cours avant de jouer le suivant.
+- Aucun rouleau ne joue quand la sidebar est fermée, en train de glisser ou absente (page iPod) : la boîte est posée sur le contenu de la fenêtre et passerait par-dessus la page. Fermer la sidebar, ouvrir la page iPod, balayer ou faire défiler la liste (molette, trackpad) arrête aussitôt le rouleau et oublie celui du dernier clic.
+- La boîte du rouleau reste sous l’en-tête du lecteur, qui doit rester la vue la plus haute de la fenêtre. Au-dessus, la mise en page de l’en-tête bouclerait sans fin.
 
 ## Extras et menu « … »
 

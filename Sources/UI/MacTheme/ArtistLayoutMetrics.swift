@@ -2,15 +2,22 @@ import Foundation
 
 /// The artist page uses the same two columns at every width.
 public enum ArtistLayoutMetrics {
+    public static let actionSide: CGFloat = 28
+    public static let actionGap: CGFloat = 8
     public static let leftMargin: CGFloat = 40
     public static let minCoverSide: CGFloat = 160
     public static let maxCoverSide: CGFloat = 260
     public static let columnGap: CGFloat = 28
     public static let rightMargin: CGFloat = 40
-    public static let stickyHeaderHeight: CGFloat = 92
-    public static let scrollFadeStartY: CGFloat = 78
-    public static let scrollFadeEndY: CGFloat = 116
-    public static let scrollTopInset: CGFloat = 116
+    /// The section controls take the header's top; the title, its buttons and the summary sit below.
+    public static let titleCenterY: CGFloat = 67
+    public static let minActionTop = CGFloat(53)
+    public static let dividerY: CGFloat = 96
+    public static let summaryY: CGFloat = 106
+    public static let stickyHeaderHeight: CGFloat = 128
+    public static let scrollFadeStartY: CGFloat = 114
+    public static let scrollFadeEndY: CGFloat = 152
+    public static let scrollTopInset: CGFloat = 152
     public static let albumHeaderHeight: CGFloat = 54
     public static let songHeight: CGFloat = 38
     public static let coverFooterGap: CGFloat = 8
@@ -68,7 +75,7 @@ public enum ArtistLayoutMetrics {
         let mid = originY + height / 2
         let favorite: Frame = (x: left - 1, y: (mid - 8).rounded(), width: 16, height: 16)
         let lead: Frame = (x: left + 15, y: 0, width: 28, height: height)
-        let moreX = max(left + 54, right - 25)
+        let moreX = max(left + 54, right - AlbumPageStyle.moreEndGap - AlbumPageStyle.moreSize)
         let more: Frame = (x: moreX, y: (mid - 11).rounded(), width: 22, height: 22)
         let timeRight = max(left + 90, more.x - 10)
         let duration: Frame = (x: timeRight - 56, y: (mid - durationHeight / 2).rounded(), width: 56, height: durationHeight)

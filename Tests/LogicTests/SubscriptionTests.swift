@@ -62,6 +62,39 @@ final class SubscriptionTests: XCTestCase {
 
     // MARK: Subscribing
 
+    func testAGridCellCarriesItsDescriptionForTheFilter() async throws {
+        let id = try await subscribe()
+        let playlists = subscriptions.playlists
+        let entry = try XCTUnwrap(playlists[id])
+        let before = playlists.grid(of: nil, in: try XCTUnwrap(test.session.library))
+        playlists.update(entry.id, songs: .reset) { $0.description = "Chansons d’été" }
+        let cell = try XCTUnwrap(playlists.grid(of: nil, in: try XCTUnwrap(test.session.library)).first)
+        XCTAssertEqual(cell.notes, "Chansons d’été")
+        XCTAssertFalse(cell.showsSameCell(as: try XCTUnwrap(before.first)), "a new description is a new cell")
+        XCTAssertTrue(FastSearch.containsUTF8(FastSearch.playlistKey(cell), needle: FastSearch.fold("ÉTÉ")))
+    }
+
+    func testDownloadIndicatorFollowsCompleteAndMissingLibraryMatches() async throws {
+        let id = try await subscribe()
+        let playlists = subscriptions.playlists
+        let entry = try XCTUnwrap(playlists[id])
+        XCTAssertEqual(playlists.download(of: [id]), .offered)
+        playlists.update(entry.id, songs: .reset) { $0.tracks.removeLast() }
+        XCTAssertEqual(try titles(id), ["Hyperballad"])
+        playlists.announce()
+        try await until("downloaded without cached rows") { playlists.download(of: [id]) == .downloaded }
+        let file = test.music.appendingPathComponent("Hyperballad.txt")
+        try FileManager.default.removeItem(at: file)
+        playlists.announce()
+        try await until("missing file despite saved match") { playlists.download(of: [id]) == .offered }
+        try Data().write(to: file)
+        playlists.announce()
+        try await until("file restored") { playlists.download(of: [id]) == .downloaded }
+        playlists.update(entry.id, songs: .reset) { $0.tracks[0].libraryTrackID = UUID() }
+        playlists.announce()
+        XCTAssertEqual(playlists.download(of: [id]), .offered)
+    }
+
     func testSubscribingShowsThePlaylistWithTheSongsAlreadyHere() async throws {
         var shown: [String] = []
         subscriptions.onSubscribed = { shown.append($0) }
@@ -133,6 +166,191 @@ final class SubscriptionTests: XCTestCase {
         _ = try await subscriptions.importPlaylists([liked], from: services.plugin, likedAsFavorites: true)
         let saved = try await test.saved()
         XCTAssertEqual(saved.tracks.filter { $0.isFavorite == true }.map(\.title), ["Hyperballad"])
+    }
+
+    // MARK: Unofficial songs
+
+    /// Both songs are here as files a plug-in downloaded, and the service says they are unofficial.
+    private func offerUnofficialSongs(_ titles: [String] = ["Hyperballad", "Jóga"]) async throws {
+        services = FakeServices(service, identifiesUnofficialTracks: true)
+        await subscriptions.finish()
+        subscriptions = await opened()
+        test.session.write("test") { cache in
+            for index in cache.tracks.indices { cache.tracks[index].sourcePluginID = "example" }
+        }
+        try await test.session.flush()
+        await service.mark(.unofficial, titles)
+    }
+
+    private func listed() async throws -> [String] {
+        try await SubscriptionFinalization.waitForIdle()
+        try await test.session.flush()
+        return try XCTUnwrap(test.session.library).allRows.map(\.title).sorted()
+    }
+
+    func testANewSubscriptionKeepsUnofficialSongsOutOfTheLibraryOnly() async throws {
+        try await offerUnofficialSongs()
+        let id = try await subscribe()
+        XCTAssertEqual(subscriptions.keepsUnofficialOut(id), true)
+        let songs = try await listed()
+        XCTAssertEqual(songs, ["Jóga"])
+        XCTAssertEqual(try titles(id), ["Hyperballad", "Not here"])
+        let library = try XCTUnwrap(test.session.library)
+        XCTAssertNotNil(subscriptions.playlists.rows(for: try XCTUnwrap(library.playlists.first), library: library)[0].path)
+        XCTAssertEqual(library.artists.map(\.count), [1])
+        XCTAssertEqual(library.albums.flatMap(\.rows).map(\.title), ["Jóga"])
+        XCTAssertEqual(library.recentRows.map(\.title), ["Jóga"])
+
+        // A favorite still shows in Favorites, and only there.
+        let hidden = try XCTUnwrap(library.songRows.first { $0.title == "Hyperballad" }).id
+        test.session.setFavorite(true, ids: [hidden])
+        try await test.session.flush()
+        XCTAssertEqual(test.session.library?.favoriteRows.map(\.title), ["Hyperballad"])
+        let afterFavorite = try await listed()
+        XCTAssertEqual(afterFavorite, ["Jóga"])
+
+        // The files and the saved library keep it: that is what an iPod sync reads.
+        let saved = try await test.saved()
+        XCTAssertEqual(saved.tracks.count, 2)
+        XCTAssertEqual(saved.playlists.first?.trackIDs.map(\.uuidString), [hidden])
+        // It is kept out from the next launch on, before the subscriptions are read.
+        XCTAssertEqual(Library.portable(saved, source: "").allRows.map(\.title), ["Jóga"])
+    }
+
+    func testAnotherPlaylistListsTheSongAndTheOptionCanBeUndone() async throws {
+        try await offerUnofficialSongs()
+        let id = try await subscribe()
+        let hidden = try XCTUnwrap(test.session.library?.songRows.first { $0.title == "Hyperballad" }).id
+
+        let own = test.session.createPlaylist(base: "Mine")
+        test.session.addTracks([hidden], toPlaylist: own)
+        var songs = try await listed()
+        XCTAssertEqual(songs, ["Hyperballad", "Jóga"])
+        test.session.deletePlaylist(own)
+        songs = try await listed()
+        XCTAssertEqual(songs, ["Jóga"])
+
+        subscriptions.setKeepsUnofficialOut(false, of: id)
+        songs = try await listed()
+        XCTAssertEqual(songs, ["Hyperballad", "Jóga"])
+        subscriptions.setKeepsUnofficialOut(true, of: id)
+        songs = try await listed()
+        XCTAssertEqual(songs, ["Jóga"])
+
+        subscriptions.unsubscribeKeepingMusic(id)
+        songs = try await listed()
+        XCTAssertEqual(songs, ["Hyperballad", "Jóga"])
+    }
+
+    func testTheUsersOwnFilesAreNeverKeptOut() async throws {
+        try await offerUnofficialSongs()
+        test.session.write("test") { cache in
+            for index in cache.tracks.indices { cache.tracks[index].sourcePluginID = nil }
+        }
+        try await test.session.flush()
+        _ = try await subscribe()
+        let songs = try await listed()
+        XCTAssertEqual(songs, ["Hyperballad", "Jóga"])
+    }
+
+    func testARefreshCompletesWhatIsKnownOfSongsAlreadyThere() async throws {
+        try await offerUnofficialSongs([])
+        let id = try await subscribe()
+        var songs = try await listed()
+        XCTAssertEqual(songs, ["Hyperballad", "Jóga"])
+        // Same revision: the playlist itself hasn't changed.
+        await service.mark(.unofficial, ["Hyperballad"])
+        subscriptions.refresh(id)
+        try await settle(id)
+        songs = try await listed()
+        XCTAssertEqual(songs, ["Jóga"])
+        XCTAssertEqual(subscriptions.playlists[id]?.tracks.first?.trackRef.authenticity, .unofficial)
+    }
+
+    func testOlderSubscriptionsAndOtherServicesShowEverything() async throws {
+        let id = try await subscribe()
+        XCTAssertNil(subscriptions.playlists[id]?.excludesUnofficialTracks)
+        XCTAssertNil(subscriptions.keepsUnofficialOut(id))
+        XCTAssertNil(subscriptions.playlists.all[0].unlistedTrackIDs)
+
+        services = FakeServices(service, identifiesUnofficialTracks: true)
+        await subscriptions.finish()
+        subscriptions = await opened()
+        XCTAssertNil(subscriptions.playlists[id]?.excludesUnofficialTracks)
+        XCTAssertEqual(subscriptions.keepsUnofficialOut(id), false)
+    }
+
+    /// A subscription with the option off, whose songs don't say yet what the service now knows.
+    private func subscribedBeforeTheServiceSaidSo() async throws -> String {
+        try await offerUnofficialSongs([])
+        let id = try await subscribe()
+        subscriptions.setKeepsUnofficialOut(false, of: id)
+        await service.mark(.unofficial, ["Hyperballad"])
+        return id
+    }
+
+    func testTheOptionTurnedOnDuringAnEditAsksOnceTheEditIsDone() async throws {
+        let id = try await subscribedBeforeTheServiceSaidSo()
+        await service.suspendNextDescription()
+        subscriptions.edits.setDescription("Night", of: id)
+        await service.waitUntilDescriptionInFlight()
+        subscriptions.setKeepsUnofficialOut(true, of: id)
+        var songs = try await listed()
+        XCTAssertEqual(songs, ["Hyperballad", "Jóga"])
+        await service.resumeDescription()
+        try await until("asked after the edit") { test.session.library?.allRows.map(\.title) == ["Jóga"] }
+        songs = try await listed()
+        XCTAssertEqual(songs, ["Jóga"])
+    }
+
+    func testTheOptionTurnedOnDuringADownloadAsksOnceItEnds() async throws {
+        let id = try await subscribedBeforeTheServiceSaidSo()
+        await service.addSource(songs: 0)
+        let library = try XCTUnwrap(test.session.library), playlist = try XCTUnwrap(library.playlists.first { $0.id == id })
+        let missing = subscriptions.playlists.rows(for: playlist, library: library)[1]
+        subscriptions.toggleDownload(of: missing, in: id)
+        for _ in 0..<200 where await service.downloading.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        subscriptions.setKeepsUnofficialOut(true, of: id)
+        XCTAssertNil(subscriptions.playlists[id]?.tracks.first?.trackRef.authenticity)
+        subscriptions.stop(id)
+        try await until("asked after the download") { test.session.library?.allRows.map(\.title) == ["Jóga"] }
+        XCTAssertEqual(subscriptions.playlists[id]?.tracks.first?.trackRef.authenticity, .unofficial)
+        // Asking downloads nothing: the stopped song stays stopped.
+        try await settle(id)
+        let downloading = await service.downloading
+        XCTAssertEqual(downloading, [])
+    }
+
+    func testTheOptionStaysOfferedWhileOnEvenIfTheServiceNoLongerIdentifiesSongs() async throws {
+        try await offerUnofficialSongs()
+        let id = try await subscribe()
+        services = FakeServices(service)
+        await subscriptions.finish()
+        subscriptions = await opened()
+        XCTAssertEqual(subscriptions.keepsUnofficialOut(id), true)
+        subscriptions.setKeepsUnofficialOut(false, of: id)
+        XCTAssertNil(subscriptions.keepsUnofficialOut(id))
+    }
+
+    func testAGridTileOffersTheOptionEvenForAnEmptySubscription() async throws {
+        services = FakeServices(service, identifiesUnofficialTracks: true)
+        await subscriptions.finish()
+        subscriptions = await opened()
+        await service.removeAllSongs()
+        let id = try await subscribe()
+        XCTAssertEqual(try titles(id), [])
+        let tile = try XCTUnwrap(subscriptions.playlists.grid(of: nil, in: try XCTUnwrap(test.session.library)).first).id
+        XCTAssertNotEqual(tile, id)
+        XCTAssertEqual(subscriptions.keepsUnofficialOut(gridTile: tile), true)
+        subscriptions.setKeepsUnofficialOut(false, gridTile: tile)
+        XCTAssertEqual(subscriptions.keepsUnofficialOut(gridTile: tile), false)
+        XCTAssertEqual(subscriptions.playlists[id]?.excludesUnofficialTracks, false)
+        subscriptions.setKeepsUnofficialOut(true, gridTile: tile)
+        XCTAssertEqual(subscriptions.keepsUnofficialOut(id), true)
+
+        let own = test.session.createPlaylist(base: "Mine")
+        XCTAssertNil(subscriptions.keepsUnofficialOut(own))
+        XCTAssertNil(subscriptions.keepsUnofficialOut(gridTile: "playlist:" + own))
     }
 
     // MARK: Signing in
@@ -605,11 +823,12 @@ private final class FakeServices: OnlineServices {
     var downloadQuality: QualityPolicy { QualityPolicy() }
     var simultaneousDownloads = 1
 
-    init(_ fake: FakeService) {
+    init(_ fake: FakeService, identifiesUnofficialTracks: Bool = false) {
         self.fake = fake
         let notice = PluginServiceNotice(matchingErrorKeywords: ["verify"], message: "Needs a phone", alertMessage: "Verify first", actionLabel: "Verify…", url: "https://example.com")
         let manifest = PluginManifest(id: "example", name: "Example", version: "1", description: "", roles: ["playlistSource"], executable: [:],
-                                      playlistFeatures: .init(canCreate: true, canEditDescription: true, artworkVerificationNotice: notice))
+                                      playlistFeatures: .init(canCreate: true, canEditDescription: true, artworkVerificationNotice: notice,
+                                                              identifiesUnofficialTracks: identifiesUnofficialTracks))
         plugin = DiscoveredPlugin(id: "example", name: "Example", version: "1", isUnpacked: false, rootURL: URL(fileURLWithPath: "/"), manifest: manifest, warnings: [], availability: .available)
     }
 
@@ -630,10 +849,30 @@ private actor FakeService: OnlinePlaylistService, SubscriptionPluginHost {
     private var refusals: [PluginError] = []
     private var tracks = [FakeService.song("hb", "Hyperballad"), FakeService.song("no", "Not here")]
     private var secondTracks: [TrackRef] = []
+    func removeAllSongs() { tracks = [] }
     private var holdNextAdd = false
     private var addArrived = false
     private var addInFlight: CheckedContinuation<Void, Never>?
     private var addGate: CheckedContinuation<Void, Never>?
+
+    /// The playlist's songs as they are now said to be, without changing its revision.
+    func mark(_ authenticity: TrackAuthenticity, _ titles: [String]) {
+        for index in tracks.indices where titles.contains(tracks[index].title) { tracks[index].authenticity = authenticity }
+    }
+
+    private var holdDescription = false, descriptionArrived = false
+    private var descriptionInFlight: CheckedContinuation<Void, Never>?
+    private var descriptionGate: CheckedContinuation<Void, Never>?
+    func suspendNextDescription() { holdDescription = true }
+    func waitUntilDescriptionInFlight() async {
+        guard !descriptionArrived else { return }
+        await withCheckedContinuation { descriptionInFlight = $0 }
+    }
+    func resumeDescription() {
+        holdDescription = false
+        descriptionGate?.resume()
+        descriptionGate = nil
+    }
 
     static func song(_ id: String, _ title: String) -> TrackRef {
         TrackRef(source: "example", sourceID: id, title: title, artists: ["Björk"], album: "Album", remoteItemUID: "uid-" + id)
@@ -693,7 +932,15 @@ private actor FakeService: OnlinePlaylistService, SubscriptionPluginHost {
     func removeTracksFromPlaylist(request: PlaylistRemoveTracksRequest) throws { try edit("remove " + request.trackIDs.joined()) }
     func reorderPlaylist(request: PlaylistReorderRequest) throws { try edit("reorder") }
     func renamePlaylist(request: PlaylistRenameRequest) throws { try edit("rename " + request.name) }
-    func setPlaylistDescription(request: PlaylistDescriptionRequest) throws { try edit("describe " + request.description) }
+    func setPlaylistDescription(request: PlaylistDescriptionRequest) async throws {
+        if holdDescription {
+            descriptionArrived = true
+            descriptionInFlight?.resume()
+            descriptionInFlight = nil
+            await withCheckedContinuation { descriptionGate = $0 }
+        }
+        try edit("describe " + request.description)
+    }
     func setPlaylistArtwork(request: PlaylistArtworkRequest) throws { try edit("cover") }
 
     func fetchPlaylist(pluginID: String, url: String) throws -> PlaylistFetchResult { try fetch(url: URL(string: url)!) }

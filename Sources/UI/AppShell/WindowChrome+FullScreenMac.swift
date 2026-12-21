@@ -136,7 +136,7 @@ extension MacChrome {
         updateFullScreenTrafficLights()
     }
     @objc func mouseExited(with event: NSEvent) { holdingTrafficLightReveal = false; updateFullScreenTrafficLights() }
-    var playerUsesFullScreenSpacing: Bool { player.fullScreenLayout && player.transportLeadingSpace == 0 && player.transport.frame.minX == (player.trafficLightsRevealed ? 82 : CGFloat(mediaRailWidth) + 8) }
+    var playerUsesFullScreenSpacing: Bool { player.fullScreenLayout && player.transportLeadingSpace == 0 && player.transport.frame.minX == player.expectedTransportOriginX }
 
     private func observeNativeButtonFrames(_ views: [NSView], onChange: @escaping () -> Void) {
         guard views.map(ObjectIdentifier.init) != observedNativeButtonViews.map(ObjectIdentifier.init) else { return }

@@ -66,6 +66,14 @@ struct ImportRemotePlaylistsSheet: View {
                 .background(Color(red: 0.5, green: 0.5, blue: 0.5, opacity: 0.08))
                 .cornerRadius(8)
 
+            if form.value.offersUnofficialFilter {
+                HStack(spacing: 8) {
+                    Toggle(SubscriptionController.keepUnofficialOutTitle, isOn: Binding(get: { form.value.keepsUnofficialOut }, set: { form.value.keepsUnofficialOut = $0 }))
+                        .disabled(isImporting)
+                    Spacer()
+                }
+            }
+
             if form.value.offersFavorites {
                 HStack(spacing: 8) {
                     Toggle("Also add Liked Songs tracks to Favorites", isOn: Binding(get: { form.value.likedAsFavorites }, set: { form.value.likedAsFavorites = $0 }))

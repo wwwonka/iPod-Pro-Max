@@ -70,7 +70,8 @@ final class MusicDropOutlineView: NSOutlineView {
         contextTargetRow = clickedRow
         let menu = NSMenu()
         let sourceName = node.subscriptionID == nil ? nil : AppModel.shared.subscriptions.playlists[id]?.sourceName
-        for action in SidebarRules.actions(subscribed: node.subscriptionID != nil, syncing: node.isSyncing, sourceName: sourceName) {
+        for action in SidebarRules.actions(subscribed: node.subscriptionID != nil, syncing: node.isSyncing, sourceName: sourceName,
+                                           keepsUnofficialOut: AppModel.shared.subscriptions.keepsUnofficialOut(id)) {
             guard let action else { menu.addItem(.separator()); continue }
             let selector: Selector = switch action {
             case .stop: #selector(contextStopSubscription)
@@ -79,9 +80,11 @@ final class MusicDropOutlineView: NSOutlineView {
             case .rename: #selector(contextRenamePlaylist)
             case .delete: #selector(contextDeletePlaylist)
             case .unsubscribe: #selector(contextUnsubscribePlaylist)
+            case .keepUnofficialOut: #selector(contextToggleUnofficial)
             }
             let menuItem = NSMenuItem(title: action.title, action: selector, keyEquivalent: "")
             menuItem.target = self
+            if case .keepUnofficialOut(let on) = action { menuItem.state = on ? .on : .off }
             menu.addItem(menuItem)
         }
         return menu
@@ -113,6 +116,11 @@ final class MusicDropOutlineView: NSOutlineView {
     @objc private func contextToggleEntry(_ sender: NSMenuItem) {
         guard let name = sender.representedObject as? String else { return }
         coordinator?.onToggleEntry(name)
+    }
+
+    @objc private func contextToggleUnofficial(_ sender: NSMenuItem) {
+        guard let id = contextTargetID else { return }
+        AppModel.shared.subscriptions.setKeepsUnofficialOut(sender.state != .on, of: id)
     }
 
     @objc private func contextRenamePlaylist() {
@@ -254,6 +262,15 @@ final class MusicDropOutlineView: NSOutlineView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if PageFocusMemory.keyCode(event, is: 123),
+           let window {
+            PageFocusMemory.focusRail(in: window)
+            return
+        }
+        if PageFocusMemory.keyCode(event, is: 124) {
+            PageFocusMemory.shared.restoreContent()
+            return
+        }
         if selectedRow >= 0, let node = item(atRow: selectedRow) as? Sidebar.Node,
            case .playlist(let id) = node.item,
            let action = SidebarRules.keyAction(keyCode: event.keyCode, isPlaylist: true, isSubscribed: node.subscriptionID != nil) {
@@ -268,6 +285,7 @@ final class MusicDropOutlineView: NSOutlineView {
                 return
             }
         }
+        if KeyboardNavigation.sidebarSwallows(keyCode: event.keyCode) { return }
         super.keyDown(with: event)
     }
 

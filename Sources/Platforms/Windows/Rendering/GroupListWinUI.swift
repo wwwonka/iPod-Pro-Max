@@ -9,11 +9,19 @@ import WinUIBackend
 
 /// A ListView of rows with the name and, in gray at the right, the song count.
 struct GroupList: WinUIElementRepresentable {
+    /// Includes the synthetic All entry supplied by BrowseIndex when applicable.
     var groups: [NamedGroup]
     var tracksByGroup: [String: [TrackRow]]
-    var allEntryTitle: String? = nil
+    var sectionIcon: String? = nil
+    var favoriteIcon: FavoriteIcon = .heart
     var showsSyncCheckboxes = false
     var multipleSelection = true
+    var artworkFolder: URL? = nil
+    var playlists: [PlaylistInfo] = []
+    var onAddToPlaylist: ([String], String) -> Void = { _, _ in }
+    /// Set when the groups support a custom photo (menu, or a picture dropped on it).
+    var onChoosePhoto: ((String) -> Void)? = nil
+    var onPlay: (TrackRow, [TrackRow]) -> Void = { _, _ in }
     @SwiftCrossUI.Binding var selection: Set<String>
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -43,7 +51,6 @@ struct GroupList: WinUIElementRepresentable {
     func updateWinUIElement(_ list: ListView, context: Context) {
         let coordinator = context.coordinator
         coordinator.onSelect = { selection = $0 }
-        coordinator.showsSyncCheckboxes = showsSyncCheckboxes
         coordinator.tracksByGroup = tracksByGroup
         if !coordinator.groups.sameStorage(as: groups) {
             coordinator.groups = groups

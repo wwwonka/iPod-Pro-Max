@@ -24,13 +24,34 @@ public struct Track: Decodable {
     public var audioFingerprint: String? = nil
     /// `LibraryTrack.isVideoSound`.
     var isVideoSound: Bool? = nil
+    var composer: String? = nil
+    var comment: String? = nil
+    var grouping: String? = nil
+    var bpm: Int? = nil
+    var bitrate: Int? = nil
+    var fileSize: Int64? = nil
+    var fileExtension: String? = nil
+    var isLossless: Bool? = nil
+    var dateModified: Date? = nil
 
     init(id: String, title: String, path: String? = nil, artist: String? = nil, album: String? = nil,
                 albumArtist: String? = nil, year: Int? = nil, trackNumber: Int? = nil, discNumber: Int? = nil,
                 durationMs: Int? = nil, genre: String? = nil, artworkKey: String? = nil, lyrics: String? = nil,
                 hasLyrics: Bool? = nil, dateAdded: Date? = nil, rating: Int? = nil, isFavorite: Bool? = nil,
-                section: MusicSection? = nil, audioFingerprint: String? = nil, isVideoSound: Bool? = nil) {
+                section: MusicSection? = nil, audioFingerprint: String? = nil, isVideoSound: Bool? = nil,
+                composer: String? = nil, comment: String? = nil, grouping: String? = nil, bpm: Int? = nil,
+                bitrate: Int? = nil, fileSize: Int64? = nil, fileExtension: String? = nil,
+                isLossless: Bool? = nil, dateModified: Date? = nil) {
         self.isVideoSound = isVideoSound
+        self.composer = composer
+        self.comment = comment
+        self.grouping = grouping
+        self.bpm = bpm
+        self.bitrate = bitrate
+        self.fileSize = fileSize
+        self.fileExtension = fileExtension
+        self.isLossless = isLossless
+        self.dateModified = dateModified
         self.id = id
         self.title = title
         self.path = path
@@ -99,12 +120,37 @@ public struct TrackRow: Equatable {
     /// Non-nil only for rows belonging to a subscribed playlist (`SUB-6`).
     public var subscriptionKey: String? = nil
     public var audioFingerprint: String? = nil
+    /// "" when unknown.
+    public var albumArtist = ""
+    public var genre = ""
+    public var composer = ""
+    /// 0 when unknown.
+    public var discNumber = 0
+    /// 1 to 5 stars, 0 when not rated.
+    public var rating = 0
+    /// "" when unknown.
+    public var comment = ""
+    public var grouping = ""
+    /// Beats per minute; 0 when unknown.
+    public var bpm = 0
+    /// kbit/s; 0 when unknown.
+    public var bitrate = 0
+    /// Bytes; 0 when unknown.
+    public var fileSize: Int64 = 0
+    /// Lowercase extension; "" when unknown.
+    public var fileExtension = ""
+    public var isLossless = false
+    public var dateModified: Date? = nil
 
     public init(id: String = "", title: String, artist: String, album: String, number: String, year: String,
                 duration: String, path: String? = nil, lyrics: String? = nil, playbackTitle: String? = nil,
                 playbackSubtitle: String? = nil, playbackKind: PlaybackContentKind = .music,
                 hasLyrics: Bool = false, artworkKey: String? = nil, dateAdded: Date? = nil,
-                isFavorite: Bool = false, subscriptionKey: String? = nil, audioFingerprint: String? = nil) {
+                isFavorite: Bool = false, subscriptionKey: String? = nil, audioFingerprint: String? = nil,
+                albumArtist: String = "", genre: String = "", composer: String = "", discNumber: Int = 0, rating: Int = 0,
+                comment: String = "", grouping: String = "", bpm: Int = 0, bitrate: Int = 0,
+                fileSize: Int64 = 0, fileExtension: String = "", isLossless: Bool = false,
+                dateModified: Date? = nil) {
         self.id = id
         self.title = title
         self.artist = artist
@@ -122,6 +168,19 @@ public struct TrackRow: Equatable {
         self.dateAdded = dateAdded
         self.isFavorite = isFavorite
         self.subscriptionKey = subscriptionKey
+        self.albumArtist = albumArtist
+        self.genre = genre
+        self.composer = composer
+        self.discNumber = discNumber
+        self.rating = rating
+        self.comment = comment
+        self.grouping = grouping
+        self.bpm = bpm
+        self.bitrate = bitrate
+        self.fileSize = fileSize
+        self.fileExtension = fileExtension
+        self.isLossless = isLossless
+        self.dateModified = dateModified
         self.audioFingerprint = audioFingerprint
     }
 }
@@ -138,10 +197,11 @@ public struct NamedGroup: Identifiable {
     public var artworkKey: String?
     /// The first album's cover, when there is one.
     public var cover: URL?
-    /// What the lists and the page show: the artist's Deezer photo, else the cover.
+    /// A custom or remote photo. Music rows without one use the section symbol.
     public var photo: URL?
     /// Synthetic "All Artists" entry prepended at the top of the Artists list.
     public var isAllEntry = false
+    public var isFavoriteArtist = false
 
     public init(id: String, count: Int, albumCount: Int = 0, displayName: String? = nil,
                 subtitle: String? = nil, artworkKey: String? = nil, cover: URL? = nil, photo: URL? = nil,
@@ -189,7 +249,7 @@ public struct AlbumInfo: Identifiable {
     func showsSameCell(as other: AlbumInfo) -> Bool {
         id == other.id && title == other.title && artist == other.artist && artworkKey == other.artworkKey
             && sourcePluginID == other.sourcePluginID && placeholderSymbol == other.placeholderSymbol
-            && rows == other.rows
+            && notes == other.notes && rows == other.rows
     }
 
     /// The group of an artist's videos, which are on no album: shown on their page, not among the albums.

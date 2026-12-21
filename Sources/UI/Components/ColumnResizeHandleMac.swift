@@ -113,7 +113,7 @@
         deinit { geometryObservers.forEach(NotificationCenter.default.removeObserver) }
     }
 
-    final class ColumnResizeGrabber: NSView {
+    final class ColumnResizeGrabber: NSView, ScrollerYieldingView {
         var width = 250.0
         var range = 160.0...480.0
         var onResize: (Double) -> Void = { _ in }

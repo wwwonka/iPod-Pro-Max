@@ -22,10 +22,48 @@ public enum FavoriteIcon: String, CaseIterable {
 public final class ListAppearance {
     public let didChange = ChangeSignal()
 
+    public private(set) var favoriteArtists: Set<String> = []
+
+    public func toggleArtist(_ name: String) {
+        let key = BrowseIndex.artistKey(name)
+        guard !key.isEmpty else { return }
+        let adding = favoriteArtists.insert(key).inserted
+        if !adding { favoriteArtists.remove(key) }
+        if let store {
+            PortablePreferences.shared.change(in: store) {
+                if adding { $0.favoriteArtists.insert(key) } else { $0.favoriteArtists.remove(key) }
+            }
+        }
+        didChange.send()
+    }
+
     public private(set) var favoriteIcon = FavoriteIcon.heart
     /// Identifiers of the hidden columns for the default list (`All Songs`), kept for callers without a kind.
     public var hiddenColumns: Set<String> { hiddenColumns(for: .allSongs) }
     private var hiddenColumnsByList: [TrackListKind: Set<String>] = [:]
+    private var widthsByList: [String: [String: Double]] = [:]
+
+    /// As saved, so columns and lists this version doesn't know survive; see `columnOrder(for:)`.
+    private var orderByList: [String: [String]] = [:]
+
+    /// Every column in display order, hidden ones included; `hiddenColumns(for:)` tells which show.
+    public func columnOrder(for kind: TrackListKind) -> [String] {
+        TrackListColumns.order(saved: orderByList[kind.rawValue])
+    }
+
+    public func columnWidths(for kind: TrackListKind) -> [String: Double] {
+        widthsByList[kind.rawValue] ?? [:]
+    }
+
+    public func setColumnWidths(_ widths: [String: Double], for kind: TrackListKind) {
+        guard widths != columnWidths(for: kind) else { return }
+        widthsByList[kind.rawValue] = widths
+        if let store {
+            PortablePreferences.shared.change(in: store) { $0.trackColumnWidthsByList[kind.rawValue] = widths }
+        }
+        didChange.send()
+    }
+
     /// Columns hidden until the user asks for them.
     static let defaultHiddenColumns: Set<String> = TrackListKind.allSongs.defaultHiddenColumns
 
@@ -48,13 +86,20 @@ public final class ListAppearance {
         let icon = FavoriteIcon(rawValue: settings?.favoriteIcon ?? "") ?? .heart
         var loadedByList: [TrackListKind: Set<String>] = [:]
         let overrides = settings?.hiddenTrackColumnsByList ?? [:]
+        let shown = settings?.shownTrackColumnsByList ?? [:]
         for kind in TrackListKind.allCases {
-            let resolved = TrackListColumns.hiddenColumns(for: kind, overrides: overrides, legacyHidden: settings?.hiddenTrackColumns)
-            if overrides[kind.rawValue] != nil || (kind == .allSongs && settings?.hiddenTrackColumns != nil) {
+            let resolved = TrackListColumns.hiddenColumns(for: kind, overrides: overrides, legacyHidden: settings?.hiddenTrackColumns, shown: shown)
+            if overrides[kind.rawValue] != nil || shown[kind.rawValue] != nil || (kind == .allSongs && settings?.hiddenTrackColumns != nil) {
                 loadedByList[kind] = resolved
             }
         }
-        guard icon != favoriteIcon || loadedByList != hiddenColumnsByList else { return }
+        let artists = settings?.favoriteArtists ?? []
+        let widths = settings?.trackColumnWidthsByList ?? [:]
+        let order = settings?.trackColumnOrderByList ?? [:]
+        guard order != orderByList || widths != widthsByList || artists != favoriteArtists || icon != favoriteIcon || loadedByList != hiddenColumnsByList else { return }
+        orderByList = order
+        widthsByList = widths
+        favoriteArtists = artists
         favoriteIcon = icon
         hiddenColumnsByList = loadedByList
         didChange.send()
@@ -68,16 +113,51 @@ public final class ListAppearance {
     }
 
     public func setColumn(_ id: String, hidden: Bool, for kind: TrackListKind = .allSongs) {
+        guard TrackListColumns.isAvailable(id, for: kind) else { return }
         var current = hiddenColumns(for: kind)
         guard hidden != current.contains(id) else { return }
         if hidden { current.insert(id) } else { current.remove(id) }
         hiddenColumnsByList[kind] = current
         if let store {
-            let sorted = current.sorted()
-            PortablePreferences.shared.change(in: store) { $0.hiddenTrackColumnsByList[kind.rawValue] = sorted }
-            if kind == .allSongs { PortablePreferences.shared.change(in: store) { $0.hiddenTrackColumns = sorted } }
+            PortablePreferences.shared.change(in: store) { [current] in $0.setHiddenColumns(current, for: kind) }
         }
         didChange.send()
+    }
+
+    /// Restore only this list kind's visible columns to their built-in defaults.
+    public func restoreDefaultColumns(for kind: TrackListKind) {
+        hiddenColumnsByList[kind] = kind.defaultHiddenColumns
+        if let store {
+            PortablePreferences.shared.change(in: store) { settings in
+                settings.hiddenTrackColumnsByList.removeValue(forKey: kind.rawValue)
+                settings.shownTrackColumnsByList.removeValue(forKey: kind.rawValue)
+                if kind == .allSongs { settings.hiddenTrackColumns = nil }
+            }
+        }
+        didChange.send()
+    }
+
+    /// Shows column `id` just left of column `anchor`, or last when nil: one change to the lists and one to the
+    /// settings, so neither is ever seen moved but hidden, or shown in its old place. True when it was hidden: a
+    /// new column, which reveals itself, rather than one that moves.
+    @discardableResult
+    public func insertColumn(_ id: String, before anchor: String?, for kind: TrackListKind) -> Bool {
+        guard TrackListColumns.isAvailable(id, for: kind),
+              let order = TrackListColumns.order(saved: orderByList[kind.rawValue], inserting: id, before: anchor) else { return false }
+        var hidden = hiddenColumns(for: kind)
+        let shown = hidden.remove(id) != nil
+        let moved = TrackListColumns.order(saved: order) != columnOrder(for: kind)
+        guard shown || moved else { return false }
+        if moved { orderByList[kind.rawValue] = order }
+        if shown { hiddenColumnsByList[kind] = hidden }
+        if let store {
+            PortablePreferences.shared.change(in: store) { [hidden] in
+                if moved { $0.trackColumnOrderByList[kind.rawValue] = order }
+                if shown { $0.setHiddenColumns(hidden, for: kind) }
+            }
+        }
+        didChange.send()
+        return shown
     }
 
     // MARK: Favorites being written
@@ -98,5 +178,23 @@ public final class ListAppearance {
         guard favoriteWrites == 0, !pendingFavorites.isEmpty else { return }
         pendingFavorites.removeAll()
         if !saved { didChange.send() }
+    }
+}
+
+private extension PortableSettings {
+    /// Optional columns are saved when shown, the others when hidden. Optional columns only another
+    /// version knows, and those a list kind can't show, stay as they were saved. All Songs also keeps
+    /// the key older versions read.
+    mutating func setHiddenColumns(_ hidden: Set<String>, for kind: TrackListKind) {
+        let optional = TrackListColumns.optional
+        let unavailable = optional.subtracting(TrackListColumns.availableOptional(for: kind))
+        let ids = hidden.subtracting(optional).sorted()
+        hiddenTrackColumnsByList[kind.rawValue] = ids
+        let existing = Set(shownTrackColumnsByList[kind.rawValue] ?? [])
+        let shown = existing.subtracting(optional)
+            .union(optional.subtracting(hidden))
+            .union(existing.intersection(unavailable))
+        shownTrackColumnsByList[kind.rawValue] = shown.isEmpty ? nil : shown.sorted()
+        if kind == .allSongs { hiddenTrackColumns = ids }
     }
 }
