@@ -38,6 +38,8 @@ final class SidebarSectionSwipe {
     private func startStrip() -> Bool {
         if !sections.isEmpty { return true }
         guard let rail, let position = rail.sectionPosition else { return false }
+        // The strip moves the title itself.
+        SectionTitleRollMac.cancel()
         sections = rail.sections
         home = position.index
         destination = home

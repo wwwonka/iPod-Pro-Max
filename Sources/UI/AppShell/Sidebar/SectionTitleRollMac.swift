@@ -4,16 +4,33 @@ import AppLogic
 import MacTheme
 
 /// Plays `SectionTitleTransition` on the sidebar's main title after a rail click: two one-line labels
-/// stacked in a fixed-height clipping box at the title's place; the old one leaves by its full height,
-/// the new one enters from the other side. Nothing else moves.
+/// stacked in a fixed-height clipping box at the title's place, over the real title, hidden meanwhile.
 @MainActor enum SectionTitleRollMac {
+    /// The roll on screen: at most one, ended before another starts.
+    private struct Active { let box: NSView; let label: NSTextField }
+    private static var active: Active?
+    static let animationKey = "titleRoll"
+    private static var pendingGeneration = 0
+
     /// Set by the rail click, used by the next section reload only.
     static var pending: SectionTitleTransition = .none {
         didSet {
+            pendingGeneration += 1
             guard pending != .none else { return }
             // Never left for a later change (a swipe) if this click's reload didn't come.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { pending = .none }
+            let generation = pendingGeneration
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                if generation == pendingGeneration { pending = .none }
+            }
         }
+    }
+
+    /// Ends the roll at once: the real title shows again.
+    static func cancel() {
+        guard let ended = active else { return }
+        active = nil
+        ended.box.removeFromSuperview()
+        ended.label.isHidden = false
     }
 
     static func headerLabel(in outline: NSOutlineView) -> NSTextField? {
@@ -21,11 +38,14 @@ import MacTheme
         return (outline.view(atColumn: 0, row: 0, makeIfNecessary: false) as? Sidebar.SidebarCell)?.headerLabel
     }
 
+    /// Called after every reload of the list, which rebuilds the title's cell.
     static func roll(from oldTitle: String?, in outline: NSOutlineView) {
+        // The label may be another one now: a roll still running would cover or hide the wrong title.
+        cancel()
         let transition = pending
         guard transition != .none, let oldTitle, !oldTitle.isEmpty, outline.window != nil else { return }
         outline.layoutSubtreeIfNeeded()
-        // Over the list, not inside its row: rows draw their subviews flat, which would drop the motion.
+        // Over the list, not inside its row, where the motion doesn't show.
         guard let label = headerLabel(in: outline), label.stringValue != oldTitle,
               let host = outline.window?.contentView else { return }
         pending = .none
@@ -34,6 +54,7 @@ import MacTheme
 
     @discardableResult
     static func play(_ transition: SectionTitleTransition, from oldTitle: String, over label: NSTextField, in host: NSView) -> NSView {
+        cancel()
         // As wide as the title's row, so a longer title isn't cut; as tall as one line.
         let row = label.superview.map { NSRect(x: label.frame.minX, y: label.frame.minY,
                                                width: max(label.frame.width, $0.bounds.width - label.frame.minX), height: label.frame.height) } ?? label.frame
@@ -43,38 +64,55 @@ import MacTheme
         box.layer?.masksToBounds = true
         let leaving = copy(of: label, text: oldTitle), entering = copy(of: label, text: label.stringValue)
         for view in [leaving, entering] { view.frame = box.bounds; box.addSubview(view) }
-        host.addSubview(box, positioned: .above, relativeTo: nil)
-        label.alphaValue = 0
-        let height = box.bounds.height
-        let typed = SectionTitleRollStyle.self
+        // The player header must stay the window's top view: `layoutPlayerHeader` puts it back there otherwise.
+        if let header = host.subviews.last(where: { $0 is PlayerHeaderMac }) {
+            host.addSubview(box, positioned: .below, relativeTo: header)
+        } else {
+            host.addSubview(box)
+        }
+        // Hidden rather than transparent: the opacity follows the window's active state.
+        box.alphaValue = label.alphaValue
+        label.isHidden = true
+        active = Active(box: box, label: label)
+
+        typealias Style = SectionTitleRollStyle
         CATransaction.begin()
         CATransaction.setCompletionBlock {
-            label.alphaValue = 1
-            box.removeFromSuperview()
+            // A roll cut short also completes: only the one on screen may show the title again.
+            if active?.box === box { cancel() }
         }
-        func fade(_ view: NSView, _ from: Float, _ to: Float) {
-            let anim = CABasicAnimation(keyPath: "opacity")
-            anim.fromValue = from; anim.toValue = to
-            anim.duration = typed.fadeDuration
-            anim.timingFunction = typed.curve
-            view.layer?.opacity = to
-            view.layer?.add(anim, forKey: "titleFade")
+        /// One group per title, with no begin time of its own: it starts when the frame is really shown,
+        /// so a page slow to build doesn't eat the beginning. The part's delay is relative to it.
+        func animate(_ view: NSView, _ part: Style.Part, opacity: (from: Float, to: Float), y: (from: CGFloat, to: CGFloat)?) {
+            guard let layer = view.layer else { return }
+            let (x1, y1, x2, y2) = part.curve
+            func child(_ keyPath: String, _ from: Any, _ to: Any, _ duration: Double) -> CABasicAnimation {
+                let animation = CABasicAnimation(keyPath: keyPath)
+                animation.fromValue = from; animation.toValue = to
+                animation.duration = duration
+                animation.beginTime = part.delay
+                animation.fillMode = .both
+                animation.timingFunction = CAMediaTimingFunction(controlPoints: x1, y1, x2, y2)
+                return animation
+            }
+            let group = CAAnimationGroup()
+            group.animations = [child("opacity", opacity.from, opacity.to, part.fadeDuration)]
+            if let y { group.animations?.append(child("transform.translation.y", y.from, y.to, part.moveDuration)) }
+            group.duration = part.delay + max(part.moveDuration, part.fadeDuration)
+            // The last frame holds until the box goes.
+            group.fillMode = .forwards
+            group.isRemovedOnCompletion = false
+            layer.opacity = opacity.to
+            layer.add(group, forKey: animationKey)
         }
-        fade(leaving, 1, 0)
-        fade(entering, 0, 1)
         if case .roll(let upward) = transition {
             // The box is flipped: a negative y is upward on screen.
-            let out = upward ? -height : height
-            func move(_ view: NSView, _ from: CGFloat, _ to: CGFloat) {
-                let anim = CABasicAnimation(keyPath: "transform.translation.y")
-                anim.fromValue = from; anim.toValue = to
-                anim.duration = typed.moveDuration
-                anim.timingFunction = typed.curve
-                view.layer?.transform = CATransform3DMakeTranslation(0, to, 0)
-                view.layer?.add(anim, forKey: "titleRoll")
-            }
-            move(leaving, 0, out)
-            move(entering, -out, 0)
+            let distance = box.bounds.height * CGFloat(Style.travel) * (upward ? -1 : 1)
+            animate(leaving, Style.leaving, opacity: (1, 0), y: (0, distance))
+            animate(entering, Style.entering, opacity: (0, 1), y: (-distance, 0))
+        } else {
+            animate(leaving, Style.reducedFade, opacity: (1, 0), y: nil)
+            animate(entering, Style.reducedFade, opacity: (0, 1), y: nil)
         }
         CATransaction.commit()
         return box
@@ -94,15 +132,6 @@ import MacTheme
     private final class FlippedBox: NSView {
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    }
-}
-#endif
-
-#if canImport(AppKitBackend)
-extension SectionTitleRollStyle {
-    static var curve: CAMediaTimingFunction {
-        let p = curvePoints
-        return CAMediaTimingFunction(controlPoints: p.0, p.1, p.2, p.3)
     }
 }
 #endif

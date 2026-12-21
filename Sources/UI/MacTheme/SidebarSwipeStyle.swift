@@ -106,10 +106,21 @@ public enum PageDotsLayout {
     }
 }
 
-/// The section title's vertical roll on a rail click: each title travels its full height,
-/// with an Apple-like ease-out (cubic-bezier 0.16, 1, 0.3, 1) and a quicker fade.
+/// The section title's vertical roll on a rail click: the old title steps aside quickly, the new one
+/// follows a moment later and settles gently.
 public enum SectionTitleRollStyle {
-    public static let moveDuration = 0.28
-    public static let fadeDuration = 0.22
-    public static let curvePoints: (Float, Float, Float, Float) = (0.16, 1, 0.3, 1)
+    /// One title's part in the roll.
+    public struct Part: Sendable {
+        public let delay: Double
+        public let moveDuration: Double
+        public let fadeDuration: Double
+        /// Cubic-bezier control points.
+        public let curve: (Float, Float, Float, Float)
+    }
+    /// Share of the title's height that both titles travel.
+    public static let travel = 0.6
+    public static let leaving = Part(delay: 0, moveDuration: 0.2, fadeDuration: 0.12, curve: (0.4, 0, 1, 1))
+    public static let entering = Part(delay: 0.04, moveDuration: 0.3, fadeDuration: 0.2, curve: (0.16, 1, 0.3, 1))
+    /// Reduce Motion: both titles cross-fade in place.
+    public static let reducedFade = Part(delay: 0, moveDuration: 0, fadeDuration: 0.15, curve: (0.25, 0.1, 0.25, 1))
 }
