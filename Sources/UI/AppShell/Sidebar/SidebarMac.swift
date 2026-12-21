@@ -107,7 +107,12 @@ struct Sidebar: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.onSelect = { item in selection = item }
         // An iPod's page has no sidebar: it goes with the page, in this same update pass.
-        if case .device = selection { MacChrome.shared.setSidebarAvailable(false) } else { MacChrome.shared.setSidebarAvailable(true) }
+        if case .device = selection {
+            SectionTitleRollMac.cancel()
+            MacChrome.shared.setSidebarAvailable(false)
+        } else {
+            MacChrome.shared.setSidebarAvailable(true)
+        }
         coordinator.onEject = onEject
         coordinator.onAdd = onAdd
         coordinator.onReorder = onReorder
@@ -138,13 +143,10 @@ struct Sidebar: NSViewRepresentable {
         let orderKey: [String] = sidebarOrder.keys.sorted().flatMap { ["#", $0] + (sidebarOrder[$0] ?? []) }
         let key: [String] = deviceKey + ["|"] + playlistKey + ["|", media.title] + orderKey + ["|"] + (hiddenSidebarEntries ?? ["default"])
         if coordinator.needsReload(key: key, media: media) {
-            // The rows are rebuilt (the header cell too): the title shown before goes into the roll.
-            let oldTitle = SectionTitleRollMac.headerLabel(in: outline)?.stringValue
-            coordinator.sections = Self.sections(devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: media, sidebarOrder: sidebarOrder, hiddenEntries: hiddenSidebarEntries)
-            outline.reloadData()
-            outline.expandItem(nil, expandChildren: true)
-            (scroll as? PinnedScrollView)?.sectionDidReload(media)
-            SectionTitleRollMac.roll(from: oldTitle, in: outline)
+            let sections = Self.sections(devices: devices, playlists: playlists, videoPlaylists: videoPlaylists, media: media, sidebarOrder: sidebarOrder, hiddenEntries: hiddenSidebarEntries)
+            Self.reload(outline, with: sections, coordinator: coordinator) {
+                (scroll as? PinnedScrollView)?.sectionDidReload(media)
+            }
         }
         // A swipe peeks at a neighbouring section: a second list built from the same data.
         PageFocusMemory.shared.show(selection, in: outline.window)
@@ -179,6 +181,16 @@ struct Sidebar: NSViewRepresentable {
                 }
             }
         }
+    }
+
+    /// Rebuilds the rows (the header cell too): the title shown before goes into the roll.
+    static func reload(_ outline: NSOutlineView, with sections: [Node], coordinator: Coordinator, didReload: () -> Void) {
+        let oldTitle = SectionTitleRollMac.headerLabel(in: outline)?.stringValue
+        coordinator.sections = sections
+        outline.reloadData()
+        outline.expandItem(nil, expandChildren: true)
+        didReload()
+        SectionTitleRollMac.roll(from: oldTitle, in: outline)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> ViewSize {

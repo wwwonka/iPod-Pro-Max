@@ -62,6 +62,7 @@ Un clic sur une section du rail fait rouler le titre de la sidebar : vers le hau
 - Chaque titre parcourt 60 % de sa hauteur. L’échelle est ancrée au bord gauche, au milieu de la ligne.
 - Avec Reduce Motion, les deux titres se fondent sur place en 150 ms, sans déplacement ni échelle.
 - Un nouveau clic retire le rouleau en cours avant de jouer le suivant.
+- Aucun rouleau ne joue quand la sidebar est fermée, en train de glisser ou absente (page iPod) : la boîte est posée sur le contenu de la fenêtre et passerait par-dessus la page. Fermer la sidebar, ouvrir la page iPod, balayer ou faire défiler la liste (molette, trackpad) arrête aussitôt le rouleau et oublie celui du dernier clic.
 - La boîte du rouleau reste sous l’en-tête du lecteur, qui doit rester la vue la plus haute de la fenêtre. Au-dessus, la mise en page de l’en-tête bouclerait sans fin.
 
 ## Extras et menu « … »

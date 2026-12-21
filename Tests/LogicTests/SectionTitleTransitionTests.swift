@@ -6,7 +6,7 @@ final class SectionTitleTransitionTests: XCTestCase {
         XCTAssertEqual(SectionTitleTransition.choose(byRailClick: true, from: 0, to: 2, reduceMotion: false), .roll(upward: true))
         XCTAssertEqual(SectionTitleTransition.choose(byRailClick: true, from: 2, to: 0, reduceMotion: false), .roll(upward: false))
     }
-    func testASwipeNeverRolls() {
+    func testOnlyARailClickRolls() {
         XCTAssertEqual(SectionTitleTransition.choose(byRailClick: false, from: 0, to: 1, reduceMotion: false), .none)
     }
     func testReduceMotionOnlyFades() {

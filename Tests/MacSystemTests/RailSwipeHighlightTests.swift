@@ -137,6 +137,32 @@ import Testing
         #expect(stage.selected.isEmpty)
     }
 
+    /// The title rolls for a click on the rail, never for a swipe, even one begun just after a click.
+    @Test func aSwipeNeverRollsTheTitle() async {
+        let stage = Stage(), list = TitledList()
+        defer { SectionTitleRollMac.cancel(); stage.close(); list.close() }
+        let select = stage.rail.onSelect
+        var landed: CheckedContinuation<Void, Never>?
+        stage.rail.onSelect = { item in
+            select(item)
+            list.show(item.title)
+            landed?.resume()
+            landed = nil
+        }
+        stage.buttons[1].performClick(nil)
+        #expect(stage.selected == [stage.sections[1]] && list.label?.stringValue == stage.sections[1].title)
+        #expect(list.box != nil, "a click rolls")
+
+        SectionTitleRollMac.pending = .roll(upward: true)
+        stage.send(0, .began)
+        for _ in 0..<6 { stage.send(0.1, after: 0.02) }
+        #expect(list.box == nil && SectionTitleRollMac.pending == .none, "the strip moves the title itself")
+        // The page lands, and selects its section by itself.
+        await withCheckedContinuation { landed = $0; stage.send(0, .ended, after: 0.01) }
+        #expect(stage.selected.last == stage.sections[2] && list.label?.stringValue == stage.sections[2].title)
+        #expect(list.box == nil && list.label?.isHidden == false)
+    }
+
     /// Plays the spring by hand, comparing the highlight with the page really on screen at each step.
     private func watch(_ stage: Stage, steps: Int, every seconds: Double = 0.01) -> [[Double]] {
         (0..<steps).map { _ in

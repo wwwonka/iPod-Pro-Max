@@ -136,6 +136,7 @@ extension MacChrome {
     }
 
     func sidebarDidCollapseByDrag(in split: NSCustomSplitView) {
+        SectionTitleRollMac.cancel()
         sidebar.collapseByDrag()
     }
 
@@ -216,6 +217,7 @@ extension MacChrome {
         guard sidebar.isAvailable, let split = nativeSplit(),
               split.frame.width > WindowChromeMetrics.minSplitWidth, split.subviews.count > 1 else { return }
         let open = sidebar.toggle()
+        SectionTitleRollMac.cancel()
         if open, let pane = split.subviews.first {
             // `applySidebarWidth` snaps the divider immediately if `isSidebarOpen` (`!pane.isHidden`)
             // is true; temporarily hiding the pane updates `openWidth` without jump-cutting a

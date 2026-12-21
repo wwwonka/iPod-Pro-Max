@@ -11,6 +11,15 @@ import MacTheme
     private static var active: Active?
     static let animationKey = "titleRoll"
     private static var pendingGeneration = 0
+    /// How long a click waits for its reload.
+    static let pendingTimeout = 0.5
+    /// What depends on time, replaced by the tests: a delay, and the end of the transaction being built.
+    static var after: (Double, @escaping @MainActor () -> Void) -> Void = { delay, work in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated { work() } }
+    }
+    static var whenAnimationsEnd: (@escaping @MainActor () -> Void) -> Void = { work in
+        CATransaction.setCompletionBlock { MainActor.assumeIsolated { work() } }
+    }
 
     /// Set by the rail click, used by the next section reload only.
     static var pending: SectionTitleTransition = .none {
@@ -19,14 +28,20 @@ import MacTheme
             guard pending != .none else { return }
             // Never left for a later change (a swipe) if this click's reload didn't come.
             let generation = pendingGeneration
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            after(pendingTimeout) {
                 if generation == pendingGeneration { pending = .none }
             }
         }
     }
 
-    /// Ends the roll at once: the real title shows again.
+    /// The sidebar closes, scrolls or is swiped: no roll goes on, and the last click's doesn't start.
     static func cancel() {
+        pending = .none
+        end()
+    }
+
+    /// Ends the roll on screen at once: the real title shows again.
+    private static func end() {
         guard let ended = active else { return }
         active = nil
         ended.box.removeFromSuperview()
@@ -41,9 +56,12 @@ import MacTheme
     /// Called after every reload of the list, which rebuilds the title's cell.
     static func roll(from oldTitle: String?, in outline: NSOutlineView) {
         // The label may be another one now: a roll still running would cover or hide the wrong title.
-        cancel()
+        end()
         let transition = pending
         guard transition != .none, let oldTitle, !oldTitle.isEmpty, outline.window != nil else { return }
+        // The box lies over the window's content, not in the sidebar: closed or sliding, it would show over the page.
+        guard MacChrome.shared.sidebarShown, !MacChrome.shared.isAnimatingSidebar,
+              !outline.isHiddenOrHasHiddenAncestor, !outline.visibleRect.isEmpty else { return cancel() }
         outline.layoutSubtreeIfNeeded()
         // Over the list, not inside its row, where the motion doesn't show.
         guard let label = headerLabel(in: outline), label.stringValue != oldTitle,
@@ -54,7 +72,7 @@ import MacTheme
 
     @discardableResult
     static func play(_ transition: SectionTitleTransition, from oldTitle: String, over label: NSTextField, in host: NSView) -> NSView {
-        cancel()
+        end()
         // As wide as the title's row, so a longer title isn't cut; as tall as one line.
         let row = label.superview.map { NSRect(x: label.frame.minX, y: label.frame.minY,
                                                width: max(label.frame.width, $0.bounds.width - label.frame.minX), height: label.frame.height) } ?? label.frame
@@ -77,9 +95,10 @@ import MacTheme
 
         typealias Style = SectionTitleRollStyle
         CATransaction.begin()
-        CATransaction.setCompletionBlock {
+        whenAnimationsEnd {
             // A roll cut short also completes: only the one on screen may show the title again.
-            if active?.box === box { cancel() }
+            // A newer click still waiting for its reload keeps its roll.
+            if active?.box === box { end() }
         }
         /// One group per title, with no begin time of its own: it starts when the frame is really shown,
         /// so a page slow to build doesn't eat the beginning. The part's delay is relative to it.

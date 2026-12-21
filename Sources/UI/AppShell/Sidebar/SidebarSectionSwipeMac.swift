@@ -36,10 +36,10 @@ final class SidebarSectionSwipe {
     /// The real outline remains on its original page until the entire strip lands.
     /// The destination can already be several pages ahead after consecutive flicks.
     private func startStrip() -> Bool {
-        if !sections.isEmpty { return true }
-        guard let rail, let position = rail.sectionPosition else { return false }
         // The strip moves the title itself.
         SectionTitleRollMac.cancel()
+        if !sections.isEmpty { return true }
+        guard let rail, let position = rail.sectionPosition else { return false }
         sections = rail.sections
         home = position.index
         destination = home
